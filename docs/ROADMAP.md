@@ -8,6 +8,9 @@ AI agents. Hosted products (for example Uranus Cloud, from Uranus Technologies) 
 separately and drive the engine through that same public API; they are not part of this
 repository.
 
+FUSE runs anywhere: on any machine, in any container runtime and on any Kubernetes cluster
+(Helm chart included). Laravel Cloud is the first managed platform we target.
+
 Stages are listed in the order we plan to work on them. Each one links to its tracking
 issues; everything labelled `help wanted` is open for contributors (see #111).
 

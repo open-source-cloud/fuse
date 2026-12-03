@@ -152,6 +152,15 @@ This directory contains modular cursor rules for the FUSE Workflow Engine projec
 - Worker pools
 - Mutexes and RWMutexes
 - Race condition detection
+
+### [14-ai-contributions.mdc](14-ai-contributions.mdc)
+
+**Rules for AI tools and coding agents**
+
+- Scope and small PRs
+- Verifying references and running the quality gate
+- Writing style for commits, PRs, issues and docs
+- Safety
 - Deadlock prevention
 
 ## Cursor Skills
