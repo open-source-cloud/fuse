@@ -83,7 +83,10 @@ type (
 
 	// ServerConfig http server config
 	ServerConfig struct {
-		Host string `env:"HOST" envDefault:"0.0.0.0"`
+		// Host is the HTTP listen address. Empty (the default) listens on every interface,
+		// IPv4 and IPv6; "0.0.0.0" is IPv4-only in Go and breaks platforms that reach the
+		// app over IPv6, such as Laravel Cloud.
+		Host string `env:"HOST"`
 		Port string `env:"PORT" envDefault:"9090"`
 		// BasePath is the URL path prefix the engine is reachable under when behind a
 		// reverse proxy (e.g. "/fuse" for https://api.example.com/fuse). It is used to build

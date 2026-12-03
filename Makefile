@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local migrate format-data-json bump-version ha-up ha-down infra-up infra-down
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -35,6 +35,11 @@ e2e-local:
 	docker compose --profile e2e up -d --wait --wait-timeout 120
 	E2E_API_URL=http://localhost:9091 go test -tags=e2e ./tests/e2e -v -count=1 -timeout 15m; \
 		rc=$$?; docker compose --profile e2e down -v; exit $$rc
+
+# Multi-node signal delivery E2E against the running e2e stack (nodes on :9091-9093).
+# Expected to fail until durable signal delivery lands; see deploy/laravel-cloud/README.md.
+e2e-multinode:
+	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1 -timeout 5m
 
 # E2E against a Kubernetes cluster with PG (requires: Kind/k3d cluster, kubectl, helm).
 # Pipeline order: CI → Functional → E2E → Load Testing → Release
