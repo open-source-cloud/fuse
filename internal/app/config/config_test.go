@@ -113,3 +113,11 @@ func TestDatabaseConfig_PostgresDSNFallsBackToDatabaseURL(t *testing.T) {
 		})
 	}
 }
+
+func TestServerConfig_HostDefaultsToAllInterfaces(t *testing.T) {
+	t.Setenv("PORT", "0")
+	var c config.ServerConfig
+	require.NoError(t, env.Parse(&c))
+	// An empty host makes net.Listen bind every interface, IPv6 included.
+	assert.Empty(t, c.Host)
+}
