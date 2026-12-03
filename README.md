@@ -7,7 +7,18 @@
 
 **FUSE** is an open-source workflow engine built on the [ergo actor model](https://docs.ergo.services/). Each workflow step runs as an isolated actor with message passing, supervision, and fault tolerance — designed for **AI workflows**, **agentic orchestration**, and **event-driven automation**.
 
-Built and maintained by [Uranus Technologies](https://uranus.com.br).
+Built and maintained by [Uranus Technologies](https://uranus.com.br). Runs on Kubernetes (Helm) or [Laravel Cloud](deploy/laravel-cloud/README.md), and is meant to be driven through its HTTP API — by people, other systems and AI agents.
+
+> **We're looking for contributors.** See [#111](https://github.com/open-source-cloud/fuse/issues/111) and the [roadmap](docs/ROADMAP.md).
+
+## Roadmap
+
+1. **Run on Laravel Cloud** — deploys today on one replica; multi-replica signal delivery next ([#103](https://github.com/open-source-cloud/fuse/issues/103)).
+2. **API keys, API and MCP** — authenticated API ([#104](https://github.com/open-source-cloud/fuse/issues/104)) and an MCP server for AI agents ([#105](https://github.com/open-source-cloud/fuse/issues/105)).
+3. **AI nodes in core** — `ai/classify`, `ai/extract`, `ai/transform` for data work ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
+4. **More modules** — browser automation with Playwright first ([#107](https://github.com/open-source-cloud/fuse/issues/107)).
+
+Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Features
 
@@ -20,7 +31,9 @@ Built and maintained by [Uranus Technologies](https://uranus.com.br).
 - **Awakeables** — Durable sleep and wait-for-event primitives
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
+- **AI nodes** — LLM chat, agents with tools, structured output and usage tracking in the core
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
+- **Laravel Cloud** — Deploy as a Go app with Postgres (single replica for now)
 
 ## Architecture
 
@@ -153,6 +166,10 @@ helm install fuse ./deploy/helm/fuse \
 
 Full deployment guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
+### Laravel Cloud
+
+FUSE also runs on [Laravel Cloud](https://cloud.laravel.com) as a Go application with Serverless Postgres. Keep it at one replica until [#103](https://github.com/open-source-cloud/fuse/issues/103) lands. Runbook: [deploy/laravel-cloud/README.md](deploy/laravel-cloud/README.md)
+
 ## Tech stack
 
 | Component | Technology |
@@ -191,12 +208,13 @@ tests/
   e2e/                     End-to-end test suites
   functional/              Contract tests (PostgreSQL)
 deploy/helm/fuse/          Helm chart for Kubernetes
+deploy/laravel-cloud/      Laravel Cloud runbook
 examples/workflows/        Example workflow schemas
 ```
 
 ## Contributing
 
-See [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md) for guidelines.
+We're looking for developers. Start with [#111](https://github.com/open-source-cloud/fuse/issues/111), the [roadmap](docs/ROADMAP.md) and issues labelled [`help wanted`](https://github.com/open-source-cloud/fuse/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) or [`good first issue`](https://github.com/open-source-cloud/fuse/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). See [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md) for guidelines.
 
 Quality gate before every commit:
 
