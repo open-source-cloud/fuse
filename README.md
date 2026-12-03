@@ -7,16 +7,16 @@
 
 **FUSE** is an open-source workflow engine built on the [ergo actor model](https://docs.ergo.services/). Each workflow step runs as an isolated actor with message passing, supervision, and fault tolerance — designed for **AI workflows**, **agentic orchestration**, and **event-driven automation**.
 
-Built and maintained by [Uranus Technologies](https://uranus.com.br). Runs on Kubernetes (Helm) or [Laravel Cloud](deploy/laravel-cloud/README.md), and is meant to be driven through its HTTP API — by people, other systems and AI agents.
+Built and maintained by [Uranus Technologies](https://uranus.com.br). It runs anywhere and is 100% container and Kubernetes compatible: run the binary or the Docker image on any machine, deploy to any Kubernetes cluster with the Helm chart, or use a PaaS such as [Laravel Cloud](deploy/laravel-cloud/README.md). It is meant to be driven through its HTTP API by people, other systems and AI agents.
 
 > **We're looking for contributors.** See [#111](https://github.com/open-source-cloud/fuse/issues/111) and the [roadmap](docs/ROADMAP.md).
 
 ## Roadmap
 
-1. **Run on Laravel Cloud** — deploys today on one replica; multi-replica signal delivery next ([#103](https://github.com/open-source-cloud/fuse/issues/103)).
-2. **API keys, API and MCP** — authenticated API ([#104](https://github.com/open-source-cloud/fuse/issues/104)) and an MCP server for AI agents ([#105](https://github.com/open-source-cloud/fuse/issues/105)).
-3. **AI nodes in core** — `ai/classify`, `ai/extract`, `ai/transform` for data work ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
-4. **More modules** — browser automation with Playwright first ([#107](https://github.com/open-source-cloud/fuse/issues/107)).
+1. **Run on Laravel Cloud**: deploys today on one replica; multi-replica signal delivery next ([#103](https://github.com/open-source-cloud/fuse/issues/103)).
+2. **API keys, API and MCP**: authenticated API ([#104](https://github.com/open-source-cloud/fuse/issues/104)) and an MCP server for AI agents ([#105](https://github.com/open-source-cloud/fuse/issues/105)).
+3. **AI nodes in core**: `ai/classify`, `ai/extract`, `ai/transform` for data work ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
+4. **More modules**: browser automation with Playwright first ([#107](https://github.com/open-source-cloud/fuse/issues/107)).
 
 Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -31,9 +31,9 @@ Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Awakeables** — Durable sleep and wait-for-event primitives
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
-- **AI nodes** — LLM chat, agents with tools, structured output and usage tracking in the core
+- **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
-- **Laravel Cloud** — Deploy as a Go app with Postgres (single replica for now)
+- **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud (single replica for now)
 
 ## Architecture
 
