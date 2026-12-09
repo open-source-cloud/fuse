@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/fuse-logo-dark.svg">
+    <img alt="FUSE" src="docs/images/brand/fuse-logo-light.svg" width="280">
+  </picture>
+</p>
+
 # FUSE
 
 [![CI](https://github.com/open-source-cloud/fuse/actions/workflows/ci.yml/badge.svg)](https://github.com/open-source-cloud/fuse/actions/workflows/ci.yml)
