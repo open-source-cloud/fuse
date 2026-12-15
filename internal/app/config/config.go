@@ -35,6 +35,15 @@ type (
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
+		Signals     SignalsConfig
+	}
+
+	// SignalsConfig configures delivery of async results and awakeable resolutions across
+	// replicas through the database (#103). Used with DB_DRIVER=postgres.
+	SignalsConfig struct {
+		// PollInterval is how often a replica looks for signals for the workflows it runs.
+		// A signal that lands on the replica running the workflow is delivered at once.
+		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas

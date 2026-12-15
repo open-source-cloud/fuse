@@ -4,10 +4,9 @@ import (
 	"net/http"
 
 	"ergo.services/ergo/gen"
-	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
@@ -16,6 +15,7 @@ type (
 	ResolveAwakeableHandler struct {
 		Handler
 		awakeableRepo repositories.AwakeableRepository
+		signalStore   repositories.SignalRepository
 	}
 	// ResolveAwakeableHandlerFactory is a factory for creating ResolveAwakeableHandler actors
 	ResolveAwakeableHandlerFactory HandlerFactory[*ResolveAwakeableHandler]
@@ -29,11 +29,12 @@ const (
 )
 
 // NewResolveAwakeableHandlerFactory creates a new ResolveAwakeableHandlerFactory
-func NewResolveAwakeableHandlerFactory(awakeableRepo repositories.AwakeableRepository) *ResolveAwakeableHandlerFactory {
+func NewResolveAwakeableHandlerFactory(awakeableRepo repositories.AwakeableRepository, signalStore repositories.SignalRepository) *ResolveAwakeableHandlerFactory {
 	return &ResolveAwakeableHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &ResolveAwakeableHandler{
 				awakeableRepo: awakeableRepo,
+				signalStore:   signalStore,
 			}
 		},
 	}
@@ -77,16 +78,12 @@ func (h *ResolveAwakeableHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r
 	}
 
 	// Send resolution message to the workflow handler
-	handlerName := actornames.WorkflowHandlerName(awakeable.WorkflowID)
-	resolvedMsg := messaging.NewAwakeableResolvedMessage(
-		awakeable.WorkflowID,
-		awakeableID,
-		awakeable.ExecID,
-		awakeable.ThreadID,
-		req.Data,
-	)
-	if err := h.Send(gen.Atom(handlerName), resolvedMsg); err != nil {
-		h.Log().Error("failed to send awakeable resolved message: %s", err)
+	sig, err := signals.NewAwakeableResolved(awakeable.WorkflowID, awakeableID, awakeable.ExecID, awakeable.ThreadID, req.Data)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	if _, err := deliverSignal(h, h.signalStore, sig); err != nil {
+		h.Log().Error("failed to deliver awakeable resolved signal: %s", err)
 	}
 
 	return h.SendJSON(w, http.StatusOK, dtos.ResolveAwakeableResponse{
