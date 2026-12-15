@@ -35,6 +35,16 @@ type (
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
+		Workers     PackageWorkersConfig
+	}
+
+	// PackageWorkersConfig configures calls to package workers, packages whose functions use the
+	// "http" transport (ADR-0037).
+	PackageWorkersConfig struct {
+		// Timeout bounds one call to a worker.
+		Timeout time.Duration `env:"PACKAGE_WORKERS_TIMEOUT" envDefault:"5m"`
+		// Token is sent to workers as "Authorization: Bearer <token>".
+		Token string `env:"PACKAGE_WORKERS_TOKEN"`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas

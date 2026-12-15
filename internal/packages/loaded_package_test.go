@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,4 +112,22 @@ func TestRegister_DataOnlyCopy_DoesNotDowngradeExecutableFunc(t *testing.T) {
 	res, err := loaded.ExecuteFunction(nil, pkgID+"/"+fnID, workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", nil))
 	require.NoError(t, err)
 	assert.Equal(t, workflow.FunctionSuccess, res.Output.Status)
+}
+
+func TestMapToRegistryPackage_WorkerFunctionsGetTheHTTPTransport(t *testing.T) {
+	t.Parallel()
+	httpFn := workflow.FunctionMetadata{Transport: pkgtransport.HTTP}
+
+	withEndpoint := MapToRegistryPackage(&workflow.Package{
+		ID:        "fuse/pkg/browser",
+		Endpoint:  "http://browser-worker:9100",
+		Functions: []*workflow.PackagedFunction{{ID: "run", Metadata: httpFn}},
+	})
+	withoutEndpoint := MapToRegistryPackage(&workflow.Package{
+		ID:        "fuse/pkg/browser",
+		Functions: []*workflow.PackagedFunction{{ID: "run", Metadata: httpFn}},
+	})
+
+	assert.IsType(t, &transport.HTTPFunctionTransport{}, withEndpoint.Functions["fuse/pkg/browser/run"].Transport)
+	assert.Nil(t, withoutEndpoint.Functions["fuse/pkg/browser/run"].Transport, "without an endpoint the function stays metadata only")
 }

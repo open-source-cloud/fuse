@@ -3,14 +3,15 @@ package di
 
 import (
 	"fmt"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
-	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	"github.com/rs/zerolog"
@@ -47,6 +48,9 @@ var PackageModule = fx.Module(
 		packages.NewInternal,
 		providePackageRegistration,
 	),
+	fx.Invoke(func(cfg *config.Config) {
+		transport.ConfigureHTTP(transport.HTTPOptions{Timeout: cfg.Workers.Timeout, Token: cfg.Workers.Token})
+	}),
 )
 
 // FuseAppModule FX module with the FUSE application providers
