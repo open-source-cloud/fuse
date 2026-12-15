@@ -38,7 +38,7 @@ AI stays in the open-source core and grows toward data work, on top of `ai/struc
 
 ## 4. More modules and tools for AI
 
-- [ ] Browser automation with Playwright ([ADR-0025](adr/0025-browser-automation-and-web-scraping-package.md), #107).
+- [x] Browser automation with Playwright as a separate worker ([ADR-0025](adr/0025-browser-automation-and-web-scraping-package.md), [ADR-0037](adr/0037-package-workers-over-http.md), #107).
 - [ ] Other modules proposed by the community.
 
 ## Engine correctness

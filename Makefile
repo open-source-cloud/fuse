@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -48,6 +48,9 @@ e2e-k8s:
 
 build:
 	go build -o bin/fuse cmd/fuse/main.go
+
+build-browser:
+	go build -o bin/fuse-browser ./cmd/fuse-browser
 
 build-debug:
 	go build -tags pprof -o bin/fuse cmd/fuse/main.go
@@ -127,6 +130,9 @@ sonar-local:
 
 dkb:
 	docker build -t fuse-app:dev .
+
+dkb-browser:
+	docker build -f deploy/browser-worker/Dockerfile -t fuse-browser:dev .
 
 dkx:
 	docker stop fuse-local 2>/dev/null || true
