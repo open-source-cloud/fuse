@@ -206,6 +206,11 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 			w.threads.New(entry.ThreadID, execID)
 		case JournalStepStarted:
 			w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, entry.ExecID, entry.Input)
+			// Live runs move the thread to each step it starts; replay must do the same, or
+			// Next() after a resumed step advances from the thread's first step again.
+			if t := w.threads.Get(entry.ThreadID); t != nil {
+				t.SetCurrentExecID(workflow.ExecID(entry.ExecID))
+			}
 		case JournalStepCompleted:
 			w.SetResultFor(workflow.ExecID(entry.ExecID), entry.Result)
 		case JournalThreadDone:
