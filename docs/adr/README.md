@@ -60,6 +60,7 @@ copying [`template.md`](template.md).
 | 0031 | [Settings, secrets & environments: a SecretStore seam](0031-settings-secrets-and-environments.md) | Accepted | 2026-06-02 |
 | 0032 | [Sub-workflow composition: child workflows as first-class instances](0032-sub-workflow-composition.md) | Accepted | 2026-06-03 |
 | 0033 | [Dependency injection & app composition with uber-go/fx](0033-dependency-injection-and-app-composition.md) | Accepted | 2026-06-03 |
+| 0035 | [Cross-replica signal delivery through a Postgres queue](0035-cross-replica-signal-delivery.md) | Accepted | 2026-12-15 |
 
 ### Proposed backlog (not yet implemented)
 
