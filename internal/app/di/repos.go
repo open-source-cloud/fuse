@@ -24,6 +24,7 @@ var RepoModule = fx.Module(
 		provideTraceRepository,
 		provideEnvironmentRepository,
 		provideCredentialRepository,
+		provideAPIKeyRepository,
 	),
 )
 
@@ -113,4 +114,13 @@ func provideTraceRepository(p repoParams) repositories.TraceRepository {
 	}
 	log.Debug().Msg("using memory trace repository")
 	return repositories.NewMemoryTraceRepository()
+}
+
+func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {
+	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+		log.Debug().Msg("using postgres api key repository")
+		return postgres.NewAPIKeyRepository(p.Pool)
+	}
+	log.Debug().Msg("using memory api key repository")
+	return repositories.NewMemoryAPIKeyRepository()
 }
