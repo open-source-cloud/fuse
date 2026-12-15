@@ -52,6 +52,8 @@ func TestAPIKeyMiddleware(t *testing.T) {
 		{name: "read key cannot trigger", method: http.MethodPost, path: "/v1/workflows/trigger", header: "Bearer " + readKey, wantStatus: http.StatusForbidden, wantCode: handlers.Forbidden},
 		{name: "write key triggers", method: http.MethodPost, path: "/v1/workflows/trigger", header: "bearer " + writeKey, wantStatus: http.StatusOK},
 		{name: "write key cannot manage keys", method: http.MethodGet, path: "/v1/api-keys", header: "Bearer " + writeKey, wantStatus: http.StatusForbidden, wantCode: handlers.Forbidden},
+		{name: "MCP needs a key", method: http.MethodPost, path: handlers.MCPPath, wantStatus: http.StatusUnauthorized, wantCode: handlers.Unauthorized},
+		{name: "read key connects to MCP", method: http.MethodPost, path: handlers.MCPPath, header: "Bearer " + readKey, wantStatus: http.StatusOK},
 		{name: "admin key manages keys", method: http.MethodDelete, path: "/v1/api-keys/abc", header: "Bearer " + adminKey, wantStatus: http.StatusOK},
 	}
 	for _, tt := range tests {

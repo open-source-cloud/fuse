@@ -20,6 +20,9 @@ const (
 	Forbidden = "FORBIDDEN"
 
 	apiKeysPathPrefix = "/v1/api-keys" //nolint:gosec // G101 false positive: route path, not a secret
+
+	// MCPPath is where the MCP server is mounted (#105).
+	MCPPath = "/mcp"
 )
 
 type apiKeyContextKey struct{}
@@ -33,13 +36,17 @@ func APIKeyFromContext(ctx context.Context) (*auth.APIKey, bool) {
 // RequiredScope returns the scope a request needs, and false when the route is open.
 // Every /v1 route needs a key except webhooks, which verify their own signatures. Key
 // management needs admin, reads need read, everything else needs write. CORS preflight
-// requests carry no credentials, so they stay open.
+// requests carry no credentials, so they stay open. The MCP endpoint needs read to connect;
+// each tool call then goes through the API with the same key, so writes still need write.
 func RequiredScope(r *http.Request) (auth.Scope, bool) {
 	path := r.URL.Path
-	if !strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v1/hooks/") {
+	if r.Method == http.MethodOptions {
 		return "", false
 	}
-	if r.Method == http.MethodOptions {
+	if path == MCPPath {
+		return auth.ScopeRead, true
+	}
+	if !strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v1/hooks/") {
 		return "", false
 	}
 	if path == apiKeysPathPrefix || strings.HasPrefix(path, apiKeysPathPrefix+"/") {

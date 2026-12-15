@@ -27,7 +27,7 @@ The engine deploys on [Laravel Cloud](https://cloud.laravel.com) as a Go app wit
 ## 2. API keys, API and MCP
 
 - [ ] API keys to authenticate every `/v1` route (#104).
-- [ ] MCP server so AI agents can list, upsert, trigger and inspect workflows (#105).
+- [x] MCP server so AI agents can list, upsert, trigger and inspect workflows (#105).
 
 ## 3. AI nodes in core
 
