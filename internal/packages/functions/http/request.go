@@ -134,6 +134,8 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 		return workflow.NewFunctionResult(workflow.FunctionError, map[string]any{"error": err.Error()}), nil
 	}
 
+	request.Context = execInfo.Context()
+
 	host := input.GetStr("host")
 	client := http.NewClient(host)
 
