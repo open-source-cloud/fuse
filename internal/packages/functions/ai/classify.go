@@ -29,6 +29,7 @@ func ClassifyFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "classes", Type: "array", Required: true, Description: "Allowed class labels"},
 				{Name: "provider", Type: "string", Required: false, Description: "Provider registry key. Defaults to the configured default provider"},
 				{Name: "model", Type: "string", Required: false, Description: "Model id. Defaults to the provider's configured default model"},
+				{Name: "temperature", Type: "float", Required: false, Description: "Sampling temperature (0 is usual for classification); if omitted the provider default is used"},
 			},
 			Edges: workflow.InputEdgeMetadata{Count: 0, Parameters: []workflow.ParameterSchema{}},
 		},
@@ -48,26 +49,30 @@ func makeClassifyFunction(providers llm.Registry, usage UsageRecorder) workflow.
 		text := input.GetStr("input")
 		rawClasses := input.Get("classes")
 		classes, validClasses := stringSlice(rawClasses)
+		if rawClasses != nil && !validClasses {
+			return workflow.NewFunctionResultError(errors.New("ai/classify: classes must be an array of strings"))
+		}
 		if strings.TrimSpace(text) == "" || len(classes) == 0 {
 			return workflow.NewFunctionResultError(ErrClassifyInputRequired)
 		}
-		if !validClasses {
-			return workflow.NewFunctionResultError(errors.New("ai/classify: every class must be a string"))
-		}
-		for _, class := range classes {
-			if strings.TrimSpace(class) == "" {
-				return workflow.NewFunctionResultError(errors.New("ai/classify: classes must not contain empty labels"))
-			}
+		classes, err := normalizeClasses(classes)
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
 		}
 
 		providerName := input.GetStr("provider")
 		messages := []llm.Message{
 			{Role: llm.RoleSystem, Content: "Classify the input into exactly one of the allowed labels. Return a confidence score from 0 to 1."},
-			{Role: llm.RoleUser, Content: fmt.Sprintf("Allowed labels: %s\n\nInput:\n%s", strings.Join(classes, ", "), text)},
+			{Role: llm.RoleUser, Content: fmt.Sprintf("Allowed labels, one per line:\n%s\n\nInput:\n%s", strings.Join(classes, "\n"), text)},
 		}
 		schema := []workflow.ParameterSchema{
 			{Name: "label", Type: "string", Required: true, Description: "One of the allowed class labels"},
 			{Name: "confidence", Type: "float", Required: true, Description: "Confidence from 0 to 1"},
+		}
+		opts := structuredOptions{
+			temperature: optionalTemperature(input),
+			enum:        map[string][]string{"label": classes},
+			check:       checkClassification(classes),
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
@@ -80,15 +85,7 @@ func makeClassifyFunction(providers llm.Registry, usage UsageRecorder) workflow.
 				return
 			}
 
-			obj, u, err := structuredOutput(ctx, provider, input.GetStr("model"), messages, schema, usage, ClassifyFunctionID)
-			if err == nil {
-				label, _ := obj["label"].(string)
-				if !containsString(classes, label) {
-					err = fmt.Errorf("ai/classify: model returned label %q outside the allowed classes", label)
-				} else if confidence, ok := obj["confidence"].(float64); !ok || confidence < 0 || confidence > 1 {
-					err = errors.New("ai/classify: model returned confidence outside [0, 1]")
-				}
-			}
+			obj, u, err := structuredOutput(ctx, provider, input.GetStr("model"), messages, schema, usage, ClassifyFunctionID, opts)
 			if err != nil {
 				log.Error().Err(err).Str("provider", provider.Name()).Msg("ai/classify completion failed")
 				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
@@ -122,11 +119,45 @@ func stringSlice(value any) ([]string, bool) {
 	}
 }
 
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
+// normalizeClasses trims the labels and rejects ones that could not be told apart.
+func normalizeClasses(classes []string) ([]string, error) {
+	result := make([]string, 0, len(classes))
+	for _, class := range classes {
+		class = strings.TrimSpace(class)
+		if class == "" || strings.ContainsAny(class, "\r\n") {
+			return nil, errors.New("ai/classify: classes must not contain empty or multi-line labels")
+		}
+		if _, found := matchClass(result, class); found {
+			return nil, fmt.Errorf("ai/classify: duplicate class %q (matching ignores case)", class)
+		}
+		result = append(result, class)
+	}
+	return result, nil
+}
+
+// matchClass returns the configured spelling of label, ignoring case and surrounding space.
+func matchClass(classes []string, label string) (string, bool) {
+	label = strings.TrimSpace(label)
+	for _, class := range classes {
+		if strings.EqualFold(class, label) {
+			return class, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// checkClassification validates a model answer and rewrites its label to the configured spelling.
+func checkClassification(classes []string) func(map[string]any) error {
+	return func(obj map[string]any) error {
+		label, _ := obj["label"].(string)
+		class, found := matchClass(classes, label)
+		if !found {
+			return fmt.Errorf("ai/classify: model returned label %q outside the allowed classes", label)
+		}
+		if confidence, ok := obj["confidence"].(float64); !ok || confidence < 0 || confidence > 1 {
+			return errors.New("ai/classify: model returned confidence outside [0, 1]")
+		}
+		obj["label"] = class
+		return nil
+	}
 }

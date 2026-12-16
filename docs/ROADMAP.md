@@ -33,8 +33,9 @@ The engine deploys on [Laravel Cloud](https://cloud.laravel.com) as a Go app wit
 
 AI stays in the open-source core and grows toward data work, on top of `ai/structured`.
 
-- [ ] `ai/classify` (implemented), `ai/extract`, `ai/transform`, batch processing via `foreach`, and
-      per-customer LLM keys through credentials (#106).
+- [x] `ai/classify` (#106).
+- [ ] `ai/extract`, `ai/transform`, batch processing via `foreach`, and per-customer LLM keys
+      through credentials (#106).
 
 ## 4. More modules and tools for AI
 
