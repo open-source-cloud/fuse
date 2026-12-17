@@ -1,0 +1,176 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
+)
+
+// ClaimRepository implements ClaimRepository backed by MySQL.
+type ClaimRepository struct {
+	db           *sql.DB
+	leaseTimeout time.Duration
+}
+
+// NewClaimRepository creates a new MySQL-backed ClaimRepository.
+// leaseTimeout controls how long a node may hold a claim before it is considered stale.
+func NewClaimRepository(db *sql.DB, leaseTimeout time.Duration) repositories.ClaimRepository {
+	return &ClaimRepository{db: db, leaseTimeout: leaseTimeout}
+}
+
+// ClaimWorkflows atomically claims unclaimed or lease-expired workflows for the given node.
+// MySQL has no UPDATE ... RETURNING, so the rows are locked with SELECT ... FOR UPDATE SKIP LOCKED
+// and updated in the same transaction.
+func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositories.ClaimedWorkflow, error) {
+	ctx := context.Background()
+
+	var claimed []repositories.ClaimedWorkflow
+	err := withTx(ctx, r.db, func(tx *sql.Tx) error {
+		ids, candidates, err := r.lockCandidates(ctx, tx, nodeID, limit)
+		if err != nil || len(ids) == 0 {
+			claimed = nil
+			return err
+		}
+
+		args := append([]any{nodeID}, ids...)
+		//nolint:gosec // only "?" placeholders and fixed SQL are concatenated; values are bound as args
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE workflows
+			SET claimed_by = ?, claimed_at = NOW(6), updated_at = NOW(6)
+			WHERE id IN (`+inPlaceholders(len(ids))+`)
+		`, args...); err != nil {
+			return fmt.Errorf("mysql/claim: claim: %w", err)
+		}
+		claimed = candidates
+		return nil
+	})
+	return claimed, err
+}
+
+// lockCandidates selects and row-locks claimable workflows, skipping rows other nodes hold.
+func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, workflow_id, schema_id, state FROM workflows
+		WHERE state IN ('untriggered', 'running', 'sleeping')
+		  AND (claimed_by IS NULL
+		       OR (claimed_by <> ? AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND))
+		ORDER BY id
+		LIMIT ?
+		FOR UPDATE SKIP LOCKED
+	`, nodeID, r.leaseTimeout.Microseconds(), limit)
+	if err != nil {
+		return nil, nil, fmt.Errorf("mysql/claim: select candidates: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var (
+		ids        []any
+		candidates []repositories.ClaimedWorkflow
+	)
+	for rows.Next() {
+		var id uint64
+		var cw repositories.ClaimedWorkflow
+		if err := rows.Scan(&id, &cw.WorkflowID, &cw.SchemaID, &cw.State); err != nil {
+			return nil, nil, err
+		}
+		ids = append(ids, id)
+		candidates = append(candidates, cw)
+	}
+	return ids, candidates, rows.Err()
+}
+
+// ClaimWorkflow atomically claims a single workflow for nodeID. It succeeds when the workflow is
+// unclaimed, already claimed by this node, or the previous owner's lease has expired; it returns
+// false when another live node holds the claim (ADR-0018).
+func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error) {
+	ctx := context.Background()
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE workflows
+		SET claimed_by = ?, claimed_at = NOW(6), updated_at = NOW(6)
+		WHERE workflow_id = ?
+		  AND (claimed_by IS NULL
+		       OR claimed_by = ?
+		       OR claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
+	`, nodeID, workflowID, nodeID, r.leaseTimeout.Microseconds())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// ReleaseWorkflows releases all workflows claimed by the given node.
+func (r *ClaimRepository) ReleaseWorkflows(nodeID string) error {
+	ctx := context.Background()
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE workflows
+		SET claimed_by = NULL, claimed_at = NULL, updated_at = NOW(6)
+		WHERE claimed_by = ?
+	`, nodeID)
+	return err
+}
+
+// Heartbeat upserts the node's heartbeat record.
+func (r *ClaimRepository) Heartbeat(nodeID string, host string, port int) error {
+	ctx := context.Background()
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO node_heartbeats (node_id, host, port, started_at, last_seen)
+		VALUES (?, ?, ?, NOW(6), NOW(6)) AS new
+		ON DUPLICATE KEY UPDATE last_seen = NOW(6), host = new.host, port = new.port
+	`, nodeID, host, port)
+	return err
+}
+
+// FindStaleNodes returns node IDs whose last heartbeat is older than the given timeout.
+func (r *ClaimRepository) FindStaleNodes(timeout time.Duration) ([]string, error) {
+	ctx := context.Background()
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT node_id FROM node_heartbeats
+		WHERE last_seen < NOW(6) - INTERVAL ? MICROSECOND
+	`, timeout.Microseconds())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var stale []string
+	for rows.Next() {
+		var nodeID string
+		if scanErr := rows.Scan(&nodeID); scanErr != nil {
+			return nil, scanErr
+		}
+		stale = append(stale, nodeID)
+	}
+	return stale, rows.Err()
+}
+
+// ReassignFromStaleNodes releases workflows claimed by stale nodes.
+func (r *ClaimRepository) ReassignFromStaleNodes(staleNodeIDs []string) (int, error) {
+	if len(staleNodeIDs) == 0 {
+		return 0, nil
+	}
+	ctx := context.Background()
+
+	args := make([]any, len(staleNodeIDs))
+	for i, id := range staleNodeIDs {
+		args[i] = id
+	}
+	//nolint:gosec // only "?" placeholders and fixed SQL are concatenated; values are bound as args
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE workflows
+		SET claimed_by = NULL, claimed_at = NULL, updated_at = NOW(6)
+		WHERE claimed_by IN (`+inPlaceholders(len(args))+`)
+		  AND state IN ('running', 'sleeping')
+	`, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}

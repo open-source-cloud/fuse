@@ -9,8 +9,13 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// DBDriverPostgres is the driver value for PostgreSQL persistence.
-const DBDriverPostgres = "postgres"
+// Database drivers (DB_DRIVER).
+const (
+	// DBDriverPostgres is the driver value for PostgreSQL persistence.
+	DBDriverPostgres = "postgres"
+	// DBDriverMySQL is the driver value for MySQL 8 persistence.
+	DBDriverMySQL = "mysql"
+)
 
 // Cluster discovery modes (CLUSTER_DISCOVERY_MODE).
 const (
@@ -41,11 +46,11 @@ type (
 	// reference secrets by name; the engine resolves them per environment at
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
-		// Driver selects the backend: "memory" (default, dev) or "postgres"
-		// (encrypted at rest). Infisical is added in a follow-up.
+		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql"
+		// (both encrypted at rest). Infisical is added in a follow-up.
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
-		// postgres driver.
+		// postgres and mysql drivers.
 		EncryptionKey string `env:"SECRETS_ENCRYPTION_KEY"`
 	}
 
@@ -122,7 +127,10 @@ type (
 		// PostgresDSN falls back to DATABASE_URL, the connection string managed
 		// platforms (Laravel Cloud, Heroku, Render) inject when a Postgres resource
 		// is attached, so the engine needs no duplicated DSN variable there.
-		PostgresDSN     string        `env:"DB_POSTGRES_DSN,expand" envDefault:"${DATABASE_URL}"`
+		PostgresDSN string `env:"DB_POSTGRES_DSN,expand" envDefault:"${DATABASE_URL}"`
+		// MySQLDSN is used when DB_DRIVER=mysql. It accepts a go-sql-driver DSN
+		// (user:pass@tcp(host:3306)/db) or a mysql:// URL, and also falls back to DATABASE_URL.
+		MySQLDSN        string        `env:"DB_MYSQL_DSN,expand" envDefault:"${DATABASE_URL}"`
 		MaxOpenConns    int32         `env:"DB_MAX_OPEN_CONNS" envDefault:"25"`
 		MaxIdleConns    int32         `env:"DB_MAX_IDLE_CONNS" envDefault:"5"`
 		ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"5m"`

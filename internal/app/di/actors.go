@@ -1,6 +1,8 @@
 package di
 
 import (
+	"database/sql"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/handlers"
@@ -145,10 +147,19 @@ func providePgListenerActorFactory(p pgListenerFactoryParams) *actors.PgListener
 
 type readinessHandlerParams struct {
 	fx.In
-	Pool      *pgxpool.Pool  `optional:"true"`
+	Pool      *pgxpool.Pool `optional:"true"`
+	MySQL     *sql.DB       `optional:"true"`
 	Readiness *readiness.Flag
 }
 
 func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.ReadinessHandlerFactory {
-	return handlers.NewReadinessHandlerFactory(p.Pool, p.Readiness)
+	// A nil pool must stay a nil interface, or the handler would ping a nil pointer.
+	var db handlers.DatabasePinger
+	switch {
+	case p.Pool != nil:
+		db = p.Pool
+	case p.MySQL != nil:
+		db = handlers.SQLPinger{DB: p.MySQL}
+	}
+	return handlers.NewReadinessHandlerFactory(db, p.Readiness)
 }

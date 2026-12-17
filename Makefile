@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -25,6 +25,11 @@ test: install-gotestsum
 # Pipeline order: CI (lint+build+test) → Functional → E2E → Load Testing → Release
 test-functional: install-gotestsum
 	$(GOTESTSUM) --junitfile functional-report.xml --format testdox -- -tags=functional -count=1 ./tests/functional/...
+
+# MySQL repository integration tests (requires a MySQL 8 server, e.g. `make mysql-up`).
+FUSE_TEST_MYSQL_DSN ?= fuse:fuse@tcp(localhost:3306)/fuse
+test-mysql: install-gotestsum
+	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/repositories/mysql/...
 
 test-benchmark:
 	go test -bench=. -benchmem ./...
@@ -146,6 +151,13 @@ infra-up:
 
 infra-down:
 	docker compose --profile infra down -v
+
+# MySQL 8.4 only, for DB_DRIVER=mysql with the engine running on the host.
+mysql-up:
+	docker compose --profile mysql up -d --wait
+
+mysql-down:
+	docker compose --profile mysql down -v
 
 # Apply PostgreSQL migrations only (requires DB_POSTGRES_DSN, same as server).
 migrate: build
