@@ -1,0 +1,21 @@
+{
+  "name": "fuse-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-repo-docs.mjs",
+    "dev": "npm run sync && astro dev",
+    "build": "npm run sync && astro build",
+    "preview": "wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
+    "sharp": "^0.35.6",
+    "starlight-llms-txt": "^0.12.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.175.0"
+  }
+}

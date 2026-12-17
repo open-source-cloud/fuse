@@ -1,0 +1,30 @@
+---
+title: Uranus Docs
+description: Documentation for the software Uranus Technologies builds in the open, written for people and for AI agents.
+template: splash
+hero:
+  tagline: Documentation for the software we build in the open. Written for people, and readable by AI agents.
+  actions:
+    - text: Start with Fuse
+      link: /fuse/
+      icon: right-arrow
+    - text: llms.txt
+      link: /llms.txt
+      icon: document
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+	<Card title="Fuse" icon="rocket">
+		An open-source workflow engine. You describe the steps of a job as a graph, and Fuse runs them,
+		keeps track of where each one is, and picks up again after a failure.
+		[Read the Fuse docs](/fuse/).
+	</Card>
+	<Card title="For AI agents" icon="open-book">
+		Every page is also plain Markdown (add `.md` to the URL), and the whole site is in
+		[`/llms.txt`](/llms.txt) and [`/llms-full.txt`](/llms-full.txt).
+		[How agents should use these docs](/fuse/agents/).
+	</Card>
+</CardGrid>
