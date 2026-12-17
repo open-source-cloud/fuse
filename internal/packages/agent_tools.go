@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -96,9 +97,12 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if fn == nil || fn.Metadata == nil {
 		return false
 	}
-	// Only internal functions can be invoked in-process; non-internal functions
-	// have a nil Transport in the registry and cannot be executed by the agent.
-	if fn.Transport == nil || fn.Metadata.Transport != transport.Internal {
+	// Internal functions run in process and rest functions answer inline; functions without a
+	// transport are metadata only and cannot run.
+	if fn.Transport == nil {
+		return false
+	}
+	if fn.Metadata.Transport != transport.Internal && fn.Metadata.Transport != pkgtransport.REST {
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {

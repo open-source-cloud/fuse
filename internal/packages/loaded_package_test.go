@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,4 +112,24 @@ func TestRegister_DataOnlyCopy_DoesNotDowngradeExecutableFunc(t *testing.T) {
 	res, err := loaded.ExecuteFunction(nil, pkgID+"/"+fnID, workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", nil))
 	require.NoError(t, err)
 	assert.Equal(t, workflow.FunctionSuccess, res.Output.Status)
+}
+
+// A rest function is described by data, so it stays executable after a persistence round trip.
+func TestMapToRegistryPackage_RestFunctionSurvivesPersistence(t *testing.T) {
+	t.Parallel()
+
+	meta := internalFnMetadata()
+	meta.Transport = pkgtransport.REST
+	meta.HTTP = &workflow.HTTPOperation{BaseURL: "https://api.example.com", Method: "GET", Path: "/pets"}
+	data, err := workflow.NewPackage("acme/pets", workflow.NewFunction("listPets", meta, nil)).Encode()
+	require.NoError(t, err)
+	decoded, err := workflow.DecodePackage(data)
+	require.NoError(t, err)
+
+	loaded := MapToRegistryPackage(decoded)
+
+	fn := loaded.Functions["acme/pets/listPets"]
+	require.NotNil(t, fn)
+	assert.NotNil(t, fn.Transport)
+	assert.Equal(t, pkgtransport.REST, fn.Metadata.Transport)
 }

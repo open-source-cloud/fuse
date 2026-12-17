@@ -137,6 +137,40 @@ Returns `{ "metadata": { "total", "page", "size" }, "items": [ ... ] }`.
 
 Request/response shapes follow handler and Swagger definitions; see `/docs` for the full package document model.
 
+### Import a package from OpenAPI
+
+**`POST /v1/packages/openapi`**
+
+Turns an OpenAPI 3.0 or 3.1 document into a package with one `rest` function per operation. A `rest` function calls the API directly from the engine, with no worker.
+
+| Field | Description |
+| --- | --- |
+| `spec` | The document: a JSON object, or a string with JSON or YAML |
+| `specUrl` | Used when `spec` is empty: the engine downloads the document. Relative `servers` URLs resolve against it |
+| `packageId` | Optional. Defaults to a slug of `info.title` |
+| `baseUrl` | Optional. Overrides the document's `servers` |
+| `operations` | Optional. Keep only these function ids |
+| `dryRun` | Return the package without saving it |
+
+```bash
+curl -X POST http://localhost:9090/v1/packages/openapi \
+  -H "Content-Type: application/json" \
+  -d '{"specUrl": "https://api.example.com/openapi.yaml", "packageId": "acme/todo"}'
+```
+
+Response (201, or 200 with `dryRun`): `message`, `saved`, `package` (same shape as `GET /v1/packages/{packageID}`) and `skipped` (operations left out, with the reason).
+
+How an operation becomes a function:
+
+- The function id is the `operationId` (or `<method>-<path>` when there is none).
+- Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
+- A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
+- Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
+- Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30).
+- The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output.
+
+Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
+
 ---
 
 ## Async function result

@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,4 +127,12 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	// non-invocable (nil transport)
 	noTransport := &LoadedFunction{ID: "x", Metadata: &FunctionMetadata{Transport: transport.Internal}}
 	assert.False(t, isExposableTool("x", noTransport))
+
+	// rest functions answer inline, so an agent can call them
+	rest := &LoadedFunction{
+		ID:        "petstore/listPets",
+		Metadata:  &FunctionMetadata{Transport: pkgtransport.REST},
+		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}),
+	}
+	assert.True(t, isExposableTool("petstore/listPets", rest))
 }
