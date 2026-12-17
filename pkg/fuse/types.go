@@ -1,0 +1,403 @@
+package fuse
+
+import "time"
+
+// Workflow states reported by GetWorkflow and the execution list.
+const (
+	StateUntriggered = "untriggered"
+	StateRunning     = "running"
+	StateSleeping    = "sleeping"
+	StateFinished    = "finished"
+	StateError       = "error"
+	StateCancelled   = "cancelled"
+)
+
+// IsTerminalState reports whether a workflow in state will not change any more on its own.
+func IsTerminalState(state string) bool {
+	return state == StateFinished || state == StateError || state == StateCancelled
+}
+
+// Retry strategies for RetryWorkflow.
+const (
+	RetryFromFailed  = "from-failed"
+	RetryFromScratch = "from-scratch"
+)
+
+// Function output statuses for SendAsyncResult.
+const (
+	OutputSuccess = "success"
+	OutputError   = "error"
+)
+
+// TriggerWorkflowRequest starts a workflow from a schema.
+type TriggerWorkflowRequest struct {
+	SchemaID string `json:"schemaID"`
+	// IdempotencyKey makes retries of the same trigger return the first workflow ID.
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// Environment scopes secret resolution; empty uses the engine default.
+	Environment string `json:"environment,omitempty"`
+}
+
+// TriggerWorkflowResponse is the result of a trigger (HTTP or webhook).
+type TriggerWorkflowResponse struct {
+	SchemaID     string `json:"schemaId"`
+	WorkflowID   string `json:"workflowId"`
+	Code         string `json:"code"`
+	Deduplicated bool   `json:"deduplicated,omitempty"`
+	Environment  string `json:"environment,omitempty"`
+}
+
+// WorkflowStatus is the current state of one workflow execution.
+type WorkflowStatus struct {
+	WorkflowID string `json:"workflowId"`
+	Status     string `json:"status"`
+}
+
+// CancelWorkflowResponse is the result of CancelWorkflow.
+type CancelWorkflowResponse struct {
+	WorkflowID  string `json:"workflowId"`
+	Status      string `json:"status"`
+	CancelledAt string `json:"cancelledAt"`
+}
+
+// RetryWorkflowRequest picks how to retry a workflow. Empty fields use the engine defaults
+// (strategy "from-failed").
+type RetryWorkflowRequest struct {
+	Strategy string `json:"strategy,omitempty"`
+	ExecID   string `json:"execId,omitempty"`
+}
+
+// RetryWorkflowResponse is the result of RetryWorkflow.
+type RetryWorkflowResponse struct {
+	OriginalWorkflowID string `json:"originalWorkflowId"`
+	NewWorkflowID      string `json:"newWorkflowId,omitempty"`
+	Status             string `json:"status"`
+}
+
+// RetryNodeResponse is the result of RetryNode.
+type RetryNodeResponse struct {
+	WorkflowID string `json:"workflowId"`
+	ExecID     string `json:"execId"`
+	Status     string `json:"status"`
+}
+
+// FunctionOutput is the result of a function, as sent back for async functions.
+type FunctionOutput struct {
+	Status string         `json:"status"`
+	Data   map[string]any `json:"data"`
+}
+
+// AsyncResultResponse is the result of SendAsyncResult.
+type AsyncResultResponse struct {
+	WorkflowID string `json:"workflowID"`
+	ExecID     string `json:"execID"`
+	Code       string `json:"code"`
+}
+
+// ResolveAwakeableResponse is the result of ResolveAwakeable.
+type ResolveAwakeableResponse struct {
+	WorkflowID  string `json:"workflowId"`
+	AwakeableID string `json:"awakeableId"`
+	Status      string `json:"status"`
+}
+
+// ListExecutionsOptions filters ListExecutions. Zero values are left out.
+type ListExecutionsOptions struct {
+	Page   int
+	Size   int
+	Status string
+	From   time.Time
+	To     time.Time
+}
+
+// ExecutionList is one page of workflow executions of a schema.
+type ExecutionList struct {
+	Items    []ExecutionSummary `json:"items"`
+	Total    int                `json:"total"`
+	Page     int                `json:"page"`
+	Size     int                `json:"size"`
+	LastPage int                `json:"lastPage"`
+}
+
+// ExecutionSummary is one row of ExecutionList.
+type ExecutionSummary struct {
+	WorkflowID string    `json:"workflowId"`
+	SchemaID   string    `json:"schemaId"`
+	State      string    `json:"state"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// ExecutionTrace is the full trace of one workflow execution.
+type ExecutionTrace struct {
+	WorkflowID  string      `json:"workflowId"`
+	SchemaID    string      `json:"schemaId"`
+	Status      string      `json:"status"`
+	TriggeredAt time.Time   `json:"triggeredAt"`
+	CompletedAt *time.Time  `json:"completedAt,omitempty"`
+	Duration    *string     `json:"duration,omitempty"`
+	Steps       []TraceStep `json:"steps"`
+	Error       *string     `json:"error,omitempty"`
+}
+
+// TraceStep is one node execution inside an ExecutionTrace.
+type TraceStep struct {
+	ExecID         string          `json:"execId"`
+	ThreadID       uint16          `json:"threadId"`
+	FunctionNodeID string          `json:"functionNodeId"`
+	StartedAt      time.Time       `json:"startedAt"`
+	CompletedAt    *time.Time      `json:"completedAt,omitempty"`
+	Duration       *string         `json:"duration,omitempty"`
+	Input          map[string]any  `json:"input,omitempty"`
+	Output         *FunctionOutput `json:"output,omitempty"`
+	Status         string          `json:"status"`
+	Attempt        int             `json:"attempt"`
+	Error          *string         `json:"error,omitempty"`
+}
+
+// ListTracesOptions filters ListSchemaTraces. Zero values are left out.
+type ListTracesOptions struct {
+	Limit  int
+	Offset int
+	Status string
+	Since  time.Time
+}
+
+// TraceList is one page of traces of a schema.
+type TraceList struct {
+	Traces []ExecutionTrace `json:"traces"`
+	Total  int              `json:"total"`
+	Limit  int              `json:"limit"`
+	Offset int              `json:"offset"`
+}
+
+// ExecutionSnapshot is a UI-ready view of one workflow execution.
+type ExecutionSnapshot struct {
+	SchemaVersion     int               `json:"schemaVersion"`
+	WorkflowID        string            `json:"workflowId"`
+	SchemaID          string            `json:"schemaId"`
+	Status            string            `json:"status"`
+	StartedAt         *time.Time        `json:"startedAt,omitempty"`
+	FinishedAt        *time.Time        `json:"finishedAt,omitempty"`
+	Error             *string           `json:"error,omitempty"`
+	Threads           []SnapshotThread  `json:"threads"`
+	NodeRuns          []SnapshotNodeRun `json:"nodeRuns"`
+	AggregatedOutputs map[string]any    `json:"aggregatedOutputs"`
+	Timeline          []SnapshotEvent   `json:"timeline"`
+}
+
+// SnapshotThread is the state of one execution thread.
+type SnapshotThread struct {
+	ThreadID      uint16   `json:"threadId"`
+	ParentThreads []uint16 `json:"parentThreads,omitempty"`
+	State         string   `json:"state"`
+	LastExecID    string   `json:"lastExecId,omitempty"`
+}
+
+// SnapshotNodeRun is one attempt of one node.
+type SnapshotNodeRun struct {
+	ExecID               string         `json:"execId"`
+	NodeID               string         `json:"nodeId"`
+	ThreadID             uint16         `json:"threadId"`
+	Input                map[string]any `json:"input,omitempty"`
+	Output               map[string]any `json:"output,omitempty"`
+	Status               string         `json:"status"`
+	StartedAt            *time.Time     `json:"startedAt,omitempty"`
+	FinishedAt           *time.Time     `json:"finishedAt,omitempty"`
+	RetryAttempt         int            `json:"retryAttempt,omitempty"`
+	PreviousExecID       string         `json:"previousExecId,omitempty"`
+	JournalSequenceStart uint64         `json:"journalSequenceStart,omitempty"`
+	JournalSequenceEnd   uint64         `json:"journalSequenceEnd,omitempty"`
+}
+
+// SnapshotEvent is one event of the execution timeline.
+type SnapshotEvent struct {
+	Sequence  uint64    `json:"sequence"`
+	Timestamp time.Time `json:"timestamp"`
+	Type      string    `json:"type"`
+	ThreadID  uint16    `json:"threadId,omitempty"`
+	ExecID    string    `json:"execId,omitempty"`
+	NodeID    string    `json:"nodeId,omitempty"`
+}
+
+// Pagination is the page metadata of list responses.
+type Pagination struct {
+	Total int `json:"total"`
+	Page  int `json:"page"`
+	Size  int `json:"size"`
+}
+
+// SchemaSummary is one row of SchemaList.
+type SchemaSummary struct {
+	SchemaID string `json:"schemaID"`
+	Name     string `json:"name"`
+}
+
+// SchemaList is the list of schemas.
+type SchemaList struct {
+	Metadata Pagination      `json:"metadata"`
+	Items    []SchemaSummary `json:"items"`
+}
+
+// UpsertSchemaResponse is the result of UpsertSchema.
+type UpsertSchemaResponse struct {
+	SchemaID string `json:"schemaId"`
+}
+
+// SchemaVersionSummary is one row of SchemaVersionList.
+type SchemaVersionSummary struct {
+	Version   int       `json:"version"`
+	IsActive  bool      `json:"isActive"`
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy,omitempty"`
+	Comment   string    `json:"comment,omitempty"`
+}
+
+// SchemaVersionList lists the versions of one schema.
+type SchemaVersionList struct {
+	SchemaID      string                 `json:"schemaId"`
+	ActiveVersion int                    `json:"activeVersion"`
+	LatestVersion int                    `json:"latestVersion"`
+	Versions      []SchemaVersionSummary `json:"versions"`
+}
+
+// SchemaVersion is one stored version of a schema, with its body.
+type SchemaVersion struct {
+	SchemaID  string    `json:"schemaId"`
+	Version   int       `json:"version"`
+	Schema    Schema    `json:"schema"`
+	IsActive  bool      `json:"isActive"`
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy,omitempty"`
+	Comment   string    `json:"comment,omitempty"`
+}
+
+// ActivateVersionResponse is the result of ActivateSchemaVersion.
+type ActivateVersionResponse struct {
+	SchemaID        string `json:"schemaId"`
+	ActiveVersion   int    `json:"activeVersion"`
+	PreviousVersion int    `json:"previousVersion"`
+}
+
+// RollbackSchemaRequest restores an earlier version as a new version.
+type RollbackSchemaRequest struct {
+	Version int    `json:"version"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// RollbackSchemaResponse is the result of RollbackSchema.
+type RollbackSchemaResponse struct {
+	SchemaID     string `json:"schemaId"`
+	NewVersion   int    `json:"newVersion"`
+	RestoredFrom int    `json:"restoredFrom"`
+}
+
+// Package is a set of functions that nodes can reference.
+type Package struct {
+	ID        string            `json:"id"`
+	Functions []Function        `json:"functions"`
+	Tags      map[string]string `json:"tags,omitempty"`
+}
+
+// Function is one function of a Package.
+type Function struct {
+	ID       string            `json:"id"`
+	Metadata FunctionMetadata  `json:"metadata"`
+	Tags     map[string]string `json:"tags,omitempty"`
+}
+
+// FunctionMetadata describes how a function is called and what it takes and returns.
+type FunctionMetadata struct {
+	Transport string         `json:"transport"`
+	Input     InputMetadata  `json:"input"`
+	Output    OutputMetadata `json:"output,omitempty"`
+}
+
+// InputMetadata describes the inputs of a function.
+type InputMetadata struct {
+	CustomParameters bool        `json:"customParameters"`
+	Parameters       []Parameter `json:"parameters"`
+}
+
+// OutputMetadata describes the outputs of a function.
+type OutputMetadata struct {
+	Parameters             []Parameter `json:"parameters"`
+	ConditionalOutput      bool        `json:"conditionalOutput"`
+	ConditionalOutputField string      `json:"conditionalOutputField,omitempty"`
+}
+
+// Parameter is one input or output field of a function.
+type Parameter struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Description string   `json:"description"`
+	Required    bool     `json:"required"`
+	Validations []string `json:"validations,omitempty"`
+	Default     any      `json:"default,omitempty"`
+}
+
+// PackageList is the list of packages.
+type PackageList struct {
+	Metadata Pagination `json:"metadata"`
+	Items    []Package  `json:"items"`
+}
+
+// RegisterPackageResponse is the result of RegisterPackage.
+type RegisterPackageResponse struct {
+	Message   string `json:"message"`
+	PackageID string `json:"packageId"`
+}
+
+// Environment scopes secrets and credentials (for example "staging" or "production").
+type Environment struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// EnvironmentList is the list of environments.
+type EnvironmentList struct {
+	Items []Environment `json:"items"`
+}
+
+// UpsertEnvironmentResponse is the result of UpsertEnvironment.
+type UpsertEnvironmentResponse struct {
+	Message     string `json:"message"`
+	Environment string `json:"environment"`
+}
+
+// Credential is the metadata of a stored credential. Field values are never returned.
+type Credential struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Description string   `json:"description,omitempty"`
+	Fields      []string `json:"fields"`
+}
+
+// CredentialList is the list of credentials (metadata only).
+type CredentialList struct {
+	Items []Credential `json:"items"`
+}
+
+// UpsertCredentialRequest writes a credential. Field values are write-only.
+type UpsertCredentialRequest struct {
+	Type        string            `json:"type"`
+	Description string            `json:"description,omitempty"`
+	Fields      map[string]string `json:"fields"`
+}
+
+// UpsertCredentialResponse is the result of UpsertCredential.
+type UpsertCredentialResponse struct {
+	Message    string `json:"message"`
+	Credential string `json:"credential"`
+}
+
+// Health is the body of GET /health.
+type Health struct {
+	Message string `json:"message"`
+}
+
+// Readiness is the body of GET /readyz. Status is "ready" or "not_ready".
+type Readiness struct {
+	Status string            `json:"status"`
+	Checks map[string]string `json:"checks"`
+}
