@@ -125,8 +125,8 @@ func newAPIKeysRevokeCommand() *cobra.Command {
 
 type apiKeysAppParams struct {
 	fx.In
-	LC   fx.Lifecycle
-	Cfg  *config.Config
+	LC    fx.Lifecycle
+	Cfg   *config.Config
 	Pool  *pgxpool.Pool `optional:"true"`
 	MySQL *sql.DB       `optional:"true"`
 	SD    fx.Shutdowner
