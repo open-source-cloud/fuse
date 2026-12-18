@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -16,11 +17,12 @@ import (
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
 var interceptedOrAsyncFunctionIDs = map[string]struct{}{
-	system.SleepFullFunctionID:                    {}, // intercepted by WorkflowHandler
-	system.WaitFullFunctionID:                     {}, // intercepted
-	system.SubWorkflowFullFunctionID:              {}, // intercepted
-	system.ForEachFullFunctionID:                  {}, // intercepted
-	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
+	system.SleepFullFunctionID:                     {}, // intercepted by WorkflowHandler
+	system.WaitFullFunctionID:                      {}, // intercepted
+	system.SubWorkflowFullFunctionID:               {}, // intercepted
+	system.ForEachFullFunctionID:                   {}, // intercepted
+	logic.PackageID + "/" + logic.TimerFunctionID:  {}, // async (delivers via Finish)
+	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID: {}, // writes to a customer database: never offered to a model
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the

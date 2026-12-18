@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -126,4 +127,15 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	// non-invocable (nil transport)
 	noTransport := &LoadedFunction{ID: "x", Metadata: &FunctionMetadata{Transport: transport.Internal}}
 	assert.False(t, isExposableTool("x", noTransport))
+}
+
+func TestListTools_SQLQueryOnly(t *testing.T) {
+	t.Parallel()
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(sqlpkg.New())
+
+	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.Contains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 }

@@ -1,0 +1,75 @@
+# SQL package (`fuse/pkg/sql`)
+
+Runs parameterized SQL on a customer database, for example an ERP that has no usable API.
+Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
+`go-sql-driver/mysql`. SQL Server can follow.
+
+## Functions
+
+| Function | What it does |
+| --- | --- |
+| `fuse/pkg/sql/query` | Runs a read statement and returns rows as objects |
+| `fuse/pkg/sql/exec` | Runs a statement that changes data and returns rows affected |
+
+### Inputs
+
+| Input | Type | Notes |
+| --- | --- | --- |
+| `driver` | string | `postgres` (default) or `mysql` |
+| `dsn` | string | Connection string, mapped from a credential |
+| `sql` | string | SQL with placeholders: `$1`, `$2` on Postgres, `?` on MySQL |
+| `args` | list | Values bound to the placeholders, in order |
+| `timeout` | int | Seconds, default 30 |
+| `limit` | int | `query` only: maximum rows, default 1000 |
+| `readOnly` | bool | `exec` only: refuse to run (map it from the credential) |
+
+Values from node input only ever travel as bound parameters. Do not build the `sql` text from
+flow data.
+
+For MySQL add `parseTime=true` to the DSN so dates come back as dates.
+
+### Output
+
+`query`: `rows` (objects keyed by column), `columns`, `count` and `truncated`. Text columns come
+back as strings and dates as RFC 3339 strings.
+
+`exec`: `rowsAffected` and, on MySQL, `lastInsertId`.
+
+## Safety
+
+- `query` only accepts statements that start with `SELECT`, `WITH`, `SHOW`, `EXPLAIN`,
+  `DESCRIBE`, `VALUES` or `TABLE`, and runs them in a read-only transaction, so the database
+  refuses writes hidden in a query (for example a Postgres CTE with `DELETE`).
+- To make a whole connection read-only, give the credential a `readOnly` field set to `true` and
+  map it into `exec`. Better still, use a database user that only has `SELECT`.
+- `query` can be used by `ai/agent` as a tool. `exec` is never offered to a model.
+
+## Connections
+
+Each distinct connection string gets a small pool (5 open connections, idle ones closed after
+5 minutes), shared by every node that uses it on that replica.
+
+## Example
+
+```json
+{
+  "id": "to-orders",
+  "from": "trigger",
+  "to": "orders",
+  "input": [
+    { "source": "credential", "variable": "erp.dsn", "mapTo": "dsn" },
+    { "source": "schema", "value": "SELECT id, total FROM orders WHERE customer_id = $1", "mapTo": "sql" },
+    { "source": "flow", "variable": "trigger.args", "mapTo": "args" }
+  ]
+}
+```
+
+where `orders` is a node with `"function": "fuse/pkg/sql/query"`.
+
+## Running the tests against real databases
+
+```bash
+DB_POSTGRES_DSN="postgres://user:pass@localhost:5432/db?sslmode=disable" \
+DB_MYSQL_DSN="user:pass@tcp(localhost:3306)/db?parseTime=true" \
+go test ./internal/packages/functions/sql/
+```
