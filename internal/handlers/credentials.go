@@ -43,6 +43,7 @@ func NewCredentialsHandler(credentialService services.CredentialService) *Creden
 // @Produce json
 // @Success 200 {object} dtos.CredentialListResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/credentials [get]
 func (h *CredentialsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received list credentials request from: %v remoteAddr: %s", from, r.RemoteAddr)

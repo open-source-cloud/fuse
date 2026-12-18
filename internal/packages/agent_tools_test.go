@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,17 +107,21 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	t.Parallel()
 
 	intl := &LoadedFunction{
-		ID:        "fuse/pkg/logic/sum",
-		Metadata:  &FunctionMetadata{Transport: transport.Internal},
-		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) { return workflow.NewFunctionResultSuccess(), nil }),
+		ID:       "fuse/pkg/logic/sum",
+		Metadata: &FunctionMetadata{Transport: transport.Internal},
+		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.NewFunctionResultSuccess(), nil
+		}),
 	}
 	assert.True(t, isExposableTool("fuse/pkg/logic/sum", intl))
 
 	// schemaless
 	custom := &LoadedFunction{
-		ID:        "fuse/pkg/logic/if",
-		Metadata:  &FunctionMetadata{Transport: transport.Internal, Input: FunctionInputMetadata{CustomParameters: true}},
-		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) { return workflow.NewFunctionResultSuccess(), nil }),
+		ID:       "fuse/pkg/logic/if",
+		Metadata: &FunctionMetadata{Transport: transport.Internal, Input: FunctionInputMetadata{CustomParameters: true}},
+		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.NewFunctionResultSuccess(), nil
+		}),
 	}
 	assert.False(t, isExposableTool("fuse/pkg/logic/if", custom))
 
@@ -126,4 +131,39 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	// non-invocable (nil transport)
 	noTransport := &LoadedFunction{ID: "x", Metadata: &FunctionMetadata{Transport: transport.Internal}}
 	assert.False(t, isExposableTool("x", noTransport))
+
+	// a worker function is called and awaited, so the agent can use it
+	worker := &LoadedFunction{
+		ID:        "browser/playwright/run",
+		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run"),
+	}
+	assert.True(t, isExposableTool("browser/playwright/run", worker))
+
+	// a worker function without an endpoint is metadata only
+	assert.False(t, isExposableTool("y", &LoadedFunction{ID: "y", Metadata: &FunctionMetadata{Transport: pkgtransport.HTTP}}))
+	// rest functions answer inline, so an agent can call them
+	rest := &LoadedFunction{
+		ID:        "petstore/listPets",
+		Metadata:  &FunctionMetadata{Transport: pkgtransport.REST},
+		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}),
+	}
+	assert.True(t, isExposableTool("petstore/listPets", rest))
+}
+
+func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(workflow.NewPackage("petstore",
+		workflow.NewFunction("listPets", workflow.FunctionMetadata{
+			Transport: pkgtransport.REST,
+			HTTP:      &workflow.HTTPOperation{BaseURL: "https://api.example.com", Method: "GET", Path: "/pets"},
+		}, nil),
+	))
+
+	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	require.Contains(t, byID, "petstore/listPets")
+	assert.True(t, byID["petstore/listPets"].OptIn)
+	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
 }

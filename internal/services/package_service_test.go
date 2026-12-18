@@ -1,0 +1,67 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type noInternalPackages struct{}
+
+func (noInternalPackages) List() []*workflow.Package { return nil }
+
+func workerPackage(id, endpoint string) *workflow.Package {
+	return &workflow.Package{
+		ID:       id,
+		Endpoint: endpoint,
+		Functions: []*workflow.PackagedFunction{{
+			ID: "run",
+			Metadata: workflow.FunctionMetadata{
+				Transport: pkgtransport.HTTP,
+				Input: workflow.InputMetadata{
+					Parameters: []workflow.ParameterSchema{},
+					Edges:      workflow.InputEdgeMetadata{Parameters: []workflow.ParameterSchema{}},
+				},
+				Output: workflow.OutputMetadata{Parameters: []workflow.ParameterSchema{}, Edges: []workflow.OutputEdgeMetadata{}},
+			},
+		}},
+	}
+}
+
+func TestPackageService_Save_RejectsUnsafeRegistrations(t *testing.T) {
+	transport.ConfigureHTTP(transport.HTTPOptions{Timeout: time.Minute, AllowedHosts: []string{"browser-worker"}})
+	t.Cleanup(func() { transport.ConfigureHTTP(transport.HTTPOptions{Timeout: 5 * time.Minute}) })
+	tests := []struct {
+		name    string
+		pkg     *workflow.Package
+		wantErr error
+	}{
+		{name: "built-in namespace", pkg: workerPackage("fuse/pkg/http", "http://browser-worker:9100"), wantErr: packages.ErrReservedPackageID},
+		{name: "system package", pkg: workerPackage("system", "http://browser-worker:9100"), wantErr: packages.ErrReservedPackageID},
+		{name: "unlisted endpoint host", pkg: workerPackage("acme/browser", "http://attacker.example"), wantErr: transport.ErrEndpointNotAllowed},
+		{name: "listed endpoint host", pkg: workerPackage("acme/browser", "http://browser-worker:9100")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := repositories.NewMemoryPackageRepository()
+			svc := NewPackageService(repo, packages.NewPackageRegistry(), noInternalPackages{})
+
+			_, err := svc.Save(tt.pkg)
+
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tt.wantErr)
+			_, findErr := repo.FindByID(tt.pkg.ID)
+			assert.Error(t, findErr, "a rejected package must not be stored")
+		})
+	}
+}

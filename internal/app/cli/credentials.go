@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -9,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/di"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -30,7 +32,7 @@ func newCredentialsCommand() *cobra.Command {
 		Short: "Manage credentials (typed groups of secret values) in the configured store",
 		Long: "Set, list, and delete credentials. A credential's field values are stored in the " +
 			"SECRETS_DRIVER backend at cred/<id>/<field>, per environment (ADR-0031). Requires " +
-			"driver=memory or driver=postgres for writes.",
+			"driver=memory, driver=postgres or driver=mysql for writes.",
 	}
 	cmd.PersistentFlags().StringVar(&credentialsEnvFlag, "env", "", "Environment scope (defaults to FUSE_ENVIRONMENT)")
 	cmd.AddCommand(newCredentialsSetCommand(), newCredentialsListCommand(), newCredentialsDeleteCommand())
@@ -108,6 +110,7 @@ type credentialsAppParams struct {
 	Cfg   *config.Config
 	Store secrets.SecretStore
 	Pool  *pgxpool.Pool `optional:"true"`
+	MySQL *sql.DB       `optional:"true"`
 	SD    fx.Shutdowner
 }
 
@@ -122,7 +125,7 @@ func runCredentialsApp(action func(context.Context, services.CredentialService, 
 		fx.Invoke(func(p credentialsAppParams) {
 			p.LC.Append(fx.Hook{
 				OnStart: func(ctx context.Context) error {
-					repo := credentialRepoFor(p.Cfg, p.Pool)
+					repo := credentialRepoFor(p.Cfg, p.Pool, p.MySQL)
 					svc := services.NewCredentialService(repo, p.Store)
 					env := credentialsEnvFlag
 					if env == "" {
@@ -144,9 +147,12 @@ func runCredentialsApp(action func(context.Context, services.CredentialService, 
 }
 
 // credentialRepoFor selects the credential metadata repository matching the database driver.
-func credentialRepoFor(cfg *config.Config, pool *pgxpool.Pool) repositories.CredentialRepository {
+func credentialRepoFor(cfg *config.Config, pool *pgxpool.Pool, mysqlDB *sql.DB) repositories.CredentialRepository {
 	if cfg.Database.Driver == config.DBDriverPostgres && pool != nil {
 		return postgres.NewCredentialRepository(pool)
+	}
+	if cfg.Database.Driver == config.DBDriverMySQL && mysqlDB != nil {
+		return mysql.NewCredentialRepository(mysqlDB)
 	}
 	return repositories.NewMemoryCredentialRepository()
 }
