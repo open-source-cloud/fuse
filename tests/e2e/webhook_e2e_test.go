@@ -59,21 +59,15 @@ func TestE2E_POST_webhook_triggersWorkflow(t *testing.T) {
 	code, respBody, err := POSTJSON(client, webhookURL, webhookBody)
 	require.NoError(t, err)
 
-	// Assert — should trigger a workflow
-	if code == http.StatusOK {
-		var resp struct {
-			WorkflowID string `json:"workflowId"`
-			SchemaID   string `json:"schemaId"`
-			Code       string `json:"code"`
-		}
-		require.NoError(t, json.Unmarshal(respBody, &resp))
-		assert.NotEmpty(t, resp.WorkflowID)
-		assert.Equal(t, "webhook-test-schema", resp.SchemaID)
-		assert.Equal(t, "OK", resp.Code)
-	} else {
-		// Webhook router may not reload schemas — acceptable in E2E as schemas
-		// are registered at startup time. The 404 is expected if the webhook router
-		// hasn't been refreshed.
-		t.Logf("webhook trigger returned %d (router may need refresh): %s", code, string(respBody))
+	// Assert: routes are looked up per request, so a schema saved after startup is routed
+	require.Equal(t, http.StatusOK, code, "body=%s", string(respBody))
+	var resp struct {
+		WorkflowID string `json:"workflowId"`
+		SchemaID   string `json:"schemaId"`
+		Code       string `json:"code"`
 	}
+	require.NoError(t, json.Unmarshal(respBody, &resp))
+	assert.NotEmpty(t, resp.WorkflowID)
+	assert.Equal(t, "webhook-test-schema", resp.SchemaID)
+	assert.Equal(t, "OK", resp.Code)
 }

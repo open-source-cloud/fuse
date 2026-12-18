@@ -39,7 +39,6 @@ func NewApp(
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	cronScheduler *actors.CronSchedulerFactory,
-	webhookRouter *actors.WebhookRouterFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
@@ -62,7 +61,6 @@ func NewApp(
 		pgListenerActor:      pgListenerActor,
 		signalDispatcher:     signalDispatcher,
 		cronScheduler:        cronScheduler,
-		webhookRouter:        webhookRouter,
 		eventTrigger:         eventTrigger,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
@@ -169,7 +167,6 @@ type Fuse struct {
 	pgListenerActor      *actors.PgListenerActorFactory
 	signalDispatcher     *actors.SignalDispatcherActorFactory
 	cronScheduler        *actors.CronSchedulerFactory
-	webhookRouter        *actors.WebhookRouterFactory
 	eventTrigger         *actors.EventTriggerFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
@@ -204,11 +201,6 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.CronSchedulerName,
 			Factory: app.cronScheduler.Factory,
-			Options: opts,
-		},
-		{
-			Name:    actornames.WebhookRouterName,
-			Factory: app.webhookRouter.Factory,
 			Options: opts,
 		},
 		{

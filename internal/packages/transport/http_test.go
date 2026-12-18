@@ -56,7 +56,7 @@ func TestHTTPFunctionTransport_ExecuteSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, _, _ := worker(t, tt.status, tt.body)
-			tr := NewHTTPFunctionTransport(srv.URL+"/", "fuse/pkg/browser", "run")
+			tr := NewHTTPFunctionTransport(srv.URL+"/", "browser/playwright", "run")
 
 			res, err := tr.ExecuteSync(execInfo(t, map[string]any{"url": "https://example.com"}))
 
@@ -76,14 +76,14 @@ func TestHTTPFunctionTransport_SendsCallContextAndToken(t *testing.T) {
 	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second, Token: "worker-token"})
 	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
 	srv, got, headers := worker(t, http.StatusOK, `{"status":"success","data":{}}`)
-	tr := NewHTTPFunctionTransport(srv.URL, "fuse/pkg/browser", "run")
+	tr := NewHTTPFunctionTransport(srv.URL, "browser/playwright", "run")
 	info := execInfo(t, map[string]any{"url": "https://example.com", "password": secrets.NewSecretValue("s3cret")})
 
 	_, err := tr.ExecuteSync(info)
 
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer worker-token", headers.Get("Authorization"))
-	assert.Equal(t, "fuse/pkg/browser", got.PackageID)
+	assert.Equal(t, "browser/playwright", got.PackageID)
 	assert.Equal(t, "run", got.FunctionID)
 	assert.Equal(t, "wf-1", got.WorkflowID)
 	assert.Equal(t, info.ExecID.String(), got.ExecID)
