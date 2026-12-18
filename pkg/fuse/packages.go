@@ -39,3 +39,16 @@ func (c *Client) ListPackages(ctx context.Context) (*PackageList, error) {
 	}
 	return &out, nil
 }
+
+// ImportOpenAPI turns an OpenAPI 3.x document into a package with one "rest" function per
+// operation (POST /v1/packages/openapi). With DryRun the package is returned but not saved.
+func (c *Client) ImportOpenAPI(ctx context.Context, req ImportOpenAPIRequest) (*ImportOpenAPIResponse, error) {
+	if len(req.Spec) == 0 && req.SpecURL == "" {
+		return nil, errors.New("fuse: spec or specUrl is required")
+	}
+	var out ImportOpenAPIResponse
+	if err := c.do(ctx, http.MethodPost, "/v1/packages/openapi", nil, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
