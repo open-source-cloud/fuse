@@ -298,7 +298,7 @@ func NewWorkers() *Workers {
 			{
 				Name:    handlers.WebhookHandlerName,
 				Pattern: "/v1/hooks/{path:.+}",
-				Methods: []string{"POST"},
+				Methods: []string{"POST", "GET"},
 				Timeout: 30 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,

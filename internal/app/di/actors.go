@@ -125,7 +125,6 @@ var ActorModule = fx.Module(
 		actors.NewSchemaReplicationActorFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
-		actors.NewWebhookRouterFactory,
 		actors.NewEventTriggerFactory,
 		providePgListenerActorFactory,
 	),
