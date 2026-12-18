@@ -33,3 +33,6 @@ const WebhookRouterName = "webhook_router"
 
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
+
+// EmailReceiverName is the inbound SMTP receiver actor name.
+const EmailReceiverName = "email_receiver"

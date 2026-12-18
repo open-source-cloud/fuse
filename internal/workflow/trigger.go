@@ -12,14 +12,17 @@ const (
 	TriggerWebhook TriggerType = "webhook"
 	// TriggerEvent triggers when a matching internal event is emitted
 	TriggerEvent TriggerType = "event"
+	// TriggerEmail triggers when the built-in SMTP receiver accepts a message
+	TriggerEmail TriggerType = "email"
 )
 
 // TriggerConfig defines the trigger configuration for a workflow schema
 type TriggerConfig struct {
-	Type    TriggerType    `json:"type" validate:"required,oneof=http cron webhook event"`
+	Type    TriggerType    `json:"type" validate:"required,oneof=http cron webhook event email"`
 	Cron    *CronConfig    `json:"cron,omitempty"`
 	Webhook *WebhookConfig `json:"webhook,omitempty"`
 	Event   *EventConfig   `json:"event,omitempty"`
+	Email   *EmailConfig   `json:"email,omitempty"`
 }
 
 // CronConfig defines cron trigger parameters
@@ -48,4 +51,14 @@ type EventConfig struct {
 	EventType string `json:"eventType" validate:"required"`
 	// Filter is an optional expr-lang expression to filter matching events
 	Filter string `json:"filter,omitempty"`
+}
+
+// EmailConfig defines e-mail trigger parameters. The built-in SMTP receiver
+// (EMAIL_SMTP_ADDR) starts a workflow for each message sent to Address.
+type EmailConfig struct {
+	// Address is the recipient that starts the workflow: a full address
+	// ("orders@in.example.com") or a whole domain ("@in.example.com").
+	Address string `json:"address" validate:"required"`
+	// Environment is the secret and credential environment for the run.
+	Environment string `json:"environment,omitempty"`
 }
