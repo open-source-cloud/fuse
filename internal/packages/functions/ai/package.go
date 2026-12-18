@@ -22,6 +22,8 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder) *workf
 		PackageID,
 		workflow.NewFunction(ChatFunctionID, ChatFunctionMetadata(), makeChatFunction(providers, usage)),
 		workflow.NewFunction(AgentFunctionID, AgentFunctionMetadata(), makeAgentFunction(providers, tools, usage)),
+		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)),
+		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
 		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
 	)
 }

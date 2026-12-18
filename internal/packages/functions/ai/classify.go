@@ -69,10 +69,14 @@ func makeClassifyFunction(providers llm.Registry, usage UsageRecorder) workflow.
 			{Name: "label", Type: "string", Required: true, Description: "One of the allowed class labels"},
 			{Name: "confidence", Type: "float", Required: true, Description: "Confidence from 0 to 1"},
 		}
-		opts := structuredOptions{
-			temperature: optionalTemperature(input),
-			enum:        map[string][]string{"label": classes},
-			check:       checkClassification(classes),
+		call := structuredCall{
+			Function:    ClassifyFunctionID,
+			Model:       input.GetStr("model"),
+			Temperature: optionalTemperature(input),
+			Messages:    messages,
+			Schema:      schema,
+			Enum:        map[string][]string{"label": classes},
+			Check:       checkClassification(classes),
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
@@ -85,7 +89,7 @@ func makeClassifyFunction(providers llm.Registry, usage UsageRecorder) workflow.
 				return
 			}
 
-			obj, u, err := structuredOutput(ctx, provider, input.GetStr("model"), messages, schema, usage, ClassifyFunctionID, opts)
+			obj, u, err := runStructured(ctx, provider, usage, call)
 			if err != nil {
 				log.Error().Err(err).Str("provider", provider.Name()).Msg("ai/classify completion failed")
 				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
