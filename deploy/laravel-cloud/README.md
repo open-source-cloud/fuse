@@ -37,6 +37,7 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | Resource | Needed | Notes |
 | --- | --- | --- |
 | Serverless Postgres | Yes | Attach the database to the environment; it injects `DATABASE_URL`. Use the direct (non-pooled) endpoint: the engine relies on `LISTEN/NOTIFY`, which a transaction-mode pooler breaks. |
+| MySQL (alternative) | Optional | Instead of Postgres, set `DB_DRIVER=mysql` and `DB_MYSQL_DSN` to the attached MySQL 8 database (a `mysql://user:pass@host:3306/db` URL works). There is no `LISTEN/NOTIFY` on MySQL, so failover pickup waits for the claim sweep ([ADR-0040](../../docs/adr/0040-mysql-persistence-driver.md)). |
 | Object storage bucket | Later | For externalized payloads ([ADR-0019](../../docs/adr/0019-object-store-payload-externalization.md)). Map the injected `AWS_*` variables to `OBJECT_STORE_S3_*`. |
 | Valkey | No | Not used by the engine yet. |
 

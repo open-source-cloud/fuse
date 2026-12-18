@@ -63,7 +63,7 @@ jobs:
       - name: Helm template validation
         run: helm template fuse deploy/helm/fuse/ --values deploy/helm/fuse/values.yaml > /dev/null
 
-  # Stage 2: Functional tests (contract tests against real PostgreSQL)
+  # Stage 2: Functional tests (contract tests against real PostgreSQL and MySQL)
   functional:
     needs: build
     runs-on: ubuntu-latest
@@ -84,6 +84,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 5
+      mysql:
+        image: public.ecr.aws/docker/library/mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fuse
+          MYSQL_DATABASE: fuse
+          MYSQL_USER: fuse
+          MYSQL_PASSWORD: fuse
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ufuse -pfuse --silent"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     env:
       DB_POSTGRES_DSN: postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable
     steps:
@@ -106,6 +120,9 @@ jobs:
 
       - name: Run functional tests
         run: make test-functional
+
+      - name: Run MySQL repository tests
+        run: make test-mysql
 
   # Stage 3: Build and push PR preview image (PRs only)
   pr-image:

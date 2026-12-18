@@ -45,7 +45,7 @@ func newSeedExamplesCommand() *cobra.Command {
 		Use:   "examples",
 		Short: "Upsert every JSON workflow under a directory as graph schemas",
 		Long: "Reads *.json graph specs (same format as PUT /v1/schemas) and upserts them via GraphService. " +
-			"Uses DB_DRIVER / DB_POSTGRES_DSN and object store settings like the server. " +
+			"Uses DB_DRIVER / DB_POSTGRES_DSN / DB_MYSQL_DSN and object store settings like the server. " +
 			"Does not start the HTTP API or actor runtime.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
