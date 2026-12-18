@@ -309,6 +309,43 @@ packages: registering one returns `400`, and a registration never replaces a bui
 
 ---
 
+## Webhooks
+
+`POST /v1/hooks/{path}` triggers the schema whose `triggerConfig` is a webhook with that `path`.
+The JSON body becomes the trigger input (a non JSON body arrives as `{"body": "<text>"}`).
+Routes are looked up on every request, so a schema saved on any replica is routed at once.
+
+```json
+"triggerConfig": {
+  "type": "webhook",
+  "webhook": {
+    "path": "/hooks/stripe",
+    "secret": "{{credential:stripe.webhookSecret}}",
+    "environment": "production",
+    "verify": { "type": "stripe", "toleranceSeconds": 300 },
+    "response": { "status": 200, "body": "ok" }
+  }
+}
+```
+
+- `secret`: a literal, or a `{{secret:NAME}}` / `{{credential:ID.FIELD}}` reference resolved in
+  `environment` (default: the engine's `FUSE_ENVIRONMENT`). When set, every request is verified.
+- `verify.type`:
+  - `hmac` (default): HMAC of the raw body. `header` (default `X-Hub-Signature-256`), `prefix`
+    (default `sha256=` with the default header, none with a custom one), `algorithm` (`sha256`,
+    `sha1`, `sha512`) and `encoding` (`hex`, `base64`). Covers GitHub, Meta and Shopify.
+  - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
+    `toleranceSeconds` (default 300).
+  - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
+- `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
+  with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
+- `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
+
+A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
+
+Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
+removed after startup apply without a restart. `cron.timezone` is honored.
+
 ## Async function result
 
 **`POST /v1/workflows/{workflowID}/execs/{execID}`**

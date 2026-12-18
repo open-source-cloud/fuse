@@ -71,3 +71,17 @@ func (m Message) TriggerWorkflowMessage() (TriggerWorkflowMessage, error) {
 	}
 	return m.Args.(TriggerWorkflowMessage), nil
 }
+
+// NewTriggerWorkflowWithInputAndEnvMessage creates a TriggerWorkflow message with input data,
+// scoped to an environment.
+func NewTriggerWorkflowWithInputAndEnvMessage(schemaID string, workflowID workflow.ID, input map[string]any, environment string) Message {
+	return Message{
+		Type: TriggerWorkflow,
+		Args: TriggerWorkflowMessage{
+			SchemaID:    schemaID,
+			WorkflowID:  workflowID,
+			Input:       input,
+			Environment: environment,
+		},
+	}
+}
