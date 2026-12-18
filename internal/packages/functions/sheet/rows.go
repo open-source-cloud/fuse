@@ -164,7 +164,9 @@ func (c *rowCollector) output() map[string]any {
 
 // tableFrom turns the rows input into cells, with the header row first when header is true and
 // the columns are known. It also returns the number of data rows.
-func tableFrom(input *workflow.FunctionInput, header bool) ([][]any, int, error) {
+// fallbackColumns orders object rows when the columns input is empty (the header of the sheet
+// being appended to).
+func tableFrom(input *workflow.FunctionInput, header bool, fallbackColumns []string) ([][]any, int, error) {
 	rows, ok := input.Get("rows").([]any)
 	if !ok {
 		if input.Get("rows") == nil {
@@ -173,6 +175,9 @@ func tableFrom(input *workflow.FunctionInput, header bool) ([][]any, int, error)
 		return nil, 0, ErrBadRow
 	}
 	columns := stringsInput(input, "columns")
+	if columns == nil {
+		columns = fallbackColumns
+	}
 	if columns == nil {
 		columns = objectKeys(rows)
 	}

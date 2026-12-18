@@ -134,6 +134,18 @@ func (s *S3ObjectStore) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// Size returns the object's size in bytes.
+func (s *S3ObjectStore) Size(ctx context.Context, key string) (int64, error) {
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return 0, ErrObjectNotFound
+		}
+		return 0, fmt.Errorf("objectstore/s3: stat %q: %w", key, err)
+	}
+	return info.Size, nil
+}
+
 // Exists checks whether an object exists in the S3 bucket.
 func (s *S3ObjectStore) Exists(ctx context.Context, key string) (bool, error) {
 	_, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})

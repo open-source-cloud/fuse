@@ -44,10 +44,19 @@ was more.
 Inputs: `rows` (objects or lists), `columns` (order of object keys; default is every key,
 sorted), `header` (default true) and `file`. CSV takes `delimiter` and `encoding`. XLSX takes
 `sheet` (default `Sheet1`) and `append`: with `append`, rows go after the last used row of the
-existing workbook at `file`, without a header. If the file does not exist yet it is created with
-a header.
+existing workbook at `file`, without a header, and object rows follow the sheet's existing
+header unless `columns` is set. If the file does not exist yet it is created with a header.
+
+CSV also takes `escapeFormulas` (default false): cells that start with `=`, `+`, `-`, `@`, tab
+or carriage return get a leading `'`, so a spreadsheet app opening the file does not run them as
+formulas. Turn it on when the rows come from user input.
 
 Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
+
+## Limits
+
+Files and inline content are read up to 100 MiB. An XLSX may unzip to at most 100 MiB in total
+and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
 
 ## Example
 

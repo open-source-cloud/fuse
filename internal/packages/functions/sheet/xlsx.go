@@ -68,7 +68,20 @@ func (s *sheets) openWorkbook(ctx context.Context, input *workflow.FunctionInput
 	if err != nil {
 		return nil, err
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	return openXLSX(data)
+}
+
+// Zip bomb guards: excelize defaults allow 16 GB unzipped.
+const (
+	unzipSizeLimit    = 100 << 20
+	unzipXMLSizeLimit = 16 << 20
+)
+
+func openXLSX(data []byte) (*excelize.File, error) {
+	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
+		UnzipSizeLimit:    unzipSizeLimit,
+		UnzipXMLSizeLimit: unzipXMLSizeLimit,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("open xlsx: %w", err)
 	}
@@ -200,14 +213,19 @@ func (s *sheets) xlsxWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 
 	ctx, cancel := newContext()
 	defer cancel()
-	f, startRow, err := s.workbookForWrite(ctx, key, sheet, appendRows)
+	f, startRow, existingHeader, err := s.workbookForWrite(ctx, key, sheet, appendRows)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
 	defer func() { _ = f.Close() }()
 
 	header := boolInput(input, "header", true) && startRow == 1
-	table, count, err := tableFrom(input, header)
+	// Appended object rows follow the columns the sheet already has.
+	var fallback []string
+	if startRow > 1 && boolInput(input, "header", true) {
+		fallback = existingHeader
+	}
+	table, count, err := tableFrom(input, header, fallback)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -234,21 +252,21 @@ func (s *sheets) xlsxWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 }
 
 // workbookForWrite opens the existing workbook when appending (or creates a new one) and returns
-// the first row to write to.
-func (s *sheets) workbookForWrite(ctx context.Context, key, sheet string, appendRows bool) (*excelize.File, int, error) {
+// the first row to write to and the sheet's existing header row, if any.
+func (s *sheets) workbookForWrite(ctx context.Context, key, sheet string, appendRows bool) (*excelize.File, int, []string, error) {
 	var f *excelize.File
 	if appendRows {
 		exists, err := s.files.Exists(ctx, key)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
 		if exists {
 			data, err := s.files.Get(ctx, key)
 			if err != nil {
-				return nil, 0, err
+				return nil, 0, nil, err
 			}
-			if f, err = excelize.OpenReader(bytes.NewReader(data)); err != nil {
-				return nil, 0, fmt.Errorf("open xlsx: %w", err)
+			if f, err = openXLSX(data); err != nil {
+				return nil, 0, nil, err
 			}
 		}
 	}
@@ -256,21 +274,25 @@ func (s *sheets) workbookForWrite(ctx context.Context, key, sheet string, append
 		f = excelize.NewFile()
 		if sheet != defaultSheet {
 			if _, err := f.NewSheet(sheet); err != nil {
-				return nil, 0, err
+				return nil, 0, nil, err
 			}
 			_ = f.DeleteSheet(defaultSheet)
 		}
-		return f, 1, nil
+		return f, 1, nil, nil
 	}
 	if idx, _ := f.GetSheetIndex(sheet); idx < 0 {
 		if _, err := f.NewSheet(sheet); err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
-		return f, 1, nil
+		return f, 1, nil, nil
 	}
 	rows, err := f.GetRows(sheet)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	return f, len(rows) + 1, nil
+	var existing []string
+	if len(rows) > 0 {
+		existing = rows[0]
+	}
+	return f, len(rows) + 1, existing, nil
 }
