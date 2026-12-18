@@ -42,12 +42,17 @@ back as strings and dates as RFC 3339 strings.
   refuses writes hidden in a query (for example a Postgres CTE with `DELETE`).
 - To make a whole connection read-only, give the credential a `readOnly` field set to `true` and
   map it into `exec`. Better still, use a database user that only has `SELECT`.
-- `query` can be used by `ai/agent` as a tool. `exec` is never offered to a model.
+- Neither `query` nor `exec` is offered to `ai/agent` as a tool. A model never picks the
+  connection string or writes the SQL that runs against your database.
+- Some connection string options are always turned off, whatever the DSN says: MySQL
+  `multiStatements` and `allowAllFiles`, and the Postgres simple protocol (queries always use
+  prepared statements). A query can never carry a second statement such as `; COMMIT`.
 
 ## Connections
 
 Each distinct connection string gets a small pool (5 open connections, idle ones closed after
-5 minutes), shared by every node that uses it on that replica.
+5 minutes), shared by every node that uses it on that replica. A pool that is not used for 15
+minutes is closed and removed, and every pool is closed when the server stops.
 
 ## Example
 

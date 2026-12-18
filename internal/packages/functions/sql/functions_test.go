@@ -3,6 +3,7 @@ package sql_test
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,4 +178,67 @@ func TestIsReadStatement(t *testing.T) {
 	for query, want := range tests {
 		assert.Equal(t, want, sqlpkg.IsReadStatement(query), query)
 	}
+}
+
+// TestQuery_DSNCannotReopenMultiStatements checks that dsn options that allow several
+// statements per call (MySQL multiStatements, Postgres simple protocol) are forced off, so a
+// query cannot commit its read-only transaction and run a write after it.
+func TestQuery_DSNCannotReopenMultiStatements(t *testing.T) {
+	for driver, dsn := range engines(t) {
+		t.Run(driver, func(t *testing.T) {
+			pools := sqlpkg.NewPools()
+			t.Cleanup(func() { _ = pools.Close() })
+			pkg := sqlpkg.NewWithPools(pools)
+			unsafe := dsn
+			if driver == sqlpkg.DriverMySQL {
+				unsafe += "&multiStatements=true&allowAllFiles=true"
+			} else {
+				unsafe += sep(dsn) + "default_query_exec_mode=simple_protocol"
+			}
+			table := fmt.Sprintf("fuse_sql_inject_%d", time.Now().UnixNano())
+			conn := map[string]any{"driver": driver, "dsn": secrets.NewSecretValue(unsafe)}
+
+			out := run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{
+				"driver": conn["driver"], "dsn": conn["dsn"],
+				"sql": "SELECT 1; COMMIT; CREATE TABLE " + table + " (id INT)",
+			})
+
+			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
+			check := run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{
+				"driver": conn["driver"], "dsn": secrets.NewSecretValue(dsn),
+				"sql": "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = " + placeholder(driver, 1),
+				"args": []any{table},
+			})
+			require.Equal(t, workflow.FunctionSuccess, check.Status, check.Data)
+			assert.EqualValues(t, 0, check.Data["rows"].([]any)[0].(map[string]any)["n"], "the write must not have run")
+		})
+	}
+}
+
+func sep(dsn string) string {
+	if strings.Contains(dsn, "?") {
+		return "&"
+	}
+	if strings.Contains(dsn, "://") {
+		return "?"
+	}
+	return " "
+}
+
+func TestPools_EvictIdleAndClose(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	pools := sqlpkg.NewPoolsWithClock(func() time.Time { return now })
+	pkg := sqlpkg.NewWithPools(pools)
+	dsnA := secrets.NewSecretValue("postgres://u:p@127.0.0.1:1/a?connect_timeout=1")
+	dsnB := secrets.NewSecretValue("postgres://u:p@127.0.0.1:1/b?connect_timeout=1")
+
+	run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{"dsn": dsnA, "sql": "select 1"})
+	assert.Equal(t, 1, pools.Len())
+
+	now = now.Add(20 * time.Minute)
+	run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{"dsn": dsnB, "sql": "select 1"})
+	assert.Equal(t, 1, pools.Len(), "the idle pool for a is closed when b is opened")
+
+	require.NoError(t, pools.Close())
+	assert.Equal(t, 0, pools.Len())
 }

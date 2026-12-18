@@ -19,7 +19,7 @@ const (
 
 // New creates the sql package with its own connection pools.
 func New() *workflow.Package {
-	return NewWithPools(NewPools())
+	return NewWithPools(defaultPools)
 }
 
 // NewWithPools creates the sql package over the given pools.

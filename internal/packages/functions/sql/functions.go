@@ -168,6 +168,10 @@ func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
+	if output["truncated"] == true {
+		// Stop the server from streaming the rows past limit; closing rows would read them all.
+		cancel()
+	}
 	return workflow.NewFunctionResultSuccessWith(output), nil
 }
 

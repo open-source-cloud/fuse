@@ -129,13 +129,13 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	assert.False(t, isExposableTool("x", noTransport))
 }
 
-func TestListTools_SQLQueryOnly(t *testing.T) {
+func TestListTools_NoSQLFunctions(t *testing.T) {
 	t.Parallel()
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
 	reg.Register(sqlpkg.New())
 
 	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
-	assert.Contains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 }

@@ -22,7 +22,8 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	system.SubWorkflowFullFunctionID:               {}, // intercepted
 	system.ForEachFullFunctionID:                   {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID:  {}, // async (delivers via Finish)
-	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID: {}, // writes to a customer database: never offered to a model
+	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
