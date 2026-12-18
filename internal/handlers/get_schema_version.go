@@ -51,6 +51,7 @@ func NewGetSchemaVersionHandlerFactory(graphService services.GraphService) *GetS
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/versions/{version} [get]
 func (h *GetSchemaVersionHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received get schema version request", "from", from, "remoteAddr", r.RemoteAddr)

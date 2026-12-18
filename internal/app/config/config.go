@@ -9,6 +9,9 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
+// MinAdminKeyLength is the minimum length of API_AUTH_ADMIN_KEY.
+const MinAdminKeyLength = 32
+
 // DBDriverPostgres is the driver value for PostgreSQL persistence.
 const DBDriverPostgres = "postgres"
 
@@ -36,6 +39,25 @@ type (
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		Workers     PackageWorkersConfig
+		APIAuth     APIAuthConfig
+		MCP         MCPConfig
+	}
+
+	// MCPConfig configures the MCP server served at /mcp (#105).
+	MCPConfig struct {
+		// Enabled serves the MCP endpoint. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
+	}
+
+	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).
+	APIAuthConfig struct {
+		// Enabled requires a valid API key on every /v1 route except webhooks. Off by default
+		// so local development needs no key; turn it on in every shared or public deployment.
+		Enabled bool `env:"API_AUTH_ENABLED" envDefault:"false"`
+		// AdminKey is an optional static key with the admin scope, read from the environment.
+		// It bootstraps the first stored keys and is meant to be rotated out afterwards.
+		// It must be at least 32 characters.
+		AdminKey string `env:"API_AUTH_ADMIN_KEY"`
 	}
 
 	// PackageWorkersConfig configures calls to package workers, packages whose functions use the
@@ -193,6 +215,9 @@ func (c *Config) Validate() error {
 		if len(c.Cluster.EtcdEndpointsList()) == 0 {
 			return fmt.Errorf("CLUSTER_ETCD_ENDPOINTS is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=etcd")
 		}
+	}
+	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
+		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
 	}
 	return nil
 }

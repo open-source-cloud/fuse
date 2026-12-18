@@ -50,6 +50,7 @@ func NewSchemaTracesHandlerFactory(traceRepo repositories.TraceRepository) *Sche
 // @Param since query string false "Only traces after this time (RFC3339)"
 // @Success 200 {object} dtos.TraceListResponse
 // @Failure 400 {object} dtos.BadRequestError
+// @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/traces [get]
 func (h *SchemaTracesHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	schemaID, err := h.GetPathParam(r, "schemaID")

@@ -55,9 +55,20 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 
 ## Access control
 
-The engine has no API authentication yet (planned: API keys). Until then, protect any
-public environment with the environment's HTTP basic authentication and do not store
-production secrets in it.
+Turn on API keys ([ADR-0034](../../docs/adr/0034-api-keys-for-the-http-api.md)) in every
+environment that is reachable from the internet:
+
+| Variable | Value |
+| -------- | ----- |
+| `API_AUTH_ENABLED` | `true` |
+| `API_AUTH_ADMIN_KEY` | a random value of at least 32 characters, as a secret; only to create the first keys |
+
+Then create a key per caller with `POST /v1/api-keys` (admin key) or with
+`fuse api-keys create <name> --scopes read,write` from a machine that can reach the
+database, and remove `API_AUTH_ADMIN_KEY` once those keys exist. Platform basic auth is no
+longer needed for the API; keep it only if you also want to hide `/docs`.
+
+AI agents connect to `/mcp` with the same keys; see the MCP section of [docs/API.md](../../docs/API.md).
 
 ## Scaling beyond one replica
 
