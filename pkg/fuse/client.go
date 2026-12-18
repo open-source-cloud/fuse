@@ -31,12 +31,14 @@ type Client struct {
 	httpClient *http.Client
 	headers    http.Header
 	userAgent  string
+	timeout    time.Duration
 }
 
 // Option configures a Client.
 type Option func(*Client)
 
 // WithHTTPClient replaces the underlying *http.Client (for custom transports, TLS or timeouts).
+// The client's own Timeout is kept unless WithTimeout is also given.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) {
 		if hc != nil {
@@ -45,11 +47,11 @@ func WithHTTPClient(hc *http.Client) Option {
 	}
 }
 
-// WithTimeout sets the timeout of the default *http.Client. It has no effect after
-// WithHTTPClient; set the timeout on that client instead.
+// WithTimeout sets the per-request timeout, in any order with WithHTTPClient. A client given
+// with WithHTTPClient is copied, not changed.
 func WithTimeout(d time.Duration) Option {
 	return func(c *Client) {
-		c.httpClient.Timeout = d
+		c.timeout = d
 	}
 }
 
@@ -103,6 +105,11 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	}
 	for _, opt := range opts {
 		opt(c)
+	}
+	if c.timeout > 0 {
+		hc := *c.httpClient
+		hc.Timeout = c.timeout
+		c.httpClient = &hc
 	}
 	return c, nil
 }

@@ -180,20 +180,43 @@ func TestClient_WithHTTPClientIsUsed(t *testing.T) {
 }
 
 func TestClient_WithTimeoutAbortsSlowEngine(t *testing.T) {
-	// Arrange
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(200 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-	c := newTestClient(t, srv.URL, fuse.WithTimeout(20*time.Millisecond))
+	slow := func(t *testing.T) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(200 * time.Millisecond)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	tests := []struct {
+		name string
+		opts func(hc *http.Client) []fuse.Option
+	}{
+		{name: "alone", opts: func(*http.Client) []fuse.Option {
+			return []fuse.Option{fuse.WithTimeout(20 * time.Millisecond)}
+		}},
+		{name: "before WithHTTPClient", opts: func(hc *http.Client) []fuse.Option {
+			return []fuse.Option{fuse.WithTimeout(20 * time.Millisecond), fuse.WithHTTPClient(hc)}
+		}},
+		{name: "after WithHTTPClient", opts: func(hc *http.Client) []fuse.Option {
+			return []fuse.Option{fuse.WithHTTPClient(hc), fuse.WithTimeout(20 * time.Millisecond)}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			hc := &http.Client{}
+			c := newTestClient(t, slow(t), tt.opts(hc)...)
 
-	// Act
-	_, err := c.Health(context.Background())
+			// Act
+			_, err := c.Health(context.Background())
 
-	// Assert
-	require.Error(t, err)
-	assert.Zero(t, fuse.StatusCode(err), "a transport error is not an API error")
+			// Assert
+			require.Error(t, err)
+			assert.Zero(t, fuse.StatusCode(err), "a transport error is not an API error")
+			assert.Zero(t, hc.Timeout, "the caller's client is not changed")
+		})
+	}
 }
 
 func TestClient_InvalidJSONResponse(t *testing.T) {

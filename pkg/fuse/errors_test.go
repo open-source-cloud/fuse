@@ -61,12 +61,13 @@ func TestStatusHelpers(t *testing.T) {
 		notFound     bool
 		badRequest   bool
 		unauthorized bool
+		forbidden    bool
 		status       int
 	}{
 		{name: "not found", err: &fuse.APIError{StatusCode: 404}, notFound: true, status: 404},
 		{name: "bad request", err: &fuse.APIError{StatusCode: 400}, badRequest: true, status: 400},
 		{name: "unauthorized", err: &fuse.APIError{StatusCode: 401}, unauthorized: true, status: 401},
-		{name: "forbidden", err: &fuse.APIError{StatusCode: 403}, unauthorized: true, status: 403},
+		{name: "forbidden", err: &fuse.APIError{StatusCode: 403}, forbidden: true, status: 403},
 		{name: "wrapped", err: fmt.Errorf("sync: %w", &fuse.APIError{StatusCode: 404}), notFound: true, status: 404},
 		{name: "plain error", err: errors.New("boom")},
 		{name: "nil", err: nil},
@@ -76,7 +77,37 @@ func TestStatusHelpers(t *testing.T) {
 			assert.Equal(t, tt.notFound, fuse.IsNotFound(tt.err))
 			assert.Equal(t, tt.badRequest, fuse.IsBadRequest(tt.err))
 			assert.Equal(t, tt.unauthorized, fuse.IsUnauthorized(tt.err))
+			assert.Equal(t, tt.forbidden, fuse.IsForbidden(tt.err))
 			assert.Equal(t, tt.status, fuse.StatusCode(tt.err))
+		})
+	}
+}
+
+func TestAPIError_DecodesAuthErrorCodes(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		code   string
+	}{
+		{name: "missing key", status: http.StatusUnauthorized, body: `{"message":"invalid API key","code":"UNAUTHORIZED","fields":[]}`, code: fuse.CodeUnauthorized},
+		{name: "missing scope", status: http.StatusForbidden, body: `{"message":"API key lacks the admin scope","code":"FORBIDDEN","fields":[]}`, code: fuse.CodeForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			srv, _ := newFakeEngine(t, tt.status, tt.body)
+			c := newTestClient(t, srv.URL)
+
+			// Act
+			_, err := c.ListAPIKeys(context.Background())
+
+			// Assert
+			var apiErr *fuse.APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, tt.code, apiErr.Code)
+			assert.Equal(t, tt.status == http.StatusUnauthorized, fuse.IsUnauthorized(err))
+			assert.Equal(t, tt.status == http.StatusForbidden, fuse.IsForbidden(err))
 		})
 	}
 }

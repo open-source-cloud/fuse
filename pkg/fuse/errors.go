@@ -14,6 +14,10 @@ const (
 	CodeBadRequest     = "BAD_REQUEST"
 	CodeEntityNotFound = "ENTITY_NOT_FOUND"
 	CodeInternalError  = "INTERNAL_SERVER_ERROR"
+	// CodeUnauthorized comes with a 401: the API key is missing or invalid.
+	CodeUnauthorized = "UNAUTHORIZED"
+	// CodeForbidden comes with a 403: the API key lacks the scope the request needs.
+	CodeForbidden = "FORBIDDEN"
 )
 
 // APIError is returned when the engine answers with a non-2xx status.
@@ -69,8 +73,10 @@ func IsNotFound(err error) bool { return StatusCode(err) == http.StatusNotFound 
 // IsBadRequest reports whether err is an API error with status 400.
 func IsBadRequest(err error) bool { return StatusCode(err) == http.StatusBadRequest }
 
-// IsUnauthorized reports whether err is an API error with status 401 or 403.
-func IsUnauthorized(err error) bool {
-	code := StatusCode(err)
-	return code == http.StatusUnauthorized || code == http.StatusForbidden
-}
+// IsUnauthorized reports whether err is an API error with status 401 (missing or invalid
+// API key).
+func IsUnauthorized(err error) bool { return StatusCode(err) == http.StatusUnauthorized }
+
+// IsForbidden reports whether err is an API error with status 403 (the API key lacks the
+// scope the request needs).
+func IsForbidden(err error) bool { return StatusCode(err) == http.StatusForbidden }

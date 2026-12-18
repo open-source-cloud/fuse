@@ -51,17 +51,25 @@ func (c *Client) GetWorkflow(ctx context.Context, workflowID string) (*WorkflowS
 	return &out, nil
 }
 
+// notFoundGrace is how long WaitForWorkflow keeps polling while the engine answers 404 for a
+// workflow it has never seen. A trigger returns before the engine stores the workflow, so a
+// short run of 404s is normal; a longer one means a wrong id.
+var notFoundGrace = 30 * time.Second
+
 // WaitForWorkflow polls GetWorkflow until the workflow reaches a terminal state (finished,
-// error or cancelled) or ctx ends, so bound it with a deadline. A trigger returns before the
-// engine stores the workflow, so a 404 is read as "not stored yet" and polling goes on. It
-// returns the last status it read; when ctx ends first the error wraps ctx.Err() and, if the
-// last poll failed, that failure too. A non-positive interval uses DefaultPollInterval.
+// error or cancelled) or ctx ends. It does not stop on its own while the workflow runs, so
+// bound ctx with a deadline. A 404 before the first status is read as "not stored yet" and
+// polling goes on for up to 30 seconds, then the 404 is returned; a 404 after a status was
+// read is returned at once. It returns the last status it read; when ctx ends first the error
+// wraps ctx.Err() and, if the last poll failed, that failure too. A non-positive interval uses
+// DefaultPollInterval.
 func (c *Client) WaitForWorkflow(ctx context.Context, workflowID string, interval time.Duration) (*WorkflowStatus, error) {
 	if interval <= 0 {
 		interval = DefaultPollInterval
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	notFoundUntil := time.Now().Add(notFoundGrace)
 	var last *WorkflowStatus
 	var lastErr error
 	for {
@@ -72,7 +80,7 @@ func (c *Client) WaitForWorkflow(ctx context.Context, workflowID string, interva
 			if IsTerminalState(status.Status) {
 				return status, nil
 			}
-		case IsNotFound(err):
+		case IsNotFound(err) && last == nil && time.Now().Before(notFoundUntil):
 			lastErr = err
 		case ctx.Err() != nil:
 			// The poll was cut short by ctx; keep the earlier failure, if any, to report.

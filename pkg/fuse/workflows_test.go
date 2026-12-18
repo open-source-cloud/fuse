@@ -111,3 +111,43 @@ func TestWaitForWorkflow_ReturnsOtherAPIErrors(t *testing.T) {
 	// Assert
 	assert.True(t, fuse.IsUnauthorized(err))
 }
+
+func TestWaitForWorkflow_GivesUpOnNotFoundAfterGrace(t *testing.T) {
+	// Arrange
+	fuse.SetNotFoundGrace(t, 20*time.Millisecond)
+	srv, _ := newFakeEngine(t, http.StatusNotFound, `{"message":"workflow not found","code":"ENTITY_NOT_FOUND"}`)
+	c := newTestClient(t, srv.URL)
+
+	// Act
+	out, err := c.WaitForWorkflow(context.Background(), "wrong-id", time.Millisecond)
+
+	// Assert
+	assert.Nil(t, out)
+	require.Error(t, err)
+	assert.True(t, fuse.IsNotFound(err))
+	assert.NotErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestWaitForWorkflow_NotFoundAfterStatusIsReturned(t *testing.T) {
+	// Arrange
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = fmt.Fprint(w, `{"workflowId":"wf-1","status":"running"}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, `{"message":"workflow not found","code":"ENTITY_NOT_FOUND"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := newTestClient(t, srv.URL)
+
+	// Act
+	out, err := c.WaitForWorkflow(context.Background(), "wf-1", time.Millisecond)
+
+	// Assert
+	assert.True(t, fuse.IsNotFound(err))
+	require.NotNil(t, out)
+	assert.Equal(t, fuse.StateRunning, out.Status)
+	assert.Equal(t, int32(2), calls.Load())
+}
