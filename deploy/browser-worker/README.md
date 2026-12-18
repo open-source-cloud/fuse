@@ -1,6 +1,6 @@
 # Browser worker
 
-`fuse-browser` runs Chromium through Playwright and serves the `fuse/pkg/browser` package to a
+`fuse-browser` runs Chromium through Playwright and serves the `browser/playwright` package to a
 FUSE engine over HTTP ([ADR-0037](../../docs/adr/0037-package-workers-over-http.md)). The engine
 image stays small; scale the worker on its own.
 
@@ -16,9 +16,19 @@ docker run -p 9100:9100 \
   fuse-browser:dev
 ```
 
-On start the worker registers the package with the engine (`PUT /v1/packages/fuse/pkg/browser`,
-retrying until the engine answers), pointing it at `BROWSER_WORKER_PUBLIC_URL`. Set the engine's
-`PACKAGE_WORKERS_TOKEN` to the same value as `BROWSER_WORKER_TOKEN`.
+On start the worker registers the package with the engine (`PUT /v1/packages/browser/playwright`,
+retrying until the engine answers), pointing it at `BROWSER_WORKER_PUBLIC_URL`. The package id is
+not under `fuse/` because that namespace is reserved for packages built into the engine.
+
+On the engine, set `PACKAGE_WORKERS_TOKEN` to the same value as `BROWSER_WORKER_TOKEN`, and
+`PACKAGE_WORKERS_ALLOWED_HOSTS` to the worker's host and port (`browser-worker:9100` in the
+example above). The engine refuses to start with a token and no allowed hosts, does not follow
+redirects from the worker, and cuts a failed worker answer to 4 KB.
+
+```bash
+PACKAGE_WORKERS_TOKEN=change-me
+PACKAGE_WORKERS_ALLOWED_HOSTS=browser-worker:9100
+```
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -30,11 +40,11 @@ retrying until the engine answers), pointing it at `BROWSER_WORKER_PUBLIC_URL`. 
 | `BROWSER_POOL_SIZE` | `2` | Sessions at once. Each one is a Chromium context (about 50 to 150 MB). |
 | `BROWSER_RUN_TIMEOUT` | `2m` | Longest call, waiting for a free session included. Keep it below the engine's `PACKAGE_WORKERS_TIMEOUT`. |
 | `BROWSER_STEP_TIMEOUT` | `15s` | Longest wait for one step (navigation, an element). |
-| `BROWSER_BLOCK_PRIVATE_NETWORKS` | `true` | Refuse `goto` to hosts that resolve to private, loopback or link-local addresses. |
+| `BROWSER_BLOCK_PRIVATE_NETWORKS` | `true` | Refuse `goto`, and abort any request the page makes (subresources, fetches, click navigation, websockets), to hosts that resolve to private, loopback, link-local or shared (100.64.0.0/10) addresses. Redirect hops are not checked and the browser resolves names again, so also run the worker in a network that cannot reach internal services. |
 
 ## Functions
 
-`fuse/pkg/browser/run` runs a list of steps in one fresh session (own cookies and storage), then
+`browser/playwright/run` runs a list of steps in one fresh session (own cookies and storage), then
 closes it. The first step is `goto`.
 
 | Action | Fields | Result |
@@ -49,7 +59,8 @@ closes it. The first step is `goto`.
 | `screenshot` | `fullPage` (optional) | Base64 PNG. |
 
 Reading steps store their value under `name` (default: the action) in `results`. The output is
-`{url, title, results}`.
+`{url, title, results}`. A run takes at most 50 steps, and an answer larger than 15 MB (for
+example many full page screenshots) fails the call instead of reaching the engine's 16 MB limit.
 
 ```json
 {
@@ -62,7 +73,7 @@ Reading steps store their value under `name` (default: the action) in `results`.
 }
 ```
 
-`fuse/pkg/browser/page_text` opens one URL and returns `{url, title, text, truncated}`. It is the
+`browser/playwright/page_text` opens one URL and returns `{url, title, text, truncated}`. It is the
 simple choice for AI agents, which can use both functions as tools.
 
 Selectors in `click`, `fill`, `press`, `waitFor`, `text` and `html` are Playwright selectors

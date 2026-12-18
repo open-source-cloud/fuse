@@ -3,7 +3,7 @@
   "name": "Scrape a product list with the browser worker",
   "nodes": [
     { "id": "trigger", "function": "fuse/pkg/debug/nil" },
-    { "id": "scrape", "function": "fuse/pkg/browser/run" }
+    { "id": "scrape", "function": "browser/playwright/run" }
   ],
   "edges": [
     {

@@ -169,7 +169,7 @@ the same foundations.
 ## Update 2026-12-15
 
 Phase 1 is implemented with one change of placement: the engine runs in a separate worker
-(`cmd/fuse-browser`, image `deploy/browser-worker/Dockerfile`) that serves `fuse/pkg/browser` over
+(`cmd/fuse-browser`, image `deploy/browser-worker/Dockerfile`) that serves `browser/playwright` over
 the package worker protocol of [ADR-0037](0037-package-workers-over-http.md), instead of inside the
 engine process. The engine image keeps no browser. The `pkg/browser` seam (`Engine`, `Session`,
 `Run`) and the Playwright engine (`internal/browser/playwright`) are as described above, with

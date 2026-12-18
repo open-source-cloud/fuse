@@ -130,11 +130,11 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 
 	// a worker function is called and awaited, so the agent can use it
 	worker := &LoadedFunction{
-		ID:        "fuse/pkg/browser/run",
+		ID:        "browser/playwright/run",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
-		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "fuse/pkg/browser", "run"),
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run"),
 	}
-	assert.True(t, isExposableTool("fuse/pkg/browser/run", worker))
+	assert.True(t, isExposableTool("browser/playwright/run", worker))
 
 	// a worker function without an endpoint is metadata only
 	assert.False(t, isExposableTool("y", &LoadedFunction{ID: "y", Metadata: &FunctionMetadata{Transport: pkgtransport.HTTP}}))

@@ -6,7 +6,7 @@ import (
 )
 
 // PackageID is the id the browser worker registers its functions under.
-const PackageID = "fuse/pkg/browser"
+const PackageID = "browser/playwright"
 
 // Function ids.
 const (

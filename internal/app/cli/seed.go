@@ -193,6 +193,6 @@ func shouldSkipExampleWorkflow(fileName string, raw []byte) bool {
 		return strings.Contains(content, "fuse/pkg/logic/timer") ||
 			strings.Contains(content, "fuse/pkg/ai/") ||
 			strings.Contains(content, "fuse/pkg/brasilapi/") ||
-			strings.Contains(content, "fuse/pkg/browser/")
+			strings.Contains(content, "browser/playwright/")
 	}
 }
