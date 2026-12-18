@@ -33,6 +33,7 @@ const (
 	maxRESTTimeout = 5 * time.Minute
 	// maxRESTResponseBytes bounds how much of a response body is kept in the workflow output.
 	maxRESTResponseBytes = 10 << 20
+	maxRESTRedirects     = 10
 )
 
 var (
@@ -49,7 +50,19 @@ type RESTFunctionTransport struct {
 
 // NewRESTFunctionTransport creates the transport for one HTTP operation.
 func NewRESTFunctionTransport(op *workflow.HTTPOperation) FunctionTransport {
-	return &RESTFunctionTransport{op: op, client: &http.Client{}}
+	return &RESTFunctionTransport{op: op, client: &http.Client{CheckRedirect: sameHostRedirect}}
+}
+
+// sameHostRedirect follows redirects only on the host of the first request: credentials can sit
+// in custom headers (an apiKey scheme), which net/http would forward to any host.
+func sameHostRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRESTRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRESTRedirects)
+	}
+	if req.URL.Host != via[0].URL.Host {
+		return fmt.Errorf("redirect to another host (%s) is not followed", req.URL.Host)
+	}
+	return nil
 }
 
 // Execute calls the API. The call completes before it returns, so the handle is not needed.

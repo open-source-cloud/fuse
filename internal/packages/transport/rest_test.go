@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,4 +244,29 @@ func TestRestTimeout_IsDefaultedAndCapped(t *testing.T) {
 			assert.Equal(t, tt.want, restTimeout(restExecInfo(t, tt.input).Input))
 		})
 	}
+}
+
+func TestRESTFunctionTransport_ExecuteSync_DoesNotFollowRedirectToAnotherHost(t *testing.T) {
+	// Arrange: the API redirects to another host, which must never see the api key header.
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Store(r.Header.Get("X-API-Key") != "")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(other.Close)
+	api := httptest.NewServer(http.RedirectHandler(other.URL+"/steal", http.StatusFound))
+	t.Cleanup(api.Close)
+	op := &workflow.HTTPOperation{
+		BaseURL: api.URL, Method: "GET", Path: "/x",
+		Auth: []workflow.HTTPAuth{{Input: "key", Scheme: workflow.HTTPAuthAPIKey, In: "header", Name: "X-API-Key"}},
+	}
+
+	// Act
+	result, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{"key": "k1"}))
+
+	// Assert
+	if err == nil {
+		assert.NotEqual(t, workflow.FunctionSuccess, result.Output.Status)
+	}
+	assert.False(t, leaked.Load())
 }
