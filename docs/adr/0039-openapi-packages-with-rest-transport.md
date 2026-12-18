@@ -44,10 +44,14 @@ operation.
   which the engine resolves and redacts as for any other node.
 - The document is untrusted input. It is capped at 20 MB inline or downloaded, `allOf` merging
   skips a `$ref` already on the current path, memoizes refs, and stops with an error past a fixed
-  amount of work. A call's `timeout` is capped at 5 minutes and a response body is kept up to
-  10 MB, with `truncated: true` when it was cut.
+  amount of work. A schema shared by `$ref` is expanded once per operation, so the import also
+  caps a document at 1,000 operations and 50,000 function inputs, and turns a body with more than
+  128 properties into one `body` input. A call's `timeout` is capped at 5 minutes and a response body is kept up to
+  10 MB, with `truncated: true` when it was cut. A call follows redirects only on its first host,
+  so a credential in a custom header never reaches another host.
 - `rest` functions are offered to `ai/agent` only when its `allowedTools` lists them. An imported
   API can add hundreds of operations, and providers cap the tools per request (OpenAI: 128).
+  Credential references are not resolved in tool arguments the model writes.
 
 ### Consequences
 
