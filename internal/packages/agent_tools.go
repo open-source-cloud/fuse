@@ -67,6 +67,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
+				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
 			})
 		}
 	}
@@ -97,12 +98,15 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if fn == nil || fn.Metadata == nil {
 		return false
 	}
-	// Internal functions run in process; worker (http) functions are called and awaited
-	// (ADR-0037). Functions without a transport are metadata only and cannot run.
+	// Internal functions run in process, rest functions answer inline, and worker (http)
+	// functions are called and awaited (ADR-0037). Functions without a transport are metadata
+	// only and cannot run.
 	if fn.Transport == nil {
 		return false
 	}
-	if fn.Metadata.Transport != transport.Internal && fn.Metadata.Transport != pkgtransport.HTTP {
+	switch fn.Metadata.Transport {
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+	default:
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {

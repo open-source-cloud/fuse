@@ -28,6 +28,7 @@ var ServicesModule = fx.Module(
 		),
 		services.NewGraphService,
 		services.NewPackageService,
+		services.NewOpenAPIImportService,
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
