@@ -106,6 +106,7 @@ type (
 		schemaID    string
 		workflowID  workflow.ID
 		environment string
+		input       map[string]any
 	}
 )
 
@@ -182,6 +183,7 @@ func (a *WorkflowHandler) Init(args ...any) error {
 		env = a.config.Environment
 	}
 	a.workflow = internalworkflow.New(initArgs.workflowID, graphRef, env)
+	a.workflow.SetTriggerInput(initArgs.input)
 	a.workflow.SetSecretResolver(a.newSecretResolver(env))
 	if a.workflowRepository.Save(a.workflow) != nil {
 		a.Log().Error("failed to save workflow for id %s: %s", initArgs.workflowID, err)

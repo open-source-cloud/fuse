@@ -69,6 +69,13 @@ func New(id workflow.ID, graph *Graph, environment string) *Workflow {
 	}
 }
 
+// SetTriggerInput sets the data the trigger delivered. Call it before Trigger. The trigger
+// node receives it as its input, and its fields are readable downstream through a flow
+// mapping from the trigger node, merged under that node's own output.
+func (w *Workflow) SetTriggerInput(input map[string]any) {
+	w.triggerInput = input
+}
+
 // SetSecretResolver injects the secret resolver used to resolve {{secret:NAME}}
 // references and source:"secret" mappings during input mapping. The actor calls
 // this at Init on both the new and replay paths, since the resolver is a runtime
@@ -140,6 +147,9 @@ type (
 		retryTracker     *RetryTracker
 		threads          *threads
 		aggregatedOutput *store.KV
+		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
+		// It is journaled as the trigger step's input, so replay does not need it again.
+		triggerInput map[string]any
 		state            RunningState
 		// secretResolver resolves secret references during input mapping. It is a
 		// non-serializable runtime dependency injected by the actor at Init (set on
@@ -160,7 +170,11 @@ func (w *Workflow) Trigger() workflowactions.Action {
 	triggerNode := w.graph.Trigger()
 
 	triggerThread := w.threads.New(triggerNode.thread, execID)
-	w.auditLog.NewEntry(triggerThread.ID(), triggerNode.ID(), execID.String(), nil)
+	args := make(map[string]any, len(w.triggerInput))
+	for k, v := range w.triggerInput {
+		args[k] = v
+	}
+	w.auditLog.NewEntry(triggerThread.ID(), triggerNode.ID(), execID.String(), w.triggerInput)
 
 	w.journal.Append(JournalEntry{
 		Type:     JournalThreadCreated,
@@ -172,13 +186,14 @@ func (w *Workflow) Trigger() workflowactions.Action {
 		ThreadID:       triggerThread.ID(),
 		FunctionNodeID: triggerNode.ID(),
 		ExecID:         execID.String(),
+		Input:          w.triggerInput,
 	})
 
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       triggerThread.ID(),
 		FunctionID:     triggerNode.FunctionID(),
 		FunctionExecID: execID,
-		Args:           map[string]any{},
+		Args:           args,
 	}
 }
 
@@ -430,7 +445,7 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		return
 	}
 	entry.Result = result
-	w.aggregatedOutput.Set(entry.FunctionNodeID, result.Output.Data)
+	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
 
 	entryType := JournalStepCompleted
 	if result.Output.Status != workflow.FunctionSuccess {
@@ -443,6 +458,29 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		ExecID:         functionExecID.String(),
 		Result:         result,
 	})
+}
+
+// withTriggerInput merges the trigger input under the trigger node's output, so edges from
+// the trigger node can map fields of the payload. The node's own output wins on a clash.
+func (w *Workflow) withTriggerInput(entry *AuditLogEntry, data map[string]any) map[string]any {
+	if len(entry.Input) == 0 || !w.isTriggerNode(entry.FunctionNodeID) {
+		return data
+	}
+	merged := make(map[string]any, len(entry.Input)+len(data))
+	for k, v := range entry.Input {
+		merged[k] = v
+	}
+	for k, v := range data {
+		merged[k] = v
+	}
+	return merged
+}
+
+func (w *Workflow) isTriggerNode(nodeID string) bool {
+	if w.graph == nil || w.graph.Trigger() == nil {
+		return false
+	}
+	return w.graph.Trigger().ID() == nodeID
 }
 
 // RestoreAggregatedOutput loads per-node outputs persisted by an earlier run, without journaling them.
@@ -753,7 +791,9 @@ func (w *Workflow) applyFlowMapping(args *store.KV, edge *Edge, mapping InputMap
 	}
 
 	outputParamSchema, exists := nodeFromMetadata.Output.Parameters[outputParamName]
-	if !allowCustomInputParameters && !exists {
+	// The trigger payload is not described by the trigger function's metadata.
+	fromTrigger := w.isTriggerNode(nodeFrom.ID())
+	if !allowCustomInputParameters && !exists && !fromTrigger {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
 			Msgf("Output ParamSchema not found for input mapping")
 		return

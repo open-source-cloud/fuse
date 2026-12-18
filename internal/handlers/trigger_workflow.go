@@ -96,7 +96,7 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	}
 
 	workflowID := workflow.NewID()
-	if err := h.Send(WorkflowSupervisorName, messaging.NewTriggerWorkflowWithEnvMessage(req.SchemaID, workflowID, environment)); err != nil {
+	if err := h.Send(WorkflowSupervisorName, messaging.NewTriggerWorkflowWithInputAndEnvMessage(req.SchemaID, workflowID, req.Input, environment)); err != nil {
 		return h.SendInternalError(w, err)
 	}
 
