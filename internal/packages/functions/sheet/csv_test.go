@@ -114,3 +114,14 @@ func TestCSVWrite_MissingRows(t *testing.T) {
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Equal(t, sheet.ErrRowsRequired.Error(), out.Data["error"])
 }
+
+func TestCSVWrite_EscapeFormulas(t *testing.T) {
+	rows := []any{[]any{"=HYPERLINK(\"http://x\")", "+1", "ok", "-2", "@cmd"}}
+
+	plain := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false})
+	escaped := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false, "escapeFormulas": true})
+
+	require.Equal(t, workflow.FunctionSuccess, escaped.Status, escaped.Data)
+	assert.Equal(t, "\"=HYPERLINK(\"\"http://x\"\")\",+1,ok,-2,@cmd\n", plain.Data["content"])
+	assert.Equal(t, "\"'=HYPERLINK(\"\"http://x\"\")\",'+1,ok,'-2,'@cmd\n", escaped.Data["content"])
+}

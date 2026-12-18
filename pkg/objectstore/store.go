@@ -12,6 +12,13 @@ var (
 	ErrObjectNotFound = errors.New("object not found")
 )
 
+// Sizer is implemented by stores that can report an object's size without reading it, so
+// callers can refuse oversized objects before loading them into memory.
+type Sizer interface {
+	// Size returns the object's size in bytes, or ErrObjectNotFound.
+	Size(ctx context.Context, key string) (int64, error)
+}
+
 // ObjectStore is the interface for storing and retrieving binary data payloads
 // keyed by a hierarchical string path (e.g., "workflows/{id}/journal/1/input.json").
 //

@@ -14,6 +14,9 @@ type TriggerWorkflowRequest struct {
 	// Environment scopes secret resolution for this execution (ADR-0031). Empty defaults to
 	// the engine's configured environment (FUSE_ENVIRONMENT).
 	Environment string `json:"environment,omitempty" example:"staging"`
+	// Input is passed to the trigger node; downstream edges read it with a flow mapping
+	// from the trigger node (for example "variable": "trigger.orderId").
+	Input map[string]any `json:"input,omitempty"`
 }
 
 // TriggerWorkflowResponse represents trigger workflow response

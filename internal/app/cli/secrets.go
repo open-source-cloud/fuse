@@ -22,7 +22,7 @@ func newSecretsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "secrets",
 		Short: "Manage secrets in the configured store",
-		Long: "Set, list, and delete secrets in the SECRETS_DRIVER backend. With driver=postgres " +
+		Long: "Set, list, and delete secrets in the SECRETS_DRIVER backend. With driver=postgres or driver=mysql " +
 			"values are AES-256-GCM encrypted at rest. The memory driver is per-process (use " +
 			"FUSE_SECRET_<NAME> env vars to seed the server instead).",
 	}
@@ -101,7 +101,7 @@ func newSecretsDeleteCommand() *cobra.Command {
 
 // runSecretsApp boots the minimal DI graph (config + database + secrets), runs the
 // admin action against a managed store, and exits. It requires a ManagedSecretStore
-// (the memory and postgres backends qualify; a read-only backend does not).
+// (the memory, postgres and mysql backends qualify; a read-only backend does not).
 func runSecretsApp(action func(context.Context, secrets.ManagedSecretStore, string) error) error {
 	var actionErr error
 	app := fx.New(
@@ -113,7 +113,7 @@ func runSecretsApp(action func(context.Context, secrets.ManagedSecretStore, stri
 				OnStart: func(ctx context.Context) error {
 					managed, ok := store.(secrets.ManagedSecretStore)
 					if !ok {
-						actionErr = errors.New("the configured SECRETS_DRIVER is read-only; set/list/delete require driver=memory or driver=postgres")
+						actionErr = errors.New("the configured SECRETS_DRIVER is read-only; set/list/delete require driver=memory, driver=postgres or driver=mysql")
 					} else {
 						env := secretsEnvFlag
 						if env == "" {

@@ -8,4 +8,7 @@ type Type string
 const (
 	HTTP Type = "http"
 	gRPC Type = "grpc"
+	// REST calls a third-party HTTP API directly from the engine, as described by the
+	// function's HTTPOperation (e.g. a package generated from an OpenAPI document).
+	REST Type = "rest"
 )

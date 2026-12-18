@@ -1,0 +1,59 @@
+{
+  "id": "brasilapi-cep-example",
+  "name": "BrasilAPI CEP Example",
+  "nodes": [
+    {
+      "id": "debug-nil",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "lookup-cep",
+      "function": "fuse/pkg/brasilapi/cep-v2"
+    },
+    {
+      "id": "print-address",
+      "function": "fuse/pkg/debug/print"
+    }
+  ],
+  "edges": [
+    {
+      "id": "019b2c4e-6a10-7b3e-9c41-2f5d8e7a1b01",
+      "from": "debug-nil",
+      "to": "lookup-cep",
+      "input": [
+        {
+          "source": "schema",
+          "value": "01001000",
+          "mapTo": "cep"
+        }
+      ]
+    },
+    {
+      "id": "019b2c4e-6a10-7b3e-9c41-2f5d8e7a1b02",
+      "from": "lookup-cep",
+      "to": "print-address",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "lookup-cep.data.street",
+          "mapTo": "street"
+        },
+        {
+          "source": "flow",
+          "variable": "lookup-cep.data.city",
+          "mapTo": "city"
+        },
+        {
+          "source": "flow",
+          "variable": "lookup-cep.data.state",
+          "mapTo": "state"
+        },
+        {
+          "source": "schema",
+          "value": "CEP 01001000 is {{street}}, {{city}} - {{state}}",
+          "mapTo": "message"
+        }
+      ]
+    }
+  ]
+}

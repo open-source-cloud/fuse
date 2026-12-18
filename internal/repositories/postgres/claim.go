@@ -24,15 +24,29 @@ func NewClaimRepository(pool *pgxpool.Pool, leaseTimeout time.Duration) reposito
 func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositories.ClaimedWorkflow, error) {
 	ctx := context.Background()
 
+	// A sweep may claim:
+	//   - an unclaimed running/sleeping workflow;
+	//   - an unclaimed untriggered workflow older than the lease. A fresh one belongs to the node
+	//     that just created it and is about to claim it; taking it in that window made the
+	//     creator bow out while the sweeping node's trigger could still be lost (#89);
+	//   - another node's workflow whose lease expired;
+	//   - this node's own untriggered workflow whose claim is older than the lease: the trigger
+	//     that should have started it was lost, so the sweep re-sends it (a running instance
+	//     ignores the duplicate spawn).
 	rows, err := r.pool.Query(ctx, `
 		UPDATE workflows
 		SET claimed_by = $1, claimed_at = NOW(), updated_at = NOW()
 		WHERE id IN (
 			SELECT id FROM workflows
-			WHERE (claimed_by IS NULL AND state IN ('untriggered', 'running', 'sleeping'))
-			   OR (claimed_by IS NOT NULL AND claimed_by != $1
-			       AND claimed_at < NOW() - INTERVAL '1 second' * $3
-			       AND state IN ('untriggered', 'running', 'sleeping'))
+			WHERE state IN ('untriggered', 'running', 'sleeping')
+			  AND (
+			        (claimed_by IS NULL
+			         AND (state <> 'untriggered' OR created_at < NOW() - INTERVAL '1 second' * $3))
+			     OR (claimed_by IS NOT NULL AND claimed_by != $1
+			         AND claimed_at < NOW() - INTERVAL '1 second' * $3)
+			     OR (claimed_by = $1 AND state = 'untriggered'
+			         AND claimed_at < NOW() - INTERVAL '1 second' * $3)
+			  )
 			ORDER BY id
 			FOR UPDATE SKIP LOCKED
 			LIMIT $2

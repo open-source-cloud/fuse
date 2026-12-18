@@ -45,6 +45,7 @@ func NewGetWorkflowHandlerFactory(workflowRepo repositories.WorkflowRepository) 
 // @Success 200 {object} dtos.GetWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID} [get]
 func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	workflowID, err := h.GetPathParam(r, "workflowID")

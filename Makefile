@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-debug dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -26,6 +26,11 @@ test: install-gotestsum
 test-functional: install-gotestsum
 	$(GOTESTSUM) --junitfile functional-report.xml --format testdox -- -tags=functional -count=1 ./tests/functional/...
 
+# MySQL repository integration tests (requires a MySQL 8 server, e.g. `make mysql-up`).
+FUSE_TEST_MYSQL_DSN ?= fuse:fuse@tcp(localhost:3306)/fuse
+test-mysql: install-gotestsum
+	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/repositories/mysql/...
+
 test-benchmark:
 	go test -bench=. -benchmem ./...
 
@@ -37,7 +42,6 @@ e2e-local:
 		rc=$$?; docker compose --profile e2e down -v; exit $$rc
 
 # Multi-node signal delivery E2E against the running e2e stack (nodes on :9091-9093).
-# Expected to fail until durable signal delivery lands; see deploy/laravel-cloud/README.md.
 e2e-multinode:
 	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1 -timeout 5m
 
@@ -148,6 +152,13 @@ infra-up:
 
 infra-down:
 	docker compose --profile infra down -v
+
+# MySQL 8.4 only, for DB_DRIVER=mysql with the engine running on the host.
+mysql-up:
+	docker compose --profile mysql up -d --wait
+
+mysql-down:
+	docker compose --profile mysql down -v
 
 # Apply PostgreSQL migrations only (requires DB_POSTGRES_DSN, same as server).
 migrate: build
