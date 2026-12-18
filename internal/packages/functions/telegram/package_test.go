@@ -21,10 +21,18 @@ import (
 
 const token = "123456:ABC-secret"
 
-// fakeAPI records Bot API calls and answers with the reply for each method.
+// upload is a multipart file the fake API received
+type upload struct {
+	name string
+	data string
+}
+
+// fakeAPI records Bot API calls and answers with the reply for each method. Multipart forms are
+// parsed inside the handler, so tests never touch a request the server still owns.
 type fakeAPI struct {
 	mu      sync.Mutex
-	calls   map[string]*http.Request
+	forms   map[string]map[string]string
+	uploads map[string]map[string]upload
 	bodies  map[string][]byte
 	replies map[string]string
 	files   map[string]string
@@ -32,7 +40,7 @@ type fakeAPI struct {
 
 func newFakeAPI(t *testing.T) (*fakeAPI, *httptest.Server) {
 	t.Helper()
-	f := &fakeAPI{calls: map[string]*http.Request{}, bodies: map[string][]byte{}, replies: map[string]string{}, files: map[string]string{}}
+	f := &fakeAPI{forms: map[string]map[string]string{}, uploads: map[string]map[string]upload{}, bodies: map[string][]byte{}, replies: map[string]string{}, files: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if path, ok := strings.CutPrefix(r.URL.Path, "/file/bot"+token+"/"); ok {
 			_, _ = io.WriteString(w, f.files[path])
@@ -44,10 +52,10 @@ func newFakeAPI(t *testing.T) (*fakeAPI, *httptest.Server) {
 			_, _ = io.WriteString(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
 			return
 		}
-		body, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		form, uploads, body := readRequest(r)
 		f.mu.Lock()
-		f.calls[method] = r
+		f.forms[method] = form
+		f.uploads[method] = uploads
 		f.bodies[method] = body
 		reply, ok := f.replies[method]
 		f.mu.Unlock()
@@ -58,6 +66,39 @@ func newFakeAPI(t *testing.T) (*fakeAPI, *httptest.Server) {
 	}))
 	t.Cleanup(srv.Close)
 	return f, srv
+}
+
+// readRequest returns the form fields and files of a multipart request, or the raw body of any
+// other request.
+func readRequest(r *http.Request) (map[string]string, map[string]upload, []byte) {
+	form := map[string]string{}
+	uploads := map[string]upload{}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		body, _ := io.ReadAll(r.Body)
+		return form, uploads, body
+	}
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		return form, uploads, nil
+	}
+	for k, v := range r.MultipartForm.Value {
+		form[k] = v[0]
+	}
+	for k, headers := range r.MultipartForm.File {
+		file, err := headers[0].Open()
+		if err != nil {
+			continue
+		}
+		data, _ := io.ReadAll(file)
+		_ = file.Close()
+		uploads[k] = upload{name: headers[0].Filename, data: string(data)}
+	}
+	return form, uploads, nil
+}
+
+func (f *fakeAPI) form(method string) (map[string]string, map[string]upload) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.forms[method], f.uploads[method]
 }
 
 func (f *fakeAPI) jsonBody(t *testing.T, method string) map[string]any {
@@ -137,15 +178,10 @@ func TestSendPhoto_UploadsFromObjectStore(t *testing.T) {
 
 	// Assert
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
-	req := api.calls["sendPhoto"]
-	require.NoError(t, req.ParseMultipartForm(1<<20))
-	assert.Equal(t, "7", req.FormValue("chat_id"))
-	assert.Equal(t, "Etiqueta", req.FormValue("caption"))
-	file, header, err := req.FormFile("photo")
-	require.NoError(t, err)
-	data, _ := io.ReadAll(file)
-	assert.Equal(t, "PNGDATA", string(data))
-	assert.Equal(t, "pedido-7.png", header.Filename)
+	form, uploads := api.form("sendPhoto")
+	assert.Equal(t, "7", form["chat_id"])
+	assert.Equal(t, "Etiqueta", form["caption"])
+	assert.Equal(t, upload{name: "pedido-7.png", data: "PNGDATA"}, uploads["photo"])
 }
 
 func TestSendDocument_ByURLAndMissingMedia(t *testing.T) {
