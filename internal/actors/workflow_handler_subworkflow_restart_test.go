@@ -109,6 +109,8 @@ func (p *subwfProcess) Send(to any, message any) error {
 
 func (p *subwfProcess) Log() gen.Log { return p.log }
 
+func (p *subwfProcess) Parent() gen.PID { return gen.PID{} }
+
 // subwfParentGraph builds n1 (ordinary function) -> n2 (system/subworkflow, schemaId mapped).
 func subwfParentGraph(t *testing.T) *internalworkflow.Graph {
 	t.Helper()
