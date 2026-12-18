@@ -28,7 +28,6 @@ const PgListenerActorName = "pg_listener"
 // CronSchedulerName is the cron scheduler actor name.
 const CronSchedulerName = "cron_scheduler"
 
-
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
 
