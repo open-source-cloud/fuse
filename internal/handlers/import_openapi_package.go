@@ -22,6 +22,10 @@ const (
 
 var errOpenAPISpecRequired = errors.New("spec or specUrl is required")
 
+// maxOpenAPIRequestBytes leaves room for JSON string escaping and the other fields around an
+// inline spec; the decoded document is checked against services.MaxOpenAPIDocumentBytes.
+const maxOpenAPIRequestBytes = 2*services.MaxOpenAPIDocumentBytes + 1<<20
+
 type (
 	// ImportOpenAPIPackageHandlerFactory is the factory for the OpenAPI import handler
 	ImportOpenAPIPackageHandlerFactory HandlerFactory[*ImportOpenAPIPackageHandler]
@@ -58,6 +62,7 @@ func (h *ImportOpenAPIPackageHandler) HandlePost(from gen.PID, w http.ResponseWr
 	h.Log().Info("received openapi import request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	var req dtos.ImportOpenAPIRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxOpenAPIRequestBytes)
 	if err := h.BindJSON(w, r, &req); err != nil {
 		return h.SendBadRequest(w, err, []string{"body"})
 	}

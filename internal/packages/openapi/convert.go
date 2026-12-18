@@ -19,6 +19,9 @@ const (
 	inputBaseURL = "baseUrl"
 	inputHeaders = "headers"
 	inputTimeout = "timeout"
+
+	maxFlattenDepth = 32
+	maxFlattenSteps = 100_000
 )
 
 var (
@@ -30,6 +33,8 @@ var (
 	httpMethods  = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 	nonIDChars   = regexp.MustCompile(`[^A-Za-z0-9_\-]+`)
 	nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)
+
+	errTooComplex = fmt.Errorf("%w: allOf composition is too deep or too large", ErrInvalidDocument)
 )
 
 type (
@@ -60,6 +65,11 @@ type (
 
 	document struct {
 		root map[string]any
+
+		flattened    map[string]map[string]any
+		flattening   map[string]bool
+		flattenSteps int
+		err          error
 	}
 )
 
@@ -118,6 +128,9 @@ func Convert(raw []byte, opts Options) (*Result, error) {
 			}
 			op := asMap(rawOp)
 			fn, err := doc.convertOperation(method, path, item, op, pathBase)
+			if doc.err != nil {
+				return nil, doc.err
+			}
 			if err != nil {
 				result.Skipped = append(result.Skipped, SkippedOperation{Method: strings.ToUpper(method), Path: path, Reason: err.Error()})
 				continue
@@ -369,6 +382,7 @@ func (d *document) outputParameters(op map[string]any) []workflow.ParameterSchem
 		{Name: "status", Type: "int", Required: true, Description: "HTTP status code"},
 		{Name: "headers", Type: "map", Required: true, Description: "Response headers"},
 		{Name: "body", Type: bodyType, Description: bodyDesc},
+		{Name: "truncated", Type: "bool", Description: "Set when the response body was over 10 MB and was cut; body is then raw text"},
 	}
 }
 
@@ -400,13 +414,24 @@ func (d *document) resolve(v any) map[string]any {
 }
 
 // flatten merges allOf members into one object schema, which is how most specs compose bodies.
+// The document is untrusted, so a $ref already being flattened is skipped (allOf cycles),
+// flattened refs are memoized, and the total work is capped (errTooComplex).
 func (d *document) flatten(schema map[string]any) map[string]any {
-	return d.flattenDepth(schema, 0)
+	if d.flattened == nil {
+		d.flattened = make(map[string]map[string]any)
+		d.flattening = make(map[string]bool)
+	}
+	return d.flattenSchema(schema, 0)
 }
 
-func (d *document) flattenDepth(schema map[string]any, depth int) map[string]any {
+func (d *document) flattenSchema(schema map[string]any, depth int) map[string]any {
 	parts := asSlice(schema["allOf"])
-	if len(parts) == 0 || depth > 16 {
+	if len(parts) == 0 || d.err != nil {
+		return schema
+	}
+	d.flattenSteps++
+	if depth > maxFlattenDepth || d.flattenSteps > maxFlattenSteps {
+		d.err = errTooComplex
 		return schema
 	}
 	merged := map[string]any{"type": "object"}
@@ -418,7 +443,7 @@ func (d *document) flattenDepth(schema map[string]any, depth int) map[string]any
 	props := map[string]any{}
 	required := []any{}
 	for _, p := range parts {
-		sub := d.flattenDepth(d.resolve(p), depth+1)
+		sub := d.flattenPart(p, depth)
 		for k, v := range asMap(sub["properties"]) {
 			props[k] = v
 		}
@@ -430,6 +455,24 @@ func (d *document) flattenDepth(schema map[string]any, depth int) map[string]any
 	merged["properties"] = props
 	merged["required"] = append(required, asSlice(schema["required"])...)
 	return merged
+}
+
+func (d *document) flattenPart(part any, depth int) map[string]any {
+	ref, isRef := asMap(part)["$ref"].(string)
+	if !isRef {
+		return d.flattenSchema(asMap(part), depth+1)
+	}
+	if d.flattening[ref] {
+		return nil
+	}
+	if done, ok := d.flattened[ref]; ok {
+		return done
+	}
+	d.flattening[ref] = true
+	sub := d.flattenSchema(d.resolve(part), depth+1)
+	delete(d.flattening, ref)
+	d.flattened[ref] = sub
+	return sub
 }
 
 // inputBuilder names function inputs and keeps them unique across parameter locations.

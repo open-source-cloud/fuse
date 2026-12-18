@@ -42,6 +42,12 @@ operation.
   URL) and saves it through the package service. `dryRun` returns the package without saving.
 - Each security scheme becomes a string input meant to be filled with `{{credential:ID.FIELD}}`,
   which the engine resolves and redacts as for any other node.
+- The document is untrusted input. It is capped at 20 MB inline or downloaded, `allOf` merging
+  skips a `$ref` already on the current path, memoizes refs, and stops with an error past a fixed
+  amount of work. A call's `timeout` is capped at 5 minutes and a response body is kept up to
+  10 MB, with `truncated: true` when it was cut.
+- `rest` functions are offered to `ai/agent` only when its `allowedTools` lists them. An imported
+  API can add hundreds of operations, and providers cap the tools per request (OpenAI: 128).
 
 ### Consequences
 
@@ -49,6 +55,11 @@ operation.
 - Good: the package is plain data, so it replicates and reloads like other packages.
 - Bad: the engine makes outbound calls on behalf of schema authors (already true of
   `fuse/pkg/http/request`). Deployments that need egress control must enforce it at the network.
+- Bad (SSRF): `specUrl` and a function's `baseUrl` let any caller with a write key make the server
+  send requests to hosts it can reach, internal ones included. The import follows at most 5
+  redirects and only on the host of `specUrl`, so an allowed URL cannot bounce to another host,
+  but the first host is not checked against private ranges. Deployments exposed to untrusted
+  writers should block internal ranges and metadata endpoints at the network.
 - Neutral: Swagger 2.0, multipart bodies, external `$ref`s and OAuth token flows are out of scope
   for now; such operations are reported as skipped.
 - Neutral: PostgreSQL gains the `rest` value in `transport_type` (migration 000014). Other drivers

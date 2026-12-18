@@ -29,6 +29,8 @@ const (
 
 const (
 	defaultRESTTimeout = 30 * time.Second
+	// maxRESTTimeout caps the timeout input, so a node cannot hold a connection open for hours.
+	maxRESTTimeout = 5 * time.Minute
 	// maxRESTResponseBytes bounds how much of a response body is kept in the workflow output.
 	maxRESTResponseBytes = 10 << 20
 )
@@ -69,11 +71,7 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 		input, _ = workflow.NewFunctionInputWith(map[string]any{})
 	}
 
-	timeout := defaultRESTTimeout
-	if secs := input.GetInt(RESTInputTimeout); secs > 0 {
-		timeout = time.Duration(secs) * time.Second
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), restTimeout(input))
 	defer cancel()
 
 	req, err := buildRESTRequest(ctx, t.op, input)
@@ -95,6 +93,14 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 		return workflow.NewFunctionResult(workflow.FunctionError, data), nil
 	}
 	return workflow.NewFunctionResultSuccessWith(data), nil
+}
+
+func restTimeout(input *workflow.FunctionInput) time.Duration {
+	secs := input.GetInt(RESTInputTimeout)
+	if secs <= 0 {
+		return defaultRESTTimeout
+	}
+	return min(time.Duration(secs)*time.Second, maxRESTTimeout)
 }
 
 func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *workflow.FunctionInput) (*http.Request, error) {
@@ -257,9 +263,13 @@ func buildRESTBody(spec *workflow.HTTPRequestBody, input *workflow.FunctionInput
 }
 
 func readRESTResponse(resp *http.Response) (map[string]any, error) {
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRESTResponseBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRESTResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
+	}
+	truncated := len(raw) > maxRESTResponseBytes
+	if truncated {
+		raw = raw[:maxRESTResponseBytes]
 	}
 
 	headers := make(map[string]any, len(resp.Header))
@@ -269,18 +279,22 @@ func readRESTResponse(resp *http.Response) (map[string]any, error) {
 
 	var body any = string(raw)
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if isJSONMediaType(mediaType) && len(raw) > 0 {
+	if isJSONMediaType(mediaType) && len(raw) > 0 && !truncated {
 		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err == nil {
 			body = decoded
 		}
 	}
 
-	return map[string]any{
+	data := map[string]any{
 		"status":  resp.StatusCode,
 		"headers": headers,
 		"body":    body,
-	}, nil
+	}
+	if truncated {
+		data["truncated"] = true
+	}
+	return data, nil
 }
 
 func isJSONMediaType(mediaType string) bool {

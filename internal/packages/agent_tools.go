@@ -67,6 +67,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
+				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
 			})
 		}
 	}

@@ -1,8 +1,11 @@
 package openapi
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -209,4 +212,73 @@ func TestConvert_InvalidDocuments_ReturnErrors(t *testing.T) {
 			assert.ErrorIs(t, err, tt.want)
 		})
 	}
+}
+
+func specWithBodySchemas(schemas string) []byte {
+	return []byte(`{"openapi":"3.0.3","info":{"title":"Loop","version":"1"},"servers":[{"url":"https://api.example.com"}],
+"paths":{"/a":{"post":{"operationId":"postA","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/A"}}}},
+"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/A"}}}}}}}},
+"components":{"schemas":{` + schemas + `}}}`)
+}
+
+func TestConvert_SelfReferencingAllOf_FinishesFast(t *testing.T) {
+	// Arrange: A is all of itself four times; without cycle detection this is 4^17 merges.
+	raw := specWithBodySchemas(`"A":{"allOf":[{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/A"},
+{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/A"},{"type":"object","properties":{"name":{"type":"string"}}}]}`)
+	done := make(chan struct{})
+	var result *Result
+	var err error
+
+	// Act
+	go func() {
+		result, err = Convert(raw, Options{})
+		close(done)
+	}()
+
+	// Assert
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Convert did not finish on a self-referencing allOf")
+	}
+	require.NoError(t, err)
+	fn := functionByID(t, result.Package, "postA")
+	_, hasName := paramByName(fn.Metadata.Input.Parameters, "name")
+	assert.True(t, hasName)
+}
+
+func TestConvert_WideAllOfChain_IsMemoized(t *testing.T) {
+	// Arrange: S0 is all of S1 four times, S1 all of S2 four times, ... 30 levels deep.
+	var b strings.Builder
+	b.WriteString(`"A":{"$ref":"#/components/schemas/S0"}`)
+	for i := range 30 {
+		next := fmt.Sprintf(`{"$ref":"#/components/schemas/S%d"}`, i+1)
+		fmt.Fprintf(&b, `,"S%d":{"allOf":[%s,%s,%s,%s]}`, i, next, next, next, next)
+	}
+	b.WriteString(`,"S30":{"type":"object","properties":{"leaf":{"type":"string"}}}`)
+	start := time.Now()
+
+	// Act
+	result, err := Convert(specWithBodySchemas(b.String()), Options{})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+	_, hasLeaf := paramByName(functionByID(t, result.Package, "postA").Metadata.Input.Parameters, "leaf")
+	assert.True(t, hasLeaf)
+}
+
+func TestConvert_TooDeepAllOf_ReturnsError(t *testing.T) {
+	// Arrange: 40 nested inline allOf levels, past maxFlattenDepth.
+	schema := `{"type":"object","properties":{"leaf":{"type":"string"}}}`
+	for range 40 {
+		schema = `{"allOf":[` + schema + `]}`
+	}
+
+	// Act
+	_, err := Convert(specWithBodySchemas(`"A":`+schema), Options{})
+
+	// Assert
+	require.ErrorIs(t, err, ErrInvalidDocument)
+	assert.Contains(t, err.Error(), "too deep or too large")
 }

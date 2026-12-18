@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	openAPIFetchTimeout  = 15 * time.Second
-	maxOpenAPIDocumentSz = 20 << 20
+	openAPIFetchTimeout = 15 * time.Second
+	maxOpenAPIRedirects = 5
+	// MaxOpenAPIDocumentBytes bounds an OpenAPI document, inline or downloaded.
+	MaxOpenAPIDocumentBytes = 20 << 20
 )
 
 // ErrOpenAPIFetch is returned when the document at SpecURL cannot be downloaded.
@@ -50,13 +52,28 @@ type (
 func NewOpenAPIImportService(packageService PackageService) OpenAPIImportService {
 	return &DefaultOpenAPIImportService{
 		packageService: packageService,
-		httpClient:     &http.Client{Timeout: openAPIFetchTimeout},
+		httpClient:     &http.Client{Timeout: openAPIFetchTimeout, CheckRedirect: sameHostRedirects},
 	}
+}
+
+// sameHostRedirects follows a few redirects, and only on the host of the specUrl, so a URL
+// that passed review cannot bounce the server to another (possibly internal) host.
+func sameHostRedirects(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxOpenAPIRedirects {
+		return fmt.Errorf("%w: stopped after %d redirects", ErrOpenAPIFetch, maxOpenAPIRedirects)
+	}
+	if req.URL.Host != via[0].URL.Host {
+		return fmt.Errorf("%w: redirect to another host (%s) is not followed", ErrOpenAPIFetch, req.URL.Host)
+	}
+	return nil
 }
 
 // Import converts the document and, unless DryRun is set, saves the package.
 func (s *DefaultOpenAPIImportService) Import(ctx context.Context, req OpenAPIImport) (*openapi.Result, error) {
 	spec := req.Spec
+	if len(spec) > MaxOpenAPIDocumentBytes {
+		return nil, fmt.Errorf("%w: document is larger than %d bytes", openapi.ErrInvalidDocument, MaxOpenAPIDocumentBytes)
+	}
 	if len(spec) == 0 {
 		fetched, err := s.fetch(ctx, req.SpecURL)
 		if err != nil {
@@ -101,12 +118,12 @@ func (s *DefaultOpenAPIImportService) fetch(ctx context.Context, specURL string)
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: %s answered HTTP %d", ErrOpenAPIFetch, u.Host, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxOpenAPIDocumentSz+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxOpenAPIDocumentBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrOpenAPIFetch, err)
 	}
-	if len(body) > maxOpenAPIDocumentSz {
-		return nil, fmt.Errorf("%w: document is larger than %d bytes", ErrOpenAPIFetch, maxOpenAPIDocumentSz)
+	if len(body) > MaxOpenAPIDocumentBytes {
+		return nil, fmt.Errorf("%w: document is larger than %d bytes", ErrOpenAPIFetch, MaxOpenAPIDocumentBytes)
 	}
 	return body, nil
 }

@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -206,4 +208,39 @@ func TestRESTFunctionTransport_ExecuteSync_NilOperationOrExecInfo(t *testing.T) 
 
 	_, err = NewRESTFunctionTransport(&workflow.HTTPOperation{}).ExecuteSync(nil)
 	assert.ErrorIs(t, err, errNilExecutionInfo)
+}
+
+func TestRESTFunctionTransport_ExecuteSync_ResponseOverCapIsMarkedTruncated(t *testing.T) {
+	// Arrange
+	srv, _ := newCapturingServer(t, http.StatusOK, `"`+strings.Repeat("x", maxRESTResponseBytes)+`"`)
+	op := &workflow.HTTPOperation{BaseURL: srv.URL, Method: "GET", Path: "/big"}
+
+	// Act
+	result, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{}))
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, workflow.FunctionSuccess, result.Output.Status)
+	assert.Equal(t, true, result.Output.Data["truncated"])
+	body, ok := result.Output.Data["body"].(string)
+	require.True(t, ok, "a cut JSON body is returned as text")
+	assert.Len(t, body, maxRESTResponseBytes)
+}
+
+func TestRestTimeout_IsDefaultedAndCapped(t *testing.T) {
+	tests := []struct {
+		name  string
+		input map[string]any
+		want  time.Duration
+	}{
+		{name: "unset", input: map[string]any{}, want: defaultRESTTimeout},
+		{name: "negative", input: map[string]any{RESTInputTimeout: -5}, want: defaultRESTTimeout},
+		{name: "in range", input: map[string]any{RESTInputTimeout: 90}, want: 90 * time.Second},
+		{name: "over cap", input: map[string]any{RESTInputTimeout: 86400}, want: maxRESTTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, restTimeout(restExecInfo(t, tt.input).Input))
+		})
+	}
 }

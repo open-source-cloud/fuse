@@ -131,3 +131,57 @@ func TestOpenAPIImportService_Import_InvalidDocument(t *testing.T) {
 
 	assert.ErrorIs(t, err, openapi.ErrInvalidDocument)
 }
+
+func TestOpenAPIImportService_Import_RedirectRules(t *testing.T) {
+	other := newNotesAPI(t)
+	origin := newNotesAPI(t)
+	redirector := http.NewServeMux()
+	redirector.HandleFunc("GET /same", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/openapi.yaml", http.StatusFound)
+	})
+	redirector.HandleFunc("GET /cross", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/openapi.yaml", http.StatusFound)
+	})
+	redirector.HandleFunc("GET /loop", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	})
+	redirector.Handle("GET /openapi.yaml", origin.Config.Handler)
+	srv := httptest.NewServer(redirector)
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name    string
+		path    string
+		wantErr string
+	}{
+		{name: "same host is followed", path: "/same"},
+		{name: "other host is refused", path: "/cross", wantErr: "another host"},
+		{name: "redirect loop stops", path: "/loop", wantErr: "redirects"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, _ := newOpenAPIImportFixture(t)
+
+			_, err := svc.Import(context.Background(), services.OpenAPIImport{
+				SpecURL: srv.URL + tt.path, PackageID: "test/openapi-redirect", DryRun: true,
+			})
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, services.ErrOpenAPIFetch)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestOpenAPIImportService_Import_InlineSpecOverLimitFails(t *testing.T) {
+	svc, _, _ := newOpenAPIImportFixture(t)
+
+	_, err := svc.Import(context.Background(), services.OpenAPIImport{
+		Spec: make([]byte, services.MaxOpenAPIDocumentBytes+1), DryRun: true,
+	})
+
+	require.ErrorIs(t, err, openapi.ErrInvalidDocument)
+}

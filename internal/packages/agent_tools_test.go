@@ -136,3 +136,20 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	}
 	assert.True(t, isExposableTool("petstore/listPets", rest))
 }
+
+func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(workflow.NewPackage("petstore",
+		workflow.NewFunction("listPets", workflow.FunctionMetadata{
+			Transport: pkgtransport.REST,
+			HTTP:      &workflow.HTTPOperation{BaseURL: "https://api.example.com", Method: "GET", Path: "/pets"},
+		}, nil),
+	))
+
+	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	require.Contains(t, byID, "petstore/listPets")
+	assert.True(t, byID["petstore/listPets"].OptIn)
+	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
+}
