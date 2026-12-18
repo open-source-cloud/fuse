@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/auth"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	engine "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/fuse"
@@ -24,7 +26,8 @@ import (
 // into other applications. These tests fail when the engine types change and the SDK copies
 // were not updated with them.
 
-// jsonFieldNames returns the JSON names of the exported fields of struct type t.
+// jsonFieldNames returns the JSON names of the exported fields of struct type t. Untagged
+// embedded structs are flattened, as encoding/json does.
 func jsonFieldNames(t reflect.Type) []string {
 	names := make([]string, 0, t.NumField())
 	for i := range t.NumField() {
@@ -34,6 +37,10 @@ func jsonFieldNames(t reflect.Type) []string {
 		}
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "-" {
+			continue
+		}
+		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
+			names = append(names, jsonFieldNames(f.Type)...)
 			continue
 		}
 		if name == "" {
@@ -113,6 +120,11 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.CredentialList{}, dtos.CredentialListResponse{}},
 		{fuse.UpsertCredentialRequest{}, dtos.UpsertCredentialRequest{}},
 		{fuse.UpsertCredentialResponse{}, dtos.UpsertCredentialResponse{}},
+		// API keys
+		{fuse.APIKey{}, dtos.APIKeyDTO{}},
+		{fuse.APIKeyList{}, dtos.APIKeyListResponse{}},
+		{fuse.CreateAPIKeyRequest{}, dtos.CreateAPIKeyRequest{}},
+		{fuse.CreateAPIKeyResponse{}, dtos.CreateAPIKeyResponse{}},
 		{fuse.Health{}, dtos.HealthCheckResponse{}},
 		{fuse.Readiness{}, dtos.ReadinessResponse{}},
 	}
@@ -123,6 +135,20 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 				"fuse.%s must have the same JSON fields as %s", sdkType.Name(), engineType)
 		})
 	}
+}
+
+func TestContract_ScopesMatchEngine(t *testing.T) {
+	assert.Equal(t, string(auth.ScopeRead), fuse.ScopeRead)
+	assert.Equal(t, string(auth.ScopeWrite), fuse.ScopeWrite)
+	assert.Equal(t, string(auth.ScopeAdmin), fuse.ScopeAdmin)
+}
+
+func TestContract_ErrorCodesMatchEngine(t *testing.T) {
+	assert.Equal(t, handlers.BadRequest, fuse.CodeBadRequest)
+	assert.Equal(t, handlers.EntityNotFound, fuse.CodeEntityNotFound)
+	assert.Equal(t, handlers.InternalServerError, fuse.CodeInternalError)
+	assert.Equal(t, handlers.Unauthorized, fuse.CodeUnauthorized)
+	assert.Equal(t, handlers.Forbidden, fuse.CodeForbidden)
 }
 
 // TestContract_ExampleSchemasRoundTrip decodes every example workflow with the engine, then

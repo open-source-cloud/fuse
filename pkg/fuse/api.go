@@ -49,6 +49,12 @@ type API interface {
 	UpsertCredential(ctx context.Context, id, environment string, req UpsertCredentialRequest) (*UpsertCredentialResponse, error)
 	DeleteCredential(ctx context.Context, id, environment string) error
 
+	// API keys
+	ListAPIKeys(ctx context.Context) (*APIKeyList, error)
+	CreateAPIKey(ctx context.Context, req CreateAPIKeyRequest) (*CreateAPIKeyResponse, error)
+	GetAPIKey(ctx context.Context, id string) (*APIKey, error)
+	RevokeAPIKey(ctx context.Context, id string) error
+
 	// Health
 	Health(ctx context.Context) (*Health, error)
 	Ready(ctx context.Context) (*Readiness, error)

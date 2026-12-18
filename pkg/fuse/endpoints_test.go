@@ -251,6 +251,32 @@ func TestClient_Endpoints(t *testing.T) {
 			status: http.StatusNoContent,
 		},
 		{
+			name:   "ListAPIKeys",
+			call:   func(c *fuse.Client) error { _, err := c.ListAPIKeys(context.Background()); return err },
+			method: http.MethodGet, path: "/v1/api-keys",
+		},
+		{
+			name: "CreateAPIKey",
+			call: func(c *fuse.Client) error {
+				_, err := c.CreateAPIKey(context.Background(), fuse.CreateAPIKeyRequest{Name: "ci", Scopes: []string{fuse.ScopeRead}, ExpiresAt: &from})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/api-keys",
+			wantBody: `{"name":"ci","scopes":["read"],"expiresAt":"2026-12-01T00:00:00Z"}`,
+			status:   http.StatusCreated,
+		},
+		{
+			name:   "GetAPIKey",
+			call:   func(c *fuse.Client) error { _, err := c.GetAPIKey(context.Background(), "3f9a"); return err },
+			method: http.MethodGet, path: "/v1/api-keys/3f9a",
+		},
+		{
+			name:   "RevokeAPIKey",
+			call:   func(c *fuse.Client) error { return c.RevokeAPIKey(context.Background(), "3f9a") },
+			method: http.MethodDelete, path: "/v1/api-keys/3f9a",
+			status: http.StatusNoContent,
+		},
+		{
 			name:   "Health",
 			call:   func(c *fuse.Client) error { _, err := c.Health(context.Background()); return err },
 			method: http.MethodGet, path: "/health",
@@ -307,6 +333,7 @@ func TestClient_RequiredArguments(t *testing.T) {
 		{name: "UpsertSchemaJSON invalid", call: func() error { _, err := c.UpsertSchemaJSON(ctx, "a", json.RawMessage(`{`)); return err }},
 		{name: "RegisterPackage", call: func() error { _, err := c.RegisterPackage(ctx, "", fuse.Package{}); return err }},
 		{name: "UpsertEnvironment", call: func() error { _, err := c.UpsertEnvironment(ctx, "", fuse.Environment{}); return err }},
+		{name: "CreateAPIKey", call: func() error { _, err := c.CreateAPIKey(ctx, fuse.CreateAPIKeyRequest{}); return err }},
 		{name: "UpsertCredential", call: func() error {
 			_, err := c.UpsertCredential(ctx, "", "", fuse.UpsertCredentialRequest{})
 			return err
@@ -364,4 +391,19 @@ func TestIsTerminalState(t *testing.T) {
 			assert.Equal(t, want, fuse.IsTerminalState(state))
 		})
 	}
+}
+
+func TestCreateAPIKey_DecodesPlaintextKey(t *testing.T) {
+	// Arrange
+	srv, _ := newFakeEngine(t, http.StatusCreated, `{"id":"3f9a","name":"ci","scopes":["read"],"createdAt":"2026-12-01T00:00:00Z","key":"fuse_3f9a_secret"}`)
+	c := newTestClient(t, srv.URL)
+
+	// Act
+	out, err := c.CreateAPIKey(context.Background(), fuse.CreateAPIKeyRequest{Name: "ci", Scopes: []string{fuse.ScopeRead}})
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "3f9a", out.ID)
+	assert.Equal(t, []string{fuse.ScopeRead}, out.Scopes)
+	assert.Equal(t, "fuse_3f9a_secret", out.Key)
 }

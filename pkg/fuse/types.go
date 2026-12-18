@@ -391,6 +391,43 @@ type UpsertCredentialResponse struct {
 	Credential string `json:"credential"`
 }
 
+// API key scopes. write implies read, and admin implies write.
+const (
+	ScopeRead  = "read"
+	ScopeWrite = "write"
+	ScopeAdmin = "admin"
+)
+
+// APIKey is an API key without its secret.
+type APIKey struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Scopes     []string   `json:"scopes"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+}
+
+// APIKeyList is the list of API keys.
+type APIKeyList struct {
+	Items []APIKey `json:"items"`
+}
+
+// CreateAPIKeyRequest creates an API key. Scopes take ScopeRead, ScopeWrite or ScopeAdmin; a
+// nil ExpiresAt means the key does not expire.
+type CreateAPIKeyRequest struct {
+	Name      string     `json:"name"`
+	Scopes    []string   `json:"scopes"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// CreateAPIKeyResponse is the new key. Key is the plaintext, returned only once.
+type CreateAPIKeyResponse struct {
+	APIKey
+	Key string `json:"key"`
+}
+
 // Health is the body of GET /health.
 type Health struct {
 	Message string `json:"message"`
