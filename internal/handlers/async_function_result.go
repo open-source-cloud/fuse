@@ -49,6 +49,7 @@ func NewAsyncFunctionResultHandlerFactory() *AsyncFunctionResultHandlerFactory {
 // @Success 200 {object} dtos.AsyncFunctionResultResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/execs/{execID} [post]
 func (h *AsyncFunctionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received async functionRequestData result from: %v remoteAddr: %s", from, r.RemoteAddr)

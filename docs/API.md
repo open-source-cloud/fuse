@@ -10,7 +10,39 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 ## Authentication
 
-Not required today; may change in a future version.
+When the server runs with `API_AUTH_ENABLED=true`, every `/v1` route needs an API key
+([ADR-0034](adr/0034-api-keys-for-the-http-api.md)):
+
+```
+Authorization: Bearer fuse_<id>_<secret>
+```
+
+Open routes: `/health`, `/healthz`, `/readyz`, `/metrics`, `/docs`, and webhooks under
+`/v1/hooks/` (they verify their own HMAC signature).
+
+| Scope | Allows |
+| ----- | ------ |
+| `read` | `GET` and `HEAD` requests |
+| `write` | Every other request (trigger, upsert, results, resolve). Implies `read` |
+| `admin` | Managing keys under `/v1/api-keys`. Implies `write` |
+
+Create the first key with the CLI against the engine's database, or with the static
+`API_AUTH_ADMIN_KEY` (at least 32 characters):
+
+```bash
+fuse api-keys create uranus-cloud --scopes read,write --expires-in 2160h
+fuse api-keys list
+fuse api-keys revoke <id>
+```
+
+Or over HTTP with an admin key: `POST /v1/api-keys` with `{"name": "...", "scopes": ["read"]}`
+(the response holds the plaintext `key`, shown once), `GET /v1/api-keys`,
+`GET /v1/api-keys/{id}` and `DELETE /v1/api-keys/{id}` (revoke).
+
+To rotate a key without downtime: create the new key, switch the caller to it, then
+revoke the old one.
+
+With `API_AUTH_ENABLED=false` (the default, meant for local development) no key is checked.
 
 ---
 
@@ -31,6 +63,8 @@ Not required today; may change in a future version.
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `UNAUTHORIZED` | 401 | Missing or invalid API key |
+| `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 

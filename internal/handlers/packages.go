@@ -45,6 +45,7 @@ func NewPackagesHandler(packageService services.PackageService) *PackagesHandler
 // @Produce json
 // @Success 200 {object} dtos.PackageListResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/packages [get]
 func (h *PackagesHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received list packages request from: %v remoteAddr: %s", from, r.RemoteAddr)

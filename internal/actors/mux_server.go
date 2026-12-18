@@ -18,7 +18,9 @@ import (
 
 	_ "github.com/open-source-cloud/fuse/docs" // Import generated docs
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/metrics"
+	"github.com/open-source-cloud/fuse/internal/services"
 )
 
 // MuxServerFactory is a factory for creating MuxServer actors
@@ -31,16 +33,18 @@ type muxServer struct {
 	config        *config.Config
 	fuseMetrics   *metrics.FuseMetrics
 	ergoCollector *metrics.ErgoNodeCollector
+	apiKeys       services.APIKeyService
 }
 
 // NewMuxServerFactory creates a new MuxServerFactory
-func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics) *MuxServerFactory {
+func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService) *MuxServerFactory {
 	return &MuxServerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &muxServer{
 				workers:     workers,
 				config:      config,
 				fuseMetrics: fuseMetrics,
+				apiKeys:     apiKeys,
 			}
 		},
 	}
@@ -64,6 +68,12 @@ func (m *muxServer) Init(_ ...any) error {
 	)
 
 	muxRouter := mux.NewRouter()
+	if m.config.APIAuth.Enabled {
+		muxRouter.Use(handlers.NewAPIKeyMiddleware(m.apiKeys))
+		m.Log().Info("API key authentication enabled for /v1 routes")
+	} else {
+		m.Log().Warning("API key authentication is disabled (API_AUTH_ENABLED=false); do not expose this server publicly")
+	}
 
 	// /metrics — Prometheus scrape endpoint
 	muxRouter.Handle("/metrics", metricsHandler).Methods(http.MethodGet)
