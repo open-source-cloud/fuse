@@ -22,7 +22,7 @@ func readyFlag() *readiness.Flag {
 
 func TestReadinessHandler_HandleGet_NoPool_AlwaysReady(t *testing.T) {
 	// Arrange — no DB pool (memory driver), actors ready
-	h := &ReadinessHandler{pool: nil, readinessFlag: readyFlag()}
+	h := &ReadinessHandler{db: nil, readinessFlag: readyFlag()}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 
@@ -55,7 +55,7 @@ func TestReadinessHandler_CheckReadiness_NoPool(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			h := &ReadinessHandler{pool: nil, readinessFlag: readyFlag()}
+			h := &ReadinessHandler{db: nil, readinessFlag: readyFlag()}
 
 			// Act
 			resp := h.checkReadiness()
@@ -70,7 +70,7 @@ func TestReadinessHandler_CheckReadiness_NoPool(t *testing.T) {
 
 func TestReadinessHandler_HandleGet_ContentType(t *testing.T) {
 	// Arrange
-	h := &ReadinessHandler{pool: nil, readinessFlag: readyFlag()}
+	h := &ReadinessHandler{db: nil, readinessFlag: readyFlag()}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 
@@ -83,7 +83,7 @@ func TestReadinessHandler_HandleGet_ContentType(t *testing.T) {
 
 func TestReadinessHandler_HandleGet_NotReady_Returns503(t *testing.T) {
 	// Arrange — actors not ready yet
-	h := &ReadinessHandler{pool: nil, readinessFlag: readiness.NewFlag()}
+	h := &ReadinessHandler{db: nil, readinessFlag: readiness.NewFlag()}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 

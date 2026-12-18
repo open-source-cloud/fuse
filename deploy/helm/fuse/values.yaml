@@ -65,9 +65,9 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
 
 database:
-  # -- Database driver: "memory" (default, in-process) or "postgres"
+  # -- Database driver: "memory" (default, in-process), "postgres" or "mysql"
   driver: memory
-  # -- PostgreSQL connection string (only when driver=postgres)
+  # -- Connection string for the selected driver (postgres:// DSN, or a MySQL DSN / mysql:// URL)
   dsn: ""
   # -- Max open connections
   maxOpenConns: 25
