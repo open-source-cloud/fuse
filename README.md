@@ -129,6 +129,28 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, and awakeables.
 
+### Go SDK
+
+Go applications can call the engine with [`pkg/fuse`](pkg/fuse), a client for the HTTP API
+with no dependencies outside the standard library:
+
+```go
+import "github.com/open-source-cloud/fuse/pkg/fuse"
+
+client, err := fuse.NewClient("http://localhost:9090", fuse.WithAPIKey(os.Getenv("FUSE_API_KEY")))
+if err != nil {
+	return err
+}
+run, err := client.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: "my-workflow"})
+if err != nil {
+	return err
+}
+status, err := client.WaitForWorkflow(ctx, run.WorkflowID, time.Second)
+```
+
+It covers every `/v1` route. See the [package docs](pkg/fuse/doc.go) and
+[ADR-0038](docs/adr/0038-go-sdk-over-the-http-api.md) for why it is HTTP only.
+
 ## Workflow execution
 
 <p align="center">

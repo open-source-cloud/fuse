@@ -1,0 +1,101 @@
+package fuse
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+)
+
+// UpsertSchema creates or replaces a workflow schema (PUT /v1/schemas/{schemaID}). When
+// schema.ID is empty it is set to schemaID.
+func (c *Client) UpsertSchema(ctx context.Context, schemaID string, schema Schema) (*UpsertSchemaResponse, error) {
+	if schemaID == "" {
+		return nil, errors.New("fuse: schemaID is required")
+	}
+	if schema.ID == "" {
+		schema.ID = schemaID
+	}
+	return c.upsertSchema(ctx, schemaID, schema)
+}
+
+// UpsertSchemaJSON creates or replaces a workflow schema from its raw JSON, for example a file
+// under examples/workflows.
+func (c *Client) UpsertSchemaJSON(ctx context.Context, schemaID string, schema json.RawMessage) (*UpsertSchemaResponse, error) {
+	if schemaID == "" {
+		return nil, errors.New("fuse: schemaID is required")
+	}
+	if !json.Valid(schema) {
+		return nil, errors.New("fuse: schema is not valid JSON")
+	}
+	return c.upsertSchema(ctx, schemaID, schema)
+}
+
+func (c *Client) upsertSchema(ctx context.Context, schemaID string, body any) (*UpsertSchemaResponse, error) {
+	var out UpsertSchemaResponse
+	if err := c.do(ctx, http.MethodPut, pathEscape("v1", "schemas", schemaID), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSchema returns the active version of a schema (GET /v1/schemas/{schemaID}).
+func (c *Client) GetSchema(ctx context.Context, schemaID string) (*Schema, error) {
+	var out Schema
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "schemas", schemaID), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSchemas lists every schema (GET /v1/schemas).
+func (c *Client) ListSchemas(ctx context.Context) (*SchemaList, error) {
+	var out SchemaList
+	if err := c.do(ctx, http.MethodGet, "/v1/schemas", nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSchemaVersions lists the stored versions of a schema
+// (GET /v1/schemas/{schemaID}/versions).
+func (c *Client) ListSchemaVersions(ctx context.Context, schemaID string) (*SchemaVersionList, error) {
+	var out SchemaVersionList
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "schemas", schemaID, "versions"), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSchemaVersion returns one version of a schema
+// (GET /v1/schemas/{schemaID}/versions/{version}).
+func (c *Client) GetSchemaVersion(ctx context.Context, schemaID string, version int) (*SchemaVersion, error) {
+	var out SchemaVersion
+	path := pathEscape("v1", "schemas", schemaID, "versions", strconv.Itoa(version))
+	if err := c.do(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ActivateSchemaVersion makes a stored version the active one
+// (POST /v1/schemas/{schemaID}/versions/{version}/activate).
+func (c *Client) ActivateSchemaVersion(ctx context.Context, schemaID string, version int) (*ActivateVersionResponse, error) {
+	var out ActivateVersionResponse
+	path := pathEscape("v1", "schemas", schemaID, "versions", strconv.Itoa(version), "activate")
+	if err := c.do(ctx, http.MethodPost, path, nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RollbackSchema restores an earlier version as a new active version
+// (POST /v1/schemas/{schemaID}/rollback).
+func (c *Client) RollbackSchema(ctx context.Context, schemaID string, req RollbackSchemaRequest) (*RollbackSchemaResponse, error) {
+	var out RollbackSchemaResponse
+	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "schemas", schemaID, "rollback"), nil, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
