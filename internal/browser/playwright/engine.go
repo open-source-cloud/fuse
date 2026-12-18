@@ -21,12 +21,17 @@ type Options struct {
 	ExecutablePath string
 	// Headless runs without a window. It should stay true on servers.
 	Headless bool
+	// RequestCheck, when set, runs on every request and websocket a page opens; a request it
+	// rejects is aborted. It closes most gaps a goto check leaves (subresources, scripted
+	// fetches, navigation started by clicks), but Playwright does not route redirect hops.
+	RequestCheck browser.URLCheck
 }
 
 // Engine runs one Chromium process and gives each session its own browser context.
 type Engine struct {
-	pw      *pw.Playwright
-	browser pw.Browser
+	pw           *pw.Playwright
+	browser      pw.Browser
+	requestCheck browser.URLCheck
 }
 
 var _ browser.Engine = (*Engine)(nil)
@@ -46,7 +51,7 @@ func New(opts Options) (*Engine, error) {
 		_ = p.Stop()
 		return nil, fmt.Errorf("launch chromium: %w", err)
 	}
-	return &Engine{pw: p, browser: b}, nil
+	return &Engine{pw: p, browser: b, requestCheck: opts.RequestCheck}, nil
 }
 
 // NewSession opens an isolated browser context (own cookies and storage) with one page.
@@ -62,6 +67,10 @@ func (e *Engine) NewSession(ctx context.Context, opts browser.SessionOptions) (b
 	bctx, err := e.browser.NewContext(ctxOpts)
 	if err != nil {
 		return nil, fmt.Errorf("new browser context: %w", err)
+	}
+	if err := e.guardRequests(ctx, bctx); err != nil {
+		_ = bctx.Close()
+		return nil, err
 	}
 	page, err := bctx.NewPage()
 	if err != nil {
@@ -82,6 +91,34 @@ func (e *Engine) NewSession(ctx context.Context, opts browser.SessionOptions) (b
 		}
 	}()
 	return s, nil
+}
+
+// guardRequests routes every request and websocket of the context through the request check.
+func (e *Engine) guardRequests(ctx context.Context, bctx pw.BrowserContext) error {
+	if e.requestCheck == nil {
+		return nil
+	}
+	err := bctx.Route("**/*", func(route pw.Route) {
+		if e.requestCheck(ctx, route.Request().URL()) != nil {
+			_ = route.Abort("blockedbyclient")
+			return
+		}
+		_ = route.Continue()
+	})
+	if err != nil {
+		return fmt.Errorf("guard requests: %w", err)
+	}
+	err = bctx.RouteWebSocket("**/*", func(ws pw.WebSocketRoute) {
+		if e.requestCheck(ctx, ws.URL()) != nil {
+			ws.Close()
+			return
+		}
+		_, _ = ws.ConnectToServer()
+	})
+	if err != nil {
+		return fmt.Errorf("guard websockets: %w", err)
+	}
+	return nil
 }
 
 // Close stops Chromium and the driver.

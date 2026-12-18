@@ -24,6 +24,7 @@ func TestValidate(t *testing.T) {
 		{name: "press without key", steps: []browser.Step{{Action: browser.ActionGoto, URL: "https://a"}, {Action: browser.ActionPress, Selector: "#q"}}, wantErr: "selector and key"},
 		{name: "extract without fields", steps: []browser.Step{{Action: browser.ActionGoto, URL: "https://a"}, {Action: browser.ActionExtract}}, wantErr: "fields are required"},
 		{name: "unknown action", steps: []browser.Step{{Action: browser.ActionGoto, URL: "https://a"}, {Action: "scroll"}}, wantErr: "unknown action"},
+		{name: "too many steps", steps: append([]browser.Step{{Action: browser.ActionGoto, URL: "https://a"}}, make([]browser.Step, browser.MaxSteps)...), wantErr: "at most"},
 		{name: "valid", steps: []browser.Step{{Action: browser.ActionGoto, URL: "https://a"}, {Action: browser.ActionText}}},
 	}
 	for _, tt := range tests {
@@ -126,4 +127,20 @@ func TestPublicURLCheck(t *testing.T) {
 	assert.ErrorIs(t, strict(ctx, "http://localhost/"), browser.ErrURLNotAllowed)
 	assert.ErrorIs(t, strict(ctx, "http://169.254.169.254/latest/meta-data"), browser.ErrURLNotAllowed)
 	assert.NoError(t, open(ctx, "http://127.0.0.1:8080/"), "private addresses are allowed when blocking is off")
+}
+
+func TestPublicURLCheck_SharedAddressSpace(t *testing.T) {
+	assert.ErrorIs(t, browser.PublicURLCheck(true)(context.Background(), "http://100.100.100.200/"), browser.ErrURLNotAllowed)
+}
+
+func TestPublicRequestCheck(t *testing.T) {
+	ctx := context.Background()
+	check := browser.PublicRequestCheck()
+
+	assert.ErrorIs(t, check(ctx, "http://127.0.0.1:9090/v1/api-keys"), browser.ErrURLNotAllowed)
+	assert.ErrorIs(t, check(ctx, "https://10.0.0.5/"), browser.ErrURLNotAllowed)
+	assert.ErrorIs(t, check(ctx, "ws://[::1]:9090/socket"), browser.ErrURLNotAllowed)
+	assert.ErrorIs(t, check(ctx, "http://0.0.0.0:8080/"), browser.ErrURLNotAllowed)
+	assert.NoError(t, check(ctx, "data:text/plain,hello"), "non-network schemes pass")
+	assert.NoError(t, check(ctx, "https://93.184.215.14/"), "public addresses pass")
 }

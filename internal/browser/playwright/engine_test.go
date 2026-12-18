@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,4 +85,51 @@ func TestEngine_StepTimeoutFailsTheRun(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "step 1 (click)")
+}
+
+func TestEngine_RequestCheckBlocksSubresourcesAndNavigation(t *testing.T) {
+	var internalHits atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/internal/", func(w http.ResponseWriter, _ *http.Request) {
+		internalHits.Add(1)
+		_, _ = w.Write([]byte("secret"))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><title>Page</title><img src="/internal/pixel.png">` +
+			`<script>fetch('/internal/api').catch(() => {})</script><p>ok</p>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	engine, err := New(Options{
+		DriverDirectory: os.Getenv("PLAYWRIGHT_DRIVER_PATH"),
+		ExecutablePath:  os.Getenv("BROWSER_EXECUTABLE_PATH"),
+		Headless:        true,
+		RequestCheck: func(_ context.Context, url string) error {
+			if strings.Contains(url, "/internal/") {
+				return browser.ErrURLNotAllowed
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer func() { _ = engine.Close() }()
+	opts := browser.SessionOptions{StepTimeout: 5 * time.Second}
+
+	res, err := browser.Run(context.Background(), engine, opts, []browser.Step{
+		{Action: browser.ActionGoto, URL: srv.URL},
+		{Action: browser.ActionWaitFor, Selector: "p"},
+		{Action: browser.ActionText, Selector: "p"},
+	}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "ok", res.Results["text"])
+
+	_, err = browser.Run(context.Background(), engine, opts, []browser.Step{
+		{Action: browser.ActionGoto, URL: srv.URL},
+		{Action: browser.ActionGoto, URL: srv.URL + "/internal/admin"},
+	}, nil)
+	require.Error(t, err, "a goto the request check rejects fails")
+
+	assert.Zero(t, internalHits.Load(), "no blocked request reached the server")
 }

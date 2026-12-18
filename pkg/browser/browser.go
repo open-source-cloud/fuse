@@ -25,6 +25,9 @@ const (
 	ActionScreenshot = "screenshot"
 )
 
+// MaxSteps bounds the steps of one run, so one call cannot hold a session indefinitely.
+const MaxSteps = 50
+
 // ErrInvalidStep is wrapped by every step validation error.
 var ErrInvalidStep = errors.New("invalid step")
 
@@ -95,7 +98,7 @@ type (
 		Results map[string]any `json:"results"`
 	}
 
-	// URLCheck validates a URL before the browser navigates to it.
+	// URLCheck validates a URL before the browser opens it.
 	URLCheck func(ctx context.Context, url string) error
 )
 
@@ -111,6 +114,9 @@ func ParseFieldSelector(s string) FieldSelector {
 func Validate(steps []Step) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("%w: steps must not be empty", ErrInvalidStep)
+	}
+	if len(steps) > MaxSteps {
+		return fmt.Errorf("%w: at most %d steps", ErrInvalidStep, MaxSteps)
 	}
 	if steps[0].Action != ActionGoto {
 		return fmt.Errorf("%w: the first step must be goto", ErrInvalidStep)

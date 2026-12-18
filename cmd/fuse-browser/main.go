@@ -1,5 +1,5 @@
 // Command fuse-browser is the browser worker (ADR-0025, ADR-0037). It runs Chromium through
-// Playwright and serves the fuse/pkg/browser package to a FUSE engine over HTTP, so the engine
+// Playwright and serves the browser/playwright package to a FUSE engine over HTTP, so the engine
 // binary and image stay free of the browser.
 package main
 
@@ -57,7 +57,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	engine, err := playwright.New(playwright.Options{DriverDirectory: cfg.DriverDirectory, ExecutablePath: cfg.ExecutablePath, Headless: true})
+	engineOpts := playwright.Options{DriverDirectory: cfg.DriverDirectory, ExecutablePath: cfg.ExecutablePath, Headless: true}
+	if cfg.BlockPrivate {
+		engineOpts.RequestCheck = browser.PublicRequestCheck()
+	}
+	engine, err := playwright.New(engineOpts)
 	if err != nil {
 		return err
 	}

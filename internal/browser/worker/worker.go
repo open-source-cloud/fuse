@@ -22,6 +22,9 @@ import (
 const (
 	defaultMaxChars     = 20000
 	maxRequestBodyBytes = 1 << 20
+	// maxResponseBytes stays under the engine's 16 MB limit on worker answers, so a large
+	// result fails with a clear error instead of an answer the engine cuts and cannot decode.
+	maxResponseBytes = 15 << 20
 )
 
 // Config configures the worker.
@@ -87,8 +90,15 @@ func (w *Worker) handleExecute(rw http.ResponseWriter, r *http.Request) {
 		log.Warn().Err(err).Str("function", req.FunctionID).Str("workflowID", req.WorkflowID).Msg("browser run failed")
 		out = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
 	}
+	body, err := json.Marshal(out)
+	if err == nil && len(body) > maxResponseBytes {
+		err = fmt.Errorf("result is %d bytes, over the %d byte limit; read less (selectors, fewer or smaller screenshots)", len(body), maxResponseBytes)
+	}
+	if err != nil {
+		body, _ = json.Marshal(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
+	}
 	rw.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(rw).Encode(out)
+	_, _ = rw.Write(body)
 }
 
 func (w *Worker) authorized(r *http.Request) bool {

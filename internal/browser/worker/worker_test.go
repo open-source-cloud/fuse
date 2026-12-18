@@ -129,3 +129,20 @@ func TestPackage_PointsAtTheWorker(t *testing.T) {
 		assert.Equal(t, "http", string(fn.Metadata.Transport), fn.ID)
 	}
 }
+
+func TestWorker_OversizedResultIsAFunctionError(t *testing.T) {
+	engine := browsertest.NewEngine()
+	engine.Text = strings.Repeat("a", maxResponseBytes+1)
+	w := New(engine, Config{})
+
+	code, out := call(t, w, "", runRequest(map[string]any{
+		"steps": []any{
+			map[string]any{"action": "goto", "url": "https://example.com"},
+			map[string]any{"action": "text"},
+		},
+	}))
+
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], "byte limit")
+}
