@@ -7,6 +7,8 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 
@@ -77,6 +79,12 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 		h.Log().Error("failed to save package", "error", err, "packageID", packageID)
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
+		}
+		if errors.Is(err, packages.ErrReservedPackageID) {
+			return h.SendBadRequest(w, err, []string{"id"})
+		}
+		if errors.Is(err, transport.ErrEndpointNotAllowed) {
+			return h.SendBadRequest(w, err, []string{"endpoint"})
 		}
 		if errors.Is(err, repositories.ErrPackageNotFound) {
 			return h.SendNotFound(w, fmt.Sprintf("package %s not found", packageID), []string{"packageID"})

@@ -297,7 +297,9 @@ type RollbackSchemaResponse struct {
 
 // Package is a set of functions that nodes can reference.
 type Package struct {
-	ID        string            `json:"id"`
+	ID string `json:"id"`
+	// Endpoint is the base URL of the worker that runs the functions with transport "http".
+	Endpoint  string            `json:"endpoint,omitempty"`
 	Functions []Function        `json:"functions"`
 	Tags      map[string]string `json:"tags,omitempty"`
 }

@@ -22,6 +22,8 @@ type PackageDTO struct {
 	ID        string                `json:"id" example:"my-package"`
 	Functions []PackagedFunctionDTO `json:"functions"`
 	Tags      map[string]string     `json:"tags,omitempty"`
+	// Endpoint is the base URL of the worker that runs the functions with transport "http".
+	Endpoint string `json:"endpoint,omitempty" example:"http://browser-worker:9100"`
 }
 
 // PackagedFunctionDTO represents a packaged function data transfer object
@@ -78,6 +80,7 @@ func ToPackageDTO(pkg *workflow.Package) PackageDTO {
 		ID:        pkg.ID,
 		Functions: functions,
 		Tags:      pkg.Tags,
+		Endpoint:  pkg.Endpoint,
 	}
 }
 
@@ -146,6 +149,7 @@ func FromPackageDTO(dto PackageDTO) *workflow.Package {
 		ID:        dto.ID,
 		Functions: functions,
 		Tags:      dto.Tags,
+		Endpoint:  dto.Endpoint,
 	}
 }
 

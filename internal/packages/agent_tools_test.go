@@ -107,17 +107,21 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	t.Parallel()
 
 	intl := &LoadedFunction{
-		ID:        "fuse/pkg/logic/sum",
-		Metadata:  &FunctionMetadata{Transport: transport.Internal},
-		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) { return workflow.NewFunctionResultSuccess(), nil }),
+		ID:       "fuse/pkg/logic/sum",
+		Metadata: &FunctionMetadata{Transport: transport.Internal},
+		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.NewFunctionResultSuccess(), nil
+		}),
 	}
 	assert.True(t, isExposableTool("fuse/pkg/logic/sum", intl))
 
 	// schemaless
 	custom := &LoadedFunction{
-		ID:        "fuse/pkg/logic/if",
-		Metadata:  &FunctionMetadata{Transport: transport.Internal, Input: FunctionInputMetadata{CustomParameters: true}},
-		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) { return workflow.NewFunctionResultSuccess(), nil }),
+		ID:       "fuse/pkg/logic/if",
+		Metadata: &FunctionMetadata{Transport: transport.Internal, Input: FunctionInputMetadata{CustomParameters: true}},
+		Transport: transport.NewInternalFunctionTransport(func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.NewFunctionResultSuccess(), nil
+		}),
 	}
 	assert.False(t, isExposableTool("fuse/pkg/logic/if", custom))
 
@@ -128,6 +132,16 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	noTransport := &LoadedFunction{ID: "x", Metadata: &FunctionMetadata{Transport: transport.Internal}}
 	assert.False(t, isExposableTool("x", noTransport))
 
+	// a worker function is called and awaited, so the agent can use it
+	worker := &LoadedFunction{
+		ID:        "fuse/pkg/browser/run",
+		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "fuse/pkg/browser", "run"),
+	}
+	assert.True(t, isExposableTool("fuse/pkg/browser/run", worker))
+
+	// a worker function without an endpoint is metadata only
+	assert.False(t, isExposableTool("y", &LoadedFunction{ID: "y", Metadata: &FunctionMetadata{Transport: pkgtransport.HTTP}}))
 	// rest functions answer inline, so an agent can call them
 	rest := &LoadedFunction{
 		ID:        "petstore/listPets",

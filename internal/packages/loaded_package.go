@@ -125,6 +125,14 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 				Metadata:  metadata,
 				Transport: transport.NewRESTFunctionTransport(function.Metadata.HTTP),
 			}
+		case function.Metadata.Transport == pkgtransport.HTTP && pkg.Endpoint != "":
+			// A worker package (ADR-0037): the engine calls the worker at pkg.Endpoint. This also
+			// works after a persistence reload, since the endpoint is part of the package data.
+			functions[functionID] = &LoadedFunction{
+				ID:        functionID,
+				Metadata:  metadata,
+				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID),
+			}
 		default:
 			// Either a non-internal transport, or an internal package without its code-backed
 			// function pointer (PackagedFunction.Function is json:"-", so it is lost whenever a

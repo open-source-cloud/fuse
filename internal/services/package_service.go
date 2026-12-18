@@ -1,11 +1,13 @@
 package services
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/rs/zerolog/log"
 
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -80,6 +82,14 @@ func (s *DefaultPackageService) FindByID(id string, opts PackageOptions) (*workf
 func (s *DefaultPackageService) Save(pkg *workflow.Package) (*workflow.Package, error) {
 	if err := pkg.Validate(); err != nil {
 		return nil, err
+	}
+	if packages.IsReservedID(pkg.ID) {
+		return nil, fmt.Errorf("%w: %s", packages.ErrReservedPackageID, pkg.ID)
+	}
+	if pkg.Endpoint != "" {
+		if err := transport.CheckEndpoint(pkg.Endpoint); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := s.packageRepo.Save(pkg); err != nil {

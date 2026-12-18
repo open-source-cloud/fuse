@@ -38,6 +38,7 @@ type (
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
+		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
@@ -66,6 +67,18 @@ type (
 		// It bootstraps the first stored keys and is meant to be rotated out afterwards.
 		// It must be at least 32 characters.
 		AdminKey string `env:"API_AUTH_ADMIN_KEY"`
+	}
+
+	// PackageWorkersConfig configures calls to package workers, packages whose functions use the
+	// "http" transport (ADR-0037).
+	PackageWorkersConfig struct {
+		// Timeout bounds one call to a worker.
+		Timeout time.Duration `env:"PACKAGE_WORKERS_TIMEOUT" envDefault:"5m"`
+		// Token is sent to workers as "Authorization: Bearer <token>".
+		Token string `env:"PACKAGE_WORKERS_TOKEN"`
+		// AllowedHosts, when set, is the comma separated list of hosts ("host" or "host:port") that
+		// package endpoints may use. Registration and execution reject any other host.
+		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas

@@ -245,6 +245,57 @@ How an operation becomes a function:
 
 Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
 
+### Package workers
+
+A package can run in its own service, a worker ([ADR-0037](adr/0037-package-workers-over-http.md)).
+Register it with an `endpoint` and give its functions `"transport": "http"`:
+
+```json
+{
+  "id": "acme/greeter",
+  "endpoint": "http://greeter-worker:9100",
+  "functions": [
+    {
+      "id": "hello",
+      "metadata": {
+        "transport": "http",
+        "input": { "parameters": [{ "name": "name", "type": "string", "required": true }] },
+        "output": { "parameters": [{ "name": "greeting", "type": "string" }] }
+      }
+    }
+  ]
+}
+```
+
+For each node that uses `acme/greeter/hello`, the engine calls `POST {endpoint}/execute`:
+
+```json
+{
+  "packageId": "acme/greeter",
+  "functionId": "hello",
+  "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+  "execId": "000001a2-7b37-8000-bc3d-2805620a1b2c",
+  "environment": "default",
+  "input": { "name": "Ana" }
+}
+```
+
+The worker answers `200` with `{"status": "success", "data": {"greeting": "hello Ana"}}` (or
+`"status": "error"`), or `202` and posts the same output later as `{"result": {...}}` to
+`POST /v1/workflows/{workflowId}/execs/{execId}`. Any other status fails the node.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. Requires `PACKAGE_WORKERS_ALLOWED_HOSTS`: the engine refuses to start with a token and no allowlist. |
+| `PACKAGE_WORKERS_TIMEOUT` | `5m` | Longest wait for one worker call. |
+| `PACKAGE_WORKERS_ALLOWED_HOSTS` | empty | Comma separated hosts (`host` or `host:port`) that endpoints may use. When set, registration and execution reject any other host. |
+
+Secret inputs reach the worker in plaintext, so keep the endpoint on a private network or TLS.
+Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not fully trusted:
+the input and the token go to whatever endpoint a package names. The engine does not follow
+redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
+packages: registering one returns `400`, and a registration never replaces a built-in function.
+
 ---
 
 ## Async function result
