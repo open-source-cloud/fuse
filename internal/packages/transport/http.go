@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,6 +25,19 @@ const ExecutePath = "/execute"
 // maxWorkerResponseBytes bounds how much of a worker response the engine reads.
 const maxWorkerResponseBytes = 16 << 20
 
+// maxWorkerErrorBytes bounds how much of a failed worker response goes into the node output.
+const maxWorkerErrorBytes = 4 << 10
+
+// ErrEndpointNotAllowed is returned for a worker endpoint that is malformed or whose host is not
+// in PACKAGE_WORKERS_ALLOWED_HOSTS.
+var ErrEndpointNotAllowed = errors.New("transport: worker endpoint not allowed")
+
+// workerClient does not follow redirects, so a worker cannot bounce the input and the bearer
+// token to a host outside the allowlist.
+var workerClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 var errAsyncNotSupportedSync = errors.New("transport: worker accepted the call for later completion, which a synchronous call cannot wait for")
 
 // HTTPOptions configures calls to package workers.
@@ -33,6 +47,9 @@ type HTTPOptions struct {
 	// Token, when set, is sent as "Authorization: Bearer <token>" so workers can reject
 	// calls that do not come from the engine.
 	Token string
+	// AllowedHosts, when not empty, lists the only hosts ("host" or "host:port") a worker endpoint
+	// may use. Registration and execution reject any other endpoint.
+	AllowedHosts []string
 }
 
 var httpOptions atomic.Pointer[HTTPOptions]
@@ -40,6 +57,27 @@ var httpOptions atomic.Pointer[HTTPOptions]
 // ConfigureHTTP sets the options used by every HTTP function transport. Call it once at startup.
 func ConfigureHTTP(opts HTTPOptions) {
 	httpOptions.Store(&opts)
+}
+
+// CheckEndpoint reports whether endpoint is an http(s) URL whose host is allowed.
+func CheckEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%w: %q is not an http(s) URL", ErrEndpointNotAllowed, endpoint)
+	}
+	allowed := currentHTTPOptions().AllowedHosts
+	if len(allowed) == 0 {
+		return nil
+	}
+	host := strings.ToLower(u.Host)
+	hostname := strings.ToLower(u.Hostname())
+	for _, a := range allowed {
+		a = strings.ToLower(strings.TrimSpace(a))
+		if a != "" && (a == host || a == hostname) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: host %q is not in PACKAGE_WORKERS_ALLOWED_HOSTS", ErrEndpointNotAllowed, u.Host)
 }
 
 func currentHTTPOptions() HTTPOptions {
@@ -119,6 +157,9 @@ func (t *HTTPFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 
 // call posts the request. It returns accepted=true on 202.
 func (t *HTTPFunctionTransport) call(execInfo *workflow.ExecutionInfo) (workflow.FunctionOutput, bool, error) {
+	if err := CheckEndpoint(t.endpoint); err != nil {
+		return workflow.FunctionOutput{}, false, err
+	}
 	opts := currentHTTPOptions()
 	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout)
 	defer cancel()
@@ -143,7 +184,7 @@ func (t *HTTPFunctionTransport) call(execInfo *workflow.ExecutionInfo) (workflow
 		req.Header.Set("Authorization", "Bearer "+opts.Token)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := workerClient.Do(req)
 	if err != nil {
 		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: call worker %s: %w", t.endpoint, err)
 	}
@@ -166,7 +207,7 @@ func (t *HTTPFunctionTransport) call(execInfo *workflow.ExecutionInfo) (workflow
 		}
 		return out, false, nil
 	default:
-		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: worker answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: worker answered HTTP %d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(raw)), maxWorkerErrorBytes))
 	}
 }
 
@@ -186,6 +227,13 @@ func revealInput(input *workflow.FunctionInput) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "... (truncated)"
 }
 
 func errorOutput(err error) workflow.FunctionOutput {

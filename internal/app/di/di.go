@@ -49,7 +49,11 @@ var PackageModule = fx.Module(
 		providePackageRegistration,
 	),
 	fx.Invoke(func(cfg *config.Config) {
-		transport.ConfigureHTTP(transport.HTTPOptions{Timeout: cfg.Workers.Timeout, Token: cfg.Workers.Token})
+		transport.ConfigureHTTP(transport.HTTPOptions{
+			Timeout:      cfg.Workers.Timeout,
+			Token:        cfg.Workers.Token,
+			AllowedHosts: cfg.Workers.AllowedHosts,
+		})
 	}),
 )
 

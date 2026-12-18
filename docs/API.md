@@ -251,8 +251,13 @@ The worker answers `200` with `{"status": "success", "data": {"greeting": "hello
 | --- | --- | --- |
 | `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. |
 | `PACKAGE_WORKERS_TIMEOUT` | `5m` | Longest wait for one worker call. |
+| `PACKAGE_WORKERS_ALLOWED_HOSTS` | empty | Comma separated hosts (`host` or `host:port`) that endpoints may use. When set, registration and execution reject any other host. |
 
 Secret inputs reach the worker in plaintext, so keep the endpoint on a private network or TLS.
+Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not fully trusted:
+the input and the token go to whatever endpoint a package names. The engine does not follow
+redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
+packages: registering one returns `400`, and a registration never replaces a built-in function.
 
 ---
 

@@ -67,6 +67,9 @@ type (
 		Timeout time.Duration `env:"PACKAGE_WORKERS_TIMEOUT" envDefault:"5m"`
 		// Token is sent to workers as "Authorization: Bearer <token>".
 		Token string `env:"PACKAGE_WORKERS_TOKEN"`
+		// AllowedHosts, when set, is the comma separated list of hosts ("host" or "host:port") that
+		// package endpoints may use. Registration and execution reject any other host.
+		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas
