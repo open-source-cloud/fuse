@@ -66,8 +66,8 @@ operation.
   writers should block internal ranges and metadata endpoints at the network.
 - Neutral: Swagger 2.0, multipart bodies, external `$ref`s and OAuth token flows are out of scope
   for now; such operations are reported as skipped.
-- Neutral: PostgreSQL gains the `rest` value in `transport_type` (migration 000014). Other drivers
-  that mirror that enum need the same value.
+- Neutral: the `rest` value is added to the stored transport enum: PostgreSQL `transport_type`
+  (migration 000014) and MySQL `package_functions.transport` (migration 000004).
 
 ## Pros and Cons of the Options
 
