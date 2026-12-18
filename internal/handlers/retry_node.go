@@ -50,6 +50,7 @@ func NewRetryNodeHandlerFactory(workflowRepo repositories.WorkflowRepository) *R
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/retry-node [post]
 func (h *RetryNodeHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	workflowID, err := h.GetPathParam(r, "workflowID")

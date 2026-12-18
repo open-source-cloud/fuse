@@ -1,0 +1,56 @@
+{
+  "id": "ai-extract-batch-example",
+  "name": "Extract invoice fields from a batch of emails",
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "emails", "function": "system/foreach" },
+    { "id": "extract-invoice", "function": "fuse/pkg/ai/extract" },
+    { "id": "done", "function": "fuse/pkg/debug/nil" }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "emails",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            "Hi, attached is invoice INV-1042 from Acme Supplies. Total: 1,250.50 USD, due on March 3, 2027.",
+            "Invoice 2027-77 from Blue River Ltd for consulting in February. Amount due 980 EUR.",
+            "Reminder: Northwind invoice N-310 (420.00 USD) is overdue since 2027-01-15."
+          ],
+          "mapTo": "items"
+        },
+        { "source": "schema", "value": 2, "mapTo": "concurrency" }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000002",
+      "from": "emails",
+      "to": "extract-invoice",
+      "conditional": { "name": "each", "value": "each" },
+      "input": [
+        { "source": "flow", "variable": "emails.item", "mapTo": "input" },
+        {
+          "source": "schema",
+          "value": [
+            { "name": "vendor", "type": "string", "required": true, "description": "Company that issued the invoice" },
+            { "name": "invoiceNumber", "type": "string", "description": "Invoice number as written" },
+            { "name": "total", "type": "float", "required": true, "description": "Amount due, as a number" },
+            { "name": "currency", "type": "string", "required": true, "description": "ISO 4217 code, for example USD" },
+            { "name": "dueDate", "type": "string", "description": "Due date as YYYY-MM-DD" }
+          ],
+          "mapTo": "fields"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000003",
+      "from": "emails",
+      "to": "done",
+      "conditional": { "name": "done", "value": "done" },
+      "input": []
+    }
+  ]
+}

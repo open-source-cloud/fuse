@@ -41,7 +41,9 @@ Chosen option: **three layers, each for its job.**
    `OTEL_ENABLED=true`; when disabled it returns a **no-op provider** so call sites never nil-check.
    W3C TraceContext + Baggage propagators let span context ride on actor messages
    (`InjectCarrier`/`ExtractCarrier`): a root span per workflow, child `node.execute` spans with
-   workflow/exec/function/package attributes.
+   workflow/exec/function/package attributes. Function code receives the `node.execute` span
+   context through `ExecutionInfo.Context()`, so it can start child spans; `pkg/http`
+   (`TracingTransport`) and the LLM provider clients inject `traceparent` on outbound calls.
 
 3. **Execution trace (domain).** `ExecutionTrace`/`ExecutionStepTrace` (`internal/workflow/trace.go`)
    is a persisted, per-run record (status, timings, per-step input/output/attempt/error), stored

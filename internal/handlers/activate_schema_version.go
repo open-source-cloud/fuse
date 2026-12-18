@@ -51,6 +51,7 @@ func NewActivateSchemaVersionHandlerFactory(graphService services.GraphService) 
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/versions/{version}/activate [post]
 func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received activate schema version request", "from", from, "remoteAddr", r.RemoteAddr)

@@ -25,6 +25,7 @@ var RepoModule = fx.Module(
 		provideEnvironmentRepository,
 		provideCredentialRepository,
 		provideSignalRepository,
+		provideAPIKeyRepository,
 	),
 )
 
@@ -124,4 +125,13 @@ func provideSignalRepository(p repoParams) repositories.SignalRepository {
 		return postgres.NewSignalRepository(p.Pool)
 	}
 	return nil
+}
+
+func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {
+	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+		log.Debug().Msg("using postgres api key repository")
+		return postgres.NewAPIKeyRepository(p.Pool)
+	}
+	log.Debug().Msg("using memory api key repository")
+	return repositories.NewMemoryAPIKeyRepository()
 }

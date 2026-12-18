@@ -50,6 +50,7 @@ func NewRollbackSchemaHandlerFactory(graphService services.GraphService) *Rollba
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/rollback [post]
 func (h *RollbackSchemaHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received rollback schema request", "from", from, "remoteAddr", r.RemoteAddr)

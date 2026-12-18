@@ -52,6 +52,7 @@ func NewResolveAwakeableHandlerFactory(awakeableRepo repositories.AwakeableRepos
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/awakeables/{awakeableID}/resolve [post]
 func (h *ResolveAwakeableHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	awakeableID, err := h.GetPathParam(r, "awakeableID")
