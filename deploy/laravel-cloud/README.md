@@ -68,6 +68,8 @@ Then create a key per caller with `POST /v1/api-keys` (admin key) or with
 database, and remove `API_AUTH_ADMIN_KEY` once those keys exist. Platform basic auth is no
 longer needed for the API; keep it only if you also want to hide `/docs`.
 
+AI agents connect to `/mcp` with the same keys; see the MCP section of [docs/API.md](../../docs/API.md).
+
 ## Scaling beyond one replica
 
 Keep the app cluster at **one replica** for now. Workflow ownership already works across

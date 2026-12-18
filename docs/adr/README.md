@@ -61,6 +61,7 @@ copying [`template.md`](template.md).
 | 0032 | [Sub-workflow composition: child workflows as first-class instances](0032-sub-workflow-composition.md) | Accepted | 2026-06-03 |
 | 0033 | [Dependency injection & app composition with uber-go/fx](0033-dependency-injection-and-app-composition.md) | Accepted | 2026-06-03 |
 | 0034 | [API keys for the HTTP API](0034-api-keys-for-the-http-api.md) | Accepted | 2026-12-15 |
+| 0036 | [MCP server as a thin layer over the HTTP API](0036-mcp-server-over-the-http-api.md) | Accepted | 2026-12-15 |
 
 ### Proposed backlog (not yet implemented)
 

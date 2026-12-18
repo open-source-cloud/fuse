@@ -39,6 +39,13 @@ type (
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		APIAuth     APIAuthConfig
+		MCP         MCPConfig
+	}
+
+	// MCPConfig configures the MCP server served at /mcp (#105).
+	MCPConfig struct {
+		// Enabled serves the MCP endpoint. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
 	}
 
 	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).

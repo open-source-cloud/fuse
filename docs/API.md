@@ -46,6 +46,43 @@ With `API_AUTH_ENABLED=false` (the default, meant for local development) no key 
 
 ---
 
+## MCP server
+
+The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
+HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
+
+Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
+same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
+`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+
+| Tool | REST call |
+| --- | --- |
+| `list_schemas` | `GET /v1/schemas` |
+| `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
+| `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow` | `GET /v1/workflows/{workflowID}` |
+| `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_packages` | `GET /v1/packages` |
+| `get_package` | `GET /v1/packages/{packageID}` |
+| `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+Example client config (Claude Code, Cursor and others use the same shape):
+
+```json
+{
+  "mcpServers": {
+    "fuse": {
+      "type": "http",
+      "url": "https://fuse.example.com/mcp",
+      "headers": { "Authorization": "Bearer fuse_..." }
+    }
+  }
+}
+```
+
+---
+
 ## Common responses
 
 ### Errors

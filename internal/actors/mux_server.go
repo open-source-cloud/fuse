@@ -19,6 +19,7 @@ import (
 	_ "github.com/open-source-cloud/fuse/docs" // Import generated docs
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/handlers"
+	"github.com/open-source-cloud/fuse/internal/mcpserver"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/services"
 )
@@ -84,6 +85,13 @@ func (m *muxServer) Init(_ ...any) error {
 			m.Log().Error("unable to create route for %s: %s", worker.Name, err)
 			return err
 		}
+	}
+
+	// /mcp: MCP server for AI agents. Tools call back into this router, so they get the same
+	// auth, validation and error codes as the REST API.
+	if m.config.MCP.Enabled {
+		muxRouter.Handle(handlers.MCPPath, mcpserver.NewHandler(muxRouter))
+		m.Log().Info("MCP server available at %s", handlers.MCPPath)
 	}
 
 	// When FUSE is hosted under a reverse-proxy path prefix (e.g. /fuse), the /docs redirect and
