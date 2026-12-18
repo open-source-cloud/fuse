@@ -133,6 +133,7 @@ var ActorModule = fx.Module(
 		actors.NewCronSchedulerFactory,
 		actors.NewWebhookRouterFactory,
 		actors.NewEventTriggerFactory,
+		actors.NewQueueTriggerFactory,
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 	),

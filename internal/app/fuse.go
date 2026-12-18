@@ -41,6 +41,7 @@ func NewApp(
 	cronScheduler *actors.CronSchedulerFactory,
 	webhookRouter *actors.WebhookRouterFactory,
 	eventTrigger *actors.EventTriggerFactory,
+	queueTrigger *actors.QueueTriggerFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
 	readinessFlag *readiness.Flag,
@@ -64,6 +65,7 @@ func NewApp(
 		cronScheduler:        cronScheduler,
 		webhookRouter:        webhookRouter,
 		eventTrigger:         eventTrigger,
+		queueTrigger:         queueTrigger,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
 	})
@@ -171,6 +173,7 @@ type Fuse struct {
 	cronScheduler        *actors.CronSchedulerFactory
 	webhookRouter        *actors.WebhookRouterFactory
 	eventTrigger         *actors.EventTriggerFactory
+	queueTrigger         *actors.QueueTriggerFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
 	node                 gen.Node
@@ -214,6 +217,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.EventTriggerName,
 			Factory: app.eventTrigger.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.QueueTriggerName,
+			Factory: app.queueTrigger.Factory,
 			Options: opts,
 		},
 	}

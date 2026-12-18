@@ -73,6 +73,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.CronTrigger{}, engine.CronConfig{}},
 		{fuse.WebhookTrigger{}, engine.WebhookConfig{}},
 		{fuse.EventTrigger{}, engine.EventConfig{}},
+		{fuse.QueueTrigger{}, engine.QueueConfig{}},
 		{fuse.SchemaSummary{}, dtos.GraphSchemaSummaryDTO{}},
 		{fuse.SchemaList{}, dtos.SchemaListResponse{}},
 		{fuse.UpsertSchemaResponse{}, dtos.UpsertSchemaResponse{}},

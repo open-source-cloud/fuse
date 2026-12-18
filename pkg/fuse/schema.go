@@ -102,6 +102,7 @@ const (
 	TriggerCron    = "cron"
 	TriggerWebhook = "webhook"
 	TriggerEvent   = "event"
+	TriggerQueue   = "queue"
 )
 
 // TriggerConfig says how a schema starts. Type is one of the Trigger* constants.
@@ -110,6 +111,7 @@ type TriggerConfig struct {
 	Cron    *CronTrigger    `json:"cron,omitempty"`
 	Webhook *WebhookTrigger `json:"webhook,omitempty"`
 	Event   *EventTrigger   `json:"event,omitempty"`
+	Queue   *QueueTrigger   `json:"queue,omitempty"`
 }
 
 // CronTrigger runs a schema on a cron expression.
@@ -124,6 +126,21 @@ type WebhookTrigger struct {
 	Path   string `json:"path"`
 	Method string `json:"method,omitempty"`
 	Secret string `json:"secret,omitempty"`
+}
+
+// QueueTrigger runs a schema for each message on an SQS queue, a Pub/Sub subscription or a
+// Service Bus queue or subscription. The message is the trigger input.
+type QueueTrigger struct {
+	Driver       string `json:"driver"`
+	Queue        string `json:"queue,omitempty"`
+	Subscription string `json:"subscription,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Region       string `json:"region,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	Credential   string `json:"credential,omitempty"`
+	Environment  string `json:"environment,omitempty"`
+	Concurrency  int    `json:"concurrency,omitempty"`
 }
 
 // EventTrigger runs a schema when an engine event of EventType happens.

@@ -65,6 +65,7 @@ copying [`template.md`](template.md).
 | 0036 | [MCP server as a thin layer over the HTTP API](0036-mcp-server-over-the-http-api.md) | Accepted | 2026-12-15 |
 | 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Proposed | 2026-12-15 |
 | 0038 | [Go SDK over the HTTP API, no gRPC for now](0038-go-sdk-over-the-http-api.md) | Accepted | 2026-12-17 |
+| 0040 | [Queue and pub/sub triggers](0040-queue-triggers.md) | Accepted | 2026-12-18 |
 
 ### Proposed backlog (not yet implemented)
 
