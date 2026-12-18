@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -166,4 +167,15 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 	require.Contains(t, byID, "petstore/listPets")
 	assert.True(t, byID["petstore/listPets"].OptIn)
 	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
+}
+
+func TestListTools_NoSQLFunctions(t *testing.T) {
+	t.Parallel()
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(sqlpkg.New())
+
+	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 }
