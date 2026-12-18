@@ -20,7 +20,7 @@ func TestListToolsFunction_ListsServerTools(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	require.Equal(t, workflow.FunctionSuccess, result.Output.Status, result.Output.Data)
-	assert.Equal(t, 2, result.Output.Data["count"])
+	assert.Equal(t, 3, result.Output.Data["count"])
 	tools := result.Output.Data["tools"].([]any)
 	names := []string{}
 	for _, tool := range tools {
@@ -28,7 +28,7 @@ func TestListToolsFunction_ListsServerTools(t *testing.T) {
 		names = append(names, m["name"].(string))
 		assert.NotNil(t, m["inputSchema"])
 	}
-	assert.ElementsMatch(t, []string{"add", "fail"}, names)
+	assert.ElementsMatch(t, []string{"add", "big", "fail"}, names)
 }
 
 func TestPackage_RegistersFunctions(t *testing.T) {

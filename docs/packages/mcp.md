@@ -32,6 +32,8 @@ Output:
 - `content`: every content item (text, image, resource) as returned by the server
 - `structured`: the structured content, when the tool returns one
 - `isError`: true when the tool reported an error
+- `truncated`: true when the result was larger than 1 MiB. `text` is cut to 1 MiB and `content`
+  or `structured` are left out when they do not fit
 
 A tool that reports an error fails the node with the same output plus `error`, so error edges,
 retries (ADR-0022) and timeouts (ADR-0023) apply as for any other node.
@@ -65,9 +67,13 @@ The token is resolved as a secret, so it shows as `***` in snapshots, traces and
 
 ## Agents
 
-`mcp/call` is synchronous, so an `ai/agent` node can use it as a tool like any other function.
+`mcp/call` and `mcp/list-tools` are not offered to `ai/agent` as tools. Both take the server URL
+and token as input, and a model must not pick which server the engine connects to or receive a
+credential. Letting an agent use the tools of a configured MCP server as its own tools is tracked
+in a follow-up issue.
 
 ## Limits
 
 - Streamable HTTP only. stdio servers are not supported yet.
 - One session per call. There is no session reuse across nodes yet.
+- Each HTTP response from the server is limited to 16 MiB. A larger reply fails the node.

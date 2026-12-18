@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +35,11 @@ func newTestServer(t *testing.T, token string) *httptest.Server {
 	sdk.AddTool(server, &sdk.Tool{Name: "add", Description: "Adds two numbers"},
 		func(_ context.Context, _ *sdk.CallToolRequest, in addInput) (*sdk.CallToolResult, addOutput, error) {
 			return nil, addOutput{Sum: in.A + in.B}, nil
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "big", Description: "Returns a large text"},
+		func(_ context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			text := strings.Repeat("a", 2<<20)
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil, nil
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "fail", Description: "Always fails"},
 		func(_ context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
@@ -122,4 +128,34 @@ func TestCallFunction_MissingInputs(t *testing.T) {
 			assert.Equal(t, tt.want, result.Output.Data["error"])
 		})
 	}
+}
+
+func TestCallFunction_LargeResultIsTruncated(t *testing.T) {
+	// Arrange
+	srv := newTestServer(t, "")
+
+	// Act
+	result, err := mcp.CallFunction(execInfo(t, map[string]any{"url": srv.URL, "tool": "big"}))
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, workflow.FunctionSuccess, result.Output.Status)
+	data := result.Output.Data
+	assert.Equal(t, true, data["truncated"])
+	assert.LessOrEqual(t, len(data["text"].(string)), 1<<20)
+	assert.Nil(t, data["content"])
+}
+
+func TestCallFunction_ResponseOverLimitFails(t *testing.T) {
+	// Arrange
+	srv := newTestServer(t, "")
+	restore := mcp.SetResponseLimit(64 << 10)
+	t.Cleanup(restore)
+
+	// Act
+	result, err := mcp.CallFunction(execInfo(t, map[string]any{"url": srv.URL, "tool": "big"}))
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, workflow.FunctionError, result.Output.Status)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -16,10 +17,20 @@ import (
 const (
 	clientName            = "fuse"
 	defaultTimeoutSeconds = 30
+	// maxResponseBytes caps each HTTP response body read from the server, so a server cannot
+	// make the engine buffer an unbounded reply.
+	maxResponseBytes = 16 << 20
 )
 
-// ErrURLRequired is returned when the server url input is missing
-var ErrURLRequired = errors.New("url is required")
+// responseLimit is maxResponseBytes, as a variable so tests can lower it.
+var responseLimit int64 = maxResponseBytes
+
+var (
+	// ErrURLRequired is returned when the server url input is missing
+	ErrURLRequired = errors.New("url is required")
+	// ErrResponseTooLarge is returned when a server response is larger than maxResponseBytes
+	ErrResponseTooLarge = fmt.Errorf("MCP server response is larger than %d bytes", maxResponseBytes)
+)
 
 // connectionParameters are the inputs shared by every mcp function. The url and token are
 // expected to come from a credential ({{credential:ID.FIELD}}), never typed into the schema.
@@ -82,6 +93,7 @@ type headerTransport struct {
 	base    http.RoundTripper
 	token   string
 	headers map[string]string
+	limit   int64
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -92,8 +104,42 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.token != "" {
 		req.Header.Set("Authorization", "Bearer "+t.token)
 	}
-	return t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	limit := t.limit
+	if limit <= 0 {
+		limit = maxResponseBytes
+	}
+	resp.Body = &limitedBody{body: resp.Body, left: limit}
+	return resp, nil
 }
+
+// limitedBody fails the read once more than left bytes came from the server, instead of
+// silently truncating the response.
+type limitedBody struct {
+	body io.ReadCloser
+	left int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		var one [1]byte
+		if n, _ := b.body.Read(one[:]); n > 0 {
+			return 0, ErrResponseTooLarge
+		}
+		return 0, io.EOF
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.body.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.body.Close() }
 
 // withSession connects to the server, runs fn and closes the session. One session per call keeps
 // the function stateless, so it behaves the same on every replica.
@@ -105,6 +151,7 @@ func withSession(c connection, fn func(ctx context.Context, cs *sdk.ClientSessio
 		base:    http.DefaultTransport,
 		token:   c.token,
 		headers: c.headers,
+		limit:   responseLimit,
 	}}
 	client := sdk.NewClient(&sdk.Implementation{Name: clientName}, nil)
 	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{

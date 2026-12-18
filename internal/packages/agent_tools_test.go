@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -166,4 +167,15 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 	require.Contains(t, byID, "petstore/listPets")
 	assert.True(t, byID["petstore/listPets"].OptIn)
 	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
+}
+
+func TestListTools_NoMCPFunctions(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(mcp.New())
+
+	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.NotContains(t, byID, mcp.PackageID+"/"+mcp.CallFunctionID)
+	assert.NotContains(t, byID, mcp.PackageID+"/"+mcp.ListToolsFunctionID)
 }

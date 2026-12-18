@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -22,6 +23,10 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	system.SubWorkflowFullFunctionID:              {}, // intercepted
 	system.ForEachFullFunctionID:                  {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
+	// mcp functions take the server url and token as input: a model must not choose which
+	// server the engine connects to or send a credential to it.
+	mcp.PackageID + "/" + mcp.CallFunctionID:      {},
+	mcp.PackageID + "/" + mcp.ListToolsFunctionID: {},
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
