@@ -13,6 +13,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
+	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/rs/zerolog"
 	"go.uber.org/fx"
 )
@@ -44,7 +46,7 @@ var PackageModule = fx.Module(
 	"package",
 	fx.Provide(
 		packages.NewPackageRegistry,
-		packages.NewInternalWithObjectStore,
+		provideInternalPackages,
 		providePackageRegistration,
 	),
 )
@@ -81,4 +83,18 @@ var AllModules = fx.Options(
 // Run runs the FX dependency injection engine
 func Run(module ...fx.Option) {
 	fx.New(module...).Run()
+}
+
+// provideInternalPackages builds the internal packages with the engine services they use.
+func provideInternalPackages(
+	providers llm.Registry,
+	registry packages.Registry,
+	fuseMetrics *metrics.FuseMetrics,
+	objects objectstore.ObjectStore,
+	credentials services.CredentialService,
+) packages.InternalPackages {
+	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
+		ObjectStore: objects,
+		Credentials: credentials,
+	})
 }
