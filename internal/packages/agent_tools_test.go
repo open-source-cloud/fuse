@@ -6,6 +6,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -178,4 +179,15 @@ func TestListTools_NoMCPFunctions(t *testing.T) {
 
 	assert.NotContains(t, byID, mcp.PackageID+"/"+mcp.CallFunctionID)
 	assert.NotContains(t, byID, mcp.PackageID+"/"+mcp.ListToolsFunctionID)
+}
+
+func TestListTools_NoSQLFunctions(t *testing.T) {
+	t.Parallel()
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(sqlpkg.New())
+
+	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 }

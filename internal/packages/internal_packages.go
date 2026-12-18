@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -48,6 +49,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage),
 		mcp.New(),
+		sqlpkg.New(),
 		brasilapi.New(),
 	}
 }
