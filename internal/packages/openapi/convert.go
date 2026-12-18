@@ -13,7 +13,6 @@ import (
 
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
-	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -22,19 +21,24 @@ const (
 	inputTimeout = "timeout"
 
 	maxFlattenDepth = 32
-	maxFlattenSteps = 100_000
 
-	// A schema reached by $ref from many operations is expanded once per operation, so a small
-	// document can describe a huge package. These caps bound the work and the package size.
+	// maxOperations and maxInputs keep a package usable in an editor; the work and output
+	// budgets in budget.go bound the cost of reaching them.
 	maxOperations = 1_000
 	// maxBodyFields is the most body properties turned into separate inputs; a larger body is
 	// one "body" input.
 	maxBodyFields = 128
 	maxInputs     = 50_000
+
+	// Rough serialized size of what every function carries besides its own names and texts
+	// (reserved inputs, output parameters, tags), and of one input's fixed fields.
+	functionOverheadBytes = 1280
+	inputOverheadBytes    = 160
 )
 
 var (
-	// ErrInvalidDocument is returned when the document is not an OpenAPI 3.x document.
+	// ErrInvalidDocument is returned when the document is not an OpenAPI 3.x document, or is
+	// too large or complex to convert.
 	ErrInvalidDocument = errors.New("openapi: invalid document")
 	// ErrNoOperations is returned when no operation of the document could be converted.
 	ErrNoOperations = errors.New("openapi: no operation could be converted")
@@ -75,23 +79,24 @@ type (
 	}
 
 	document struct {
+		*budget
 		root map[string]any
 
-		flattened    map[string]map[string]any
-		flattening   map[string]bool
-		flattenSteps int
-		err          error
+		refs       map[string]map[string]any
+		flattened  map[string]map[string]any
+		flattening map[string]bool
 	}
 )
 
-// Convert parses an OpenAPI 3.0 or 3.1 document (JSON or YAML) and builds the package. It stops
-// early with ctx's error when ctx is done.
+// Convert parses an OpenAPI 3.0 or 3.1 document (JSON or YAML) and builds the package. Its work
+// and the size of the package are bounded whatever the document (ErrInvalidDocument past the
+// budget), and it stops early with ctx's error when ctx is done.
 func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
-	var decoded any
-	if err := yaml.Unmarshal(raw, &decoded); err != nil {
+	decoded, err := decodeDocument(raw)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDocument, err)
 	}
-	root := asMap(normalize(decoded))
+	root := asMap(decoded)
 	if root == nil {
 		return nil, fmt.Errorf("%w: not an object", ErrInvalidDocument)
 	}
@@ -100,14 +105,20 @@ func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 		if _, isSwagger := root["swagger"]; isSwagger {
 			return nil, fmt.Errorf("%w: Swagger 2.0 is not supported, convert it to OpenAPI 3 first", ErrInvalidDocument)
 		}
-		return nil, fmt.Errorf("%w: missing or unsupported \"openapi\" version %q", ErrInvalidDocument, version)
+		return nil, fmt.Errorf("%w: missing or unsupported \"openapi\" version %q", ErrInvalidDocument, clip(version, maxReasonNameBytes))
 	}
-	doc := &document{root: root}
+	doc := &document{
+		budget:     &budget{ctx: ctx},
+		root:       root,
+		refs:       make(map[string]map[string]any),
+		flattened:  make(map[string]map[string]any),
+		flattening: make(map[string]bool),
+	}
 
 	info := asMap(root["info"])
 	packageID := opts.PackageID
 	if packageID == "" {
-		packageID = slug(asString(info["title"]))
+		packageID = slug(clip(asString(info["title"]), maxReasonNameBytes))
 	}
 	if packageID == "" {
 		return nil, fmt.Errorf("%w: packageId is required when info.title is empty", ErrInvalidDocument)
@@ -115,7 +126,7 @@ func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 
 	baseURL := opts.BaseURL
 	if baseURL == "" {
-		baseURL = serverURL(root["servers"], opts.SourceURL)
+		baseURL = doc.serverURL(root["servers"], opts.SourceURL)
 	}
 
 	keep := make(map[string]bool, len(opts.Operations))
@@ -124,14 +135,41 @@ func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 	}
 
 	result := &Result{}
+	functions, err := doc.convertPaths(asMap(root["paths"]), baseURL, opts, keep, result)
+	if err != nil {
+		return nil, err
+	}
+	if len(functions) == 0 {
+		return result, ErrNoOperations
+	}
+
+	tags := map[string]string{"source": "openapi"}
+	if title := asString(info["title"]); title != "" {
+		tags["openapi.title"] = clip(title, maxDescriptionBytes)
+	}
+	if v := asString(info["version"]); v != "" {
+		tags["openapi.version"] = clip(v, maxReasonNameBytes)
+	}
+	pkg := workflow.NewPackage(packageID, functions...)
+	pkg.Tags = tags
+	result.Package = pkg
+	return result, nil
+}
+
+func (d *document) convertPaths(paths map[string]any, baseURL string, opts Options, keep map[string]bool, result *Result) ([]*workflow.PackagedFunction, error) {
 	functions := make([]*workflow.PackagedFunction, 0)
 	usedIDs := newNameSet()
 	operations, inputs := 0, 0
-	paths := asMap(root["paths"])
+	if !d.charge(len(paths)) {
+		return nil, d.err
+	}
 	for _, path := range sortedKeys(paths) {
-		item := doc.resolve(paths[path])
+		if !d.checkCtx() || !d.charge(1) {
+			return nil, d.err
+		}
+		item := d.resolve(paths[path])
 		pathBase := baseURL
-		if override := serverURL(item["servers"], opts.SourceURL); override != "" && opts.BaseURL == "" {
+		if override := d.serverURL(item["servers"], opts.SourceURL); override != "" && opts.BaseURL == "" {
 			pathBase = override
 		}
 		for _, method := range httpMethods {
@@ -142,22 +180,20 @@ func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 			if operations++; operations > maxOperations {
 				return nil, errTooManyOps
 			}
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			op := asMap(rawOp)
-			fn, err := doc.convertOperation(method, path, item, op, pathBase)
-			if doc.err != nil {
-				return nil, doc.err
-			}
-			if fn != nil {
-				if inputs += len(fn.Metadata.Input.Parameters); inputs > maxInputs {
-					return nil, errTooManyInputs
-				}
+			fn, err := d.convertOperation(method, path, item, asMap(rawOp), pathBase)
+			if d.err != nil {
+				return nil, d.err
 			}
 			if err != nil {
-				result.Skipped = append(result.Skipped, SkippedOperation{Method: strings.ToUpper(method), Path: path, Reason: err.Error()})
+				reason := err.Error()
+				if !d.emit(inputOverheadBytes + len(path) + len(reason)) {
+					return nil, d.err
+				}
+				result.Skipped = append(result.Skipped, SkippedOperation{Method: strings.ToUpper(method), Path: path, Reason: reason})
 				continue
+			}
+			if inputs += len(fn.Metadata.Input.Parameters); inputs > maxInputs {
+				return nil, errTooManyInputs
 			}
 			fn.ID = usedIDs.unique(fn.ID)
 			if len(keep) > 0 && !keep[fn.ID] {
@@ -166,29 +202,20 @@ func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 			functions = append(functions, fn)
 		}
 	}
-	if len(functions) == 0 {
-		return result, ErrNoOperations
-	}
-
-	tags := map[string]string{"source": "openapi"}
-	if title := asString(info["title"]); title != "" {
-		tags["openapi.title"] = title
-	}
-	if v := asString(info["version"]); v != "" {
-		tags["openapi.version"] = v
-	}
-	pkg := workflow.NewPackage(packageID, functions...)
-	pkg.Tags = tags
-	result.Package = pkg
-	return result, nil
+	return functions, nil
 }
 
 func (d *document) convertOperation(method, path string, item, op map[string]any, baseURL string) (*workflow.PackagedFunction, error) {
-	if server := serverURL(op["servers"], ""); server != "" {
+	if server := d.serverURL(op["servers"], ""); server != "" {
 		baseURL = server
 	}
+	operationID := asString(op["operationId"])
+	summary := clip(asString(op["summary"]), maxDescriptionBytes)
+	if !d.emit(functionOverheadBytes + len(operationID) + 2*len(path) + 2*len(baseURL) + len(summary)) {
+		return nil, nil
+	}
 
-	b := newInputBuilder()
+	b := d.newInputBuilder()
 	httpOp := &workflow.HTTPOperation{
 		BaseURL: baseURL,
 		Method:  strings.ToUpper(method),
@@ -196,7 +223,7 @@ func (d *document) convertOperation(method, path string, item, op map[string]any
 	}
 
 	params, err := d.parameters(item, op)
-	if err != nil {
+	if err != nil || d.err != nil {
 		return nil, err
 	}
 	for _, p := range params {
@@ -207,21 +234,27 @@ func (d *document) convertOperation(method, path string, item, op map[string]any
 			Type:        fuseType(schema),
 			Required:    in == workflow.HTTPInPath || asBool(p["required"]),
 			Description: describe(asString(p["description"]), schema),
-			Default:     schema["default"],
+			Default:     scalarDefault(schema["default"]),
 		})
+		if d.err != nil {
+			return nil, nil
+		}
 		explode := in == workflow.HTTPInQuery && (p["explode"] == nil || asBool(p["explode"]))
 		httpOp.Parameters = append(httpOp.Parameters, workflow.HTTPParameter{Input: input, Name: name, In: in, Explode: explode})
 	}
 
 	if rawBody, ok := op["requestBody"]; ok {
 		body, err := d.requestBody(d.resolve(rawBody), b)
-		if err != nil {
+		if err != nil || d.err != nil {
 			return nil, err
 		}
 		httpOp.Body = body
 	}
 
 	httpOp.Auth = d.auth(op, b)
+	if d.err != nil {
+		return nil, nil
+	}
 
 	b.addReserved(inputBaseURL, workflow.ParameterSchema{
 		Type:        "string",
@@ -232,14 +265,14 @@ func (d *document) convertOperation(method, path string, item, op map[string]any
 	b.addReserved(inputHeaders, workflow.ParameterSchema{Type: "map", Description: "Extra request headers"})
 	b.addReserved(inputTimeout, workflow.ParameterSchema{Type: "int", Description: "Request timeout in seconds", Default: 30})
 
-	id := asString(op["operationId"])
+	id := operationID
 	if id == "" {
 		id = method + "-" + strings.Trim(nonIDChars.ReplaceAllString(strings.ReplaceAll(path, "/", "-"), ""), "-")
 	}
 	id = strings.Trim(nonIDChars.ReplaceAllString(id, "_"), "_")
 
 	fnTags := map[string]string{"method": httpOp.Method, "path": path}
-	if summary := asString(op["summary"]); summary != "" {
+	if summary != "" {
 		fnTags["summary"] = summary
 	}
 	if asBool(op["deprecated"]) {
@@ -269,14 +302,18 @@ func (d *document) parameters(item, op map[string]any) ([]map[string]any, error)
 	for _, list := range []any{item["parameters"], op["parameters"]} {
 		for _, raw := range asSlice(list) {
 			p := d.resolve(raw)
+			name := asString(p["name"])
+			if !d.charge(1 + len(name)/64) {
+				return nil, nil
+			}
 			if p == nil {
 				return nil, fmt.Errorf("unresolvable parameter reference")
 			}
 			in := asString(p["in"])
 			if in != workflow.HTTPInPath && in != workflow.HTTPInQuery && in != workflow.HTTPInHeader && in != workflow.HTTPInCookie {
-				return nil, fmt.Errorf("parameter %q has unsupported location %q", asString(p["name"]), in)
+				return nil, fmt.Errorf("parameter %q has unsupported location %q", clip(name, maxReasonNameBytes), clip(in, maxReasonNameBytes))
 			}
-			key := in + ":" + asString(p["name"])
+			key := in + ":" + name
 			if i, seen := index[key]; seen {
 				merged[i] = p
 				continue
@@ -290,22 +327,29 @@ func (d *document) parameters(item, op map[string]any) ([]map[string]any, error)
 
 func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.HTTPRequestBody, error) {
 	content := asMap(body["content"])
-	contentType := pickContentType(content)
+	contentType := d.pickContentType(content)
 	if contentType == "" {
 		return nil, fmt.Errorf("request body has no content type")
 	}
 	if strings.HasPrefix(contentType, "multipart/") {
-		return nil, fmt.Errorf("request body %s is not supported", contentType)
+		return nil, fmt.Errorf("request body %s is not supported", clip(contentType, maxReasonNameBytes))
+	}
+	if !d.emit(len(contentType)) {
+		return nil, nil
 	}
 	required := asBool(body["required"])
-	schema := d.flatten(d.resolve(asMap(content[contentType])["schema"]))
+	schema := d.schema(asMap(content[contentType])["schema"])
 	spec := &workflow.HTTPRequestBody{ContentType: contentType}
 
 	props := asMap(schema["properties"])
 	structured := contentType == "application/x-www-form-urlencoded" || isJSON(contentType)
 	if structured && len(props) > 0 && len(props) <= maxBodyFields && schema["oneOf"] == nil && schema["anyOf"] == nil && !b.collides(sortedKeys(props)) {
+		requiredList := asSlice(schema["required"])
+		if !d.charge(len(requiredList)) {
+			return nil, nil
+		}
 		requiredFields := make(map[string]bool)
-		for _, r := range asSlice(schema["required"]) {
+		for _, r := range requiredList {
 			requiredFields[asString(r)] = true
 		}
 		for _, name := range sortedKeys(props) {
@@ -314,8 +358,11 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 				Type:        fuseType(prop),
 				Required:    required && requiredFields[name],
 				Description: describe(asString(prop["description"]), prop),
-				Default:     prop["default"],
+				Default:     scalarDefault(prop["default"]),
 			})
+			if d.err != nil {
+				return nil, nil
+			}
 			spec.Fields = append(spec.Fields, workflow.HTTPBodyField{Input: input, Name: name})
 		}
 		return spec, nil
@@ -343,6 +390,9 @@ func (d *document) auth(op map[string]any, b *inputBuilder) []workflow.HTTPAuth 
 	auths := make([]workflow.HTTPAuth, 0)
 	for _, alt := range alternatives {
 		names := sortedKeys(asMap(alt))
+		if !d.charge(1 + len(names)) {
+			return nil
+		}
 		for _, name := range names {
 			if seen[name] {
 				continue
@@ -353,11 +403,14 @@ func (d *document) auth(op map[string]any, b *inputBuilder) []workflow.HTTPAuth 
 			if kind == "" {
 				continue
 			}
+			if !d.emit(len(auth.In) + len(auth.Name)) {
+				return nil
+			}
 			auth.Input = b.add(name, "auth", workflow.ParameterSchema{
 				Type:     "string",
 				Required: len(alternatives) == 1 && len(names) == 1,
 				Description: strings.TrimSpace(kind + ". Use a {{credential:ID.FIELD}} reference. " +
-					asString(scheme["description"])),
+					clip(asString(scheme["description"]), maxDescriptionBytes)),
 			})
 			auths = append(auths, auth)
 		}
@@ -375,11 +428,9 @@ func securityAuth(scheme map[string]any) (workflow.HTTPAuth, string) {
 			return workflow.HTTPAuth{Scheme: workflow.HTTPAuthBasic}, "Basic credentials as user:password"
 		}
 	case "apiKey":
-		return workflow.HTTPAuth{
-			Scheme: workflow.HTTPAuthAPIKey,
-			In:     asString(scheme["in"]),
-			Name:   asString(scheme["name"]),
-		}, fmt.Sprintf("API key sent in %s %q", asString(scheme["in"]), asString(scheme["name"]))
+		in, name := asString(scheme["in"]), asString(scheme["name"])
+		return workflow.HTTPAuth{Scheme: workflow.HTTPAuthAPIKey, In: in, Name: name},
+			fmt.Sprintf("API key sent in %s %q", clip(in, maxReasonNameBytes), clip(name, maxReasonNameBytes))
 	case "oauth2", "openIdConnect":
 		return workflow.HTTPAuth{Scheme: workflow.HTTPAuthBearer}, "OAuth access token, sent as a bearer token"
 	}
@@ -395,13 +446,14 @@ func (d *document) outputParameters(op map[string]any) []workflow.ParameterSchem
 			continue
 		}
 		content := asMap(resp["content"])
-		if ct := pickContentType(content); ct != "" {
-			schema := d.flatten(d.resolve(asMap(content[ct])["schema"]))
+		if ct := d.pickContentType(content); ct != "" {
+			schema := d.schema(asMap(content[ct])["schema"])
 			bodyType = fuseType(schema)
 			bodyDesc = describe(asString(resp["description"]), schema)
 		}
 		break
 	}
+	d.emit(len(bodyDesc))
 	return []workflow.ParameterSchema{
 		{Name: "status", Type: "int", Required: true, Description: "HTTP status code"},
 		{Name: "headers", Type: "map", Required: true, Description: "Response headers"},
@@ -410,52 +462,72 @@ func (d *document) outputParameters(op map[string]any) []workflow.ParameterSchem
 	}
 }
 
-// resolve follows local $ref pointers (#/...). It returns nil for missing or external refs.
+// resolve follows local $ref pointers (#/...). It returns nil for missing, external or overlong
+// refs, and for chains of more than 32 refs.
 func (d *document) resolve(v any) map[string]any {
 	m := asMap(v)
 	for range 32 {
+		if !d.charge(1) {
+			return nil
+		}
 		ref, ok := m["$ref"].(string)
 		if !ok {
 			return m
 		}
-		if !strings.HasPrefix(ref, "#/") {
-			return nil
-		}
-		var cur any = d.root
-		for _, part := range strings.Split(ref[2:], "/") {
-			part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
-			if unescaped, err := url.PathUnescape(part); err == nil {
-				part = unescaped
-			}
-			cur = asMap(cur)[part]
-		}
-		m = asMap(cur)
-		if m == nil {
+		if m = d.resolveRef(ref); m == nil {
 			return nil
 		}
 	}
 	return nil
 }
 
-// flatten merges allOf members into one object schema, which is how most specs compose bodies.
-// The document is untrusted, so a $ref already being flattened is skipped (allOf cycles),
-// flattened refs are memoized, and the total work is capped (errTooComplex).
-func (d *document) flatten(schema map[string]any) map[string]any {
-	if d.flattened == nil {
-		d.flattened = make(map[string]map[string]any)
-		d.flattening = make(map[string]bool)
+// resolveRef looks up one JSON pointer, memoized: the same pointer is usually referenced from
+// many operations.
+func (d *document) resolveRef(ref string) map[string]any {
+	if len(ref) > maxRefBytes || !strings.HasPrefix(ref, "#/") || strings.Count(ref, "/") > maxRefSegments {
+		return nil
 	}
-	return d.flattenSchema(schema, 0)
+	if m, ok := d.refs[ref]; ok {
+		return m
+	}
+	var cur any = d.root
+	for _, part := range strings.Split(ref[2:], "/") {
+		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		if unescaped, err := url.PathUnescape(part); err == nil {
+			part = unescaped
+		}
+		if cur = asMap(cur)[part]; cur == nil {
+			break
+		}
+	}
+	m := asMap(cur)
+	d.refs[ref] = m
+	return m
 }
 
+// schema resolves and flattens a schema, memoizing the result when it is a $ref so a body or
+// response shared by many operations is merged once.
+func (d *document) schema(raw any) map[string]any {
+	if _, isRef := asMap(raw)["$ref"].(string); isRef {
+		return d.flattenPart(raw, -1)
+	}
+	return d.flattenSchema(asMap(raw), 0)
+}
+
+// flattenSchema merges allOf members into one object schema, which is how most specs compose
+// bodies. The document is untrusted, so a $ref already being flattened is skipped (allOf
+// cycles), flattened refs are memoized, every key and property copied is paid from the budget,
+// and nesting is capped (errTooComplex).
 func (d *document) flattenSchema(schema map[string]any, depth int) map[string]any {
 	parts := asSlice(schema["allOf"])
 	if len(parts) == 0 || d.err != nil {
 		return schema
 	}
-	d.flattenSteps++
-	if depth > maxFlattenDepth || d.flattenSteps > maxFlattenSteps {
-		d.err = errTooComplex
+	if depth > maxFlattenDepth {
+		d.fail(errTooComplex)
+		return schema
+	}
+	if !d.charge(len(schema) + len(parts)) {
 		return schema
 	}
 	merged := map[string]any{"type": "object"}
@@ -468,16 +540,24 @@ func (d *document) flattenSchema(schema map[string]any, depth int) map[string]an
 	required := []any{}
 	for _, p := range parts {
 		sub := d.flattenPart(p, depth)
-		for k, v := range asMap(sub["properties"]) {
+		subProps, subRequired := asMap(sub["properties"]), asSlice(sub["required"])
+		if !d.charge(len(subProps) + len(subRequired)) {
+			return schema
+		}
+		for k, v := range subProps {
 			props[k] = v
 		}
-		required = append(required, asSlice(sub["required"])...)
+		required = append(required, subRequired...)
 	}
-	for k, v := range asMap(schema["properties"]) {
+	ownProps, ownRequired := asMap(schema["properties"]), asSlice(schema["required"])
+	if !d.charge(len(ownProps) + len(ownRequired)) {
+		return schema
+	}
+	for k, v := range ownProps {
 		props[k] = v
 	}
 	merged["properties"] = props
-	merged["required"] = append(required, asSlice(schema["required"])...)
+	merged["required"] = append(required, ownRequired...)
 	return merged
 }
 
@@ -499,22 +579,28 @@ func (d *document) flattenPart(part any, depth int) map[string]any {
 	return sub
 }
 
-// inputBuilder names function inputs and keeps them unique across parameter locations.
+// inputBuilder names function inputs and keeps them unique across parameter locations, paying
+// each input from the conversion budget.
 type inputBuilder struct {
+	*budget
 	params []workflow.ParameterSchema
 	names  *nameSet
 }
 
-func newInputBuilder() *inputBuilder {
+func (d *document) newInputBuilder() *inputBuilder {
 	names := newNameSet()
 	for _, reserved := range []string{inputBaseURL, inputHeaders, inputTimeout} {
 		names.used[reserved] = true
 	}
-	return &inputBuilder{names: names}
+	return &inputBuilder{budget: d.budget, names: names}
 }
 
-// add registers an input named after name, prefixed with prefix when the name is taken.
+// add registers an input named after name, prefixed with prefix when the name is taken. Past
+// the budget it records nothing and returns "", and the caller stops on the budget's error.
 func (b *inputBuilder) add(name, prefix string, schema workflow.ParameterSchema) string {
+	if !b.charge(1+len(name)/64) || !b.emit(inputOverheadBytes+2*len(name)+len(schema.Description)+defaultBytes(schema.Default)) {
+		return ""
+	}
 	input := inputName(name)
 	if b.names.used[input] && prefix != "" {
 		input = inputName(prefix + "_" + name)
@@ -576,15 +662,35 @@ func (s *nameSet) unique(id string) string {
 	return candidate
 }
 
-func serverURL(servers any, sourceURL string) string {
+// serverURL is the first server's URL with its variables set to their defaults. A URL longer
+// than maxURLBytes, before or after substitution, fails the conversion: it would be copied into
+// every function.
+func (d *document) serverURL(servers any, sourceURL string) string {
 	list := asSlice(servers)
 	if len(list) == 0 {
 		return ""
 	}
 	server := asMap(list[0])
 	raw := asString(server["url"])
-	for name, v := range asMap(server["variables"]) {
-		raw = strings.ReplaceAll(raw, "{"+name+"}", asString(asMap(v)["default"]))
+	variables := asMap(server["variables"])
+	if !d.charge(1 + len(variables)) {
+		return ""
+	}
+	if len(raw) > maxURLBytes {
+		d.fail(errURLTooLong)
+		return ""
+	}
+	for name, v := range variables {
+		placeholder, value := "{"+name+"}", asString(asMap(v)["default"])
+		n := strings.Count(raw, placeholder)
+		if n == 0 {
+			continue
+		}
+		if len(raw)+n*(len(value)-len(placeholder)) > maxURLBytes {
+			d.fail(errURLTooLong)
+			return ""
+		}
+		raw = strings.ReplaceAll(raw, placeholder, value)
 	}
 	if strings.Contains(raw, "://") || sourceURL == "" {
 		if strings.Contains(raw, "://") {
@@ -603,7 +709,10 @@ func serverURL(servers any, sourceURL string) string {
 	return strings.TrimRight(src.ResolveReference(ref).String(), "/")
 }
 
-func pickContentType(content map[string]any) string {
+func (d *document) pickContentType(content map[string]any) string {
+	if !d.charge(len(content)) {
+		return ""
+	}
 	keys := sortedKeys(content)
 	for _, ct := range keys {
 		if isJSON(ct) {
@@ -658,21 +767,6 @@ func fuseType(schema map[string]any) string {
 	return "any"
 }
 
-func describe(description string, schema map[string]any) string {
-	desc := strings.TrimSpace(description)
-	if desc == "" {
-		desc = strings.TrimSpace(asString(schema["description"]))
-	}
-	if enum := asSlice(schema["enum"]); len(enum) > 0 {
-		values := make([]string, len(enum))
-		for i, v := range enum {
-			values[i] = fmt.Sprint(v)
-		}
-		desc = strings.TrimSpace(desc + " One of: " + strings.Join(values, ", ") + ".")
-	}
-	return desc
-}
-
 func slug(s string) string {
 	return strings.Trim(nonSlugChars.ReplaceAllString(strings.ToLower(s), "-"), "-")
 }
@@ -691,31 +785,6 @@ func sortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-// normalize turns YAML maps with non-string keys (such as response codes written as 200) into
-// map[string]any, so the rest of the converter sees one shape for JSON and YAML.
-func normalize(v any) any {
-	switch val := v.(type) {
-	case map[string]any:
-		for k, item := range val {
-			val[k] = normalize(item)
-		}
-		return val
-	case map[any]any:
-		out := make(map[string]any, len(val))
-		for k, item := range val {
-			out[fmt.Sprint(k)] = normalize(item)
-		}
-		return out
-	case []any:
-		for i, item := range val {
-			val[i] = normalize(item)
-		}
-		return val
-	default:
-		return v
-	}
 }
 
 func asMap(v any) map[string]any {

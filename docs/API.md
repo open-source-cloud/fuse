@@ -245,7 +245,7 @@ How an operation becomes a function:
 
 - A call follows redirects only on the host of the first request, so a credential in a header does not reach another host.
 
-Limits: at most 1,000 operations and 50,000 function inputs per document (above either the import returns `400`), and a body with more than 128 properties becomes one `body` input.
+Limits: at most 1,000 operations and 50,000 function inputs per document, and a body with more than 128 properties becomes one `body` input. The conversion has a fixed work budget and the generated package is capped at about 8 MB; past any of these the import returns `400`. Descriptions are cut at 1 KB and list at most 20 enum values, a default is kept only when it is a scalar up to 256 bytes, and a server URL or a `$ref` pointer longer than 2 KB or 1 KB is rejected or left unresolved.
 
 Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
 
