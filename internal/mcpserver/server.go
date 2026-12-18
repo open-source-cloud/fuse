@@ -1,0 +1,194 @@
+// Package mcpserver exposes the engine as an MCP server (#105) so AI agents can operate it.
+//
+// Every tool is a thin call into the engine's own HTTP API, made in process with the caller's
+// Authorization header. Validation, API key scopes, idempotency and error codes therefore stay
+// exactly as in the REST API, and tool inputs reuse the API's DTOs.
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/workflow"
+)
+
+const serverName = "fuse"
+
+// NewHandler returns the streamable HTTP handler for the MCP endpoint. api is the engine's HTTP
+// router; tool calls are served by it. The server is stateless, so any replica can answer any
+// request.
+func NewHandler(api http.Handler) http.Handler {
+	server := NewServer(api)
+	return mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
+	)
+}
+
+// NewServer builds the MCP server with the engine tools.
+func NewServer(api http.Handler) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{
+		Name:  serverName,
+		Title: "FUSE workflow engine",
+	}, &mcp.ServerOptions{
+		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
+			"that call package functions. Use list_packages and get_package to see the functions " +
+			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
+			"get_workflow or get_workflow_trace to follow the run.",
+	})
+	t := &tools{api: api}
+	t.register(server)
+	return server
+}
+
+// ID inputs. Descriptions come from the jsonschema tags.
+type (
+	schemaRef struct {
+		SchemaID string `json:"schemaId" jsonschema:"the workflow schema id"`
+	}
+	upsertSchemaInput struct {
+		SchemaID string               `json:"schemaId" jsonschema:"the workflow schema id; must match schema.id"`
+		Schema   workflow.GraphSchema `json:"schema" jsonschema:"the graph schema: id, name, nodes and edges"`
+	}
+	workflowRef struct {
+		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
+	}
+	packageRef struct {
+		PackageID string `json:"packageId" jsonschema:"the package id, for example fuse/pkg/logic"`
+	}
+	resolveAwakeableInput struct {
+		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on"`
+		Data        map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
+	}
+)
+
+type tools struct {
+	api http.Handler
+}
+
+func (t *tools) register(s *mcp.Server) {
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_schemas",
+		Description: "List the workflow schemas saved in the engine.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/schemas", nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_schema",
+		Description: "Get a workflow schema with its nodes and edges.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/schemas/"+url.PathEscape(in.SchemaID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "upsert_schema",
+		Description: "Create or replace a workflow schema. Each save creates a new schema version.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertSchemaInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPut, "/v1/schemas/"+url.PathEscape(in.SchemaID), in.Schema)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "trigger_workflow",
+		Description: "Start a workflow from a schema. Returns the workflow id. Pass idempotencyKey to make retries safe.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in dtos.TriggerWorkflowRequest) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/workflows/trigger", in)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_workflow",
+		Description: "Get the status of a workflow instance.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_workflow_trace",
+		Description: "Get the execution trace of a workflow instance: each node run with its input, output and timing.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/trace", nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_packages",
+		Description: "List the function packages a workflow node can use.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/packages", nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_package",
+		Description: "Get a package with its functions and their input and output metadata.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in packageRef) (*mcp.CallToolResult, any, error) {
+		// Package ids contain slashes, which the route accepts as they are.
+		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "resolve_awakeable",
+		Description: "Resolve an awakeable so the workflow waiting on it continues with the given data.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveAwakeableInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/"+url.PathEscape(in.AwakeableID)+"/resolve",
+			dtos.ResolveAwakeableRequest{Data: in.Data})
+	})
+}
+
+// call serves one API request in process and turns the response into a tool result. A non-2xx
+// status becomes a tool error carrying the API's error body, so the agent can correct itself.
+func (t *tools) call(ctx context.Context, req *mcp.CallToolRequest, method, path string, body any) (*mcp.CallToolResult, any, error) {
+	var reader io.Reader = http.NoBody
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode request: %w", err)
+		}
+		reader = bytes.NewReader(raw)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, method, path, reader)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	if req != nil && req.Extra != nil && req.Extra.Header != nil {
+		if authz := req.Extra.Header.Get("Authorization"); authz != "" {
+			httpReq.Header.Set("Authorization", authz)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	t.api.ServeHTTP(rec, httpReq)
+
+	text := rec.Body.String()
+	if text == "" {
+		text = http.StatusText(rec.Code)
+	}
+	result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+	if rec.Code < 200 || rec.Code > 299 {
+		result.IsError = true
+		result.Content = []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("HTTP %d: %s", rec.Code, text)}}
+	}
+	return result, nil, nil
+}
+
+func ptr[T any](v T) *T { return &v }

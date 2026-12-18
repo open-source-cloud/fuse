@@ -51,6 +51,7 @@ func NewListExecutionsHandlerFactory(workflowRepo repositories.WorkflowRepositor
 // @Success 200 {object} object "Paginated list with items, total, page, size, lastPage"
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/executions [get]
 func (h *ListExecutionsHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	schemaID, err := h.GetPathParam(r, "schemaID")

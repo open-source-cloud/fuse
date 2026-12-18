@@ -55,6 +55,7 @@ func NewGetWorkflowSnapshotHandlerFactory(
 // @Param workflowID path string true "Workflow ID"
 // @Success 200 {object} internalworkflow.ExecutionSnapshot
 // @Failure 404 {object} dtos.NotFoundError
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/snapshot [get]
 func (h *GetWorkflowSnapshotHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	workflowID, err := h.GetPathParam(r, "workflowID")

@@ -62,6 +62,7 @@ func (h *CredentialHandler) environmentParam(r *http.Request) string {
 // @Success 200 {object} dtos.CredentialDTO
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/credentials/{id} [get]
 func (h *CredentialHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received get credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
@@ -94,6 +95,7 @@ func (h *CredentialHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *ht
 // @Success 200 {object} dtos.UpsertCredentialResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/credentials/{id} [put]
 func (h *CredentialHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received upsert credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
@@ -137,6 +139,7 @@ func (h *CredentialHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *ht
 // @Success 204 "No Content"
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/credentials/{id} [delete]
 func (h *CredentialHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received delete credential request from: %v remoteAddr: %s", from, r.RemoteAddr)

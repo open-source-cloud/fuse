@@ -33,3 +33,6 @@ const WebhookRouterName = "webhook_router"
 
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
+
+// SignalDispatcherActorName is the actor that delivers stored workflow signals.
+const SignalDispatcherActorName = "signal_dispatcher"

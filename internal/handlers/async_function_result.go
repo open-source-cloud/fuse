@@ -4,11 +4,10 @@ package handlers
 import (
 	"net/http"
 
-	"github.com/open-source-cloud/fuse/internal/actors/actornames"
-
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -16,6 +15,7 @@ type (
 	// AsyncFunctionHandler Fiber http handler
 	AsyncFunctionHandler struct {
 		Handler
+		signalStore repositories.SignalRepository
 	}
 	// AsyncFunctionResultHandlerFactory is a factory for creating AsyncFunctionHandler actors
 	AsyncFunctionResultHandlerFactory HandlerFactory[*AsyncFunctionHandler]
@@ -29,10 +29,10 @@ const (
 )
 
 // NewAsyncFunctionResultHandlerFactory creates a new AsyncFunctionResultHandlerFactory
-func NewAsyncFunctionResultHandlerFactory() *AsyncFunctionResultHandlerFactory {
+func NewAsyncFunctionResultHandlerFactory(signalStore repositories.SignalRepository) *AsyncFunctionResultHandlerFactory {
 	return &AsyncFunctionResultHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &AsyncFunctionHandler{}
+			return &AsyncFunctionHandler{signalStore: signalStore}
 		},
 	}
 }
@@ -49,6 +49,7 @@ func NewAsyncFunctionResultHandlerFactory() *AsyncFunctionResultHandlerFactory {
 // @Success 200 {object} dtos.AsyncFunctionResultResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/execs/{execID} [post]
 func (h *AsyncFunctionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received async functionRequestData result from: %v remoteAddr: %s", from, r.RemoteAddr)
@@ -70,11 +71,16 @@ func (h *AsyncFunctionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r
 		return h.SendBadRequest(w, err, []string{"body"})
 	}
 
-	if err = h.Send(
-		actornames.WorkflowHandlerName(workflowID),
-		messaging.NewAsyncFunctionResultMessage(workflowID, execID, req.Result),
-	); err != nil {
+	sig, err := signals.NewAsyncResult(workflowID, execID, req.Result)
+	if err != nil {
 		return h.SendInternalError(w, err)
+	}
+	outcome, err := deliverSignal(h, h.signalStore, sig)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	if outcome == signalDuplicate {
+		h.Log().Info("async result for workflow %s exec %s was already accepted", workflowID, execID)
 	}
 
 	return h.SendJSON(w, http.StatusOK, dtos.AsyncFunctionResultResponse{

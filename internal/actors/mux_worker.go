@@ -177,6 +177,26 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.APIKeysHandlerName,
+				Pattern: "/v1/api-keys",
+				Methods: []string{"GET", "POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.APIKeysHandlerPoolName,
+					PoolSize: 2,
+				},
+			},
+			{
+				Name:    handlers.APIKeyHandlerName,
+				Pattern: "/v1/api-keys/{id}",
+				Methods: []string{"GET", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.APIKeyHandlerPoolName,
+					PoolSize: 2,
+				},
+			},
+			{
 				Name:    handlers.ListSchemaVersionsHandlerName,
 				Pattern: "/v1/schemas/{schemaID}/versions",
 				Methods: []string{"GET"},

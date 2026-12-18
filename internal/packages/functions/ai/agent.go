@@ -88,6 +88,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			wfID:             execInfo.WorkflowID,
 			execID:           execInfo.ExecID,
 			environment:      execInfo.Environment,
+			nodeCtx:          execInfo.Context(),
 			usage:            usage,
 			maxContextTokens: input.GetInt("maxContextTokens"),
 			contextStrategy:  contextStrategyOrDefault(input.GetStr("contextStrategy")),
@@ -105,7 +106,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		// Resolution is here too because per-context provider keys (ADR-0031) may hit the secret
 		// store. The provider is resolved ONCE and reused across the loop (stable within a run).
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
+			ctx, cancel := context.WithTimeout(execInfo.Context(), agentTimeout)
 			defer cancel()
 
 			provider, err := resolveProvider(ctx, providers, execInfo.Environment, providerName)
@@ -135,6 +136,7 @@ type agentExecutor struct {
 	wfID             workflow.ID
 	execID           workflow.ExecID
 	environment      string
+	nodeCtx          context.Context // node span context, passed on to tool calls
 	usage            UsageRecorder
 	maxContextTokens int
 	contextStrategy  string
@@ -268,7 +270,7 @@ func (e *agentExecutor) executeToolCall(tc llm.ToolCall) (llm.Message, map[strin
 		return e.toolError(tc, realID, args, fmt.Sprintf("failed to build tool input: %v", err))
 	}
 
-	result, err := e.tools.InvokeTool(realID, workflow.NewExecutionInfo(e.wfID, e.execID, e.environment, nestedInput))
+	result, err := e.tools.InvokeTool(realID, workflow.NewExecutionInfo(e.wfID, e.execID, e.environment, nestedInput).WithContext(e.nodeCtx))
 	if err != nil {
 		return e.toolError(tc, realID, args, err.Error())
 	}

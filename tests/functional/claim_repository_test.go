@@ -51,10 +51,19 @@ func contractTestClaimRepository(
 		require.NoError(t, repo.Heartbeat("node-hb-1", "10.0.0.2", 9091))
 	})
 
+	// backdate moves created_at and claimed_at of the given workflows past the lease timeout.
+	backdate := func(t *testing.T, ids []string) {
+		t.Helper()
+		_, err := pool.Exec(context.Background(),
+			`UPDATE workflows SET created_at = NOW() - INTERVAL '1 hour', claimed_at = NOW() - INTERVAL '1 hour'
+			 WHERE workflow_id = ANY($1)`, ids)
+		require.NoError(t, err)
+	}
+
 	t.Run("ClaimWorkflows claims unclaimed workflows", func(t *testing.T) {
 		reset()
 		repo := newClaimRepo()
-		seedWorkflows(t, 3, internalworkflow.StateUntriggered)
+		backdate(t, seedWorkflows(t, 3, internalworkflow.StateUntriggered))
 
 		claimed, err := repo.ClaimWorkflows("node-A", 2)
 		require.NoError(t, err)
@@ -79,6 +88,53 @@ func contractTestClaimRepository(
 		claimed2, err := repo.ClaimWorkflows("node-A", 10)
 		require.NoError(t, err)
 		assert.Empty(t, claimed2)
+	})
+
+	t.Run("ClaimWorkflows leaves a freshly created untriggered workflow to its creator", func(t *testing.T) {
+		reset()
+		repo := newClaimRepo()
+		ids := seedWorkflows(t, 1, internalworkflow.StateUntriggered)
+
+		claimed, err := repo.ClaimWorkflows("node-B", 10)
+		require.NoError(t, err)
+		assert.Empty(t, claimed, "another node must not take a workflow its creator is about to claim")
+
+		owned, err := repo.ClaimWorkflow("node-A", ids[0])
+		require.NoError(t, err)
+		assert.True(t, owned, "the creating node must still be able to claim it")
+	})
+
+	t.Run("ClaimWorkflows re-claims this node's own stranded untriggered workflow after the lease", func(t *testing.T) {
+		reset()
+		repo := newClaimRepo()
+		ids := seedWorkflows(t, 1, internalworkflow.StateUntriggered)
+		owned, err := repo.ClaimWorkflow("node-A", ids[0])
+		require.NoError(t, err)
+		require.True(t, owned)
+
+		fresh, err := repo.ClaimWorkflows("node-A", 10)
+		require.NoError(t, err)
+		assert.Empty(t, fresh, "a fresh own claim is not stranded yet")
+
+		backdate(t, ids)
+		stranded, err := repo.ClaimWorkflows("node-A", 10)
+		require.NoError(t, err)
+		require.Len(t, stranded, 1)
+		assert.Equal(t, ids[0], stranded[0].WorkflowID)
+	})
+
+	t.Run("ClaimWorkflows does not re-claim this node's own running workflows", func(t *testing.T) {
+		reset()
+		repo := newClaimRepo()
+		ids := seedWorkflows(t, 1, internalworkflow.StateRunning)
+		owned, err := repo.ClaimWorkflow("node-A", ids[0])
+		require.NoError(t, err)
+		require.True(t, owned)
+		backdate(t, ids)
+
+		claimed, err := repo.ClaimWorkflows("node-A", 10)
+		require.NoError(t, err)
+		assert.Empty(t, claimed)
 	})
 
 	t.Run("ClaimWorkflows ignores finished workflows", func(t *testing.T) {
