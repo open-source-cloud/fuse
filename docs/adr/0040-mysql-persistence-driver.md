@@ -40,11 +40,12 @@ Engine differences and how they are handled:
 
 | PostgreSQL | MySQL driver |
 |---|---|
-| `SMALLINT[]` parent threads, `TEXT[]` credential fields | Child tables `journal_entry_parent_threads` and `credential_fields` |
+| `SMALLINT[]` parent threads, `TEXT[]` credential fields and API key scopes | Child tables `journal_entry_parent_threads`, `credential_fields` and `api_key_scopes` |
 | `ENUM` types | Inline `ENUM` columns |
 | `TIMESTAMPTZ` | `DATETIME(6)`, session `time_zone` forced to UTC |
-| `UPDATE ... RETURNING` for claims | `SELECT ... FOR UPDATE SKIP LOCKED` then `UPDATE` in one transaction |
-| `ON CONFLICT` | `ON DUPLICATE KEY UPDATE` |
+| `UPDATE ... RETURNING` for workflow and signal claims | `SELECT ... FOR UPDATE SKIP LOCKED` then `UPDATE` in one transaction |
+| `ON CONFLICT` | `ON DUPLICATE KEY UPDATE`; a duplicate signal key is detected by error 1062 |
+| `JSONB` signal payload | Opaque `LONGBLOB`; the database never reads into it |
 | `LISTEN/NOTIFY` fast pickup | Not available; HA nodes rely on the periodic claim sweep |
 | READ COMMITTED (default) | READ COMMITTED set per session; deadlocked transactions are retried |
 
@@ -77,8 +78,11 @@ Engine differences and how they are handled:
 
 ## More Information
 
-- Driver: `internal/repositories/mysql`, schema in `migrations/000001_create_tables.up.sql`.
+- Driver: `internal/repositories/mysql`, schema in `migrations/`: `000001` covers PostgreSQL
+  migrations 000001 to 000011, and each later migration mirrors one PostgreSQL migration
+  (`000002` API keys = 000012, `000003` workflow signals = 000013).
 - Wiring: `internal/app/di/database.go`, `repos.go`, `idempotency.go`, `secrets.go`.
 - Related: [ADR-0003](0003-in-memory-repositories-by-default.md) (in-memory by default),
   [ADR-0018](0018-high-availability-and-clustering.md) (workflow claims), [ADR-0031](0031-settings-secrets-and-environments.md)
-  (secret store).
+  (secret store), [ADR-0034](0034-api-keys-for-the-http-api.md) (API keys),
+  [ADR-0035](0035-cross-replica-signal-delivery.md) (signal queue).

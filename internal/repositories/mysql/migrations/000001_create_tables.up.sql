@@ -1,5 +1,6 @@
--- MySQL schema for durable persistence. It mirrors the PostgreSQL schema after its
--- migration 000011, translated to MySQL 8 types:
+-- MySQL schema for durable persistence. This first migration covers PostgreSQL migrations
+-- 000001 to 000011 in one step; each later MySQL migration mirrors one later PostgreSQL
+-- migration and names it in its header. Types are translated to MySQL 8:
 --   BIGSERIAL       -> BIGINT UNSIGNED AUTO_INCREMENT
 --   TIMESTAMPTZ     -> DATETIME(6), always written in UTC (the connection sets time_zone to +00:00)
 --   ENUM types      -> inline ENUM columns

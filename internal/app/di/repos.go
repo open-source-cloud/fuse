@@ -165,20 +165,28 @@ func provideTraceRepository(p repoParams) repositories.TraceRepository {
 	return repositories.NewMemoryTraceRepository()
 }
 
-// provideSignalRepository returns the durable signal store for postgres and nil for the
-// memory driver, where signals go straight to the local workflow actor (#103).
+// provideSignalRepository returns the durable signal store for postgres and mysql, and nil
+// for the memory driver, where signals go straight to the local workflow actor (#103).
 func provideSignalRepository(p repoParams) repositories.SignalRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres signal repository")
 		return postgres.NewSignalRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql signal repository")
+		return mysql.NewSignalRepository(p.MySQL)
 	}
 	return nil
 }
 
 func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres api key repository")
 		return postgres.NewAPIKeyRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql api key repository")
+		return mysql.NewAPIKeyRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory api key repository")
 	return repositories.NewMemoryAPIKeyRepository()
