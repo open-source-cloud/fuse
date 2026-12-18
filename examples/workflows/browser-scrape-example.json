@@ -1,0 +1,31 @@
+{
+  "id": "browser-scrape-example",
+  "name": "Scrape a product list with the browser worker",
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "scrape", "function": "browser/playwright/run" }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "scrape",
+      "input": [
+        {
+          "source": "schema",
+          "mapTo": "steps",
+          "value": [
+            { "action": "goto", "url": "https://books.toscrape.com/" },
+            { "action": "waitFor", "selector": "article.product_pod" },
+            {
+              "action": "extract",
+              "selector": "article.product_pod",
+              "fields": { "title": "h3 a@title", "price": ".price_color", "link": "h3 a@href" },
+              "name": "books"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
