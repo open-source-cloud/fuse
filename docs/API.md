@@ -4,6 +4,8 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
+**Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications.
+
 **OpenAPI:** With the server running, use Swagger UI at `/docs` (see [README.md](../README.md) and [docs/README.md](README.md)).
 
 ---
