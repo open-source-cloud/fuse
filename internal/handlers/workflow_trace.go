@@ -44,6 +44,7 @@ func NewWorkflowTraceHandlerFactory(traceRepo repositories.TraceRepository) *Wor
 // @Success 200 {object} workflow.ExecutionTrace
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/trace [get]
 func (h *WorkflowTraceHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	workflowID, err := h.GetPathParam(r, "workflowID")

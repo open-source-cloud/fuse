@@ -1,4 +1,4 @@
-# 0034. MySQL as a second durable persistence driver
+# 0040. MySQL as a second durable persistence driver
 
 - Status: Accepted
 - Date: 2026-12-17

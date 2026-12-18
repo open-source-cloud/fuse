@@ -42,7 +42,6 @@ e2e-local:
 		rc=$$?; docker compose --profile e2e down -v; exit $$rc
 
 # Multi-node signal delivery E2E against the running e2e stack (nodes on :9091-9093).
-# Expected to fail until durable signal delivery lands; see deploy/laravel-cloud/README.md.
 e2e-multinode:
 	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1 -timeout 5m
 

@@ -41,6 +41,8 @@ type workerHandlerRegistrationParams struct {
 	EnvironmentHandlerFactory           *handlers.EnvironmentHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
+	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
+	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -75,6 +77,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.EnvironmentHandlerName, p.EnvironmentHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
+	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
+	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	return w
 }
 
@@ -109,6 +113,8 @@ var WorkerModule = fx.Module(
 		handlers.NewEnvironmentHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
+		handlers.NewAPIKeysHandler,
+		handlers.NewAPIKeyHandler,
 		newWorkers,
 	),
 )
@@ -130,6 +136,7 @@ var ActorModule = fx.Module(
 		actors.NewWebhookRouterFactory,
 		actors.NewEventTriggerFactory,
 		providePgListenerActorFactory,
+		actors.NewSignalDispatcherActorFactory,
 	),
 )
 

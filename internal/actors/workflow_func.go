@@ -93,7 +93,6 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 		attribute.String("node.function_id", msgPayload.FunctionID),
 		attribute.String("node.package_id", msgPayload.PackageID),
 	)
-	_ = nodeCtx
 	startTime := time.Now()
 
 	// Acquire concurrency slot if configured
@@ -136,7 +135,8 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 	result, err := pkg.ExecuteFunction(
 		a,
 		msgPayload.FunctionID,
-		workflow.NewExecutionInfo(msgPayload.WorkflowID, msgPayload.ExecID, msgPayload.Environment, input),
+		workflow.NewExecutionInfo(msgPayload.WorkflowID, msgPayload.ExecID, msgPayload.Environment, input).
+			WithContext(nodeCtx),
 	)
 	if err != nil {
 		if result.Output.Status != workflow.FunctionError {

@@ -46,6 +46,7 @@ func NewCancelWorkflowHandlerFactory() *CancelWorkflowHandlerFactory {
 // @Success 200 {object} dtos.CancelWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/cancel [post]
 func (h *CancelWorkflowHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	workflowID, err := h.GetPathParam(r, "workflowID")

@@ -37,7 +37,7 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | Resource | Needed | Notes |
 | --- | --- | --- |
 | Serverless Postgres | Yes | Attach the database to the environment; it injects `DATABASE_URL`. Use the direct (non-pooled) endpoint: the engine relies on `LISTEN/NOTIFY`, which a transaction-mode pooler breaks. |
-| MySQL (alternative) | Optional | Instead of Postgres, set `DB_DRIVER=mysql` and `DB_MYSQL_DSN` to the attached MySQL 8 database (a `mysql://user:pass@host:3306/db` URL works). There is no `LISTEN/NOTIFY` on MySQL, so failover pickup waits for the claim sweep ([ADR-0034](../../docs/adr/0034-mysql-persistence-driver.md)). |
+| MySQL (alternative) | Optional | Instead of Postgres, set `DB_DRIVER=mysql` and `DB_MYSQL_DSN` to the attached MySQL 8 database (a `mysql://user:pass@host:3306/db` URL works). There is no `LISTEN/NOTIFY` on MySQL, so failover pickup waits for the claim sweep ([ADR-0040](../../docs/adr/0040-mysql-persistence-driver.md)). |
 | Object storage bucket | Later | For externalized payloads ([ADR-0019](../../docs/adr/0019-object-store-payload-externalization.md)). Map the injected `AWS_*` variables to `OBJECT_STORE_S3_*`. |
 | Valkey | No | Not used by the engine yet. |
 
@@ -56,29 +56,42 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 
 ## Access control
 
-The engine has no API authentication yet (planned: API keys). Until then, protect any
-public environment with the environment's HTTP basic authentication and do not store
-production secrets in it.
+Turn on API keys ([ADR-0034](../../docs/adr/0034-api-keys-for-the-http-api.md)) in every
+environment that is reachable from the internet:
+
+| Variable | Value |
+| -------- | ----- |
+| `API_AUTH_ENABLED` | `true` |
+| `API_AUTH_ADMIN_KEY` | a random value of at least 32 characters, as a secret; only to create the first keys |
+
+Then create a key per caller with `POST /v1/api-keys` (admin key) or with
+`fuse api-keys create <name> --scopes read,write` from a machine that can reach the
+database, and remove `API_AUTH_ADMIN_KEY` once those keys exist. Platform basic auth is no
+longer needed for the API; keep it only if you also want to hide `/docs`.
+
+AI agents connect to `/mcp` with the same keys; see the MCP section of [docs/API.md](../../docs/API.md).
 
 ## Scaling beyond one replica
 
-Keep the app cluster at **one replica** for now. Workflow ownership already works across
-replicas through Postgres claims, but two HTTP handlers deliver their message only to the
-local actor:
+The engine runs on more than one replica. Workflow ownership works across replicas through
+Postgres claims (`HA_ENABLED=true`), and signals that arrive over HTTP reach the replica that
+runs the workflow through the `workflow_signals` table (#103):
 
 - `POST /v1/workflows/{workflowID}/execs/{execID}` (async function results)
 - `POST /v1/awakeables/{awakeableID}/resolve`
 
-Behind the platform's load balancer, a request that lands on a replica that does not own the
-workflow is acknowledged but never reaches the workflow, which then stays `sleeping`. The
-multi-node E2E test reproduces it:
+A signal that lands on the replica running the workflow is delivered at once; otherwise the
+owning replica picks it up within `SIGNALS_POLL_INTERVAL` (default `1s`). A retried request
+with the same execution or awakeable is accepted once.
+
+Keep `HA_ENABLED=true` and leave `HA_NODE_ID` empty so each replica uses its hostname.
+
+The multi-node E2E test covers it:
 
 ```bash
 docker compose --profile e2e up -d --wait
 make e2e-multinode
 ```
-
-Raise the replica count only after durable signal delivery lands and that test passes.
 
 ## Region
 

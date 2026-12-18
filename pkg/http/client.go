@@ -30,6 +30,9 @@ type (
 		QueryParams     map[string]string
 		Timeout         time.Duration
 		FollowRedirects bool
+		// Context is the parent context of the request. Its trace context is propagated
+		// (traceparent) and its cancellation applies. Defaults to context.Background().
+		Context context.Context
 	}
 
 	// Response is a struct that contains the data returned from an HTTP request.
@@ -90,6 +93,7 @@ func NewClientWithOptions(host string, options ClientOptions) *Client {
 		httpClient: &http.Client{
 			Timeout:       timeout,
 			CheckRedirect: defaultCheckRedirect(options.FollowRedirects),
+			Transport:     NewTracingTransport(nil),
 		},
 	}
 }
@@ -140,7 +144,11 @@ func (c *Client) SendRequest(data *Request) (*Response, error) {
 		log.Printf("Making request: %s %s", data.Method, baseURL)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parent := data.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, data.Method, baseURL, body)
@@ -161,6 +169,7 @@ func (c *Client) SendRequest(data *Request) (*Response, error) {
 		client = &http.Client{
 			Timeout:       data.Timeout,
 			CheckRedirect: defaultCheckRedirect(data.FollowRedirects),
+			Transport:     c.httpClient.Transport,
 		}
 	}
 

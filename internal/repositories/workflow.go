@@ -1,10 +1,14 @@
 package repositories
 
 import (
+	"errors"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/workflow"
 )
+
+// ErrWorkflowNotFound is returned when a workflow does not exist.
+var ErrWorkflowNotFound = errors.New("workflow not found")
 
 // ExecutionListItem is a lightweight projection of a workflow for list endpoints.
 type ExecutionListItem struct {

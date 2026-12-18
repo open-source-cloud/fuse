@@ -44,6 +44,7 @@ func NewListSchemasHandlerFactory(graphService services.GraphService) *ListSchem
 // @Produce json
 // @Success 200 {object} dtos.SchemaListResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/schemas [get]
 func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received list schemas request from: %v remoteAddr: %s", from, r.RemoteAddr)
