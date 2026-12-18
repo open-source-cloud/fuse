@@ -36,6 +36,8 @@ type TriggerWorkflowRequest struct {
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
 	// Environment scopes secret resolution; empty uses the engine default.
 	Environment string `json:"environment,omitempty"`
+	// Input is passed to the trigger node; edges read it with a flow mapping from that node.
+	Input map[string]any `json:"input,omitempty"`
 }
 
 // TriggerWorkflowResponse is the result of a trigger (HTTP or webhook).
