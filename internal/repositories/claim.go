@@ -12,7 +12,9 @@ type ClaimedWorkflow struct {
 // ClaimRepository manages HA workflow claiming and node heartbeats.
 type ClaimRepository interface {
 	// ClaimWorkflows atomically claims unclaimed or stale-lease workflows for the given node.
-	// Returns up to limit claimed workflows.
+	// A freshly created untriggered workflow is left to the node that created it until the
+	// lease timeout passes; after that it is claimable, including by its own node when the
+	// trigger that should have started it was lost. Returns up to limit claimed workflows.
 	ClaimWorkflows(nodeID string, limit int) ([]ClaimedWorkflow, error)
 
 	// ClaimWorkflow atomically claims a single workflow for nodeID. It returns true when this node
