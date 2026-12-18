@@ -1,0 +1,254 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/actors/actor"
+	"github.com/open-source-cloud/fuse/pkg/secrets"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+	"github.com/rs/zerolog/log"
+)
+
+// ExecutePath is the path the engine calls on a package worker (ADR-0037).
+const ExecutePath = "/execute"
+
+// maxWorkerResponseBytes bounds how much of a worker response the engine reads.
+const maxWorkerResponseBytes = 16 << 20
+
+// maxWorkerErrorBytes bounds how much of a failed worker response goes into the node output.
+const maxWorkerErrorBytes = 4 << 10
+
+// ErrEndpointNotAllowed is returned for a worker endpoint that is malformed or whose host is not
+// in PACKAGE_WORKERS_ALLOWED_HOSTS.
+var ErrEndpointNotAllowed = errors.New("transport: worker endpoint not allowed")
+
+// workerClient does not follow redirects, so a worker cannot bounce the input and the bearer
+// token to a host outside the allowlist.
+var workerClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+var errAsyncNotSupportedSync = errors.New("transport: worker accepted the call for later completion, which a synchronous call cannot wait for")
+
+// HTTPOptions configures calls to package workers.
+type HTTPOptions struct {
+	// Timeout bounds one call to a worker, including the time the worker takes to answer.
+	Timeout time.Duration
+	// Token, when set, is sent as "Authorization: Bearer <token>" so workers can reject
+	// calls that do not come from the engine.
+	Token string
+	// AllowedHosts, when not empty, lists the only hosts ("host" or "host:port") a worker endpoint
+	// may use. Registration and execution reject any other endpoint.
+	AllowedHosts []string
+}
+
+// ErrTokenWithoutAllowedHosts is returned by Validate when a worker token is set but any host may
+// receive it.
+var ErrTokenWithoutAllowedHosts = errors.New("transport: PACKAGE_WORKERS_TOKEN is set but PACKAGE_WORKERS_ALLOWED_HOSTS is empty; set the allowed worker hosts so the token is not sent to any endpoint an API caller registers")
+
+// Validate rejects a worker token without an allowlist: anyone who can register a package could
+// otherwise point an endpoint at their own host and receive the token.
+func (o HTTPOptions) Validate() error {
+	if o.Token != "" && len(o.AllowedHosts) == 0 {
+		return ErrTokenWithoutAllowedHosts
+	}
+	return nil
+}
+
+var httpOptions atomic.Pointer[HTTPOptions]
+
+// ConfigureHTTP sets the options used by every HTTP function transport. Call it once at startup.
+func ConfigureHTTP(opts HTTPOptions) {
+	httpOptions.Store(&opts)
+}
+
+// CheckEndpoint reports whether endpoint is an http(s) URL whose host is allowed.
+func CheckEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%w: %q is not an http(s) URL", ErrEndpointNotAllowed, endpoint)
+	}
+	allowed := currentHTTPOptions().AllowedHosts
+	if len(allowed) == 0 {
+		return nil
+	}
+	host := strings.ToLower(u.Host)
+	hostname := strings.ToLower(u.Hostname())
+	for _, a := range allowed {
+		a = strings.ToLower(strings.TrimSpace(a))
+		if a != "" && (a == host || a == hostname) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: host %q is not in PACKAGE_WORKERS_ALLOWED_HOSTS", ErrEndpointNotAllowed, u.Host)
+}
+
+func currentHTTPOptions() HTTPOptions {
+	if o := httpOptions.Load(); o != nil {
+		return *o
+	}
+	return HTTPOptions{Timeout: 5 * time.Minute}
+}
+
+// ExecuteRequest is the body the engine sends to POST {endpoint}/execute.
+type ExecuteRequest struct {
+	PackageID   string         `json:"packageId"`
+	FunctionID  string         `json:"functionId"`
+	WorkflowID  string         `json:"workflowId"`
+	ExecID      string         `json:"execId"`
+	Environment string         `json:"environment,omitempty"`
+	Input       map[string]any `json:"input"`
+}
+
+// HTTPFunctionTransport runs a function on a package worker over HTTP. The worker answers
+// 200 with a FunctionOutput when it finished, or 202 when it will post the result later to
+// POST /v1/workflows/{workflowId}/execs/{execId}.
+type HTTPFunctionTransport struct {
+	endpoint   string
+	packageID  string
+	functionID string
+}
+
+// NewHTTPFunctionTransport creates the transport for one function of a worker package.
+func NewHTTPFunctionTransport(endpoint, packageID, functionID string) FunctionTransport {
+	return &HTTPFunctionTransport{
+		endpoint:   strings.TrimRight(endpoint, "/"),
+		packageID:  packageID,
+		functionID: functionID,
+	}
+}
+
+// Execute calls the worker off the function pool and reports through Finish.
+func (t *HTTPFunctionTransport) Execute(handle actor.Handle, execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+	if execInfo == nil {
+		return workflow.FunctionResult{}, errNilExecutionInfo
+	}
+	finish := func(out workflow.FunctionOutput) {
+		if err := sendAsyncFunctionResult(handle.Node(), execInfo.WorkflowID, execInfo.ExecID, out); err != nil {
+			log.Error().Err(err).Str("workflowID", string(execInfo.WorkflowID)).Str("execID", execInfo.ExecID.String()).
+				Msg("failed to send worker function result")
+		}
+	}
+	go func() {
+		out, accepted, err := t.call(execInfo)
+		switch {
+		case err != nil:
+			finish(errorOutput(err))
+		case accepted:
+			// The worker completes through the async function result endpoint.
+		default:
+			finish(out)
+		}
+	}()
+	return workflow.NewFunctionResultAsync(), nil
+}
+
+// ExecuteSync calls the worker and waits for its answer, for agent tool calls.
+func (t *HTTPFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+	if execInfo == nil {
+		return workflow.FunctionResult{}, errNilExecutionInfo
+	}
+	out, accepted, err := t.call(execInfo)
+	if err != nil {
+		return workflow.FunctionResult{}, err
+	}
+	if accepted {
+		return workflow.FunctionResult{}, errAsyncNotSupportedSync
+	}
+	return workflow.FunctionResult{Output: out}, nil
+}
+
+// call posts the request. It returns accepted=true on 202.
+func (t *HTTPFunctionTransport) call(execInfo *workflow.ExecutionInfo) (workflow.FunctionOutput, bool, error) {
+	if err := CheckEndpoint(t.endpoint); err != nil {
+		return workflow.FunctionOutput{}, false, err
+	}
+	opts := currentHTTPOptions()
+	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout)
+	defer cancel()
+
+	body, err := json.Marshal(ExecuteRequest{
+		PackageID:   t.packageID,
+		FunctionID:  t.functionID,
+		WorkflowID:  string(execInfo.WorkflowID),
+		ExecID:      execInfo.ExecID.String(),
+		Environment: execInfo.Environment,
+		Input:       revealInput(execInfo.Input),
+	})
+	if err != nil {
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: encode worker request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.endpoint+ExecutePath, bytes.NewReader(body))
+	if err != nil {
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: build worker request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if opts.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+opts.Token)
+	}
+
+	resp, err := workerClient.Do(req)
+	if err != nil {
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: call worker %s: %w", t.endpoint, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxWorkerResponseBytes))
+	if err != nil {
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: read worker response: %w", err)
+	}
+
+	switch resp.StatusCode {
+	case http.StatusAccepted:
+		return workflow.FunctionOutput{}, true, nil
+	case http.StatusOK:
+		var out workflow.FunctionOutput
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return workflow.FunctionOutput{}, false, fmt.Errorf("transport: worker response is not a function output: %w", err)
+		}
+		if out.Status == "" {
+			out.Status = workflow.FunctionSuccess
+		}
+		return out, false, nil
+	default:
+		return workflow.FunctionOutput{}, false, fmt.Errorf("transport: worker answered HTTP %d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(raw)), maxWorkerErrorBytes))
+	}
+}
+
+// revealInput turns secret values into plaintext for the worker. Workers run the function,
+// so they need the same values an internal function reads through GetStr.
+func revealInput(input *workflow.FunctionInput) map[string]any {
+	if input == nil {
+		return map[string]any{}
+	}
+	raw := input.Raw()
+	out := make(map[string]any, len(raw))
+	for k, v := range raw {
+		if sv, ok := v.(secrets.SecretValue); ok {
+			out[k] = sv.Reveal()
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "... (truncated)"
+}
+
+func errorOutput(err error) workflow.FunctionOutput {
+	return workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
+}

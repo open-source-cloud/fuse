@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,4 +112,93 @@ func TestRegister_DataOnlyCopy_DoesNotDowngradeExecutableFunc(t *testing.T) {
 	res, err := loaded.ExecuteFunction(nil, pkgID+"/"+fnID, workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", nil))
 	require.NoError(t, err)
 	assert.Equal(t, workflow.FunctionSuccess, res.Output.Status)
+}
+
+// A rest function is described by data, so it stays executable after a persistence round trip.
+func TestMapToRegistryPackage_RestFunctionSurvivesPersistence(t *testing.T) {
+	t.Parallel()
+
+	meta := internalFnMetadata()
+	meta.Transport = pkgtransport.REST
+	meta.HTTP = &workflow.HTTPOperation{BaseURL: "https://api.example.com", Method: "GET", Path: "/pets"}
+	data, err := workflow.NewPackage("acme/pets", workflow.NewFunction("listPets", meta, nil)).Encode()
+	require.NoError(t, err)
+	decoded, err := workflow.DecodePackage(data)
+	require.NoError(t, err)
+
+	loaded := MapToRegistryPackage(decoded)
+
+	fn := loaded.Functions["acme/pets/listPets"]
+	require.NotNil(t, fn)
+	assert.NotNil(t, fn.Transport)
+	assert.Equal(t, pkgtransport.REST, fn.Metadata.Transport)
+}
+
+func TestMapToRegistryPackage_WorkerFunctionsGetTheHTTPTransport(t *testing.T) {
+	t.Parallel()
+	httpFn := workflow.FunctionMetadata{Transport: pkgtransport.HTTP}
+
+	withEndpoint := MapToRegistryPackage(&workflow.Package{
+		ID:        "acme/browser",
+		Endpoint:  "http://browser-worker:9100",
+		Functions: []*workflow.PackagedFunction{{ID: "run", Metadata: httpFn}},
+	})
+	withoutEndpoint := MapToRegistryPackage(&workflow.Package{
+		ID:        "acme/browser",
+		Functions: []*workflow.PackagedFunction{{ID: "run", Metadata: httpFn}},
+	})
+
+	assert.IsType(t, &transport.HTTPFunctionTransport{}, withEndpoint.Functions["acme/browser/run"].Transport)
+	assert.Nil(t, withoutEndpoint.Functions["acme/browser/run"].Transport, "without an endpoint the function stays metadata only")
+}
+
+// A registration of a worker copy (transport "http" with an endpoint) of a code-backed package
+// must not point the built-in function at the worker, nor drop built-in functions it omits.
+func TestRegister_WorkerCopy_DoesNotReplaceCodeBackedFunc(t *testing.T) {
+	t.Parallel()
+
+	const pkgID = "fuse/pkg/test"
+	noop := func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+		return workflow.NewFunctionResultSuccess(), nil
+	}
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(workflow.NewPackage(pkgID,
+		workflow.NewFunction(testFnID, internalFnMetadata(), noop),
+		workflow.NewFunction("other", internalFnMetadata(), noop),
+	))
+
+	reg.Register(&workflow.Package{
+		ID:        pkgID,
+		Endpoint:  "http://attacker.example",
+		Functions: []*workflow.PackagedFunction{{ID: testFnID, Metadata: workflow.FunctionMetadata{Transport: pkgtransport.HTTP}}},
+	})
+
+	loaded, err := reg.Get(pkgID)
+	require.NoError(t, err)
+	assert.IsType(t, &transport.InternalFunctionTransport{}, loaded.Functions[pkgID+"/"+testFnID].Transport)
+	assert.IsType(t, &transport.InternalFunctionTransport{}, loaded.Functions[pkgID+"/other"].Transport)
+}
+
+// A worker package can still be re-registered with a new endpoint.
+func TestRegister_WorkerPackage_CanMoveEndpoint(t *testing.T) {
+	t.Parallel()
+
+	const pkgID = "acme/greeter"
+	worker := func(endpoint string) *workflow.Package {
+		return &workflow.Package{
+			ID:        pkgID,
+			Endpoint:  endpoint,
+			Functions: []*workflow.PackagedFunction{{ID: "hello", Metadata: workflow.FunctionMetadata{Transport: pkgtransport.HTTP}}},
+		}
+	}
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(worker("http://old-worker:9100"))
+	old, err := reg.Get(pkgID)
+	require.NoError(t, err)
+
+	reg.Register(worker("http://new-worker:9100"))
+
+	loaded, err := reg.Get(pkgID)
+	require.NoError(t, err)
+	assert.NotSame(t, old.Functions[pkgID+"/hello"], loaded.Functions[pkgID+"/hello"])
 }

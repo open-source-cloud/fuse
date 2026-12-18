@@ -4,16 +4,12 @@ package e2e
 
 // Multi-node signal delivery tests.
 //
-// These tests reproduce the "signal lands on the wrong replica" gap documented in the
-// Laravel Cloud relaunch roadmap (Phase 0): the awakeable resolve handler and the async
-// function result handler deliver their message with a local Send to the workflow
-// handler actor. When the HTTP request reaches a node that does not own the workflow
-// (any replica behind a load balancer), the message is dropped, the awakeable is marked
-// resolved in the database, and the workflow stays in "sleeping" forever.
+// Behind a load balancer, the request that resolves an awakeable (or delivers an async
+// function result) can land on a replica that does not run the workflow. The signal must
+// still reach the workflow: it is stored in workflow_signals and delivered by the replica
+// that runs it (#103).
 //
-// They are EXPECTED TO FAIL until durable signal delivery (workflow_signals +
-// cluster.Coordinator, Phase 2) lands, so they sit behind their own build tag and are
-// not part of the default e2e job.
+// They need a stack with each node on its own port, so they sit behind their own build tag.
 //
 // Run against the 3-node e2e stack (each node exposed on its own port):
 //

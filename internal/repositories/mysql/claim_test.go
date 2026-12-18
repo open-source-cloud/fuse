@@ -1,0 +1,105 @@
+package mysql_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
+)
+
+func TestClaimRepository_ClaimsAreExclusiveUntilTheLeaseExpires(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-c1")
+	saveWorkflow(t, db, store, "wf-c2")
+	repo := mysql.NewClaimRepository(db, time.Hour)
+
+	claimed, err := repo.ClaimWorkflows("node-a", 10)
+	require.NoError(t, err)
+	again, err := repo.ClaimWorkflows("node-b", 10)
+	require.NoError(t, err)
+	ownReclaim, err := repo.ClaimWorkflow("node-a", "wf-c1")
+	require.NoError(t, err)
+	stolen, err := repo.ClaimWorkflow("node-b", "wf-c1")
+	require.NoError(t, err)
+
+	assert.Len(t, claimed, 2)
+	assert.Empty(t, again)
+	assert.True(t, ownReclaim)
+	assert.False(t, stolen)
+
+	expired := mysql.NewClaimRepository(db, time.Nanosecond)
+	time.Sleep(5 * time.Millisecond)
+	taken, err := expired.ClaimWorkflows("node-b", 1)
+	require.NoError(t, err)
+	assert.Len(t, taken, 1)
+}
+
+func TestClaimRepository_HeartbeatsAndStaleNodes(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-h")
+	repo := mysql.NewClaimRepository(db, time.Hour)
+
+	require.NoError(t, repo.Heartbeat("node-a", "10.0.0.1", 9090))
+	require.NoError(t, repo.Heartbeat("node-a", "10.0.0.2", 9091))
+	_, err := repo.ClaimWorkflows("node-a", 10)
+	require.NoError(t, err)
+	time.Sleep(5 * time.Millisecond)
+	stale, err := repo.FindStaleNodes(time.Millisecond)
+	require.NoError(t, err)
+	released, err := repo.ReassignFromStaleNodes(stale)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"node-a"}, stale)
+	assert.Equal(t, 1, released)
+	require.NoError(t, repo.ReleaseWorkflows("node-a"))
+}
+
+func TestClaimRepository_LeavesAFreshUnclaimedUntriggeredWorkflowAlone(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-new")
+	_, err := db.Exec("UPDATE workflows SET state = 'untriggered' WHERE workflow_id = 'wf-new'")
+	require.NoError(t, err)
+	repo := mysql.NewClaimRepository(db, time.Hour)
+
+	fresh, err := repo.ClaimWorkflows("node-b", 10)
+	require.NoError(t, err)
+	_, err = db.Exec("UPDATE workflows SET created_at = NOW(6) - INTERVAL 2 HOUR WHERE workflow_id = 'wf-new'")
+	require.NoError(t, err)
+	old, err := repo.ClaimWorkflows("node-b", 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, fresh, "the creating node is about to claim it")
+	require.Len(t, old, 1)
+	assert.Equal(t, "wf-new", old[0].WorkflowID)
+}
+
+func TestClaimRepository_ReclaimsItsOwnUntriggeredWorkflowAfterTheLease(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-lost")
+	_, err := db.Exec("UPDATE workflows SET state = 'untriggered' WHERE workflow_id = 'wf-lost'")
+	require.NoError(t, err)
+	repo := mysql.NewClaimRepository(db, time.Hour)
+	claimed, err := repo.ClaimWorkflow("node-a", "wf-lost")
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	fresh, err := repo.ClaimWorkflows("node-a", 10)
+	require.NoError(t, err)
+	_, err = db.Exec("UPDATE workflows SET claimed_at = NOW(6) - INTERVAL 2 HOUR WHERE workflow_id = 'wf-lost'")
+	require.NoError(t, err)
+	stale, err := repo.ClaimWorkflows("node-a", 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, fresh, "a fresh own claim is still being triggered")
+	require.Len(t, stale, 1)
+	assert.Equal(t, "wf-lost", stale[0].WorkflowID)
+	assert.Equal(t, "untriggered", stale[0].State)
+}

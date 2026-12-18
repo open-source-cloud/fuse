@@ -3,6 +3,7 @@ package actors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -105,6 +106,7 @@ type (
 		schemaID    string
 		workflowID  workflow.ID
 		environment string
+		input       map[string]any
 	}
 )
 
@@ -127,7 +129,13 @@ func (a *WorkflowHandler) Init(args ...any) error {
 	}
 
 	if a.workflowRepository.Exists(initArgs.workflowID.String()) {
-		a.workflow, _ = a.workflowRepository.Get(initArgs.workflowID.String())
+		wf, getErr := a.workflowRepository.Get(initArgs.workflowID.String())
+		if getErr != nil || wf == nil {
+			// Leave the claim in place: the next sweep after the lease re-drives the workflow.
+			a.Log().Error("failed to load workflow %s: %v", initArgs.workflowID, getErr)
+			return gen.TerminateReasonPanic
+		}
+		a.workflow = wf
 		// Claim this workflow for this node before running it; if another live node owns it, bow
 		// out so we don't run a duplicate (ADR-0018).
 		if !a.claimForThisNode(initArgs.workflowID) {
@@ -175,6 +183,7 @@ func (a *WorkflowHandler) Init(args ...any) error {
 		env = a.config.Environment
 	}
 	a.workflow = internalworkflow.New(initArgs.workflowID, graphRef, env)
+	a.workflow.SetTriggerInput(initArgs.input)
 	a.workflow.SetSecretResolver(a.newSecretResolver(env))
 	if a.workflowRepository.Save(a.workflow) != nil {
 		a.Log().Error("failed to save workflow for id %s: %s", initArgs.workflowID, err)
@@ -899,6 +908,11 @@ func (a *WorkflowHandler) handleSystemSubWorkflow(action *workflowactions.RunFun
 }
 
 func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSubWorkflowAction) {
+	if childID, found := a.journaledSubWorkflowChild(action.ParentExecID); found {
+		a.reattachSubWorkflow(action, childID)
+		return
+	}
+
 	childWorkflowID := workflow.NewID()
 
 	ref := &internalworkflow.SubWorkflowRef{
@@ -924,6 +938,9 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 			"async":           action.Async,
 		},
 	})
+	// Persist the child id before spawning it, so a restart reattaches to this child
+	// instead of spawning a second one.
+	a.persistJournal()
 
 	// Sub-workflows inherit the parent's environment so secret resolution stays consistent (ADR-0031).
 	triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childWorkflowID, a.workflow.Environment())
@@ -933,23 +950,109 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	}
 
 	if action.Async {
-		a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
-			Output: workflow.NewFunctionSuccessOutput(map[string]any{
-				"workflowId": childWorkflowID.String(),
-				"status":     "triggered",
-				"output":     nil,
-			}),
-		})
-		a.persistJournal()
-		nextAction := a.workflow.Next(action.ParentThreadID)
-		if nextAction.Type() == workflowactions.ActionNoop {
-			a.checkWorkflowCompletion()
-			return
-		}
-		a.handleWorkflowAction(nextAction)
+		a.completeAsyncSubWorkflowStep(action, childWorkflowID)
 	} else {
 		a.workflow.SetState(internalworkflow.StateSleeping)
 		a.persistWorkflowState()
+	}
+}
+
+// completeAsyncSubWorkflowStep records an async sub-workflow step as triggered and moves the
+// parent past it without waiting for the child.
+func (a *WorkflowHandler) completeAsyncSubWorkflowStep(action *workflowactions.RunSubWorkflowAction, childID workflow.ID) {
+	a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
+		Output: workflow.NewFunctionSuccessOutput(map[string]any{
+			"workflowId": childID.String(),
+			"status":     "triggered",
+			"output":     nil,
+		}),
+	})
+	a.persistJournal()
+	nextAction := a.workflow.Next(action.ParentThreadID)
+	if nextAction.Type() == workflowactions.ActionNoop {
+		a.checkWorkflowCompletion()
+		return
+	}
+	a.handleWorkflowAction(nextAction)
+}
+
+// journaledSubWorkflowChild returns the child workflow already started for a sub-workflow
+// step execution, if the journal recorded one.
+func (a *WorkflowHandler) journaledSubWorkflowChild(parentExecID workflow.ExecID) (workflow.ID, bool) {
+	execID := parentExecID.String()
+	for _, entry := range a.workflow.Journal().Entries() {
+		if entry.Type != internalworkflow.JournalSubWorkflowStarted || entry.ExecID != execID {
+			continue
+		}
+		if childID, ok := entry.Data["childWorkflowId"].(string); ok && childID != "" {
+			return workflow.ID(childID), true
+		}
+	}
+	return "", false
+}
+
+// reattachSubWorkflow resumes a sub-workflow step whose child was already started before a
+// restart. A child that never got persisted is triggered again under the same id. An async step
+// then completes as "triggered", as it does on a fresh run. For a sync step, a child that already
+// finished delivers its result now, because its completion notice may have been lost while the
+// parent was down, and a running child keeps the parent asleep.
+func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWorkflowAction, childID workflow.ID) {
+	a.Log().Info("reattaching sub-workflow step %s to existing child %s", action.ParentExecID, childID)
+
+	child, err := a.workflowRepository.Get(childID.String())
+	switch {
+	case errors.Is(err, repositories.ErrWorkflowNotFound):
+		triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childID, a.workflow.Environment())
+		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
+			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
+			return
+		}
+		child = nil
+	case err != nil || child == nil:
+		// Retriggering on a transient read error could start the child twice; fail the step instead.
+		a.Log().Error("failed to load sub-workflow %s: %v", childID, err)
+		a.failSubWorkflowStep(action, childID, err)
+		return
+	}
+
+	if action.Async {
+		a.completeAsyncSubWorkflowStep(action, childID)
+		return
+	}
+	if child != nil && isFinalWorkflowState(child.State()) {
+		_ = a.handleMsgSubWorkflowCompleted(messaging.NewSubWorkflowCompletedMessage(
+			action.ParentWorkflowID,
+			action.ParentThreadID,
+			action.ParentExecID,
+			childID,
+			child.State().String(),
+			child.AggregatedOutputSnapshot(),
+		))
+		return
+	}
+	a.workflow.SetState(internalworkflow.StateSleeping)
+	a.persistWorkflowState()
+}
+
+func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWorkflowAction, childID workflow.ID, cause error) {
+	if cause == nil {
+		cause = fmt.Errorf("sub-workflow %s not found", childID)
+	}
+	a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
+		Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
+			"workflowId": childID.String(),
+			"error":      fmt.Sprintf("load sub-workflow: %s", cause),
+		}),
+	})
+	a.completeWithError()
+}
+
+func isFinalWorkflowState(state internalworkflow.State) bool {
+	switch state {
+	case internalworkflow.StateFinished, internalworkflow.StateError, internalworkflow.StateCancelled:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1162,6 +1265,11 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 
 	if a.workflow.State() == internalworkflow.StateCancelled {
 		a.Log().Warning("ignoring sub-workflow completed for cancelled workflow %s", a.workflow.ID())
+		return nil
+	}
+	// A reattach after restart may already have delivered this child's result.
+	if entry, found := a.workflow.AuditLog().Get(completedMsg.ParentExecID.String()); found && entry.Result != nil {
+		a.Log().Warning("ignoring duplicate sub-workflow completed for exec %s", completedMsg.ParentExecID)
 		return nil
 	}
 

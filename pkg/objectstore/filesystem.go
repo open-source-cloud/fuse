@@ -79,6 +79,18 @@ func (f *FilesystemObjectStore) Get(_ context.Context, key string) ([]byte, erro
 	return data, nil
 }
 
+// Size returns the file's size in bytes.
+func (f *FilesystemObjectStore) Size(_ context.Context, key string) (int64, error) {
+	info, err := os.Stat(f.fullPath(key))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0, ErrObjectNotFound
+		}
+		return 0, fmt.Errorf("objectstore/filesystem: stat %q: %w", key, err)
+	}
+	return info.Size(), nil
+}
+
 // Delete removes a file from disk by key. Idempotent if the file does not exist.
 func (f *FilesystemObjectStore) Delete(_ context.Context, key string) error {
 	err := os.Remove(f.fullPath(key))
