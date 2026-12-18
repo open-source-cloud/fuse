@@ -24,6 +24,7 @@ var RepoModule = fx.Module(
 		provideTraceRepository,
 		provideEnvironmentRepository,
 		provideCredentialRepository,
+		provideSignalRepository,
 		provideAPIKeyRepository,
 	),
 )
@@ -114,6 +115,16 @@ func provideTraceRepository(p repoParams) repositories.TraceRepository {
 	}
 	log.Debug().Msg("using memory trace repository")
 	return repositories.NewMemoryTraceRepository()
+}
+
+// provideSignalRepository returns the durable signal store for postgres and nil for the
+// memory driver, where signals go straight to the local workflow actor (#103).
+func provideSignalRepository(p repoParams) repositories.SignalRepository {
+	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+		log.Debug().Msg("using postgres signal repository")
+		return postgres.NewSignalRepository(p.Pool)
+	}
+	return nil
 }
 
 func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {

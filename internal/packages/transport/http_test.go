@@ -185,3 +185,26 @@ func TestHTTPFunctionTransport_TruncatesFailedWorkerBody(t *testing.T) {
 	assert.Less(t, len(err.Error()), maxWorkerErrorBytes+128)
 	assert.Contains(t, err.Error(), "(truncated)")
 }
+
+func TestHTTPOptions_Validate(t *testing.T) {
+	tests := []struct {
+		name    string
+		opts    HTTPOptions
+		wantErr bool
+	}{
+		{name: "no token, no allowlist", opts: HTTPOptions{}},
+		{name: "token with allowlist", opts: HTTPOptions{Token: "t", AllowedHosts: []string{"worker:8080"}}},
+		{name: "allowlist without token", opts: HTTPOptions{AllowedHosts: []string{"worker"}}},
+		{name: "token without allowlist", opts: HTTPOptions{Token: "t"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.opts.Validate()
+			if tt.wantErr {
+				assert.ErrorIs(t, err, ErrTokenWithoutAllowedHosts)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}

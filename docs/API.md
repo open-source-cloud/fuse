@@ -249,7 +249,7 @@ The worker answers `200` with `{"status": "success", "data": {"greeting": "hello
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. |
+| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. Requires `PACKAGE_WORKERS_ALLOWED_HOSTS`: the engine refuses to start with a token and no allowlist. |
 | `PACKAGE_WORKERS_TIMEOUT` | `5m` | Longest wait for one worker call. |
 | `PACKAGE_WORKERS_ALLOWED_HOSTS` | empty | Comma separated hosts (`host` or `host:port`) that endpoints may use. When set, registration and execution reject any other host. |
 

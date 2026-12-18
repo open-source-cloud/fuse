@@ -52,6 +52,19 @@ type HTTPOptions struct {
 	AllowedHosts []string
 }
 
+// ErrTokenWithoutAllowedHosts is returned by Validate when a worker token is set but any host may
+// receive it.
+var ErrTokenWithoutAllowedHosts = errors.New("transport: PACKAGE_WORKERS_TOKEN is set but PACKAGE_WORKERS_ALLOWED_HOSTS is empty; set the allowed worker hosts so the token is not sent to any endpoint an API caller registers")
+
+// Validate rejects a worker token without an allowlist: anyone who can register a package could
+// otherwise point an endpoint at their own host and receive the token.
+func (o HTTPOptions) Validate() error {
+	if o.Token != "" && len(o.AllowedHosts) == 0 {
+		return ErrTokenWithoutAllowedHosts
+	}
+	return nil
+}
+
 var httpOptions atomic.Pointer[HTTPOptions]
 
 // ConfigureHTTP sets the options used by every HTTP function transport. Call it once at startup.

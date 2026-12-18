@@ -72,23 +72,25 @@ AI agents connect to `/mcp` with the same keys; see the MCP section of [docs/API
 
 ## Scaling beyond one replica
 
-Keep the app cluster at **one replica** for now. Workflow ownership already works across
-replicas through Postgres claims, but two HTTP handlers deliver their message only to the
-local actor:
+The engine runs on more than one replica. Workflow ownership works across replicas through
+Postgres claims (`HA_ENABLED=true`), and signals that arrive over HTTP reach the replica that
+runs the workflow through the `workflow_signals` table (#103):
 
 - `POST /v1/workflows/{workflowID}/execs/{execID}` (async function results)
 - `POST /v1/awakeables/{awakeableID}/resolve`
 
-Behind the platform's load balancer, a request that lands on a replica that does not own the
-workflow is acknowledged but never reaches the workflow, which then stays `sleeping`. The
-multi-node E2E test reproduces it:
+A signal that lands on the replica running the workflow is delivered at once; otherwise the
+owning replica picks it up within `SIGNALS_POLL_INTERVAL` (default `1s`). A retried request
+with the same execution or awakeable is accepted once.
+
+Keep `HA_ENABLED=true` and leave `HA_NODE_ID` empty so each replica uses its hostname.
+
+The multi-node E2E test covers it:
 
 ```bash
 docker compose --profile e2e up -d --wait
 make e2e-multinode
 ```
-
-Raise the replica count only after durable signal delivery lands and that test passes.
 
 ## Region
 

@@ -48,12 +48,17 @@ var PackageModule = fx.Module(
 		packages.NewInternal,
 		providePackageRegistration,
 	),
-	fx.Invoke(func(cfg *config.Config) {
-		transport.ConfigureHTTP(transport.HTTPOptions{
+	fx.Invoke(func(cfg *config.Config) error {
+		opts := transport.HTTPOptions{
 			Timeout:      cfg.Workers.Timeout,
 			Token:        cfg.Workers.Token,
 			AllowedHosts: cfg.Workers.AllowedHosts,
-		})
+		}
+		if err := opts.Validate(); err != nil {
+			return err
+		}
+		transport.ConfigureHTTP(opts)
+		return nil
 	}),
 )
 
