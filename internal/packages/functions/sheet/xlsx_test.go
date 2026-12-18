@@ -156,7 +156,7 @@ func zipBomb(t *testing.T, size int) []byte {
 		require.NoError(t, err)
 		dst, err := w.Create(f.Name)
 		require.NoError(t, err)
-		_, err = io.Copy(dst, r)
+		_, err = io.Copy(dst, r) //nolint:gosec // entries of a workbook built in this test
 		require.NoError(t, err)
 		_ = r.Close()
 	}

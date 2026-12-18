@@ -117,7 +117,7 @@ func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		// MinIO client returns an error on Read when the object doesn't exist.
 		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == "NoSuchKey" {
+		if errResp.Code == s3NoSuchKey {
 			return nil, ErrObjectNotFound
 		}
 		return nil, fmt.Errorf("objectstore/s3: read %q: %w", key, err)
@@ -134,11 +134,14 @@ func (s *S3ObjectStore) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// s3NoSuchKey is the S3 error code for a missing object.
+const s3NoSuchKey = "NoSuchKey"
+
 // Size returns the object's size in bytes.
 func (s *S3ObjectStore) Size(ctx context.Context, key string) (int64, error) {
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		if minio.ToErrorResponse(err).Code == s3NoSuchKey {
 			return 0, ErrObjectNotFound
 		}
 		return 0, fmt.Errorf("objectstore/s3: stat %q: %w", key, err)
@@ -151,7 +154,7 @@ func (s *S3ObjectStore) Exists(ctx context.Context, key string) (bool, error) {
 	_, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
 		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == "NoSuchKey" {
+		if errResp.Code == s3NoSuchKey {
 			return false, nil
 		}
 		return false, fmt.Errorf("objectstore/s3: stat %q: %w", key, err)
