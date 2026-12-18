@@ -1,0 +1,82 @@
+# Spreadsheet package (`fuse/pkg/sheet`)
+
+Reads and writes CSV and XLSX files, since that is where most small business data starts.
+CSV uses Go's `encoding/csv`; XLSX uses [excelize](https://github.com/xuri/excelize).
+
+## Files
+
+Files are passed by key through the object store (ADR-0019), so large files never travel inline
+in node payloads. Keys are relative paths such as `imports/clientes.csv` and live under the
+`files/` prefix of the configured object store (`OBJECT_STORE_DRIVER`). A key cannot start with
+`/` or contain `..`, so a node cannot reach engine data.
+
+Small files can also be passed inline: `content` (CSV text) or `contentBase64` (XLSX). When a
+write has no `file`, the result comes back inline the same way.
+
+## Functions
+
+| Function | What it does |
+| --- | --- |
+| `csv-read` | Reads a CSV into rows |
+| `csv-write` | Writes rows to a CSV |
+| `xlsx-sheets` | Lists the sheets of a workbook |
+| `xlsx-read` | Reads a sheet, or a range of it, into rows |
+| `xlsx-write` | Writes rows to a sheet, or appends them to an existing workbook |
+
+### Reading
+
+Inputs: `file` (or `content` / `contentBase64`), `header` (default true), `limit` (default
+10000). CSV also takes `delimiter` (`,`, `;`, `\t`) and `encoding` (`utf-8`, `latin1`,
+`windows-1252`; exports from Brazilian systems are often `;` and Latin-1). XLSX also takes
+`sheet` (default the first one) and `range` (for example `A2:D500`, where the first row of the
+range is the header).
+
+Output: `rows`, `columns`, `count` and `truncated`. With `header` the rows are objects keyed by
+column name (empty or repeated names become `column_3`, `name_2`); without it they are lists.
+Cells are read as text. Reading is row by row and stops at `limit`; `truncated` tells you there
+was more.
+
+`rows` goes straight into `system/foreach` for row by row work, or into `ai/extract` and
+`ai/transform`.
+
+### Writing
+
+Inputs: `rows` (objects or lists), `columns` (order of object keys; default is every key,
+sorted), `header` (default true) and `file`. CSV takes `delimiter` and `encoding`. XLSX takes
+`sheet` (default `Sheet1`) and `append`: with `append`, rows go after the last used row of the
+existing workbook at `file`, without a header, and object rows follow the sheet's existing
+header unless `columns` is set. If the file does not exist yet it is created with a header.
+
+CSV also takes `escapeFormulas` (default false): cells that start with `=`, `+`, `-`, `@`, tab
+or carriage return get a leading `'`, so a spreadsheet app opening the file does not run them as
+formulas. Turn it on when the rows come from user input.
+
+Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
+
+## Limits
+
+Files and inline content are read up to 100 MiB. An XLSX may unzip to at most 100 MiB in total
+and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
+
+## Example
+
+Read a customer export, then process each row:
+
+```json
+{
+  "id": "to-read",
+  "from": "trigger",
+  "to": "read",
+  "input": [
+    { "source": "flow", "variable": "trigger.file", "mapTo": "file" },
+    { "source": "schema", "value": ";", "mapTo": "delimiter" },
+    { "source": "schema", "value": "latin1", "mapTo": "encoding" }
+  ]
+}
+```
+
+where `read` is a node with `"function": "fuse/pkg/sheet/csv-read"`.
+
+## Later
+
+Google Sheets, through its API or through `mcp/call`.

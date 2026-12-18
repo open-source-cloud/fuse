@@ -45,7 +45,7 @@ var PackageModule = fx.Module(
 	"package",
 	fx.Provide(
 		packages.NewPackageRegistry,
-		packages.NewInternal,
+		packages.NewInternalWithObjectStore,
 		providePackageRegistration,
 	),
 	fx.Invoke(func(cfg *config.Config) error {
