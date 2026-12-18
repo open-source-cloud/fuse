@@ -1,0 +1,38 @@
+{
+  "id": "foreach-each-input-example",
+  "name": "ForEach with input mappings on the each edge",
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "loop", "function": "system/foreach" },
+    { "id": "print-item", "function": "fuse/pkg/debug/print" },
+    { "id": "done", "function": "fuse/pkg/debug/nil" }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-2222-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "loop",
+      "input": [
+        { "source": "schema", "value": ["first", "second", "third"], "mapTo": "items" },
+        { "source": "schema", "value": 2, "mapTo": "concurrency" }
+      ]
+    },
+    {
+      "id": "0196d0f0-2222-7000-a001-000000000002",
+      "from": "loop",
+      "to": "print-item",
+      "conditional": { "name": "each", "value": "each" },
+      "input": [
+        { "source": "flow", "variable": "loop.item", "mapTo": "text" },
+        { "source": "schema", "value": "item {{index}}: {{text}}", "mapTo": "message" }
+      ]
+    },
+    {
+      "id": "0196d0f0-2222-7000-a001-000000000003",
+      "from": "loop",
+      "to": "done",
+      "conditional": { "name": "done", "value": "done" },
+      "input": []
+    }
+  ]
+}

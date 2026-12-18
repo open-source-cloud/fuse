@@ -33,48 +33,85 @@ func parseOutputSchema(input *workflow.FunctionInput) []workflow.ParameterSchema
 	return schema
 }
 
+// structuredCall describes one structured-output request (ADR-0030).
+type structuredCall struct {
+	// Function is the function id used for usage metrics.
+	Function    string
+	Model       string
+	Temperature *float32
+	Messages    []llm.Message
+	Schema      []workflow.ParameterSchema
+	// Check runs after the schema check. An error from it is treated like a schema error: the
+	// model is asked again with the reason, so domain rules (an allowed label, a value range)
+	// get the same repair attempt as a missing field.
+	Check func(map[string]any) error
+	// Enum lists allowed values advertised to the model, by field name.
+	Enum map[string][]string
+}
+
 // structuredOutput coerces a completion into a typed object matching schema (ADR-0030). It offers a
 // single forced "respond" tool whose parameters are the JSON Schema of the output, parses the tool
 // call's arguments, and validates them; on invalid/malformed output it re-asks once. Tokens are
 // recorded via usage. This tool-forced path works on every provider (all support tool calling);
 // provider-native response_format is a deferred optimization.
 func structuredOutput(ctx context.Context, provider llm.Provider, model string, messages []llm.Message, schema []workflow.ParameterSchema, usage UsageRecorder, function string) (map[string]any, llm.Usage, error) {
+	return runStructured(ctx, provider, usage, structuredCall{
+		Function: function,
+		Model:    model,
+		Messages: messages,
+		Schema:   schema,
+	})
+}
+
+// runStructured runs a structuredCall with up to structuredRepairAttempts attempts.
+func runStructured(ctx context.Context, provider llm.Provider, usage UsageRecorder, call structuredCall) (map[string]any, llm.Usage, error) {
 	respondTool := llm.Tool{
 		Name:        respondToolName,
 		Description: "Return the final answer as JSON arguments matching the required schema.",
-		Parameters:  ParameterSchemaToJSONSchema(schema),
+		Parameters:  ParameterSchemaToJSONSchema(call.Schema),
 	}
 
-	convo := messages
+	properties, _ := respondTool.Parameters["properties"].(map[string]any)
+	for field, values := range call.Enum {
+		if property, ok := properties[field].(map[string]any); ok {
+			property["enum"] = values
+		}
+	}
+
+	convo := call.Messages
 	var total llm.Usage
 	var lastErr error
 	for attempt := 0; attempt < structuredRepairAttempts; attempt++ {
 		resp, err := provider.Chat(ctx, llm.ChatRequest{
-			Model:      model,
-			Messages:   convo,
-			Tools:      []llm.Tool{respondTool},
-			ToolChoice: "required",
+			Model:       call.Model,
+			Messages:    convo,
+			Tools:       []llm.Tool{respondTool},
+			ToolChoice:  "required",
+			Temperature: call.Temperature,
 		})
 		if err != nil {
-			usage.RecordCall(function, provider.Name(), model, "error")
+			usage.RecordCall(call.Function, provider.Name(), call.Model, "error")
 			return nil, total, fmt.Errorf("structured output call failed: %w", err)
 		}
-		usage.RecordCall(function, provider.Name(), model, "success")
-		usage.RecordUsage(function, provider.Name(), model, resp.Usage)
+		usage.RecordCall(call.Function, provider.Name(), call.Model, "success")
+		usage.RecordUsage(call.Function, provider.Name(), call.Model, resp.Usage)
 		total.PromptTokens += resp.Usage.PromptTokens
 		total.CompletionTokens += resp.Usage.CompletionTokens
 		total.TotalTokens += resp.Usage.TotalTokens
 
-		obj, perr := parseRespond(resp.Message)
-		if perr != nil {
-			lastErr = perr
-		} else if verr := validateAgainstSchema(obj, schema); verr != nil {
-			lastErr = verr
-		} else {
+		obj, verr := parseRespond(resp.Message)
+		if verr == nil {
+			verr = validateAgainstSchema(obj, call.Schema)
+		}
+		if verr == nil && call.Check != nil {
+			verr = call.Check(obj)
+		}
+		if verr == nil {
 			return obj, total, nil
 		}
+		lastErr = verr
 		// Repair: re-ask from the ORIGINAL messages plus a note (avoids a dangling tool_call turn).
-		convo = append(append([]llm.Message{}, messages...), llm.Message{
+		convo = append(append([]llm.Message{}, call.Messages...), llm.Message{
 			Role:    llm.RoleUser,
 			Content: fmt.Sprintf("The previous response was not valid (%v). Call the %q tool again with arguments that match the schema.", lastErr, respondToolName),
 		})
@@ -108,8 +145,9 @@ func parseRespond(msg llm.Message) (map[string]any, error) {
 func validateAgainstSchema(obj map[string]any, schema []workflow.ParameterSchema) error {
 	for _, p := range schema {
 		v, ok := obj[p.Name]
-		if !ok {
-			if p.Required {
+		if !ok || (v == nil && !p.Required) {
+			// An optional field the model could not fill may come back as null.
+			if !ok && p.Required {
 				return fmt.Errorf("missing required field %q", p.Name)
 			}
 			continue

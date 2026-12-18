@@ -127,7 +127,13 @@ func (a *WorkflowHandler) Init(args ...any) error {
 	}
 
 	if a.workflowRepository.Exists(initArgs.workflowID.String()) {
-		a.workflow, _ = a.workflowRepository.Get(initArgs.workflowID.String())
+		wf, getErr := a.workflowRepository.Get(initArgs.workflowID.String())
+		if getErr != nil || wf == nil {
+			// Leave the claim in place: the next sweep after the lease re-drives the workflow.
+			a.Log().Error("failed to load workflow %s: %v", initArgs.workflowID, getErr)
+			return gen.TerminateReasonPanic
+		}
+		a.workflow = wf
 		// Claim this workflow for this node before running it; if another live node owns it, bow
 		// out so we don't run a duplicate (ADR-0018).
 		if !a.claimForThisNode(initArgs.workflowID) {
