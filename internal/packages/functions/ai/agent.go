@@ -79,12 +79,12 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		llmTools, byMangled := buildTools(tools.ListTools(), allowedToolSet(input))
 
 		executor := &agentExecutor{
-			tools:       tools,
-			byMangled:   byMangled,
-			llmTools:    llmTools,
-			model:       input.GetStr("model"),
-			temp:        optionalTemperature(input),
-			maxIters:    clampIterations(input.GetInt("maxIterations")),
+			tools:            tools,
+			byMangled:        byMangled,
+			llmTools:         llmTools,
+			model:            input.GetStr("model"),
+			temp:             optionalTemperature(input),
+			maxIters:         clampIterations(input.GetInt("maxIterations")),
 			wfID:             execInfo.WorkflowID,
 			execID:           execInfo.ExecID,
 			environment:      execInfo.Environment,
@@ -126,13 +126,13 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 
 // agentExecutor holds the immutable per-run parameters for the reasoning loop.
 type agentExecutor struct {
-	provider    llm.Provider
-	tools       ToolRegistry
-	byMangled   map[string]string // mangled tool name -> real function id
-	llmTools    []llm.Tool
-	model       string
-	temp        *float32
-	maxIters    int
+	provider         llm.Provider
+	tools            ToolRegistry
+	byMangled        map[string]string // mangled tool name -> real function id
+	llmTools         []llm.Tool
+	model            string
+	temp             *float32
+	maxIters         int
 	wfID             workflow.ID
 	execID           workflow.ExecID
 	environment      string

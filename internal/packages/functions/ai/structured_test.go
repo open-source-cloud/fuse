@@ -20,7 +20,7 @@ var testOutputSchema = []workflow.ParameterSchema{
 func TestValidateAgainstSchema(t *testing.T) {
 	t.Parallel()
 	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi", "score": float64(5)}, testOutputSchema))
-	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi"}, testOutputSchema)) // optional omitted
+	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi"}, testOutputSchema))    // optional omitted
 	assert.Error(t, validateAgainstSchema(map[string]any{"score": float64(5)}, testOutputSchema)) // required missing
 	assert.Error(t, validateAgainstSchema(map[string]any{"answer": 1}, testOutputSchema))         // wrong type
 }
