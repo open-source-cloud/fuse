@@ -1,0 +1,356 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
+)
+
+func graphObjectKey(id string) string {
+	return fmt.Sprintf("schemas/%s/definition.json", id)
+}
+
+func graphVersionObjectKey(id string, version int) string {
+	return fmt.Sprintf("schemas/%s/v%d/definition.json", id, version)
+}
+
+// GraphRepository implements repositories.GraphRepository backed by MySQL + ObjectStore.
+type GraphRepository struct {
+	repositories.GraphRepository
+	db    *sql.DB
+	store objectstore.ObjectStore
+}
+
+// NewGraphRepository creates a new MySQL-backed GraphRepository.
+func NewGraphRepository(db *sql.DB, store objectstore.ObjectStore) repositories.GraphRepository {
+	return &GraphRepository{db: db, store: store}
+}
+
+// loadGraphByRef runs a query returning one definition_ref, then loads and builds the graph.
+// It returns sql.ErrNoRows (wrapped) when the query matches nothing.
+func loadGraphByRef(ctx context.Context, db queryer, store objectstore.ObjectStore, query string, args ...any) (*workflow.Graph, error) {
+	var defRef string
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&defRef); err != nil {
+		return nil, err
+	}
+	return loadGraphObject(ctx, store, defRef)
+}
+
+func loadGraphObject(ctx context.Context, store objectstore.ObjectStore, defRef string) (*workflow.Graph, error) {
+	schema, err := loadSchemaObject(ctx, store, defRef)
+	if err != nil {
+		return nil, err
+	}
+	graph, err := workflow.NewGraph(schema)
+	if err != nil {
+		return nil, fmt.Errorf("create graph: %w", err)
+	}
+	return graph, nil
+}
+
+func loadSchemaObject(ctx context.Context, store objectstore.ObjectStore, defRef string) (*workflow.GraphSchema, error) {
+	data, err := store.Get(ctx, defRef)
+	if err != nil {
+		return nil, fmt.Errorf("get object %q: %w", defRef, err)
+	}
+	schema, err := workflow.NewGraphSchemaFromJSON(data)
+	if err != nil {
+		return nil, fmt.Errorf("unmarshal schema: %w", err)
+	}
+	return schema, nil
+}
+
+// FindByID retrieves a graph by its schema business ID.
+func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
+	graph, err := loadGraphByRef(context.Background(), r.db, r.store,
+		`SELECT definition_ref FROM graph_schemas WHERE schema_id = ?`, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, repositories.ErrGraphNotFound
+		}
+		return nil, fmt.Errorf("mysql/graph: find by id: %w", err)
+	}
+	return graph, nil
+}
+
+// List returns schema_id and name for all rows in graph_schemas, ordered by schema_id.
+func (r *GraphRepository) List() ([]repositories.GraphSchemaListItem, error) {
+	ctx := context.Background()
+	rows, err := r.db.QueryContext(ctx, `SELECT schema_id, name FROM graph_schemas ORDER BY schema_id`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/graph: list: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]repositories.GraphSchemaListItem, 0)
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("mysql/graph: list scan: %w", err)
+		}
+		out = append(out, repositories.GraphSchemaListItem{SchemaID: id, Name: name})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql/graph: list rows: %w", err)
+	}
+	return out, nil
+}
+
+// Save persists a graph's schema definition to the object store and metadata to MySQL.
+func (r *GraphRepository) Save(graph *workflow.Graph) error {
+	ctx := context.Background()
+	schema := graph.Schema()
+
+	data, err := json.Marshal(&schema)
+	if err != nil {
+		return fmt.Errorf("mysql/graph: marshal schema: %w", err)
+	}
+
+	objKey := graphObjectKey(schema.ID)
+	if err := r.store.Put(ctx, objKey, data); err != nil {
+		return fmt.Errorf("mysql/graph: put object: %w", err)
+	}
+
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		var err error
+
+		var timeoutNs *int64
+		if schema.Timeout != nil && schema.Timeout.Total.Duration() > 0 {
+			ns := int64(schema.Timeout.Total.Duration() / time.Nanosecond)
+			timeoutNs = &ns
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO graph_schemas (schema_id, name, timeout_total_ns, definition_ref, created_at, updated_at)
+			VALUES (?, ?, ?, ?, NOW(6), NOW(6)) AS new
+			ON DUPLICATE KEY UPDATE
+				name = new.name,
+				timeout_total_ns = new.timeout_total_ns,
+				definition_ref = new.definition_ref,
+				updated_at = NOW(6)
+		`, schema.ID, schema.Name, timeoutNs, objKey)
+		if err != nil {
+			return fmt.Errorf("mysql/graph: upsert schema: %w", err)
+		}
+
+		if err := replaceKeyValues(ctx, tx, deleteSchemaTagsSQL, insertSchemaTagSQL, schema.ID, schema.Tags); err != nil {
+			return fmt.Errorf("mysql/graph: tags: %w", err)
+		}
+		if err := replaceKeyValues(ctx, tx, deleteSchemaMetadataSQL, insertSchemaMetadataSQL, schema.ID, schema.Metadata); err != nil {
+			return fmt.Errorf("mysql/graph: metadata: %w", err)
+		}
+
+		if _, err = tx.ExecContext(ctx, `DELETE FROM graph_schema_nodes WHERE schema_id = ?`, schema.ID); err != nil {
+			return fmt.Errorf("mysql/graph: delete nodes: %w", err)
+		}
+		for _, node := range schema.Nodes {
+			_, err = tx.ExecContext(ctx,
+				`INSERT INTO graph_schema_nodes (schema_id, node_id, function_ref) VALUES (?, ?, ?)`,
+				schema.ID, node.ID, node.Function)
+			if err != nil {
+				return fmt.Errorf("mysql/graph: insert node: %w", err)
+			}
+		}
+
+		return nil
+	})
+}
+
+const (
+	deleteSchemaTagsSQL     = "DELETE FROM graph_schema_tags WHERE schema_id = ?"
+	insertSchemaTagSQL      = "INSERT INTO graph_schema_tags (schema_id, `key`, `value`) VALUES (?, ?, ?)"
+	deleteSchemaMetadataSQL = "DELETE FROM graph_schema_metadata WHERE schema_id = ?"
+	insertSchemaMetadataSQL = "INSERT INTO graph_schema_metadata (schema_id, `key`, `value`) VALUES (?, ?, ?)"
+)
+
+// replaceKeyValues rewrites the key/value rows of a schema in graph_schema_tags or graph_schema_metadata.
+func replaceKeyValues(ctx context.Context, tx *sql.Tx, deleteSQL, insertSQL, schemaID string, values map[string]string) error {
+	if _, err := tx.ExecContext(ctx, deleteSQL, schemaID); err != nil {
+		return err
+	}
+	for k, v := range values {
+		if _, err := tx.ExecContext(ctx, insertSQL, schemaID, k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FindByIDAndVersion retrieves the graph for a specific schema version.
+func (r *GraphRepository) FindByIDAndVersion(id string, version int) (*workflow.Graph, error) {
+	graph, err := loadGraphByRef(context.Background(), r.db, r.store,
+		`SELECT definition_ref FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, id, version)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, repositories.ErrSchemaVersionNotFound
+		}
+		return nil, fmt.Errorf("mysql/graph: find by id and version: %w", err)
+	}
+	return graph, nil
+}
+
+// SaveVersion persists a new SchemaVersion. If sv.IsActive is true the active-version
+// pointer on graph_schemas is updated.
+func (r *GraphRepository) SaveVersion(sv *workflow.SchemaVersion) error {
+	ctx := context.Background()
+
+	data, err := json.Marshal(&sv.Schema)
+	if err != nil {
+		return fmt.Errorf("mysql/graph: marshal version schema: %w", err)
+	}
+
+	objKey := graphVersionObjectKey(sv.SchemaID, sv.Version)
+	if err := r.store.Put(ctx, objKey, data); err != nil {
+		return fmt.Errorf("mysql/graph: put version object: %w", err)
+	}
+
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		var err error
+
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO graph_schema_versions (schema_id, version, definition_ref, created_by, comment, is_active, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?) AS new
+			ON DUPLICATE KEY UPDATE
+				definition_ref = new.definition_ref,
+				created_by     = new.created_by,
+				comment        = new.comment,
+				is_active      = new.is_active
+		`, sv.SchemaID, sv.Version, objKey, sv.CreatedBy, sv.Comment, sv.IsActive, sv.CreatedAt.UTC())
+		if err != nil {
+			return fmt.Errorf("mysql/graph: insert version: %w", err)
+		}
+
+		if sv.IsActive {
+			if _, err = tx.ExecContext(ctx,
+				`UPDATE graph_schema_versions SET is_active = FALSE WHERE schema_id = ? AND version <> ?`,
+				sv.SchemaID, sv.Version); err != nil {
+				return fmt.Errorf("mysql/graph: deactivate old versions: %w", err)
+			}
+			if _, err = tx.ExecContext(ctx,
+				`UPDATE graph_schemas SET active_version = ? WHERE schema_id = ?`,
+				sv.Version, sv.SchemaID); err != nil {
+				return fmt.Errorf("mysql/graph: update active version: %w", err)
+			}
+		}
+
+		return nil
+	})
+}
+
+// ListVersions returns all recorded versions for a schema ordered by version ascending.
+func (r *GraphRepository) ListVersions(schemaID string) ([]workflow.SchemaVersion, error) {
+	ctx := context.Background()
+
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM graph_schemas WHERE schema_id = ?)`, schemaID,
+	).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("mysql/graph: check schema exists: %w", err)
+	}
+	if !exists {
+		return nil, repositories.ErrGraphNotFound
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT version, definition_ref, created_by, comment, is_active, created_at
+		FROM graph_schema_versions
+		WHERE schema_id = ?
+		ORDER BY version ASC
+	`, schemaID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/graph: list versions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := []workflow.SchemaVersion{}
+	for rows.Next() {
+		var (
+			sv        = workflow.SchemaVersion{SchemaID: schemaID}
+			defRef    string
+			createdBy *string
+			comment   *string
+		)
+		if err := rows.Scan(&sv.Version, &defRef, &createdBy, &comment, &sv.IsActive, &sv.CreatedAt); err != nil {
+			return nil, fmt.Errorf("mysql/graph: scan version row: %w", err)
+		}
+		schema, err := loadSchemaObject(ctx, r.store, defRef)
+		if err != nil {
+			return nil, fmt.Errorf("mysql/graph: version %d: %w", sv.Version, err)
+		}
+		sv.Schema = *schema
+		if createdBy != nil {
+			sv.CreatedBy = *createdBy
+		}
+		if comment != nil {
+			sv.Comment = *comment
+		}
+		out = append(out, sv)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql/graph: list versions rows: %w", err)
+	}
+	return out, nil
+}
+
+// SetActiveVersion updates the active version pointer and definition_ref on graph_schemas
+// so FindByID returns the correct schema.
+func (r *GraphRepository) SetActiveVersion(schemaID string, version int) error {
+	ctx := context.Background()
+
+	var defRef string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT definition_ref FROM graph_schema_versions WHERE schema_id = ? AND version = ?`,
+		schemaID, version,
+	).Scan(&defRef)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return repositories.ErrSchemaVersionNotFound
+		}
+		return fmt.Errorf("mysql/graph: set active version lookup: %w", err)
+	}
+
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		var err error
+
+		if _, err = tx.ExecContext(ctx,
+			`UPDATE graph_schema_versions SET is_active = (version = ?) WHERE schema_id = ?`,
+			version, schemaID); err != nil {
+			return fmt.Errorf("mysql/graph: update version is_active: %w", err)
+		}
+		if _, err = tx.ExecContext(ctx,
+			`UPDATE graph_schemas SET active_version = ?, definition_ref = ? WHERE schema_id = ?`,
+			version, defRef, schemaID); err != nil {
+			return fmt.Errorf("mysql/graph: update active version on schema: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// GetVersionHistory returns aggregate version metadata for a schema.
+func (r *GraphRepository) GetVersionHistory(schemaID string) (*workflow.SchemaVersionHistory, error) {
+	ctx := context.Background()
+
+	h := &workflow.SchemaVersionHistory{SchemaID: schemaID}
+	err := r.db.QueryRowContext(ctx, `
+		SELECT gs.active_version, COUNT(gsv.version), COALESCE(MAX(gsv.version), 0)
+		FROM graph_schemas gs
+		LEFT JOIN graph_schema_versions gsv ON gsv.schema_id = gs.schema_id
+		WHERE gs.schema_id = ?
+		GROUP BY gs.active_version
+	`, schemaID).Scan(&h.ActiveVersion, &h.TotalVersions, &h.LatestVersion)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, repositories.ErrGraphNotFound
+		}
+		return nil, fmt.Errorf("mysql/graph: get version history: %w", err)
+	}
+	return h, nil
+}

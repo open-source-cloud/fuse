@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"ergo.services/ergo/gen"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/readiness"
@@ -19,23 +18,41 @@ const (
 	ReadinessHandlerPoolName = "readiness_handler_pool"
 )
 
+// DatabasePinger checks database connectivity. *pgxpool.Pool satisfies it directly; a MySQL
+// *sql.DB is adapted with SQLPinger.
+type DatabasePinger interface {
+	Ping(ctx context.Context) error
+}
+
+// SQLPinger adapts a database/sql pool (for example the MySQL driver's *sql.DB) to DatabasePinger.
+type SQLPinger struct {
+	DB interface {
+		PingContext(ctx context.Context) error
+	}
+}
+
+// Ping implements DatabasePinger.
+func (p SQLPinger) Ping(ctx context.Context) error {
+	return p.DB.PingContext(ctx)
+}
+
 // ReadinessHandlerFactory is the factory for the readiness handler.
 type ReadinessHandlerFactory HandlerFactory[*ReadinessHandler]
 
 // ReadinessHandler handles GET /readyz — returns 200 only when the node is ready to serve traffic.
-// Readiness checks: actor system initialization, database connectivity (when using the PostgreSQL driver).
+// Readiness checks: actor system initialization, database connectivity (when using a SQL driver).
 type ReadinessHandler struct {
 	Handler
-	pool          *pgxpool.Pool   // nil when using the memory driver
+	db            DatabasePinger  // nil when using the memory driver
 	readinessFlag *readiness.Flag // signals whether actors are fully started
 }
 
 // NewReadinessHandlerFactory creates a new ReadinessHandlerFactory.
-// pool may be nil when DB_DRIVER != postgres; the handler is still ready in that case.
-func NewReadinessHandlerFactory(pool *pgxpool.Pool, flag *readiness.Flag) *ReadinessHandlerFactory {
+// db may be nil when DB_DRIVER=memory; the handler is still ready in that case.
+func NewReadinessHandlerFactory(db DatabasePinger, flag *readiness.Flag) *ReadinessHandlerFactory {
 	return &ReadinessHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &ReadinessHandler{pool: pool, readinessFlag: flag}
+			return &ReadinessHandler{db: db, readinessFlag: flag}
 		},
 	}
 }
@@ -72,8 +89,8 @@ func (h *ReadinessHandler) checkReadiness() dtos.ReadinessResponse {
 
 	resp.Checks["actors"] = "ok"
 
-	if h.pool != nil {
-		if err := h.pool.Ping(context.Background()); err != nil {
+	if h.db != nil {
+		if err := h.db.Ping(context.Background()); err != nil {
 			resp.Status = "not_ready"
 			resp.Checks["database"] = fmt.Sprintf("error: %s", err)
 		} else {

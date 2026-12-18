@@ -2,20 +2,68 @@ package di
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
 )
 
-// DatabaseModule provides the PostgreSQL connection pool and optional PG listener.
+// DatabaseModule provides the connection pool for the selected DB_DRIVER (PostgreSQL or
+// MySQL) and, for PostgreSQL in HA mode, the LISTEN/NOTIFY listener.
 var DatabaseModule = fx.Module(
 	"database",
 	fx.Provide(providePgxPool),
+	fx.Provide(provideMySQLDB),
 	fx.Provide(providePgListener),
 )
+
+// mysqlDBResult wraps the pool so fx can provide a nil *sql.DB when driver != mysql.
+type mysqlDBResult struct {
+	fx.Out
+	DB *sql.DB `optional:"true"`
+}
+
+func provideMySQLDB(lc fx.Lifecycle, cfg *config.Config) (mysqlDBResult, error) {
+	if cfg.Database.Driver != config.DBDriverMySQL {
+		return mysqlDBResult{}, nil
+	}
+
+	if cfg.Database.MySQLDSN == "" {
+		log.Warn().Msg("DB_DRIVER=mysql but DB_MYSQL_DSN is empty")
+		return mysqlDBResult{}, nil
+	}
+
+	log.Info().Msg("connecting to MySQL...")
+	db, err := mysql.Open(context.Background(), cfg.Database.MySQLDSN, mysql.PoolOptions{
+		MaxOpenConns:    int(cfg.Database.MaxOpenConns),
+		MaxIdleConns:    int(cfg.Database.MaxIdleConns),
+		ConnMaxLifetime: cfg.Database.ConnMaxLifetime,
+	})
+	if err != nil {
+		return mysqlDBResult{}, err
+	}
+
+	// Run migrations eagerly so tables exist before fx.Invoke calls that register internal packages.
+	log.Info().Msg("running database migrations...")
+	if err := mysql.RunMigrations(cfg.Database.MySQLDSN); err != nil {
+		_ = db.Close()
+		return mysqlDBResult{}, err
+	}
+
+	lc.Append(fx.Hook{
+		OnStop: func(_ context.Context) error {
+			log.Info().Msg("closing MySQL connection pool")
+			return db.Close()
+		},
+	})
+
+	log.Info().Msg("MySQL pool created")
+	return mysqlDBResult{DB: db}, nil
+}
 
 // pgxPoolResult wraps the pool so fx can provide a nil *pgxpool.Pool when driver=memory.
 type pgxPoolResult struct {

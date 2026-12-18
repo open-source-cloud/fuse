@@ -1,0 +1,169 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+)
+
+// PackageRepository implements PackageRepository backed by MySQL + ObjectStore.
+type PackageRepository struct {
+	repositories.PackageRepository
+	db    *sql.DB
+	store objectstore.ObjectStore
+}
+
+// NewPackageRepository creates a new MySQL-backed PackageRepository.
+func NewPackageRepository(db *sql.DB, store objectstore.ObjectStore) repositories.PackageRepository {
+	return &PackageRepository{db: db, store: store}
+}
+
+const fusePkgPrefix = "fuse/pkg/"
+
+// packageObjectKey maps business package_id to object-store key under the store root.
+// Built-in packages use id fuse/pkg/<name> but are stored as packages/<name>/definition.json,
+// the same keys the postgres driver uses, so both drivers can share one object store.
+func packageObjectKey(id string) string {
+	if suffix, ok := strings.CutPrefix(id, fusePkgPrefix); ok && suffix != "" {
+		return fmt.Sprintf("packages/%s/definition.json", suffix)
+	}
+	return fmt.Sprintf("packages/%s/definition.json", id)
+}
+
+// FindByID retrieves a package by its business ID.
+func (r *PackageRepository) FindByID(id string) (*workflow.Package, error) {
+	ctx := context.Background()
+
+	var defRef string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT definition_ref FROM packages WHERE package_id = ?`, id,
+	).Scan(&defRef)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, repositories.ErrPackageNotFound
+		}
+		return nil, fmt.Errorf("mysql/package: find by id: %w", err)
+	}
+	return r.loadPackage(ctx, id, defRef)
+}
+
+func (r *PackageRepository) loadPackage(ctx context.Context, id, defRef string) (*workflow.Package, error) {
+	data, err := r.store.Get(ctx, defRef)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/package: get object %q: %w", defRef, err)
+	}
+	pkg, err := workflow.DecodePackage(data)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/package: decode package %q: %w", id, err)
+	}
+	return pkg, nil
+}
+
+// FindAll retrieves all packages.
+func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
+	ctx := context.Background()
+
+	rows, err := r.db.QueryContext(ctx, `SELECT package_id, definition_ref FROM packages ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/package: find all: %w", err)
+	}
+	type ref struct{ id, defRef string }
+	var refs []ref
+	for rows.Next() {
+		var rr ref
+		if err := rows.Scan(&rr.id, &rr.defRef); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("mysql/package: scan row: %w", err)
+		}
+		refs = append(refs, rr)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	pkgs := make([]*workflow.Package, 0, len(refs))
+	for _, rr := range refs {
+		pkg, err := r.loadPackage(ctx, rr.id, rr.defRef)
+		if err != nil {
+			return nil, err
+		}
+		pkgs = append(pkgs, pkg)
+	}
+	return pkgs, nil
+}
+
+// Save persists a package definition to the object store and metadata to MySQL.
+func (r *PackageRepository) Save(pkg *workflow.Package) error {
+	ctx := context.Background()
+
+	objKey := packageObjectKey(pkg.ID)
+	data, err := pkg.Encode()
+	if err != nil {
+		return fmt.Errorf("mysql/package: encode package: %w", err)
+	}
+	if err := r.store.Put(ctx, objKey, data); err != nil {
+		return fmt.Errorf("mysql/package: put package: %w", err)
+	}
+
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		var err error
+
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO packages (package_id, definition_ref, created_at, updated_at)
+			VALUES (?, ?, NOW(6), NOW(6)) AS new
+			ON DUPLICATE KEY UPDATE
+				definition_ref = new.definition_ref,
+				updated_at = NOW(6)
+		`, pkg.ID, objKey)
+		if err != nil {
+			return fmt.Errorf("mysql/package: upsert: %w", err)
+		}
+
+		if _, err = tx.ExecContext(ctx, `DELETE FROM package_tags WHERE package_id = ?`, pkg.ID); err != nil {
+			return fmt.Errorf("mysql/package: delete tags: %w", err)
+		}
+		for k, v := range pkg.Tags {
+			if _, err = tx.ExecContext(ctx,
+				"INSERT INTO package_tags (package_id, `key`, `value`) VALUES (?, ?, ?)",
+				pkg.ID, k, v); err != nil {
+				return fmt.Errorf("mysql/package: insert tag: %w", err)
+			}
+		}
+
+		if _, err = tx.ExecContext(ctx, `DELETE FROM package_functions WHERE package_id = ?`, pkg.ID); err != nil {
+			return fmt.Errorf("mysql/package: delete functions: %w", err)
+		}
+		for _, fn := range pkg.Functions {
+			if _, err = tx.ExecContext(ctx,
+				`INSERT INTO package_functions (package_id, function_id, transport) VALUES (?, ?, ?)`,
+				pkg.ID, fn.ID, string(fn.Metadata.Transport)); err != nil {
+				return fmt.Errorf("mysql/package: insert function: %w", err)
+			}
+		}
+
+		return nil
+	})
+}
+
+// Delete removes a package by its business ID; tags and functions cascade.
+func (r *PackageRepository) Delete(id string) error {
+	ctx := context.Background()
+
+	res, err := r.db.ExecContext(ctx, `DELETE FROM packages WHERE package_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("mysql/package: delete: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		_ = r.store.Delete(ctx, packageObjectKey(id))
+	}
+	return nil
+}
