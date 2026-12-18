@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -67,7 +68,7 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 
 		m := function.Metadata
 		metadata := &FunctionMetadata{
-			Transport: transport.Internal,
+			Transport: m.Transport,
 			Input: FunctionInputMetadata{
 				CustomParameters: m.Input.CustomParameters,
 				Parameters:       make(map[string]workflow.ParameterSchema, len(m.Input.Parameters)),
@@ -109,13 +110,30 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 			metadata.Output.Edges[edge.Name] = outputEdge
 		}
 
-		if function.Metadata.Transport == transport.Internal && function.Function != nil {
+		switch {
+		case function.Metadata.Transport == transport.Internal && function.Function != nil:
 			functions[functionID] = NewLoadedInternalFunction(
 				functionID,
 				metadata,
 				function.Function,
 			)
-		} else {
+		case function.Metadata.Transport == pkgtransport.REST && function.Metadata.HTTP != nil:
+			// The request is described by data, so the function stays executable after a
+			// persistence reload or on another replica (ADR-0039).
+			functions[functionID] = &LoadedFunction{
+				ID:        functionID,
+				Metadata:  metadata,
+				Transport: transport.NewRESTFunctionTransport(function.Metadata.HTTP),
+			}
+		case function.Metadata.Transport == pkgtransport.HTTP && pkg.Endpoint != "":
+			// A worker package (ADR-0037): the engine calls the worker at pkg.Endpoint. This also
+			// works after a persistence reload, since the endpoint is part of the package data.
+			functions[functionID] = &LoadedFunction{
+				ID:        functionID,
+				Metadata:  metadata,
+				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID),
+			}
+		default:
 			// Either a non-internal transport, or an internal package without its code-backed
 			// function pointer (PackagedFunction.Function is json:"-", so it is lost whenever a
 			// package arrives as JSON over the API or is decoded from persistence). Register it as

@@ -22,6 +22,8 @@ type PackageDTO struct {
 	ID        string                `json:"id" example:"my-package"`
 	Functions []PackagedFunctionDTO `json:"functions"`
 	Tags      map[string]string     `json:"tags,omitempty"`
+	// Endpoint is the base URL of the worker that runs the functions with transport "http".
+	Endpoint string `json:"endpoint,omitempty" example:"http://browser-worker:9100"`
 }
 
 // PackagedFunctionDTO represents a packaged function data transfer object
@@ -36,6 +38,8 @@ type FunctionMetadataDTO struct {
 	Transport string            `json:"transport" example:"sync"`
 	Input     InputMetadataDTO  `json:"input"`
 	Output    OutputMetadataDTO `json:"output,omitempty"`
+	// HTTP is the request a "rest" function sends; set for packages imported from OpenAPI.
+	HTTP *workflow.HTTPOperation `json:"http,omitempty"`
 }
 
 // InputMetadataDTO represents input metadata data transfer object
@@ -76,6 +80,7 @@ func ToPackageDTO(pkg *workflow.Package) PackageDTO {
 		ID:        pkg.ID,
 		Functions: functions,
 		Tags:      pkg.Tags,
+		Endpoint:  pkg.Endpoint,
 	}
 }
 
@@ -129,6 +134,7 @@ func ToFunctionMetadataDTO(meta workflow.FunctionMetadata) FunctionMetadataDTO {
 			ConditionalOutput:      meta.Output.ConditionalOutput,
 			ConditionalOutputField: meta.Output.ConditionalOutputField,
 		},
+		HTTP: meta.HTTP,
 	}
 }
 
@@ -143,6 +149,7 @@ func FromPackageDTO(dto PackageDTO) *workflow.Package {
 		ID:        dto.ID,
 		Functions: functions,
 		Tags:      dto.Tags,
+		Endpoint:  dto.Endpoint,
 	}
 }
 
@@ -185,6 +192,7 @@ func FromPackagedFunctionDTO(dto PackagedFunctionDTO) *workflow.PackagedFunction
 				ConditionalOutput:      dto.Metadata.Output.ConditionalOutput,
 				ConditionalOutputField: dto.Metadata.Output.ConditionalOutputField,
 			},
+			HTTP: dto.Metadata.HTTP,
 		},
 		Tags: dto.Tags,
 	}

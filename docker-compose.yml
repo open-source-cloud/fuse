@@ -128,6 +128,28 @@ services:
       timeout: 3s
       retries: 5
 
+  # MySQL 8.4 for DB_DRIVER=mysql (opt-in: `make mysql-up`).
+  mysql:
+    image: mysql:8.4
+    container_name: fuse-mysql
+    profiles: ["mysql"]
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: fuse
+      MYSQL_DATABASE: fuse
+      MYSQL_USER: fuse
+      MYSQL_PASSWORD: fuse
+    volumes:
+      - fuse-mysql-data:/var/lib/mysql
+    networks:
+      - fuse-network
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -ufuse -pfuse --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   s3:
     image: rustfs/rustfs:latest
     container_name: fuse-s3
@@ -311,6 +333,8 @@ services:
 
 volumes:
   fuse-pg-data:
+    driver: local
+  fuse-mysql-data:
     driver: local
 
 networks:

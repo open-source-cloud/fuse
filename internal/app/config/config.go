@@ -9,8 +9,16 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// DBDriverPostgres is the driver value for PostgreSQL persistence.
-const DBDriverPostgres = "postgres"
+// MinAdminKeyLength is the minimum length of API_AUTH_ADMIN_KEY.
+const MinAdminKeyLength = 32
+
+// Database drivers (DB_DRIVER).
+const (
+	// DBDriverPostgres is the driver value for PostgreSQL persistence.
+	DBDriverPostgres = "postgres"
+	// DBDriverMySQL is the driver value for MySQL 8 persistence.
+	DBDriverMySQL = "mysql"
+)
 
 // Cluster discovery modes (CLUSTER_DISCOVERY_MODE).
 const (
@@ -35,17 +43,58 @@ type (
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
+		Workers     PackageWorkersConfig
+		Signals     SignalsConfig
+		APIAuth     APIAuthConfig
+		MCP         MCPConfig
+	}
+
+	// SignalsConfig configures delivery of async results and awakeable resolutions across
+	// replicas through the database (#103). Used with DB_DRIVER=postgres.
+	SignalsConfig struct {
+		// PollInterval is how often a replica looks for signals for the workflows it runs.
+		// A signal that lands on the replica running the workflow is delivered at once.
+		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
+	}
+
+	// MCPConfig configures the MCP server served at /mcp (#105).
+	MCPConfig struct {
+		// Enabled serves the MCP endpoint. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
+	}
+
+	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).
+	APIAuthConfig struct {
+		// Enabled requires a valid API key on every /v1 route except webhooks. Off by default
+		// so local development needs no key; turn it on in every shared or public deployment.
+		Enabled bool `env:"API_AUTH_ENABLED" envDefault:"false"`
+		// AdminKey is an optional static key with the admin scope, read from the environment.
+		// It bootstraps the first stored keys and is meant to be rotated out afterwards.
+		// It must be at least 32 characters.
+		AdminKey string `env:"API_AUTH_ADMIN_KEY"`
+	}
+
+	// PackageWorkersConfig configures calls to package workers, packages whose functions use the
+	// "http" transport (ADR-0037).
+	PackageWorkersConfig struct {
+		// Timeout bounds one call to a worker.
+		Timeout time.Duration `env:"PACKAGE_WORKERS_TIMEOUT" envDefault:"5m"`
+		// Token is sent to workers as "Authorization: Bearer <token>".
+		Token string `env:"PACKAGE_WORKERS_TOKEN"`
+		// AllowedHosts, when set, is the comma separated list of hosts ("host" or "host:port") that
+		// package endpoints may use. Registration and execution reject any other host.
+		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas
 	// reference secrets by name; the engine resolves them per environment at
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
-		// Driver selects the backend: "memory" (default, dev) or "postgres"
-		// (encrypted at rest). Infisical is added in a follow-up.
+		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql"
+		// (both encrypted at rest). Infisical is added in a follow-up.
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
-		// postgres driver.
+		// postgres and mysql drivers.
 		EncryptionKey string `env:"SECRETS_ENCRYPTION_KEY"`
 	}
 
@@ -122,7 +171,10 @@ type (
 		// PostgresDSN falls back to DATABASE_URL, the connection string managed
 		// platforms (Laravel Cloud, Heroku, Render) inject when a Postgres resource
 		// is attached, so the engine needs no duplicated DSN variable there.
-		PostgresDSN     string        `env:"DB_POSTGRES_DSN,expand" envDefault:"${DATABASE_URL}"`
+		PostgresDSN string `env:"DB_POSTGRES_DSN,expand" envDefault:"${DATABASE_URL}"`
+		// MySQLDSN is used when DB_DRIVER=mysql. It accepts a go-sql-driver DSN
+		// (user:pass@tcp(host:3306)/db) or a mysql:// URL, and also falls back to DATABASE_URL.
+		MySQLDSN        string        `env:"DB_MYSQL_DSN,expand" envDefault:"${DATABASE_URL}"`
 		MaxOpenConns    int32         `env:"DB_MAX_OPEN_CONNS" envDefault:"25"`
 		MaxIdleConns    int32         `env:"DB_MAX_IDLE_CONNS" envDefault:"5"`
 		ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"5m"`
@@ -183,6 +235,9 @@ func (c *Config) Validate() error {
 		if len(c.Cluster.EtcdEndpointsList()) == 0 {
 			return fmt.Errorf("CLUSTER_ETCD_ENDPOINTS is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=etcd")
 		}
+	}
+	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
+		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
 	}
 	return nil
 }

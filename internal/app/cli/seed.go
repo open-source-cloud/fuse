@@ -45,7 +45,7 @@ func newSeedExamplesCommand() *cobra.Command {
 		Use:   "examples",
 		Short: "Upsert every JSON workflow under a directory as graph schemas",
 		Long: "Reads *.json graph specs (same format as PUT /v1/schemas) and upserts them via GraphService. " +
-			"Uses DB_DRIVER / DB_POSTGRES_DSN and object store settings like the server. " +
+			"Uses DB_DRIVER / DB_POSTGRES_DSN / DB_MYSQL_DSN and object store settings like the server. " +
 			"Does not start the HTTP API or actor runtime.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -187,9 +187,11 @@ func shouldSkipExampleWorkflow(fileName string, raw []byte) bool {
 		return true
 	default:
 		// Skip workflows that the default CI path cannot complete: async timer
-		// flows, and ai nodes that need a live LLM provider (e.g. ai/agent, ai/chat).
+		// flows, ai nodes that need a live LLM provider (e.g. ai/agent, ai/chat), and
+		// brasilapi nodes that call the public BrasilAPI.
 		content := string(raw)
 		return strings.Contains(content, "fuse/pkg/logic/timer") ||
-			strings.Contains(content, "fuse/pkg/ai/")
+			strings.Contains(content, "fuse/pkg/ai/") ||
+			strings.Contains(content, "fuse/pkg/brasilapi/")
 	}
 }
