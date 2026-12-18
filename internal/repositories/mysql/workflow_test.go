@@ -1,6 +1,7 @@
 package mysql_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,4 +60,58 @@ func TestWorkflowRepository_SubWorkflowRefs(t *testing.T) {
 
 	assert.Equal(t, ref, found)
 	assert.Len(t, active, 1)
+}
+
+func TestWorkflowRepository_GetMissingWorkflow(t *testing.T) {
+	db := openTestDB(t)
+	repo := mysql.NewWorkflowRepository(db, objectstore.NewMemoryObjectStore())
+
+	_, err := repo.Get("wf-missing")
+
+	require.ErrorIs(t, err, repositories.ErrWorkflowNotFound)
+}
+
+func TestWorkflowRepository_GetRestoresOutput(t *testing.T) {
+	tests := []struct {
+		name        string
+		output      map[string]any
+		dropObjects bool
+		want        map[string]any
+	}{
+		{
+			name:   "loads the stored output",
+			output: map[string]any{"n1": map[string]any{"answer": 42}},
+			want:   map[string]any{"n1": map[string]any{"answer": float64(42)}},
+		},
+		{name: "no output stays empty", want: map[string]any{}},
+		{
+			name:        "missing object leaves output empty",
+			output:      map[string]any{"n1": "done"},
+			dropObjects: true,
+			want:        map[string]any{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			db := openTestDB(t)
+			store := objectstore.NewMemoryObjectStore()
+			wf := saveWorkflow(t, db, store, "wf-out")
+			repo := mysql.NewWorkflowRepository(db, store)
+			if tt.output != nil {
+				wf.RestoreAggregatedOutput(tt.output)
+				require.NoError(t, repo.Save(wf))
+			}
+			if tt.dropObjects {
+				require.NoError(t, store.Delete(context.Background(), "workflows/wf-out/output.json"))
+			}
+
+			// Act
+			got, err := repo.Get("wf-out")
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.AggregatedOutputSnapshot())
+		})
+	}
 }
