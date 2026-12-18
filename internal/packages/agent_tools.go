@@ -107,5 +107,8 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
+	if _, excluded := cloudWriteFunctionIDs[fullID]; excluded {
+		return false
+	}
 	return true
 }

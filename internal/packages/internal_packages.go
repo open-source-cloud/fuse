@@ -7,6 +7,9 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/pkg/llm"
@@ -63,5 +66,8 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage),
 		sheet.New(p.files),
+		aws.New(p.files),
+		gcp.New(p.files),
+		azure.New(p.files),
 	}
 }
