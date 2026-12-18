@@ -1,6 +1,5 @@
-// Package ai provides LLM-backed workflow nodes: ai/chat (a single completion)
-// and, in later phases, ai/agent (a tool-calling reasoning loop). Both slot into
-// the workflow graph as ordinary internal functions.
+// Package ai provides LLM-backed workflow nodes, including chat, agents, and
+// structured classification functions.
 package ai
 
 import (
@@ -25,5 +24,6 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder) *workf
 		workflow.NewFunction(AgentFunctionID, AgentFunctionMetadata(), makeAgentFunction(providers, tools, usage)),
 		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)),
 		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
+		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
 	)
 }

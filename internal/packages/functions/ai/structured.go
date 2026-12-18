@@ -45,6 +45,8 @@ type structuredCall struct {
 	// model is asked again with the reason, so domain rules (an allowed label, a value range)
 	// get the same repair attempt as a missing field.
 	Check func(map[string]any) error
+	// Enum lists allowed values advertised to the model, by field name.
+	Enum map[string][]string
 }
 
 // structuredOutput coerces a completion into a typed object matching schema (ADR-0030). It offers a
@@ -67,6 +69,13 @@ func runStructured(ctx context.Context, provider llm.Provider, usage UsageRecord
 		Name:        respondToolName,
 		Description: "Return the final answer as JSON arguments matching the required schema.",
 		Parameters:  ParameterSchemaToJSONSchema(call.Schema),
+	}
+
+	properties, _ := respondTool.Parameters["properties"].(map[string]any)
+	for field, values := range call.Enum {
+		if property, ok := properties[field].(map[string]any); ok {
+			property["enum"] = values
+		}
 	}
 
 	convo := call.Messages
