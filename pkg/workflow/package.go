@@ -14,6 +14,9 @@ type (
 		ID        string              `json:"id" validate:"required"`
 		Functions []*PackagedFunction `json:"functions" validate:"required,dive"`
 		Tags      map[string]string   `json:"tags,omitempty"`
+		// Endpoint is the base URL of the worker that runs the package's functions whose
+		// transport is "http" (ADR-0037). The engine calls POST {endpoint}/execute.
+		Endpoint string `json:"endpoint,omitempty" validate:"omitempty,url"`
 	}
 
 	// PackagedFunction packaged Function

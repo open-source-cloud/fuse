@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,4 +127,15 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	// non-invocable (nil transport)
 	noTransport := &LoadedFunction{ID: "x", Metadata: &FunctionMetadata{Transport: transport.Internal}}
 	assert.False(t, isExposableTool("x", noTransport))
+
+	// a worker function is called and awaited, so the agent can use it
+	worker := &LoadedFunction{
+		ID:        "fuse/pkg/browser/run",
+		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "fuse/pkg/browser", "run"),
+	}
+	assert.True(t, isExposableTool("fuse/pkg/browser/run", worker))
+
+	// a worker function without an endpoint is metadata only
+	assert.False(t, isExposableTool("y", &LoadedFunction{ID: "y", Metadata: &FunctionMetadata{Transport: pkgtransport.HTTP}}))
 }
