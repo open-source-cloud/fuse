@@ -44,6 +44,9 @@ jobs:
         env:
           E2E_API_URL: http://localhost:9091
 
+      - name: Run E2E multi-node signal tests
+        run: make e2e-multinode
+
       - name: Dump container logs on failure
         if: failure()
         run: docker compose --profile e2e logs --tail=200

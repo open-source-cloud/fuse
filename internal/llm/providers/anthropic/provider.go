@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+	fusehttp "github.com/open-source-cloud/fuse/pkg/http"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 )
 
@@ -39,7 +40,8 @@ type Provider struct {
 
 // New builds a Provider from cfg.
 func New(cfg Config) *Provider {
-	opts := make([]option.RequestOption, 0, 2)
+	opts := make([]option.RequestOption, 0, 3)
+	opts = append(opts, option.WithHTTPClient(fusehttp.NewTracingClient()))
 	if cfg.APIKey != "" {
 		opts = append(opts, option.WithAPIKey(cfg.APIKey))
 	}

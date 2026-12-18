@@ -38,11 +38,18 @@ environment, input}` off the function pool. The worker answers:
   (with an API key that has the write scope);
 - anything else, which fails the node with the worker's answer.
 
-`PACKAGE_WORKERS_TOKEN` is sent as a bearer token so workers can reject other callers, and
+`PACKAGE_WORKERS_TOKEN` is sent as a bearer token so workers can reject other callers; the engine refuses to start with a token and no `PACKAGE_WORKERS_ALLOWED_HOSTS`, so the token only goes to listed hosts, and
 `PACKAGE_WORKERS_TIMEOUT` (default 5m) bounds one call. Secret inputs are sent in plaintext, as an
 internal function would read them, so the endpoint must be private or TLS. Worker functions can
 also be agent tools: the agent waits for a `200`. The endpoint is part of the package data, so a
 replica that loads the package from Postgres can call the worker too.
+
+Whoever can register a package chooses where inputs and the token are sent, so registration is
+guarded: package IDs under `fuse/` and `system` are reserved for the built-in packages (the API
+answers `400`), the registry never replaces a code-backed function with a registered one, and
+`PACKAGE_WORKERS_ALLOWED_HOSTS` (comma separated `host` or `host:port`), when set, limits
+endpoints to the listed hosts at registration and again at execution. Worker calls do not follow
+redirects, and a failed worker answer is cut to 4 KB before it reaches the node output.
 
 ### Consequences
 

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -53,7 +54,7 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	`, id).Scan(&schemaID, &state, &outputRef, &environment)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, fmt.Errorf("workflow %s not found", id)
+			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
 		}
 		return nil, fmt.Errorf("postgres/workflow: get: %w", err)
 	}
@@ -74,7 +75,33 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 		r.restoreState(wf, workflow.State(state))
 	}
 
+	if err := r.restoreOutput(ctx, wf, outputRef); err != nil {
+		return nil, err
+	}
+
 	return wf, nil
+}
+
+// restoreOutput loads the aggregated output that Save wrote to the object store, so readers such
+// as a parent collecting a finished sub-workflow's result see it without replaying the journal.
+func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, outputRef *string) error {
+	if outputRef == nil || *outputRef == "" {
+		return nil
+	}
+	data, err := r.store.Get(ctx, *outputRef)
+	if errors.Is(err, objectstore.ErrObjectNotFound) {
+		// Journal replay still rebuilds the output of a run that is resumed.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("postgres/workflow: get output %q: %w", *outputRef, err)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(data, &output); err != nil {
+		return fmt.Errorf("postgres/workflow: unmarshal output %q: %w", *outputRef, err)
+	}
+	wf.RestoreAggregatedOutput(output)
+	return nil
 }
 
 // Save persists a workflow envelope to PostgreSQL and output to the object store.

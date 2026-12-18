@@ -187,11 +187,12 @@ func shouldSkipExampleWorkflow(fileName string, raw []byte) bool {
 		return true
 	default:
 		// Skip workflows that the default CI path cannot complete: async timer
-		// flows, ai nodes that need a live LLM provider (e.g. ai/agent, ai/chat), and browser
-		// nodes that need the browser worker.
+		// flows, ai nodes that need a live LLM provider (e.g. ai/agent, ai/chat), brasilapi
+		// nodes that call the public BrasilAPI, and browser nodes that need the browser worker.
 		content := string(raw)
 		return strings.Contains(content, "fuse/pkg/logic/timer") ||
 			strings.Contains(content, "fuse/pkg/ai/") ||
+			strings.Contains(content, "fuse/pkg/brasilapi/") ||
 			strings.Contains(content, "fuse/pkg/browser/")
 	}
 }

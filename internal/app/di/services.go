@@ -30,6 +30,7 @@ var ServicesModule = fx.Module(
 		services.NewPackageService,
 		services.NewEnvironmentService,
 		services.NewCredentialService,
+		services.NewAPIKeyService,
 	),
 	fx.Invoke(bindSchemaReplicationPublisher),
 )

@@ -10,7 +10,76 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 ## Authentication
 
-Not required today; may change in a future version.
+When the server runs with `API_AUTH_ENABLED=true`, every `/v1` route needs an API key
+([ADR-0034](adr/0034-api-keys-for-the-http-api.md)):
+
+```
+Authorization: Bearer fuse_<id>_<secret>
+```
+
+Open routes: `/health`, `/healthz`, `/readyz`, `/metrics`, `/docs`, and webhooks under
+`/v1/hooks/` (they verify their own HMAC signature).
+
+| Scope | Allows |
+| ----- | ------ |
+| `read` | `GET` and `HEAD` requests |
+| `write` | Every other request (trigger, upsert, results, resolve). Implies `read` |
+| `admin` | Managing keys under `/v1/api-keys`. Implies `write` |
+
+Create the first key with the CLI against the engine's database, or with the static
+`API_AUTH_ADMIN_KEY` (at least 32 characters):
+
+```bash
+fuse api-keys create uranus-cloud --scopes read,write --expires-in 2160h
+fuse api-keys list
+fuse api-keys revoke <id>
+```
+
+Or over HTTP with an admin key: `POST /v1/api-keys` with `{"name": "...", "scopes": ["read"]}`
+(the response holds the plaintext `key`, shown once), `GET /v1/api-keys`,
+`GET /v1/api-keys/{id}` and `DELETE /v1/api-keys/{id}` (revoke).
+
+To rotate a key without downtime: create the new key, switch the caller to it, then
+revoke the old one.
+
+With `API_AUTH_ENABLED=false` (the default, meant for local development) no key is checked.
+
+---
+
+## MCP server
+
+The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
+HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
+
+Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
+same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
+`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+
+| Tool | REST call |
+| --- | --- |
+| `list_schemas` | `GET /v1/schemas` |
+| `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
+| `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow` | `GET /v1/workflows/{workflowID}` |
+| `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_packages` | `GET /v1/packages` |
+| `get_package` | `GET /v1/packages/{packageID}` |
+| `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+Example client config (Claude Code, Cursor and others use the same shape):
+
+```json
+{
+  "mcpServers": {
+    "fuse": {
+      "type": "http",
+      "url": "https://fuse.example.com/mcp",
+      "headers": { "Authorization": "Bearer fuse_..." }
+    }
+  }
+}
+```
 
 ---
 
@@ -31,6 +100,8 @@ Not required today; may change in a future version.
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `UNAUTHORIZED` | 401 | Missing or invalid API key |
+| `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
@@ -178,10 +249,15 @@ The worker answers `200` with `{"status": "success", "data": {"greeting": "hello
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. |
+| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. Requires `PACKAGE_WORKERS_ALLOWED_HOSTS`: the engine refuses to start with a token and no allowlist. |
 | `PACKAGE_WORKERS_TIMEOUT` | `5m` | Longest wait for one worker call. |
+| `PACKAGE_WORKERS_ALLOWED_HOSTS` | empty | Comma separated hosts (`host` or `host:port`) that endpoints may use. When set, registration and execution reject any other host. |
 
 Secret inputs reach the worker in plaintext, so keep the endpoint on a private network or TLS.
+Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not fully trusted:
+the input and the token go to whatever endpoint a package names. The engine does not follow
+redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
+packages: registering one returns `400`, and a registration never replaces a built-in function.
 
 ---
 

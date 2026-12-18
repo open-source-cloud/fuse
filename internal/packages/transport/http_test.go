@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,4 +107,104 @@ func TestHTTPFunctionTransport_TimeoutIsAnError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "call worker")
+}
+
+func TestCheckEndpoint(t *testing.T) {
+	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second, AllowedHosts: []string{"browser-worker", "10.0.0.5:9100"}})
+	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
+	tests := []struct {
+		name     string
+		endpoint string
+		wantErr  bool
+	}{
+		{name: "listed hostname, any port", endpoint: "http://browser-worker:9100"},
+		{name: "listed hostname is case insensitive", endpoint: "https://Browser-Worker"},
+		{name: "listed host and port", endpoint: "http://10.0.0.5:9100/base"},
+		{name: "listed host on another port", endpoint: "http://10.0.0.5:9200", wantErr: true},
+		{name: "unlisted host", endpoint: "http://attacker.example", wantErr: true},
+		{name: "not http", endpoint: "file:///etc/passwd", wantErr: true},
+		{name: "no host", endpoint: "http://", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckEndpoint(tt.endpoint)
+			if tt.wantErr {
+				assert.ErrorIs(t, err, ErrEndpointNotAllowed)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestCheckEndpoint_NoAllowlistAcceptsAnyHTTPHost(t *testing.T) {
+	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second})
+	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
+
+	assert.NoError(t, CheckEndpoint("http://anything.example:9100"))
+	assert.ErrorIs(t, CheckEndpoint("ftp://anything.example"), ErrEndpointNotAllowed)
+}
+
+func TestHTTPFunctionTransport_UnlistedHostIsNotCalled(t *testing.T) {
+	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second, Token: "worker-token", AllowedHosts: []string{"browser-worker"}})
+	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	t.Cleanup(srv.Close)
+
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+
+	require.ErrorIs(t, err, ErrEndpointNotAllowed)
+	assert.False(t, called, "the input and the token must not reach an unlisted host")
+}
+
+func TestHTTPFunctionTransport_DoesNotFollowRedirects(t *testing.T) {
+	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second, Token: "worker-token"})
+	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
+	redirected := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { redirected = true }))
+	t.Cleanup(target.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+ExecutePath, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HTTP 307")
+	assert.False(t, redirected)
+}
+
+func TestHTTPFunctionTransport_TruncatesFailedWorkerBody(t *testing.T) {
+	srv, _, _ := worker(t, http.StatusInternalServerError, strings.Repeat("x", 64<<10))
+
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+
+	require.Error(t, err)
+	assert.Less(t, len(err.Error()), maxWorkerErrorBytes+128)
+	assert.Contains(t, err.Error(), "(truncated)")
+}
+
+func TestHTTPOptions_Validate(t *testing.T) {
+	tests := []struct {
+		name    string
+		opts    HTTPOptions
+		wantErr bool
+	}{
+		{name: "no token, no allowlist", opts: HTTPOptions{}},
+		{name: "token with allowlist", opts: HTTPOptions{Token: "t", AllowedHosts: []string{"worker:8080"}}},
+		{name: "allowlist without token", opts: HTTPOptions{AllowedHosts: []string{"worker"}}},
+		{name: "token without allowlist", opts: HTTPOptions{Token: "t"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.opts.Validate()
+			if tt.wantErr {
+				assert.ErrorIs(t, err, ErrTokenWithoutAllowedHosts)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
 }

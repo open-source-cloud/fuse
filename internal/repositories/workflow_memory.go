@@ -42,7 +42,7 @@ func (m *MemoryWorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	defer m.mu.RUnlock()
 	workflow, ok := m.workflows[id]
 	if !ok {
-		return nil, fmt.Errorf("workflow %s not found", id)
+		return nil, fmt.Errorf("workflow %s: %w", id, ErrWorkflowNotFound)
 	}
 	return workflow, nil
 }
