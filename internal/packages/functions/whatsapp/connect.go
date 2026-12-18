@@ -60,7 +60,9 @@ func (w *whatsapp) connect(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 	defer cancel()
 
 	steps := []func(context.Context) error{
-		func(ctx context.Context) error { return w.exchangeCode(ctx, c, input.GetStr("code"), input.GetStr("redirectUri")) },
+		func(ctx context.Context) error {
+			return w.exchangeCode(ctx, c, input.GetStr("code"), input.GetStr("redirectUri"))
+		},
 		func(ctx context.Context) error { return w.findAccount(ctx, c) },
 		func(ctx context.Context) error { return w.findNumber(ctx, c) },
 		func(ctx context.Context) error {

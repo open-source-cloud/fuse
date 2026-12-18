@@ -29,6 +29,7 @@ const (
 const (
 	defaultTimeout   = 30 * time.Second
 	maxMediaDownload = 100 << 20 // documents can be up to 100 MB
+	maxMediaUpload   = 100 << 20 // the Cloud API's largest media type (documents)
 )
 
 // CredentialSaver stores credential fields in the secret store (ADR-0031). The engine's
@@ -107,7 +108,7 @@ var (
 		p("previewUrl", "bool", false, "Show a preview of the first link"), replyToParam}
 	templateParams = []workflow.ParameterSchema{toParam,
 		p("template", "string", true, "Approved template name"),
-		{Name: "language", Type: "string", Description: "Template language code", Default: "pt_BR"},
+		p("language", "string", true, "Template language code, exactly as approved (e.g. pt_BR, en_US)"),
 		p("variables", "[]any", false, "Body variables {{1}}, {{2}}, ... in order. Use components for headers and buttons"),
 		p("components", "[]map", false, "Raw template components, as in the Cloud API"), replyToParam}
 	mediaParams = []workflow.ParameterSchema{toParam,
@@ -172,13 +173,10 @@ func buildText(input *workflow.FunctionInput) (string, any, error) {
 }
 
 func buildTemplate(input *workflow.FunctionInput) (string, any, error) {
-	if err := required(input, "template"); err != nil {
+	if err := required(input, "template", "language"); err != nil {
 		return "", nil, err
 	}
 	language := input.GetStr("language")
-	if language == "" {
-		language = "pt_BR"
-	}
 	tpl := map[string]any{"name": input.GetStr("template"), "language": map[string]any{"code": language}}
 	if components, ok := input.Get("components").([]any); ok {
 		tpl["components"] = components
@@ -322,6 +320,9 @@ func (w *whatsapp) sendMedia(execInfo *workflow.ExecutionInfo) (workflow.Functio
 		data, getErr := w.files.Get(ctx, key)
 		if getErr != nil {
 			return workflow.NewFunctionResultError(getErr)
+		}
+		if len(data) > maxMediaUpload {
+			return workflow.NewFunctionResultError(fmt.Errorf("whatsapp: %s is larger than %d bytes", key, maxMediaUpload))
 		}
 		mimeType := mime.TypeByExtension(path.Ext(key))
 		if mimeType == "" {

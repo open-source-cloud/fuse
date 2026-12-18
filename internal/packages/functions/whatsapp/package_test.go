@@ -2,10 +2,12 @@ package whatsapp_test
 
 import (
 	"context"
+	"fmt"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -30,19 +32,18 @@ type fakeGraph struct {
 	srv      *httptest.Server
 	replies  map[string]string
 	status   map[string]int
-	requests map[string]*http.Request
+	requests map[string]recorded
 	bodies   map[string][]byte
 }
 
 func newFakeGraph(t *testing.T) *fakeGraph {
 	t.Helper()
-	g := &fakeGraph{replies: map[string]string{}, status: map[string]int{}, requests: map[string]*http.Request{}, bodies: map[string][]byte{}}
+	g := &fakeGraph{replies: map[string]string{}, status: map[string]int{}, requests: map[string]recorded{}, bodies: map[string][]byte{}}
 	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/"+whatsapp.DefaultAPIVersion)
-		body, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		rec, body := record(r)
 		g.mu.Lock()
-		g.requests[key], g.bodies[key] = r, body
+		g.requests[key], g.bodies[key] = rec, body
 		reply, ok := g.replies[key]
 		status := g.status[key]
 		g.mu.Unlock()
@@ -58,6 +59,34 @@ func newFakeGraph(t *testing.T) *fakeGraph {
 	}))
 	t.Cleanup(g.srv.Close)
 	return g
+}
+
+// recorded is what a test needs from a request, copied inside the handler so tests never read
+// a request the server still owns.
+type recorded struct {
+	header http.Header
+	query  url.Values
+	form   map[string]string
+}
+
+func record(r *http.Request) (recorded, []byte) {
+	rec := recorded{header: r.Header.Clone(), query: r.URL.Query(), form: map[string]string{}}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		body, _ := io.ReadAll(r.Body)
+		return rec, body
+	}
+	if err := r.ParseMultipartForm(1 << 20); err == nil {
+		for k, v := range r.MultipartForm.Value {
+			rec.form[k] = v[0]
+		}
+	}
+	return rec, nil
+}
+
+func (g *fakeGraph) req(key string) recorded {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.requests[key]
 }
 
 func (g *fakeGraph) json(t *testing.T, key string) map[string]any {
@@ -104,7 +133,7 @@ func TestSendText_PostsMessageWithBearer(t *testing.T) {
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "wamid.ABC", out.Data["messageId"])
 	key := "POST /" + phoneID + "/messages"
-	assert.Equal(t, "Bearer "+token, g.requests[key].Header.Get("Authorization"))
+	assert.Equal(t, "Bearer "+token, g.req(key).header.Get("Authorization"))
 	body := g.json(t, key)
 	assert.Equal(t, "5541999990000", body["to"])
 	assert.Equal(t, "text", body["type"])
@@ -117,7 +146,7 @@ func TestSendTemplate_VariablesBecomeBodyParameters(t *testing.T) {
 	g.replies["POST /"+phoneID+"/messages"] = sent
 	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
 
-	out := run(t, pkg, "send-template", account(map[string]any{"template": "pedido_enviado", "variables": []any{"Ana", float64(42)}}), "")
+	out := run(t, pkg, "send-template", account(map[string]any{"template": "pedido_enviado", "language": "pt_BR", "variables": []any{"Ana", float64(42)}}), "")
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	tpl := g.json(t, "POST /"+phoneID+"/messages")["template"].(map[string]any)
@@ -162,10 +191,9 @@ func TestSendMedia_UploadsFileFromObjectStore(t *testing.T) {
 
 	// Assert
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
-	upload := g.requests["POST /"+phoneID+"/media"]
-	require.NoError(t, upload.ParseMultipartForm(1<<20))
-	assert.Equal(t, "whatsapp", upload.FormValue("messaging_product"))
-	assert.Equal(t, "application/pdf", upload.FormValue("type"))
+	upload := g.req("POST /" + phoneID + "/media").form
+	assert.Equal(t, "whatsapp", upload["messaging_product"])
+	assert.Equal(t, "application/pdf", upload["type"])
 	assert.Equal(t, map[string]any{"id": "MEDIA1", "caption": "Nota fiscal", "filename": "123.pdf"},
 		g.json(t, "POST /"+phoneID+"/messages")["document"])
 }
@@ -210,7 +238,7 @@ func TestDownloadMedia_SavesToObjectStore(t *testing.T) {
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "image/jpeg", out.Data["mimeType"])
-	assert.Equal(t, "Bearer "+token, g.requests["GET /download/MEDIA9"].Header.Get("Authorization"))
+	assert.Equal(t, "Bearer "+token, g.req("GET /download/MEDIA9").header.Get("Authorization"))
 	data, err := objects.Get(context.Background(), "files/"+out.Data["file"].(string))
 	require.NoError(t, err)
 	assert.Equal(t, "JPEGDATA", string(data))
@@ -249,10 +277,10 @@ func TestConnect_EmbeddedSignupSavesCredential(t *testing.T) {
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, map[string]any{"credentialId": "loja-whatsapp", "wabaId": "WABA1", "phoneNumberId": "PHONE1",
 		"displayPhoneNumber": "+55 41 3333-0000"}, out.Data)
-	exchange := g.requests["GET /oauth/access_token"].URL.Query()
+	exchange := g.req("GET /oauth/access_token").query
 	assert.Equal(t, "CODE", exchange.Get("code"))
-	assert.Equal(t, "APP|APPSECRET", g.requests["GET /debug_token"].URL.Query().Get("access_token"))
-	assert.Equal(t, "Bearer BUSINESS-TOKEN", g.requests["POST /WABA1/subscribed_apps"].Header.Get("Authorization"))
+	assert.Equal(t, "APP|APPSECRET", g.req("GET /debug_token").query.Get("access_token"))
+	assert.Equal(t, "Bearer BUSINESS-TOKEN", g.req("POST /WABA1/subscribed_apps").header.Get("Authorization"))
 	assert.Equal(t, "123456", g.json(t, "POST /PHONE1/register")["pin"])
 	assert.Equal(t, "production", saver.env)
 	assert.Equal(t, "loja-whatsapp", saver.cred.ID)
@@ -272,4 +300,48 @@ func TestPackage_Validates(t *testing.T) {
 
 	require.NoError(t, pkg.Validate())
 	assert.Len(t, pkg.Functions, 7)
+}
+
+func TestDownloadMedia_RefusesNonMetaHost(t *testing.T) {
+	// Arrange
+	g := newFakeGraph(t)
+	g.replies["GET /MEDIA9"] = `{"url":"https://attacker.example.com/steal","mime_type":"image/jpeg"}`
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL, Files: files.New(objectstore.NewMemoryObjectStore())})
+
+	// Act
+	out := run(t, pkg, "download-media", map[string]any{"token": token, "mediaId": "MEDIA9"}, "")
+
+	// Assert
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Equal(t, whatsapp.ErrMediaHost.Error(), out.Data["error"])
+}
+
+func TestConnect_TransportErrorDoesNotLeakQuery(t *testing.T) {
+	// Arrange: a closed server makes the OAuth exchange fail in the transport
+	g := newFakeGraph(t)
+	g.srv.Close()
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL, Credentials: &recordingSaver{}})
+
+	// Act
+	out := run(t, pkg, "connect", map[string]any{
+		"code": "THECODE", "appId": "APP", "appSecret": secrets.NewSecretValue("APPSECRET"), "credentialId": "c",
+	}, "")
+
+	// Assert
+	require.Equal(t, workflow.FunctionError, out.Status)
+	msg := fmt.Sprint(out.Data)
+	assert.Contains(t, msg, "oauth/access_token")
+	assert.NotContains(t, msg, "APPSECRET")
+	assert.NotContains(t, msg, "THECODE")
+	assert.NotContains(t, msg, "client_secret")
+}
+
+func TestSendTemplate_LanguageRequired(t *testing.T) {
+	g := newFakeGraph(t)
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
+
+	out := run(t, pkg, "send-template", account(map[string]any{"template": "pedido_enviado"}), "")
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Equal(t, "language is required", out.Data["error"])
 }

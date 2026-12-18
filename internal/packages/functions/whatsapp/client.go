@@ -84,7 +84,7 @@ func (c *client) do(ctx context.Context, token, method, rawURL, contentType stri
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("whatsapp: request failed: %w", err)
+		return fmt.Errorf("whatsapp: request failed: %w", redactURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
@@ -168,16 +168,56 @@ func (c *client) upload(ctx context.Context, token, rawURL, name, mimeType strin
 	return out.ID, nil
 }
 
+// mediaHostSuffixes are the hosts Meta serves media from. The bearer token is only sent there
+// (or to the configured API host), never to a URL some other answer pointed at.
+var mediaHostSuffixes = []string{"fbsbx.com", "facebook.com", "whatsapp.net"}
+
+// ErrMediaHost is returned when a media URL points outside Meta's hosts
+var ErrMediaHost = errors.New("whatsapp: media url is not on a Meta host")
+
+func (c *client) checkMediaHost(u *url.URL) error {
+	host := strings.ToLower(u.Hostname())
+	if base, err := url.Parse(c.base); err == nil && strings.EqualFold(base.Host, u.Host) {
+		return nil
+	}
+	if u.Scheme != "https" {
+		return ErrMediaHost
+	}
+	for _, suffix := range mediaHostSuffixes {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return nil
+		}
+	}
+	return ErrMediaHost
+}
+
+// redactURLError drops the query string from a transport error. The OAuth calls carry
+// client_secret, code and the app access token in the query, and *url.Error prints the full URL.
+func redactURLError(err error) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) {
+		return err
+	}
+	where := "request"
+	if u, parseErr := url.Parse(ue.URL); parseErr == nil {
+		where = u.Scheme + "://" + u.Host + u.Path
+	}
+	return fmt.Errorf("%s %s: %w", ue.Op, where, ue.Err)
+}
+
 // fetch downloads a media URL (it needs the same bearer token).
 func (c *client) fetch(ctx context.Context, token, rawURL string, maxBytes int64) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
+	if err := c.checkMediaHost(req.URL); err != nil {
+		return nil, "", err
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("whatsapp: download failed: %w", err)
+		return nil, "", fmt.Errorf("whatsapp: download failed: %w", redactURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

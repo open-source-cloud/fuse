@@ -52,7 +52,7 @@ country code), optional `replyTo` (a wamid), `apiVersion` and `timeout`. They re
 | Function | What it sends | Main inputs |
 | --- | --- | --- |
 | `send-text` | Text | `text`, `previewUrl` |
-| `send-template` | Approved template | `template`, `language` (default `pt_BR`), `variables` (body `{{1}}`, `{{2}}`...) or raw `components` |
+| `send-template` | Approved template | `template`, `language` (required, exactly as approved, for example `pt_BR`), `variables` (body `{{1}}`, `{{2}}`...) or raw `components` |
 | `send-media` | Image, document, audio, video or sticker | `type`, and `link`, `mediaId` or `file` (object store key, uploaded first), `caption`, `filename` |
 | `send-interactive` | Reply buttons or a list | `body` with `buttons` (up to 3, `{id, title}`) or `button` + `sections`; `header`, `footer`; or a raw `interactive` object |
 | `mark-read` | Read receipt | `messageId` |
@@ -70,3 +70,12 @@ error `131047`; the node fails with `outsideWindow: true` so an error edge can f
 
 Throughput and pair limits (`130429`, `131048`, `131056`) fail the node with `retryable: true`.
 Use a retry policy with backoff (ADR-0022) and a rate limit on the node (ADR-0016).
+
+## Limits and safety
+
+- Files sent with `send-media` from the object store can be up to 100 MB (the Cloud API limit for
+  documents; images, audio and video have lower limits that Meta enforces).
+- `download-media` only sends the access token to Meta hosts (`*.fbsbx.com`, `*.facebook.com`,
+  `*.whatsapp.net`). A media URL anywhere else fails the node.
+- Errors never include the query string of a request, so the OAuth `code`, app secret and app
+  access token used by `connect` do not reach node output or logs.
