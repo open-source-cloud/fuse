@@ -51,16 +51,33 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 }
 
 // lockCandidates selects and row-locks claimable workflows, skipping rows other nodes hold.
+//
+// A sweep may claim:
+//   - an unclaimed running/sleeping workflow;
+//   - an unclaimed untriggered workflow older than the lease. A fresh one belongs to the node
+//     that just created it and is about to claim it; taking it in that window made the
+//     creator bow out while the sweeping node's trigger could still be lost (#89);
+//   - another node's workflow whose lease expired;
+//   - this node's own untriggered workflow whose claim is older than the lease: the trigger
+//     that should have started it was lost, so the sweep re-sends it (a running instance
+//     ignores the duplicate spawn).
 func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
+	lease := r.leaseTimeout.Microseconds()
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, workflow_id, schema_id, state FROM workflows
 		WHERE state IN ('untriggered', 'running', 'sleeping')
-		  AND (claimed_by IS NULL
-		       OR (claimed_by <> ? AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND))
+		  AND (
+		        (claimed_by IS NULL
+		         AND (state <> 'untriggered' OR created_at < NOW(6) - INTERVAL ? MICROSECOND))
+		     OR (claimed_by IS NOT NULL AND claimed_by <> ?
+		         AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
+		     OR (claimed_by = ? AND state = 'untriggered'
+		         AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
+		  )
 		ORDER BY id
 		LIMIT ?
 		FOR UPDATE SKIP LOCKED
-	`, nodeID, r.leaseTimeout.Microseconds(), limit)
+	`, lease, nodeID, lease, nodeID, lease, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mysql/claim: select candidates: %w", err)
 	}
