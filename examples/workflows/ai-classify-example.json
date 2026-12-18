@@ -1,0 +1,38 @@
+{
+  "id": "ai-classify-example",
+  "name": "AI Classify example",
+  "nodes": [
+    {
+      "id": "trigger",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "ai-classify",
+      "function": "fuse/pkg/ai/classify"
+    }
+  ],
+  "edges": [
+    {
+      "id": "0196cf2a-1b40-7c01-9a31-2f7d4e8b0c10",
+      "from": "trigger",
+      "to": "ai-classify",
+      "input": [
+        {
+          "source": "schema",
+          "value": "The package arrived two weeks late and the box was crushed.",
+          "mapTo": "input"
+        },
+        {
+          "source": "schema",
+          "value": ["complaint", "question", "praise"],
+          "mapTo": "classes"
+        },
+        {
+          "source": "schema",
+          "value": 0,
+          "mapTo": "temperature"
+        }
+      ]
+    }
+  ]
+}

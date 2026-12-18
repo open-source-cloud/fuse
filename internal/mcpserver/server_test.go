@@ -1,0 +1,179 @@
+package mcpserver_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"sync"
+	"testing"
+
+	"github.com/gorilla/mux"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/open-source-cloud/fuse/internal/mcpserver"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type apiCall struct {
+	method string
+	path   string
+	authz  string
+	body   map[string]any
+}
+
+// fakeAPI stands in for the engine router and records what the tools ask of it.
+type fakeAPI struct {
+	mu    sync.Mutex
+	calls []apiCall
+}
+
+func (f *fakeAPI) handler() http.Handler {
+	r := mux.NewRouter()
+	record := func(req *http.Request) {
+		call := apiCall{method: req.Method, path: req.URL.Path, authz: req.Header.Get("Authorization")}
+		if raw, _ := io.ReadAll(req.Body); len(raw) > 0 {
+			_ = json.Unmarshal(raw, &call.body)
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, call)
+		f.mu.Unlock()
+	}
+	r.HandleFunc("/v1/workflows/trigger", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"schemaId":"s1","workflowId":"wf-1","code":"OK"}`))
+	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
+	}).Methods(http.MethodGet)
+	r.HandleFunc("/v1/workflows/{workflowID}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"workflow not found"}`))
+	}).Methods(http.MethodGet)
+	return r
+}
+
+func (f *fakeAPI) lastCall(t *testing.T) apiCall {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	require.NotEmpty(t, f.calls)
+	return f.calls[len(f.calls)-1]
+}
+
+type bearerTransport struct{ token string }
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func connect(t *testing.T, api http.Handler) *mcp.ClientSession {
+	t.Helper()
+	srv := httptest.NewServer(mcpserver.NewHandler(api))
+	t.Cleanup(srv.Close)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   srv.URL,
+		HTTPClient: &http.Client{Transport: bearerTransport{token: "fuse_key"}},
+	}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func textOf(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	require.Len(t, res.Content, 1)
+	text, ok := res.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	return text.Text
+}
+
+func TestNewHandler_ListsEngineTools(t *testing.T) {
+	session := connect(t, (&fakeAPI{}).handler())
+
+	res, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(res.Tools))
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		assert.NotEmpty(t, tool.Description, tool.Name)
+		assert.NotNil(t, tool.InputSchema, tool.Name)
+	}
+	sort.Strings(names)
+	assert.Equal(t, []string{
+		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_packages",
+		"list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
+	}, names)
+}
+
+func TestNewHandler_TriggerWorkflowCallsTheAPIWithTheCallersKey(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "trigger_workflow",
+		Arguments: map[string]any{"schemaID": "s1", "idempotencyKey": "k1"},
+	})
+
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.JSONEq(t, `{"schemaId":"s1","workflowId":"wf-1","code":"OK"}`, textOf(t, res))
+	call := api.lastCall(t)
+	assert.Equal(t, http.MethodPost, call.method)
+	assert.Equal(t, "/v1/workflows/trigger", call.path)
+	assert.Equal(t, "Bearer fuse_key", call.authz)
+	assert.Equal(t, map[string]any{"schemaID": "s1", "idempotencyKey": "k1"}, call.body)
+}
+
+func TestNewHandler_GetPackageKeepsSlashesInTheID(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "get_package",
+		Arguments: map[string]any{"packageId": "fuse/pkg/logic"},
+	})
+
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Equal(t, "/v1/packages/fuse/pkg/logic", api.lastCall(t).path)
+}
+
+func TestNewHandler_APIErrorBecomesToolError(t *testing.T) {
+	session := connect(t, (&fakeAPI{}).handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "get_workflow",
+		Arguments: map[string]any{"workflowId": "missing"},
+	})
+
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+	assert.Contains(t, textOf(t, res), "HTTP 404")
+	assert.Contains(t, textOf(t, res), "workflow not found")
+}
+
+func TestNewHandler_MissingRequiredArgumentIsRejected(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "get_package",
+		Arguments: map[string]any{},
+	})
+
+	if err == nil {
+		assert.True(t, res.IsError)
+	}
+	assert.Empty(t, api.calls, "an invalid call must not reach the API")
+}

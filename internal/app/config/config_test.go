@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/caarlos0/env/v11"
@@ -46,6 +47,18 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 	assert.Error(t, c.Validate())
 
 	c.Cluster.EtcdEndpointsCSV = "http://localhost:2379"
+	assert.NoError(t, c.Validate())
+}
+
+func TestConfigValidate_APIAuthAdminKeyLength(t *testing.T) {
+	c := &config.Config{}
+	c.APIAuth.AdminKey = "short"
+	assert.Error(t, c.Validate())
+
+	c.APIAuth.AdminKey = strings.Repeat("k", config.MinAdminKeyLength)
+	assert.NoError(t, c.Validate())
+
+	c.APIAuth.AdminKey = ""
 	assert.NoError(t, c.Validate())
 }
 
