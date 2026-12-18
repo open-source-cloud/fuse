@@ -185,3 +185,28 @@ func TestOpenAPIImportService_Import_InlineSpecOverLimitFails(t *testing.T) {
 
 	require.ErrorIs(t, err, openapi.ErrInvalidDocument)
 }
+
+func TestOpenAPIImportService_Import_ReservedPackageIDIsRejected(t *testing.T) {
+	tests := []struct {
+		name   string
+		dryRun bool
+	}{
+		{name: "save"},
+		{name: "dry run", dryRun: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, registry := newOpenAPIImportFixture(t)
+
+			_, err := svc.Import(context.Background(), services.OpenAPIImport{
+				Spec:      []byte(notesSpec),
+				PackageID: "fuse/pkg/notes",
+				BaseURL:   "https://notes.example.com",
+				DryRun:    tt.dryRun,
+			})
+
+			require.ErrorIs(t, err, packages.ErrReservedPackageID)
+			assert.False(t, registry.Has("fuse/pkg/notes"))
+		})
+	}
+}

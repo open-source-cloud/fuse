@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -45,7 +46,7 @@ func TestConvert_PetstoreYAML_BuildsOneRestFunctionPerOperation(t *testing.T) {
 	raw := loadPetstore(t)
 
 	// Act
-	result, err := Convert(raw, Options{})
+	result, err := Convert(context.Background(), raw, Options{})
 
 	// Assert
 	require.NoError(t, err)
@@ -66,7 +67,7 @@ func TestConvert_PetstoreYAML_BuildsOneRestFunctionPerOperation(t *testing.T) {
 }
 
 func TestConvert_QueryHeaderAndRefParameters_BecomeTypedInputs(t *testing.T) {
-	result, err := Convert(loadPetstore(t), Options{})
+	result, err := Convert(context.Background(), loadPetstore(t), Options{})
 	require.NoError(t, err)
 
 	fn := functionByID(t, result.Package, "listPets")
@@ -91,7 +92,7 @@ func TestConvert_QueryHeaderAndRefParameters_BecomeTypedInputs(t *testing.T) {
 }
 
 func TestConvert_AllOfJSONBody_IsFlattenedIntoFields(t *testing.T) {
-	result, err := Convert(loadPetstore(t), Options{})
+	result, err := Convert(context.Background(), loadPetstore(t), Options{})
 	require.NoError(t, err)
 
 	fn := functionByID(t, result.Package, "createPet")
@@ -116,7 +117,7 @@ func TestConvert_AllOfJSONBody_IsFlattenedIntoFields(t *testing.T) {
 }
 
 func TestConvert_SecuritySchemes_BecomeCredentialInputs(t *testing.T) {
-	result, err := Convert(loadPetstore(t), Options{})
+	result, err := Convert(context.Background(), loadPetstore(t), Options{})
 	require.NoError(t, err)
 
 	list := functionByID(t, result.Package, "listPets")
@@ -131,7 +132,7 @@ func TestConvert_SecuritySchemes_BecomeCredentialInputs(t *testing.T) {
 }
 
 func TestConvert_PathLevelParameters_AreRequiredInputs(t *testing.T) {
-	result, err := Convert(loadPetstore(t), Options{})
+	result, err := Convert(context.Background(), loadPetstore(t), Options{})
 	require.NoError(t, err)
 
 	fn := functionByID(t, result.Package, "delete-pets-petId")
@@ -142,7 +143,7 @@ func TestConvert_PathLevelParameters_AreRequiredInputs(t *testing.T) {
 }
 
 func TestConvert_Options_OverridePackageIDBaseURLAndFilter(t *testing.T) {
-	result, err := Convert(loadPetstore(t), Options{
+	result, err := Convert(context.Background(), loadPetstore(t), Options{
 		PackageID:  "acme/pets",
 		BaseURL:    "http://localhost:8080",
 		Operations: []string{"listPets"},
@@ -172,7 +173,7 @@ func TestConvert_OpenAPI31JSON_RelativeServerResolvesAgainstSourceURL(t *testing
 	}`)
 
 	// Act
-	result, err := Convert(raw, Options{SourceURL: "https://notes.example.com/openapi.json"})
+	result, err := Convert(context.Background(), raw, Options{SourceURL: "https://notes.example.com/openapi.json"})
 
 	// Assert
 	require.NoError(t, err)
@@ -187,7 +188,7 @@ func TestConvert_OpenAPI31JSON_RelativeServerResolvesAgainstSourceURL(t *testing
 func TestConvert_NoServer_RequiresBaseURLInput(t *testing.T) {
 	raw := []byte(`{"openapi": "3.0.0", "info": {"title": "x"}, "paths": {"/a": {"get": {}}}}`)
 
-	result, err := Convert(raw, Options{})
+	result, err := Convert(context.Background(), raw, Options{})
 
 	require.NoError(t, err)
 	base, ok := paramByName(result.Package.Functions[0].Metadata.Input.Parameters, "baseUrl")
@@ -208,7 +209,7 @@ func TestConvert_InvalidDocuments_ReturnErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Convert([]byte(tt.raw), Options{})
+			_, err := Convert(context.Background(), []byte(tt.raw), Options{})
 			assert.ErrorIs(t, err, tt.want)
 		})
 	}
@@ -231,7 +232,7 @@ func TestConvert_SelfReferencingAllOf_FinishesFast(t *testing.T) {
 
 	// Act
 	go func() {
-		result, err = Convert(raw, Options{})
+		result, err = Convert(context.Background(), raw, Options{})
 		close(done)
 	}()
 
@@ -259,7 +260,7 @@ func TestConvert_WideAllOfChain_IsMemoized(t *testing.T) {
 	start := time.Now()
 
 	// Act
-	result, err := Convert(specWithBodySchemas(b.String()), Options{})
+	result, err := Convert(context.Background(), specWithBodySchemas(b.String()), Options{})
 
 	// Assert
 	require.NoError(t, err)
@@ -276,9 +277,146 @@ func TestConvert_TooDeepAllOf_ReturnsError(t *testing.T) {
 	}
 
 	// Act
-	_, err := Convert(specWithBodySchemas(`"A":`+schema), Options{})
+	_, err := Convert(context.Background(), specWithBodySchemas(`"A":`+schema), Options{})
 
 	// Assert
 	require.ErrorIs(t, err, ErrInvalidDocument)
 	assert.Contains(t, err.Error(), "too deep or too large")
+}
+
+// convertWithin runs Convert and fails the test when it takes longer than limit.
+func convertWithin(t *testing.T, limit time.Duration, raw []byte) (*Result, error) {
+	t.Helper()
+	done := make(chan struct{})
+	var result *Result
+	var err error
+	go func() {
+		result, err = Convert(context.Background(), raw, Options{})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		t.Fatalf("Convert did not finish within %s", limit)
+	}
+	return result, err
+}
+
+// specWithOperations builds a document with n POST operations, each made by op(i).
+func specWithOperations(n int, op func(i int) string, components string) []byte {
+	var b strings.Builder
+	b.WriteString(`{"openapi":"3.0.3","info":{"title":"Big","version":"1"},"servers":[{"url":"https://api.example.com"}],"paths":{`)
+	for i := range n {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `"/p%d":{"post":%s}`, i, op(i))
+	}
+	b.WriteString(`},"components":` + components + `}`)
+	return []byte(b.String())
+}
+
+func TestConvert_SharedWideBodySchema_IsBounded(t *testing.T) {
+	// Arrange: 1,000 operations each $ref one schema with 5,000 properties.
+	var props strings.Builder
+	for i := range 5000 {
+		if i > 0 {
+			props.WriteString(",")
+		}
+		fmt.Fprintf(&props, `"f%d":{"type":"string"}`, i)
+	}
+	raw := specWithOperations(maxOperations, func(i int) string {
+		return fmt.Sprintf(`{"operationId":"op%d","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Wide"}}}},"responses":{"200":{"description":"ok"}}}`, i)
+	}, `{"schemas":{"Wide":{"type":"object","properties":{`+props.String()+`}}}}`)
+
+	// Act
+	result, err := convertWithin(t, 10*time.Second, raw)
+
+	// Assert: the wide body is one "body" input, not 5,000
+	require.NoError(t, err)
+	fn := functionByID(t, result.Package, "op0")
+	_, hasBody := paramByName(fn.Metadata.Input.Parameters, "body")
+	assert.True(t, hasBody)
+	assert.Less(t, len(fn.Metadata.Input.Parameters), 10)
+}
+
+func TestConvert_TooManyOperations_IsRejected(t *testing.T) {
+	// Arrange
+	raw := specWithOperations(maxOperations+1, func(int) string {
+		return `{"responses":{"200":{"description":"ok"}}}`
+	}, `{}`)
+
+	// Act
+	_, err := convertWithin(t, 10*time.Second, raw)
+
+	// Assert
+	require.ErrorIs(t, err, ErrInvalidDocument)
+}
+
+func TestConvert_SharedHugeParameterList_IsRejected(t *testing.T) {
+	// Arrange: every path item is a $ref to one item with 5,000 parameters.
+	var params strings.Builder
+	for i := range 5000 {
+		if i > 0 {
+			params.WriteString(",")
+		}
+		fmt.Fprintf(&params, `{"name":"q%d","in":"query","schema":{"type":"string"}}`, i)
+	}
+	var paths strings.Builder
+	for i := range maxOperations {
+		if i > 0 {
+			paths.WriteString(",")
+		}
+		fmt.Fprintf(&paths, `"/p%d":{"$ref":"#/components/pathItems/Big"}`, i)
+	}
+	raw := []byte(`{"openapi":"3.1.0","info":{"title":"Big","version":"1"},"servers":[{"url":"https://api.example.com"}],
+"paths":{` + paths.String() + `},"components":{"pathItems":{"Big":{"parameters":[` + params.String() + `],"get":{"responses":{"200":{"description":"ok"}}}}}}}`)
+
+	// Act
+	_, err := convertWithin(t, 10*time.Second, raw)
+
+	// Assert
+	require.ErrorIs(t, err, ErrInvalidDocument)
+}
+
+func TestConvert_ManyDuplicateOperationIDs_FinishesFast(t *testing.T) {
+	// Arrange: every operation has the same operationId.
+	raw := specWithOperations(maxOperations, func(int) string {
+		return `{"operationId":"same","responses":{"200":{"description":"ok"}}}`
+	}, `{}`)
+
+	// Act
+	result, err := convertWithin(t, 5*time.Second, raw)
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, result.Package.Functions, maxOperations)
+	functionByID(t, result.Package, fmt.Sprintf("same_%d", maxOperations))
+}
+
+func TestNameSet_ManyCopiesOfOneName_IsLinear(t *testing.T) {
+	// Arrange
+	names := newNameSet()
+	start := time.Now()
+
+	// Act
+	for range 20_000 {
+		names.unique("same")
+	}
+
+	// Assert
+	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Equal(t, "same_20001", names.unique("same"))
+}
+
+func TestConvert_CanceledContext_StopsEarly(t *testing.T) {
+	// Arrange
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	// Act
+	_, err := Convert(ctx, loadPetstore(t), Options{})
+
+	// Assert
+	require.ErrorIs(t, err, context.Canceled)
 }

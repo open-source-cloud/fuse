@@ -9,6 +9,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/openapi"
 	"github.com/open-source-cloud/fuse/internal/services"
 )
@@ -86,6 +87,8 @@ func (h *ImportOpenAPIPackageHandler) HandlePost(from gen.PID, w http.ResponseWr
 		switch {
 		case errors.Is(err, openapi.ErrInvalidDocument), errors.Is(err, services.ErrOpenAPIFetch):
 			return h.SendBadRequest(w, err, []string{"spec"})
+		case errors.Is(err, packages.ErrReservedPackageID):
+			return h.SendBadRequest(w, err, []string{"packageId"})
 		case errors.Is(err, openapi.ErrNoOperations):
 			fields := []string{"operations"}
 			if result != nil {

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/openapi"
 )
 
@@ -82,7 +83,7 @@ func (s *DefaultOpenAPIImportService) Import(ctx context.Context, req OpenAPIImp
 		spec = fetched
 	}
 
-	result, err := openapi.Convert(spec, openapi.Options{
+	result, err := openapi.Convert(ctx, spec, openapi.Options{
 		PackageID:  req.PackageID,
 		BaseURL:    req.BaseURL,
 		SourceURL:  req.SpecURL,
@@ -90,6 +91,9 @@ func (s *DefaultOpenAPIImportService) Import(ctx context.Context, req OpenAPIImp
 	})
 	if err != nil {
 		return result, err
+	}
+	if packages.IsReservedID(result.Package.ID) {
+		return result, fmt.Errorf("%w: %s", packages.ErrReservedPackageID, result.Package.ID)
 	}
 	if req.DryRun {
 		return result, nil

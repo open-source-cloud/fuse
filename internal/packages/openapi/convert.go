@@ -3,6 +3,7 @@
 package openapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -22,6 +23,14 @@ const (
 
 	maxFlattenDepth = 32
 	maxFlattenSteps = 100_000
+
+	// A schema reached by $ref from many operations is expanded once per operation, so a small
+	// document can describe a huge package. These caps bound the work and the package size.
+	maxOperations = 1_000
+	// maxBodyFields is the most body properties turned into separate inputs; a larger body is
+	// one "body" input.
+	maxBodyFields = 128
+	maxInputs     = 50_000
 )
 
 var (
@@ -34,7 +43,9 @@ var (
 	nonIDChars   = regexp.MustCompile(`[^A-Za-z0-9_\-]+`)
 	nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)
 
-	errTooComplex = fmt.Errorf("%w: allOf composition is too deep or too large", ErrInvalidDocument)
+	errTooComplex    = fmt.Errorf("%w: allOf composition is too deep or too large", ErrInvalidDocument)
+	errTooManyOps    = fmt.Errorf("%w: more than %d operations", ErrInvalidDocument, maxOperations)
+	errTooManyInputs = fmt.Errorf("%w: more than %d function inputs in total", ErrInvalidDocument, maxInputs)
 )
 
 type (
@@ -73,8 +84,9 @@ type (
 	}
 )
 
-// Convert parses an OpenAPI 3.0 or 3.1 document (JSON or YAML) and builds the package.
-func Convert(raw []byte, opts Options) (*Result, error) {
+// Convert parses an OpenAPI 3.0 or 3.1 document (JSON or YAML) and builds the package. It stops
+// early with ctx's error when ctx is done.
+func Convert(ctx context.Context, raw []byte, opts Options) (*Result, error) {
 	var decoded any
 	if err := yaml.Unmarshal(raw, &decoded); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDocument, err)
@@ -113,7 +125,8 @@ func Convert(raw []byte, opts Options) (*Result, error) {
 
 	result := &Result{}
 	functions := make([]*workflow.PackagedFunction, 0)
-	usedIDs := make(map[string]bool)
+	usedIDs := newNameSet()
+	operations, inputs := 0, 0
 	paths := asMap(root["paths"])
 	for _, path := range sortedKeys(paths) {
 		item := doc.resolve(paths[path])
@@ -126,16 +139,27 @@ func Convert(raw []byte, opts Options) (*Result, error) {
 			if !ok {
 				continue
 			}
+			if operations++; operations > maxOperations {
+				return nil, errTooManyOps
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			op := asMap(rawOp)
 			fn, err := doc.convertOperation(method, path, item, op, pathBase)
 			if doc.err != nil {
 				return nil, doc.err
 			}
+			if fn != nil {
+				if inputs += len(fn.Metadata.Input.Parameters); inputs > maxInputs {
+					return nil, errTooManyInputs
+				}
+			}
 			if err != nil {
 				result.Skipped = append(result.Skipped, SkippedOperation{Method: strings.ToUpper(method), Path: path, Reason: err.Error()})
 				continue
 			}
-			fn.ID = uniqueID(fn.ID, usedIDs)
+			fn.ID = usedIDs.unique(fn.ID)
 			if len(keep) > 0 && !keep[fn.ID] {
 				continue
 			}
@@ -279,7 +303,7 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 
 	props := asMap(schema["properties"])
 	structured := contentType == "application/x-www-form-urlencoded" || isJSON(contentType)
-	if structured && len(props) > 0 && schema["oneOf"] == nil && schema["anyOf"] == nil && !b.collides(sortedKeys(props)) {
+	if structured && len(props) > 0 && len(props) <= maxBodyFields && schema["oneOf"] == nil && schema["anyOf"] == nil && !b.collides(sortedKeys(props)) {
 		requiredFields := make(map[string]bool)
 		for _, r := range asSlice(schema["required"]) {
 			requiredFields[asString(r)] = true
@@ -478,20 +502,24 @@ func (d *document) flattenPart(part any, depth int) map[string]any {
 // inputBuilder names function inputs and keeps them unique across parameter locations.
 type inputBuilder struct {
 	params []workflow.ParameterSchema
-	used   map[string]bool
+	names  *nameSet
 }
 
 func newInputBuilder() *inputBuilder {
-	return &inputBuilder{used: map[string]bool{inputBaseURL: true, inputHeaders: true, inputTimeout: true}}
+	names := newNameSet()
+	for _, reserved := range []string{inputBaseURL, inputHeaders, inputTimeout} {
+		names.used[reserved] = true
+	}
+	return &inputBuilder{names: names}
 }
 
 // add registers an input named after name, prefixed with prefix when the name is taken.
 func (b *inputBuilder) add(name, prefix string, schema workflow.ParameterSchema) string {
 	input := inputName(name)
-	if b.used[input] && prefix != "" {
+	if b.names.used[input] && prefix != "" {
 		input = inputName(prefix + "_" + name)
 	}
-	input = uniqueID(input, b.used)
+	input = b.names.unique(input)
 	schema.Name = input
 	b.params = append(b.params, schema)
 	return input
@@ -504,7 +532,7 @@ func (b *inputBuilder) addReserved(name string, schema workflow.ParameterSchema)
 
 func (b *inputBuilder) collides(names []string) bool {
 	for _, n := range names {
-		if b.used[inputName(n)] {
+		if b.names.used[inputName(n)] {
 			return true
 		}
 	}
@@ -520,12 +548,31 @@ func inputName(name string) string {
 	return n
 }
 
-func uniqueID(id string, used map[string]bool) string {
+// nameSet hands out unique names, adding _2, _3, ... to a taken one. It remembers the next
+// suffix per name, so many copies of one name cost linear time, not quadratic.
+type nameSet struct {
+	used map[string]bool
+	next map[string]int
+}
+
+func newNameSet() *nameSet {
+	return &nameSet{used: make(map[string]bool), next: make(map[string]int)}
+}
+
+func (s *nameSet) unique(id string) string {
 	candidate := id
-	for i := 2; used[candidate]; i++ {
-		candidate = fmt.Sprintf("%s_%d", id, i)
+	if s.used[candidate] {
+		i := max(s.next[id], 2)
+		for {
+			candidate = fmt.Sprintf("%s_%d", id, i)
+			i++
+			if !s.used[candidate] {
+				break
+			}
+		}
+		s.next[id] = i
 	}
-	used[candidate] = true
+	s.used[candidate] = true
 	return candidate
 }
 
