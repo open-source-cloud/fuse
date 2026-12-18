@@ -445,6 +445,13 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 	})
 }
 
+// RestoreAggregatedOutput loads per-node outputs persisted by an earlier run, without journaling them.
+func (w *Workflow) RestoreAggregatedOutput(output map[string]any) {
+	for nodeID, data := range output {
+		w.aggregatedOutput.Set(nodeID, data)
+	}
+}
+
 // AggregatedOutputSnapshot returns a shallow copy of per-node outputs accumulated during execution.
 func (w *Workflow) AggregatedOutputSnapshot() map[string]any {
 	return w.aggregatedOutput.Snapshot()

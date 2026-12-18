@@ -91,3 +91,14 @@ func TestMemoryWorkflowRepository_FindByState(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryWorkflowRepository_Get_NotFound(t *testing.T) {
+	// Arrange
+	repo := repositories.NewMemoryWorkflowRepository()
+
+	// Act
+	_, err := repo.Get("missing")
+
+	// Assert
+	assert.ErrorIs(t, err, repositories.ErrWorkflowNotFound)
+}
