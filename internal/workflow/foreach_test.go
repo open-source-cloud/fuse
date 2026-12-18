@@ -14,7 +14,7 @@ import (
 //
 //	trigger → foreach → {each: body, done: aggregate}
 //	body → (no output edges)
-func buildForEachGraph(t *testing.T) *Graph {
+func buildForEachGraph(t *testing.T, eachInput ...InputMapping) *Graph {
 	t.Helper()
 	schema := &GraphSchema{
 		ID:   "foreach-test",
@@ -28,9 +28,10 @@ func buildForEachGraph(t *testing.T) *Graph {
 		Edges: []*EdgeSchema{
 			{ID: "e-trigger-foreach", From: "trigger", To: "foreach1"},
 			{
-				ID:   "e-each",
-				From: "foreach1",
-				To:   "body",
+				ID:    "e-each",
+				From:  "foreach1",
+				To:    "body",
+				Input: eachInput,
 				Conditional: &EdgeCondition{
 					Name:  "each",
 					Type:  ConditionExact,
@@ -313,4 +314,33 @@ func TestForEach_FullCycleRoutes_ToDoneEdge(t *testing.T) {
 	runAction, ok := nextAction.(*workflowactions.RunFunctionAction)
 	require.True(t, ok)
 	assert.Equal(t, "debug/nil", runAction.FunctionID) // aggregate node
+}
+
+func TestStartForEachIteration_AppliesEachEdgeInputMappings(t *testing.T) {
+	g := buildForEachGraph(t,
+		InputMapping{Source: SourceFlow, Variable: "foreach1.item", MapTo: "text"},
+		InputMapping{Source: SourceFlow, Variable: "foreach1.index", MapTo: "position"},
+		InputMapping{Source: SourceSchema, Value: "invoice", MapTo: "kind"},
+	)
+	require.NoError(t, g.UpdateNodeMetadata("body", &packages.FunctionMetadata{
+		Input: packages.FunctionInputMetadata{CustomParameters: true},
+	}))
+	wf := New(workflow.NewID(), g, "default")
+	iterInput := map[string]any{"item": "Acme, 10 USD", "index": 2, "total": 3, "isLast": true}
+
+	action, threadID, err := wf.StartForEachIteration("foreach1", iterInput)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Acme, 10 USD", action.Args["text"])
+	assert.Equal(t, 2, action.Args["position"])
+	assert.Equal(t, "invoice", action.Args["kind"])
+	assert.Equal(t, "Acme, 10 USD", action.Args["item"], "the raw iteration values stay available")
+	assert.NotContains(t, iterInput, "text", "the shared iteration input is not modified")
+	var started JournalEntry
+	for _, e := range wf.Journal().Entries() {
+		if e.Type == JournalStepStarted && e.ThreadID == threadID {
+			started = e
+		}
+	}
+	assert.Equal(t, action.Args, started.Input, "the journal records the mapped input so replay matches")
 }

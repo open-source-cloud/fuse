@@ -4,15 +4,16 @@ package di
 import (
 	"context"
 	"fmt"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
-	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	"github.com/rs/zerolog"
@@ -50,6 +51,18 @@ var PackageModule = fx.Module(
 		providePackageRegistration,
 	),
 	fx.Invoke(closeSQLPoolsOnStop),
+	fx.Invoke(func(cfg *config.Config) error {
+		opts := transport.HTTPOptions{
+			Timeout:      cfg.Workers.Timeout,
+			Token:        cfg.Workers.Token,
+			AllowedHosts: cfg.Workers.AllowedHosts,
+		}
+		if err := opts.Validate(); err != nil {
+			return err
+		}
+		transport.ConfigureHTTP(opts)
+		return nil
+	}),
 )
 
 // closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.

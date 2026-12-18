@@ -51,6 +51,7 @@ func NewEnvironmentHandler(environmentService services.EnvironmentService) *Envi
 // @Success 200 {object} dtos.EnvironmentDTO
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/environments/{name} [get]
 func (h *EnvironmentHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received get environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
@@ -82,6 +83,7 @@ func (h *EnvironmentHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 // @Success 200 {object} dtos.UpsertEnvironmentResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/environments/{name} [put]
 func (h *EnvironmentHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received upsert environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
@@ -123,6 +125,7 @@ func (h *EnvironmentHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *h
 // @Success 204 "No Content"
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/environments/{name} [delete]
 func (h *EnvironmentHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received delete environment request from: %v remoteAddr: %s", from, r.RemoteAddr)

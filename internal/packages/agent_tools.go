@@ -8,6 +8,7 @@ import (
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -69,6 +70,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
+				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
 			})
 		}
 	}
@@ -99,9 +101,15 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if fn == nil || fn.Metadata == nil {
 		return false
 	}
-	// Only internal functions can be invoked in-process; non-internal functions
-	// have a nil Transport in the registry and cannot be executed by the agent.
-	if fn.Transport == nil || fn.Metadata.Transport != transport.Internal {
+	// Internal functions run in process, rest functions answer inline, and worker (http)
+	// functions are called and awaited (ADR-0037). Functions without a transport are metadata
+	// only and cannot run.
+	if fn.Transport == nil {
+		return false
+	}
+	switch fn.Metadata.Transport {
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+	default:
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {

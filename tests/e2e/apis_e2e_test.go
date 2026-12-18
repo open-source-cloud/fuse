@@ -149,29 +149,36 @@ func TestE2E_PUT_v1_packages_roundTrip(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
 
-	// Arrange — load an existing package and PUT it back (noop update)
-	listCode, listBody, err := GET(client, base+pathV1Packages)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, listCode)
-	var list struct {
-		Items []struct {
-			ID string `json:"id"`
-		} `json:"items"`
-	}
-	require.NoError(t, json.Unmarshal(listBody, &list))
-	require.NotEmpty(t, list.Items)
-	packageID := list.Items[0].ID
+	// Arrange: load a built-in package
+	packageID := "fuse/pkg/logic"
 	getURL := fmt.Sprintf("%s%s/%s", base, pathV1Packages, packageID)
 	gc, pkgBody, err := GET(client, getURL)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, gc)
 
+	// Built-in packages are reserved, so putting one back is rejected.
+	builtinCode, err := PUTJSON(client, getURL, pkgBody)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, builtinCode)
+
+	// The same data under a user namespace is accepted and readable.
+	var pkg map[string]any
+	require.NoError(t, json.Unmarshal(pkgBody, &pkg))
+	userID := "e2e/" + uuid.New().String()
+	pkg["id"] = userID
+	userBody, err := json.Marshal(pkg)
+	require.NoError(t, err)
+	userURL := fmt.Sprintf("%s%s/%s", base, pathV1Packages, userID)
+
 	// Act
-	putCode, err := PUTJSON(client, getURL, pkgBody)
+	putCode, err := PUTJSON(client, userURL, userBody)
 
 	// Assert
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, putCode)
+	getCode, _, err := GET(client, userURL)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, getCode)
 }
 
 func TestE2E_POST_v1_workflows_cancel(t *testing.T) {

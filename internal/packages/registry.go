@@ -4,6 +4,7 @@ package packages
 import (
 	"sync"
 
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
 )
@@ -39,22 +40,24 @@ func NewPackageRegistry() Registry {
 
 // Register registers a provider by id.
 //
-// A registration never downgrades an executable (code-backed) function to a metadata-only one.
-// Data-only registrations — API round-trips (PUT /v1/packages), persistence reloads, and
-// cluster replication — carry no function pointer (PackagedFunction.Function is json:"-"), so for
+// A registration never downgrades or replaces an executable function with a weaker one.
+// Data-only registrations (API round-trips via PUT /v1/packages, persistence reloads, and
+// cluster replication) carry no function pointer (PackagedFunction.Function is json:"-"), so for
 // those functions we keep the executable transport already registered from code. A code-backed
-// registration (non-nil transport) still upgrades/replaces as usual.
+// (internal) function is only ever replaced by another code-backed function, and it is kept when
+// the incoming package omits it, so a registration cannot point a built-in at a worker endpoint.
 func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	incoming := MapToRegistryPackage(pkg)
 	if existing, ok := r.packages[pkg.ID]; ok {
-		for id, fn := range incoming.Functions {
-			if fn.Transport != nil {
-				continue
-			}
-			if prev, had := existing.Functions[id]; had && prev.Transport != nil {
+		for id, prev := range existing.Functions {
+			fn, has := incoming.Functions[id]
+			switch {
+			case isCodeBacked(prev) && (!has || !isCodeBacked(fn)):
+				incoming.Functions[id] = prev
+			case has && fn.Transport == nil && prev.Transport != nil:
 				incoming.Functions[id] = prev
 			}
 		}
@@ -62,6 +65,11 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 
 	log.Info().Str("packageID", pkg.ID).Msg("Package registered")
 	r.packages[pkg.ID] = incoming
+}
+
+func isCodeBacked(fn *LoadedFunction) bool {
+	_, ok := fn.Transport.(*transport.InternalFunctionTransport)
+	return ok
 }
 
 // Get returns a provider by id

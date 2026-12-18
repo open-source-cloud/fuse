@@ -115,6 +115,17 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				// Registered before /v1/packages/{packageID:.+}, which only serves GET and PUT.
+				Name:    handlers.ImportOpenAPIPackageHandlerName,
+				Pattern: "/v1/packages/openapi",
+				Methods: []string{"POST"},
+				Timeout: 30 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ImportOpenAPIPackageHandlerPoolName,
+					PoolSize: 2,
+				},
+			},
+			{
 				Name: handlers.RegisterPackageHandlerName,
 				// packageID may contain slashes (e.g. fuse/pkg/logic); default {var} is single-segment only.
 				Pattern: "/v1/packages/{packageID:.+}",
@@ -163,6 +174,26 @@ func NewWorkers() *Workers {
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.CredentialHandlerPoolName,
 					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.APIKeysHandlerName,
+				Pattern: "/v1/api-keys",
+				Methods: []string{"GET", "POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.APIKeysHandlerPoolName,
+					PoolSize: 2,
+				},
+			},
+			{
+				Name:    handlers.APIKeyHandlerName,
+				Pattern: "/v1/api-keys/{id}",
+				Methods: []string{"GET", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.APIKeyHandlerPoolName,
+					PoolSize: 2,
 				},
 			},
 			{
@@ -298,7 +329,7 @@ func NewWorkers() *Workers {
 			{
 				Name:    handlers.WebhookHandlerName,
 				Pattern: "/v1/hooks/{path:.+}",
-				Methods: []string{"POST"},
+				Methods: []string{"POST", "GET"},
 				Timeout: 30 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,

@@ -1,6 +1,6 @@
 # 0025. Browser automation & web-scraping package
 
-- Status: Proposed
+- Status: Accepted (Phase 1 shipped as a worker, see the update below)
 - Date: 2026-06-01
 - Deciders: FUSE maintainers
 
@@ -165,3 +165,14 @@ the same foundations.
   contract a `browser` package plugs into).
 - Follow-up decision this implies: a future ADR on **session-affinity routing** when
   Phase 2 (fine-grained nodes) is undertaken.
+
+## Update 2026-12-15
+
+Phase 1 is implemented with one change of placement: the engine runs in a separate worker
+(`cmd/fuse-browser`, image `deploy/browser-worker/Dockerfile`) that serves `browser/playwright` over
+the package worker protocol of [ADR-0037](0037-package-workers-over-http.md), instead of inside the
+engine process. The engine image keeps no browser. The `pkg/browser` seam (`Engine`, `Session`,
+`Run`) and the Playwright engine (`internal/browser/playwright`) are as described above, with
+`browser/run` as the coarse node and `browser/page_text` as a one-URL shortcut for agents. A
+session never leaves one call, so the HA reasoning above still holds. Screenshots are returned as
+base64 for now; moving them to the object store is a follow-up.
