@@ -3,6 +3,7 @@ package packages
 import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
@@ -45,5 +46,6 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		http.New(),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage),
+		brasilapi.New(),
 	}
 }
