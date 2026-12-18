@@ -142,6 +142,13 @@ Starts a new workflow instance for the given schema.
 | Field | Type | Required | JSON key |
 | ----- | ---- | -------- | -------- |
 | Schema ID | string | yes | `schemaID` |
+| Idempotency key | string | no | `idempotencyKey` |
+| Environment | string | no | `environment` |
+| Input | object | no | `input` |
+
+`input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
+flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
+when the trigger node is `start`. Webhook, event, cron and message triggers fill the same input.
 
 ```json
 {
