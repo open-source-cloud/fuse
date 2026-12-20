@@ -17,6 +17,10 @@ import (
 const (
 	defaultLimit          = 1000
 	defaultTimeoutSeconds = 30
+	// maxLimit caps the rows one query returns, since they are all held in memory.
+	maxLimit = 100_000
+	// maxTimeoutSeconds caps how long one statement may hold a connection and a node.
+	maxTimeoutSeconds = 300
 )
 
 var (
@@ -26,6 +30,13 @@ var (
 	ErrReadOnly = errors.New("this connection is read-only: sql/exec is not allowed")
 	// ErrNotAQuery is returned when sql/query gets a statement that does not read
 	ErrNotAQuery = errors.New("sql/query only runs SELECT, WITH, SHOW, EXPLAIN, DESCRIBE, VALUES or TABLE; use sql/exec to change data")
+	// ErrIntoFile is returned when sql/query writes a file with SELECT ... INTO OUTFILE or DUMPFILE
+	ErrIntoFile = errors.New("sql/query refuses any statement that contains OUTFILE or DUMPFILE, " +
+		"even in a string or comment, since INTO OUTFILE and INTO DUMPFILE write files on the server")
+	// ErrBadLimit is returned when limit is above the maximum
+	ErrBadLimit = fmt.Errorf("limit must be at most %d", maxLimit)
+	// ErrBadTimeout is returned when timeout is negative or above the maximum
+	ErrBadTimeout = fmt.Errorf("timeout must be between 1 and %d seconds", maxTimeoutSeconds)
 	// ErrBadArgs is returned when args is not a list
 	ErrBadArgs = errors.New("args must be a list of values bound in order ($1, $2 on postgres, ? on mysql)")
 )
@@ -95,10 +106,14 @@ func (p *Pools) request(input *workflow.FunctionInput) (request, error) {
 	default:
 		return r, ErrBadArgs
 	}
-	r.timeout = time.Duration(input.GetInt("timeout")) * time.Second
-	if r.timeout <= 0 {
-		r.timeout = defaultTimeoutSeconds * time.Second
+	secs := input.GetInt("timeout")
+	if secs == 0 {
+		secs = defaultTimeoutSeconds
 	}
+	if secs < 0 || secs > maxTimeoutSeconds {
+		return r, ErrBadTimeout
+	}
+	r.timeout = time.Duration(secs) * time.Second
 	db, err := p.get(input.GetStr("driver"), input.GetStr("dsn"))
 	r.db = db
 	return r, err
@@ -134,8 +149,20 @@ func isReadStatement(query string) bool {
 	return ok
 }
 
+// writesFile reports whether a statement could write a server file with MySQL INTO OUTFILE or
+// INTO DUMPFILE. It fails closed: any occurrence of either word, in any case and even inside a
+// string, a quoted identifier or a comment, refuses the query. Parsing MySQL quoting and
+// comments exactly depends on sql_mode and the server flavor (MariaDB /*M! */, "--" without a
+// space, backslashes in backticks), so a lexer here could be fooled; a plain search cannot.
+func writesFile(query string) bool {
+	lower := strings.ToLower(query)
+	return strings.Contains(lower, "outfile") || strings.Contains(lower, "dumpfile")
+}
+
 // query runs only read statements, in a read-only transaction, so the database refuses any
-// write. This keeps sql/query safe to hand to an agent as a tool.
+// table write. A read-only transaction still lets a statement read server files or take
+// locks when the user has the privilege, so the docs ask for a least-privilege user; and
+// sql/query is not an agent tool, since it takes the DSN as input.
 func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	input := execInfo.Input
 	req, err := p.request(input)
@@ -145,7 +172,13 @@ func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 	if !isReadStatement(req.sql) {
 		return workflow.NewFunctionResultError(ErrNotAQuery)
 	}
+	if writesFile(req.sql) {
+		return workflow.NewFunctionResultError(ErrIntoFile)
+	}
 	limit := input.GetInt("limit")
+	if limit > maxLimit {
+		return workflow.NewFunctionResultError(ErrBadLimit)
+	}
 	if limit <= 0 {
 		limit = defaultLimit
 	}

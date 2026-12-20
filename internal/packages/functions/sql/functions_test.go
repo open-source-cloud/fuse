@@ -41,6 +41,11 @@ func TestQuery_InputErrors(t *testing.T) {
 		{name: "bad driver", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "driver": "oracle"}, want: sqlpkg.ErrBadDriver.Error()},
 		{name: "bad args", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "args": "1"}, want: sqlpkg.ErrBadArgs.Error()},
 		{name: "read only exec", fn: sqlpkg.ExecFunctionID, data: map[string]any{"sql": "delete from t", "dsn": "x", "readOnly": true}, want: sqlpkg.ErrReadOnly.Error()},
+		{name: "timeout above the cap", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "timeout": 301}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "negative timeout", fn: sqlpkg.ExecFunctionID, data: map[string]any{"sql": "delete from t", "dsn": "x", "timeout": -1}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "timeout that would overflow", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "timeout": 18446744075}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "limit above the cap", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "driver": "mysql", "dsn": mysqlDSN, "limit": 100001}, want: sqlpkg.ErrBadLimit.Error()},
+		{name: "into outfile", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "SELECT * FROM t INTO OUTFILE '/tmp/x'", "driver": "mysql", "dsn": mysqlDSN}, want: sqlpkg.ErrIntoFile.Error()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,6 +54,29 @@ func TestQuery_InputErrors(t *testing.T) {
 			assert.Equal(t, workflow.FunctionError, out.Status)
 			assert.Equal(t, tt.want, out.Data["error"])
 		})
+	}
+}
+
+// mysqlDSN parses but is never dialed: these cases fail before any connection.
+const mysqlDSN = "u:p@tcp(127.0.0.1:1)/d"
+
+func TestWritesFile(t *testing.T) {
+	cases := map[string]bool{
+		"SELECT * FROM t INTO OUTFILE '/tmp/x'":                   true,
+		"select a into   dumpfile '/tmp/x' from t":                true,
+		"SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */":       true,
+		"SELECT * FROM t /*M! INTO OUTFILE '/tmp/x' */":           true,
+		"SELECT * FROM t\nINTO\n-- note\nOUTFILE '/tmp/x'":        true,
+		"SELECT a FROM t WHERE 1--0 INTO DUMPFILE '/x'":           true,
+		"SELECT 1 AS `a\\` INTO OUTFILE '/x'":                     true,
+		"SELECT 'a\\' INTO OUTFILE '/x' -- '":                     true,
+		"SELECT * FROM t INTO/**/OUTFILE '/x'":                    true,
+		"SELECT 'outfile' AS s":                                   true, // fails closed on the word
+		"SELECT a INTO @v FROM t":                                 false,
+		"SELECT name, 'into' AS w FROM files WHERE kind = 'dump'": false,
+	}
+	for query, want := range cases {
+		assert.Equal(t, want, sqlpkg.WritesFile(query), query)
 	}
 }
 
