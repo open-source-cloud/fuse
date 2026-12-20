@@ -47,7 +47,7 @@ func startReceiver(t *testing.T, router email.Router) string {
 	return l.Addr().String()
 }
 
-func sendPlain(addr, from string, to []string, body string) error {
+func sendPlain(addr, from string, to []string) error {
 	c, err := smtp.Dial(addr)
 	if err != nil {
 		return err
@@ -65,7 +65,7 @@ func sendPlain(addr, from string, to []string, body string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(body)); err != nil {
+	if _, err := w.Write([]byte(inboundMsg)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
@@ -80,7 +80,7 @@ func TestReceiver_AcceptsKnownRecipients(t *testing.T) {
 	router := &fakeRouter{accept: "@in.example.com"}
 	addr := startReceiver(t, router)
 
-	err := sendPlain(addr, "ana@example.com", []string{"Orders@In.Example.com"}, inboundMsg)
+	err := sendPlain(addr, "ana@example.com", []string{"Orders@In.Example.com"})
 	require.NoError(t, err)
 
 	require.Len(t, router.delivered, 1)
@@ -94,7 +94,7 @@ func TestReceiver_RejectsUnknownRecipients(t *testing.T) {
 	router := &fakeRouter{accept: "orders@in.example.com"}
 	addr := startReceiver(t, router)
 
-	err := sendPlain(addr, "ana@example.com", []string{"someone@else.com"}, inboundMsg)
+	err := sendPlain(addr, "ana@example.com", []string{"someone@else.com"})
 	var smtpErr *smtp.SMTPError
 	require.ErrorAs(t, err, &smtpErr)
 	assert.Equal(t, 550, smtpErr.Code)
@@ -105,7 +105,7 @@ func TestReceiver_DeliverErrorAsksToRetry(t *testing.T) {
 	router := &fakeRouter{accept: "orders@in.example.com", fail: true}
 	addr := startReceiver(t, router)
 
-	err := sendPlain(addr, "ana@example.com", []string{"orders@in.example.com"}, inboundMsg)
+	err := sendPlain(addr, "ana@example.com", []string{"orders@in.example.com"})
 	var smtpErr *smtp.SMTPError
 	require.ErrorAs(t, err, &smtpErr)
 	assert.Equal(t, 451, smtpErr.Code)
@@ -116,7 +116,7 @@ func TestReceiver_UnparseableMessageIsPermanent(t *testing.T) {
 	router := &fakeRouter{accept: "orders@in.example.com", failWith: fmt.Errorf("%w: bad boundary", email.ErrUnparseable)}
 	addr := startReceiver(t, router)
 
-	err := sendPlain(addr, "bia@example.com", []string{"orders@in.example.com"}, inboundMsg)
+	err := sendPlain(addr, "bia@example.com", []string{"orders@in.example.com"})
 
 	var smtpErr *smtp.SMTPError
 	require.ErrorAs(t, err, &smtpErr)
