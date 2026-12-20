@@ -82,3 +82,43 @@ func TestEmailRouter_SendFailureAllowsRetry(t *testing.T) {
 	require.NoError(t, r.Deliver(context.Background(), msg))
 	assert.Len(t, *sent, 1)
 }
+
+const routerAttachmentMsg = "From: ana@example.com\r\nTo: orders@in.example.com\r\nMessage-ID: <att@example.com>\r\n" +
+	"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n" +
+	"--b\r\nContent-Type: text/plain\r\n\r\nOi\r\n" +
+	"--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=nota.pdf\r\n\r\nAAA\r\n" +
+	"--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=nota.pdf\r\n\r\nBBB\r\n" +
+	"--b--\r\n"
+
+// countingStore counts Put calls
+type countingStore struct {
+	objectstore.ObjectStore
+	puts int
+}
+
+func (c *countingStore) Put(ctx context.Context, key string, data []byte) error {
+	c.puts++
+	return c.ObjectStore.Put(ctx, key, data)
+}
+
+func TestEmailRouter_DuplicateSavesNoAttachments(t *testing.T) {
+	// Arrange
+	store := &countingStore{ObjectStore: objectstore.NewMemoryObjectStore()}
+	r, sent := newTestEmailRouter(t, emailRoute{schemaID: "orders", address: "orders@in.example.com"})
+	r.files = files.New(store)
+	msg := email.Inbound{From: "ana@example.com", To: []string{"orders@in.example.com"}, Raw: []byte(routerAttachmentMsg)}
+
+	// Act
+	require.NoError(t, r.Deliver(context.Background(), msg))
+	first := store.puts
+	require.NoError(t, r.Deliver(context.Background(), msg))
+	second := store.puts
+
+	// Assert: same file name twice gives two files, and the retry adds none
+	require.Len(t, *sent, 1)
+	atts := (*sent)[0].Input["attachments"].([]any)
+	require.Len(t, atts, 2)
+	assert.NotEqual(t, atts[0].(map[string]any)["file"], atts[1].(map[string]any)["file"])
+	assert.Equal(t, 2, first)
+	assert.Equal(t, first, second)
+}

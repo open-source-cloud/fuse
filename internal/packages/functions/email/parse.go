@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,13 +20,17 @@ import (
 
 const maxPartSize = 25 << 20
 
+// ErrUnparseable is returned when a message is not valid MIME. Sending it again will not help,
+// so the SMTP receiver answers with a permanent error.
+var ErrUnparseable = errors.New("parse email")
+
 // Parse reads a raw RFC 5322 message into plain data: sender, recipients, subject, bodies and
 // attachments. Attachments are saved in the object store under email/<id>/ and listed by key, so
 // the message itself stays small. It is used by email/parse and by the SMTP receiver.
 func Parse(ctx context.Context, raw []byte, store *files.Store) (map[string]any, error) {
 	r, err := gomail.CreateReader(strings.NewReader(string(raw)))
 	if err != nil && !message.IsUnknownCharset(err) {
-		return nil, fmt.Errorf("parse email: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrUnparseable, err)
 	}
 	h := r.Header
 	subject, _ := h.Subject()
@@ -63,7 +68,7 @@ func Parse(ctx context.Context, raw []byte, store *files.Store) (map[string]any,
 			if message.IsUnknownCharset(err) {
 				continue
 			}
-			return nil, fmt.Errorf("parse email part: %w", err)
+			return nil, fmt.Errorf("%w: part: %w", ErrUnparseable, err)
 		}
 		data, err := io.ReadAll(io.LimitReader(part.Body, maxPartSize))
 		if err != nil {
@@ -82,7 +87,7 @@ func Parse(ctx context.Context, raw []byte, store *files.Store) (map[string]any,
 			}
 			_, params, _ := ph.ContentType()
 			name := params["name"]
-			att, saveErr := saveAttachment(ctx, store, folder, name, contentType, data)
+			att, saveErr := saveAttachment(ctx, store, folder, len(attachments)+1, name, contentType, data)
 			if saveErr != nil {
 				return nil, saveErr
 			}
@@ -90,7 +95,7 @@ func Parse(ctx context.Context, raw []byte, store *files.Store) (map[string]any,
 		case *gomail.AttachmentHeader:
 			contentType, _, _ := ph.ContentType()
 			name, _ := ph.Filename()
-			att, saveErr := saveAttachment(ctx, store, folder, name, contentType, data)
+			att, saveErr := saveAttachment(ctx, store, folder, len(attachments)+1, name, contentType, data)
 			if saveErr != nil {
 				return nil, saveErr
 			}
@@ -113,7 +118,9 @@ func list(h gomail.Header, key string) []any {
 	return out
 }
 
-func saveAttachment(ctx context.Context, store *files.Store, folder, name, contentType string, data []byte) (map[string]any, error) {
+// saveAttachment stores one attachment under <folder><n>/<name>, so two attachments with the
+// same file name do not overwrite each other.
+func saveAttachment(ctx context.Context, store *files.Store, folder string, n int, name, contentType string, data []byte) (map[string]any, error) {
 	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
 	if name == "" || name == "." || name == "/" || name == ".." {
 		name = "attachment"
@@ -122,7 +129,7 @@ func saveAttachment(ctx context.Context, store *files.Store, folder, name, conte
 	if store == nil {
 		return att, nil
 	}
-	key, err := store.Put(ctx, folder+name, data)
+	key, err := store.Put(ctx, folder+strconv.Itoa(n)+"/"+name, data)
 	if err != nil {
 		if errors.Is(err, files.ErrNoStore) {
 			return att, nil

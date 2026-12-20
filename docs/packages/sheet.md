@@ -33,8 +33,9 @@ range is the header).
 
 Output: `rows`, `columns`, `count` and `truncated`. With `header` the rows are objects keyed by
 column name (empty or repeated names become `column_3`, `name_2`); without it they are lists.
-Cells are read as text. Reading is row by row and stops at `limit`; `truncated` tells you there
-was more.
+Cells are read as text. Empty cells at the end of a row are dropped, and object rows leave out
+columns whose cell is empty, so check for a missing key rather than an empty string. Reading is
+row by row and stops at `limit` rows or 1,000,000 cells; `truncated` tells you there was more.
 
 `rows` goes straight into `system/foreach` for row by row work, or into `ai/extract` and
 `ai/transform`.
@@ -44,10 +45,27 @@ was more.
 Inputs: `rows` (objects or lists), `columns` (order of object keys; default is every key,
 sorted), `header` (default true) and `file`. CSV takes `delimiter` and `encoding`. XLSX takes
 `sheet` (default `Sheet1`) and `append`: with `append`, rows go after the last used row of the
-existing workbook at `file`, without a header. If the file does not exist yet it is created with
-a header.
+existing workbook at `file`, without a header, and object rows follow the sheet's existing
+header unless `columns` is set. If the file does not exist yet it is created with a header.
+An append reads the file, adds the rows and writes it back, so two nodes appending to the same
+file at the same time can lose one of the writes. Append from one branch at a time, or write
+separate files and combine them.
+
+CSV also takes `escapeFormulas` (default true): cells that start with `=`, `+`, `-`, `@`, tab
+or carriage return get a leading `'`, so a spreadsheet app opening the file does not run them as
+formulas. Set it to false only when the rows never come from user input and you need values such
+as `-2` written as they are.
 
 Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
+
+## Limits
+
+Files and inline content are read up to 100 MiB. An XLSX may unzip to at most 64 MiB in total
+and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
+
+A read keeps at most 1,000,000 cells and a row may have at most 1,000 columns (after empty cells
+at the end are dropped). A wider row fails the node, so a file with a cell far out to the right
+cannot make the engine allocate millions of empty cells.
 
 ## Example
 

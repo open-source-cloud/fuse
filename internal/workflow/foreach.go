@@ -2,6 +2,8 @@ package workflow
 
 import (
 	"fmt"
+	"maps"
+	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -14,6 +16,11 @@ import (
 // It finds the "each" output edge from the foreach node (identified by nodeID),
 // allocates a new thread ID that does not collide with any existing thread, and
 // wires up the audit log / journal entries required for tracing.
+//
+// The input of the first loop node is the iteration values (item or batch, index, total,
+// isLast) plus the "each" edge's own input mappings. A flow mapping whose variable starts with
+// the foreach node id ("loop.item") reads from this iteration; other mappings resolve as on any
+// edge.
 //
 // The returned threadID must be passed to ForEachState.StartBatch so the
 // WorkflowHandler can correlate the result message back to the iteration.
@@ -33,6 +40,7 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 	}
 
 	iterNode := eachEdge.To()
+	args := w.forEachIterationArgs(nodeID, eachEdge, iterInput)
 	dynamicThreadID := w.threads.AllocateDynamicID()
 
 	// Use the dynamic thread ID in the ExecID so that async result messages can
@@ -46,21 +54,46 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 		ThreadID: newThread.ID(),
 		ExecID:   execID.String(),
 	})
-	w.auditLog.NewEntry(newThread.ID(), iterNode.ID(), execID.String(), iterInput)
+	w.auditLog.NewEntry(newThread.ID(), iterNode.ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,
 		ThreadID:       newThread.ID(),
 		FunctionNodeID: iterNode.ID(),
 		ExecID:         execID.String(),
-		Input:          iterInput,
+		Input:          args,
 	})
 
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       newThread.ID(),
 		FunctionID:     iterNode.FunctionID(),
 		FunctionExecID: execID,
-		Args:           iterInput,
+		Args:           args,
 	}, newThread.ID(), nil
+}
+
+// forEachIterationArgs builds the input of the first loop node for one iteration.
+func (w *Workflow) forEachIterationArgs(forEachNodeID string, eachEdge *Edge, iterInput map[string]any) map[string]any {
+	mappings := eachEdge.Input()
+	if len(mappings) == 0 {
+		return iterInput
+	}
+	args := maps.Clone(iterInput)
+	if args == nil {
+		args = map[string]any{}
+	}
+	prefix := forEachNodeID + "."
+	rest := make([]InputMapping, 0, len(mappings))
+	for _, m := range mappings {
+		if m.Source == SourceFlow && strings.HasPrefix(m.Variable, prefix) {
+			if v, ok := iterInput[strings.TrimPrefix(m.Variable, prefix)]; ok {
+				args[m.MapTo] = v
+			}
+			continue
+		}
+		rest = append(rest, m)
+	}
+	maps.Copy(args, w.inputMapping(eachEdge, rest))
+	return args
 }
 
 // CompleteForEach marks the foreach node as complete by recording the aggregated

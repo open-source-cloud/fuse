@@ -158,6 +158,8 @@ func TestSend_InputErrors(t *testing.T) {
 		{name: "bad address", data: map[string]any{"from": "a@b.c", "to": "not an address", "text": "x"}, want: "invalid address"},
 		{name: "bad driver", data: map[string]any{"from": "a@b.c", "to": "d@e.f", "text": "x", "driver": "pigeon"}, want: "driver must be"},
 		{name: "smtp without host", data: map[string]any{"from": "a@b.c", "to": "d@e.f", "text": "x"}, want: "host is required"},
+		{name: "password without tls to a remote host", data: map[string]any{"from": "a@b.c", "to": "d@e.f", "text": "x",
+			"host": "smtp.example.com", "security": "none", "username": "u", "password": "p"}, want: email.ErrPlainAuth.Error()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,6 +268,7 @@ func TestParse_CharsetAndSafeAttachmentName(t *testing.T) {
 	att := out.Data["attachments"].([]any)[0].(map[string]any)
 	assert.Equal(t, "itens.csv", att["filename"])
 	assert.True(t, strings.HasPrefix(att["file"].(string), "email/"))
+	assert.True(t, strings.HasSuffix(att["file"].(string), "/1/itens.csv"), att["file"])
 	data, err := objects.Get(context.Background(), "files/"+att["file"].(string))
 	require.NoError(t, err)
 	assert.Equal(t, "produto;qtd\nvaso;2", string(data))

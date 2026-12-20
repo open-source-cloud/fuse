@@ -98,6 +98,7 @@ var (
 	errNoMailbox = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such mailbox here"}
 	errNoRcpt    = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
 	errTryLater  = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
+	errBadMIME   = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Message could not be parsed"}
 )
 
 type session struct {
@@ -138,6 +139,9 @@ func (s *session) Data(r io.Reader) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := s.router.Deliver(ctx, Inbound{From: s.from, To: s.to, Raw: raw}); err != nil {
+		if errors.Is(err, ErrUnparseable) {
+			return errBadMIME
+		}
 		// The cause stays in the engine logs; the sender only learns to retry.
 		return errTryLater
 	}

@@ -19,7 +19,7 @@ Common inputs: `from`, `to`, `cc`, `bcc`, `replyTo` (a string, a comma separated
 
 | Driver | Inputs |
 | --- | --- |
-| `smtp` (default) | `host`, `port` (587, or 465 with `tls`), `security` (`starttls`, `tls`, `none`), `username`, `password` |
+| `smtp` (default) | `host`, `port` (587, or 465 with `tls`), `security` (`starttls`, `tls`, `none`), `username`, `password`. `none` with a `username` is refused unless `host` is `localhost` or a loopback address, so a password never crosses the network in clear text |
 | `resend` | `apiKey` |
 | `cloudflare` | `apiToken`, `accountId` (sends the raw MIME message) |
 
@@ -39,7 +39,8 @@ Input: `file` (object store key), `raw` (the message as text) or `rawBase64`.
 
 Output: `from`, `fromAddress`, `to`, `cc`, `replyTo`, `subject`, `date` (RFC 3339, UTC),
 `messageId`, `inReplyTo`, `text`, `html` and `attachments`. Each attachment is saved to the
-object store under `email/<hash>/<name>` and listed with `file`, `filename`, `contentType` and
+object store under `email/<hash>/<n>/<name>` (`n` is its position, so two attachments with the
+same name do not overwrite each other) and listed with `file`, `filename`, `contentType` and
 `size`, so the next node (for example `sheet/csv-read`) can read it by key. Legacy charsets such
 as Latin-1 are decoded to UTF-8.
 
@@ -61,8 +62,12 @@ engine. Each schema with an `email` trigger claims an address or a whole domain:
 only accepts recipients that a schema claims and refuses the rest with `550`, so it is never an
 open relay. Each accepted message starts the workflow once per schema; the trigger input is the
 `parse` output plus `envelope` (`from` and `to`). A repeat of the same `Message-ID` within 24
-hours is ignored, so sender retries do not start duplicate runs. If the engine cannot start the
-workflow the sender gets `451` and tries again later.
+hours is ignored before its attachments are saved, so sender retries neither start duplicate runs
+nor store the files again. A message that is not valid MIME gets `554`, since sending it again will
+not help. If the engine cannot start the workflow the sender gets `451` and tries again later.
+
+A schema with `"type": "email"` but no `email.address` receives no mail; the engine logs a warning
+once for it.
 
 Routes are reloaded every 30 seconds, so a schema saved after startup starts receiving without a
 restart.

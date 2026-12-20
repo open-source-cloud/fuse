@@ -3,6 +3,7 @@ package email_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"testing"
@@ -18,11 +19,15 @@ type fakeRouter struct {
 	accept    string
 	delivered []email.Inbound
 	fail      bool
+	failWith  error
 }
 
 func (r *fakeRouter) Accepts(rcpt string) bool { return email.MatchAddress(r.accept, rcpt) }
 
 func (r *fakeRouter) Deliver(_ context.Context, msg email.Inbound) error {
+	if r.failWith != nil {
+		return r.failWith
+	}
 	if r.fail {
 		return errors.New("boom")
 	}
@@ -105,6 +110,17 @@ func TestReceiver_DeliverErrorAsksToRetry(t *testing.T) {
 	require.ErrorAs(t, err, &smtpErr)
 	assert.Equal(t, 451, smtpErr.Code)
 	assert.NotContains(t, smtpErr.Message, "boom")
+}
+
+func TestReceiver_UnparseableMessageIsPermanent(t *testing.T) {
+	router := &fakeRouter{accept: "orders@in.example.com", failWith: fmt.Errorf("%w: bad boundary", email.ErrUnparseable)}
+	addr := startReceiver(t, router)
+
+	err := sendPlain(addr, "bia@example.com", []string{"orders@in.example.com"}, inboundMsg)
+
+	var smtpErr *smtp.SMTPError
+	require.ErrorAs(t, err, &smtpErr)
+	assert.Equal(t, 554, smtpErr.Code)
 }
 
 func TestMatchAddress(t *testing.T) {

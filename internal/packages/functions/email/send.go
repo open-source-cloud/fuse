@@ -46,6 +46,18 @@ func (e *emailPkg) deliver(ctx context.Context, driver string, input *workflow.F
 	return sendResult{}, fmt.Errorf("driver must be smtp, resend or cloudflare, got %q", driver)
 }
 
+// ErrPlainAuth is returned when a password would cross the network without TLS
+var ErrPlainAuth = errors.New("security none with a username only works with a relay on localhost: use starttls or tls")
+
+// isLoopback reports whether host is localhost or a loopback address.
+func isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // sendSMTP delivers over SMTP. security is starttls (default, port 587), tls (implicit, port 465)
 // or none (local relays only).
 func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, m *outgoing) (sendResult, error) {
@@ -72,6 +84,9 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 	case "tls":
 		c, err = smtp.DialTLS(addr, tlsConfig)
 	case "none":
+		if input.GetStr("username") != "" && !isLoopback(host) {
+			return sendResult{}, ErrPlainAuth
+		}
 		c, err = smtp.Dial(addr)
 	default:
 		return sendResult{}, fmt.Errorf("security must be starttls, tls or none, got %q", security)

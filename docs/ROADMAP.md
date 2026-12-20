@@ -27,18 +27,19 @@ The engine deploys on [Laravel Cloud](https://cloud.laravel.com) as a Go app wit
 ## 2. API keys, API and MCP
 
 - [ ] API keys to authenticate every `/v1` route (#104).
-- [ ] MCP server so AI agents can list, upsert, trigger and inspect workflows (#105).
+- [x] MCP server so AI agents can list, upsert, trigger and inspect workflows (#105).
 
 ## 3. AI nodes in core
 
 AI stays in the open-source core and grows toward data work, on top of `ai/structured`.
 
-- [ ] `ai/classify`, `ai/extract`, `ai/transform`, batch processing via `foreach`, and
+- [x] `ai/classify` (#115).
+- [x] `ai/extract`, `ai/transform`, batch processing via `foreach`, and
       per-customer LLM keys through credentials (#106).
 
 ## 4. More modules and tools for AI
 
-- [ ] Browser automation with Playwright ([ADR-0025](adr/0025-browser-automation-and-web-scraping-package.md), #107).
+- [x] Browser automation with Playwright as a separate worker ([ADR-0025](adr/0025-browser-automation-and-web-scraping-package.md), [ADR-0037](adr/0037-package-workers-over-http.md), #107).
 - [ ] Other modules proposed by the community.
 
 ## Engine correctness

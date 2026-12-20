@@ -1,6 +1,8 @@
 package di
 
 import (
+	"database/sql"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/handlers"
@@ -21,6 +23,7 @@ type workerHandlerRegistrationParams struct {
 	TriggerWorkflowHandlerFactory       *handlers.TriggerWorkflowHandlerFactory
 	PackagesHandlerFactory              *handlers.PackagesHandlerFactory
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
+	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
 	ResolveAwakeableHandlerFactory      *handlers.ResolveAwakeableHandlerFactory
@@ -39,6 +42,8 @@ type workerHandlerRegistrationParams struct {
 	EnvironmentHandlerFactory           *handlers.EnvironmentHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
+	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
+	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -55,6 +60,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.TriggerWorkflowHandlerName, p.TriggerWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.PackagesHandlerName, p.PackagesHandlerFactory.Factory)
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
+	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ResolveAwakeableHandlerName, p.ResolveAwakeableHandlerFactory.Factory)
@@ -73,6 +79,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.EnvironmentHandlerName, p.EnvironmentHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
+	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
+	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	return w
 }
 
@@ -89,6 +97,7 @@ var WorkerModule = fx.Module(
 		provideReadinessHandlerFactory,
 		handlers.NewPackagesHandler,
 		handlers.NewRegisterPackageHandler,
+		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
 		handlers.NewResolveAwakeableHandlerFactory,
@@ -107,6 +116,8 @@ var WorkerModule = fx.Module(
 		handlers.NewEnvironmentHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
+		handlers.NewAPIKeysHandler,
+		handlers.NewAPIKeyHandler,
 		newWorkers,
 	),
 )
@@ -125,10 +136,10 @@ var ActorModule = fx.Module(
 		actors.NewSchemaReplicationActorFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
-		actors.NewWebhookRouterFactory,
 		actors.NewEventTriggerFactory,
 		actors.NewEmailReceiverFactory,
 		providePgListenerActorFactory,
+		actors.NewSignalDispatcherActorFactory,
 	),
 )
 
@@ -146,10 +157,19 @@ func providePgListenerActorFactory(p pgListenerFactoryParams) *actors.PgListener
 
 type readinessHandlerParams struct {
 	fx.In
-	Pool      *pgxpool.Pool  `optional:"true"`
+	Pool      *pgxpool.Pool `optional:"true"`
+	MySQL     *sql.DB       `optional:"true"`
 	Readiness *readiness.Flag
 }
 
 func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.ReadinessHandlerFactory {
-	return handlers.NewReadinessHandlerFactory(p.Pool, p.Readiness)
+	// A nil pool must stay a nil interface, or the handler would ping a nil pointer.
+	var db handlers.DatabasePinger
+	switch {
+	case p.Pool != nil:
+		db = p.Pool
+	case p.MySQL != nil:
+		db = handlers.SQLPinger{DB: p.MySQL}
+	}
+	return handlers.NewReadinessHandlerFactory(db, p.Readiness)
 }

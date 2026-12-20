@@ -43,6 +43,7 @@ func csvWriteMetadata() workflow.FunctionMetadata {
 		columnsParam,
 		headerParam,
 		param("file", "string", "Object store key to write to. When empty the CSV is returned inline in content", nil),
+		param("escapeFormulas", "bool", "Prefix cells that start with = + - @ with a quote, so spreadsheet apps do not run them as formulas. Set false to write values as they are", true),
 	}
 	return metadata(append(params, csvParams...), []workflow.ParameterSchema{
 		param("file", "string", "Key the file was written to", nil),
@@ -117,7 +118,11 @@ func (s *sheets) csvRead(execInfo *workflow.ExecutionInfo) (workflow.FunctionRes
 		if readErr != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("read csv: %w", readErr))
 		}
-		if !collector.add(record) {
+		more, addErr := collector.add(record)
+		if addErr != nil {
+			return workflow.NewFunctionResultError(addErr)
+		}
+		if !more {
 			break
 		}
 	}
@@ -135,11 +140,12 @@ func (s *sheets) csvWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 		return workflow.NewFunctionResultError(err)
 	}
 	header := boolInput(input, "header", true)
-	table, count, err := tableFrom(input, header)
+	table, count, err := tableFrom(input, header, nil)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
 
+	escape := boolInput(input, "escapeFormulas", true)
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	w.Comma = delimiter
@@ -147,6 +153,9 @@ func (s *sheets) csvWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 		record := make([]string, len(row))
 		for i, cell := range row {
 			record[i] = cellString(cell)
+			if escape {
+				record[i] = escapeFormula(record[i])
+			}
 		}
 		if err := w.Write(record); err != nil {
 			return workflow.NewFunctionResultError(err)
@@ -175,4 +184,12 @@ func (s *sheets) csvWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 		return workflow.NewFunctionResultError(err)
 	}
 	return workflow.NewFunctionResultSuccessWith(output), nil
+}
+
+// escapeFormula prefixes a cell that a spreadsheet app would run as a formula (CSV injection).
+func escapeFormula(cell string) string {
+	if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
+		return "'" + cell
+	}
+	return cell
 }

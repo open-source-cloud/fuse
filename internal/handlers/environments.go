@@ -45,6 +45,7 @@ func NewEnvironmentsHandler(environmentService services.EnvironmentService) *Env
 // @Produce json
 // @Success 200 {object} dtos.EnvironmentListResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
 // @Router /v1/environments [get]
 func (h *EnvironmentsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
 	h.Log().Info("received list environments request from: %v remoteAddr: %s", from, r.RemoteAddr)

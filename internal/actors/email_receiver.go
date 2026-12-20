@@ -148,6 +148,7 @@ type emailRouter struct {
 	idempotency  idempotency.Store
 	send         func(messaging.Message) error
 	logf         func(format string, args ...any)
+	warned       map[string]bool
 
 	mu     sync.RWMutex
 	routes []emailRoute
@@ -155,6 +156,20 @@ type emailRouter struct {
 
 func newEmailRouter(graphService services.GraphService, store *files.Store, idem idempotency.Store) *emailRouter {
 	return &emailRouter{graphService: graphService, files: store, idempotency: idem, logf: func(string, ...any) {}}
+}
+
+// warnOnce logs, once per schema, that an email trigger has no address and gets no mail.
+func (r *emailRouter) warnOnce(schemaID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.warned == nil {
+		r.warned = map[string]bool{}
+	}
+	if r.warned[schemaID] {
+		return
+	}
+	r.warned[schemaID] = true
+	r.logf("schema %s has trigger type email but no triggerConfig.email.address: it receives no mail", schemaID)
 }
 
 func (r *emailRouter) reload() error {
@@ -169,7 +184,11 @@ func (r *emailRouter) reload() error {
 			continue
 		}
 		tc := graph.Schema().TriggerConfig
-		if tc == nil || tc.Type != internalworkflow.TriggerEmail || tc.Email == nil {
+		if tc == nil || tc.Type != internalworkflow.TriggerEmail {
+			continue
+		}
+		if tc.Email == nil || tc.Email.Address == "" {
+			r.warnOnce(graph.Schema().ID)
 			continue
 		}
 		routes = append(routes, emailRoute{schemaID: graph.Schema().ID, address: tc.Email.Address, environment: tc.Email.Environment})
@@ -204,14 +223,17 @@ func (r *emailRouter) Accepts(rcpt string) bool {
 }
 
 // Deliver implements email.Router. Each schema starts once per message, even
-// when several recipients match it or the sender retries.
+// when several recipients match it or the sender retries. The message is read
+// once without the object store to find its key, and attachments are saved only
+// when at least one schema has not seen it yet.
 func (r *emailRouter) Deliver(ctx context.Context, msg email.Inbound) error {
-	parsed, err := email.Parse(ctx, msg.Raw, r.files)
+	headers, err := email.Parse(ctx, msg.Raw, nil)
 	if err != nil {
 		return err
 	}
-	msgKey := messageKey(parsed, msg.Raw)
+	msgKey := messageKey(headers, msg.Raw)
 
+	var fresh []reservedRoute
 	seen := make(map[string]bool)
 	for _, rcpt := range msg.To {
 		for _, route := range r.match(rcpt) {
@@ -219,22 +241,48 @@ func (r *emailRouter) Deliver(ctx context.Context, msg email.Inbound) error {
 				continue
 			}
 			seen[route.schemaID] = true
-			if err := r.start(route, msgKey, parsed, msg); err != nil {
-				return err
+			key := fmt.Sprintf("email:%s:%s", route.schemaID, msgKey)
+			workflowID := workflow.NewID()
+			if existing, existed := r.idempotency.CheckAndSet(key, workflowID.String(), emailIdempotencyWindow); existed {
+				r.logf("email for schema %s already started workflow %s, skipping", route.schemaID, existing)
+				continue
 			}
+			fresh = append(fresh, reservedRoute{route: route, key: key, workflowID: workflowID})
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+
+	parsed, err := email.Parse(ctx, msg.Raw, r.files)
+	if err != nil {
+		r.release(fresh)
+		return err
+	}
+	for i, res := range fresh {
+		if err := r.start(res, parsed, msg); err != nil {
+			r.release(fresh[i:])
+			return err
 		}
 	}
 	return nil
 }
 
-func (r *emailRouter) start(route emailRoute, msgKey string, parsed map[string]any, msg email.Inbound) error {
-	key := fmt.Sprintf("email:%s:%s", route.schemaID, msgKey)
-	workflowID := workflow.NewID()
-	if existing, existed := r.idempotency.CheckAndSet(key, workflowID.String(), emailIdempotencyWindow); existed {
-		r.logf("email for schema %s already started workflow %s, skipping", route.schemaID, existing)
-		return nil
-	}
+// reservedRoute is a schema whose idempotency key this delivery holds
+type reservedRoute struct {
+	route      emailRoute
+	key        string
+	workflowID workflow.ID
+}
 
+// release drops the keys of routes that did not start, so the sender's retry can start them.
+func (r *emailRouter) release(routes []reservedRoute) {
+	for _, res := range routes {
+		_ = r.idempotency.Delete(res.key)
+	}
+}
+
+func (r *emailRouter) start(res reservedRoute, parsed map[string]any, msg email.Inbound) error {
 	input := make(map[string]any, len(parsed)+1)
 	for k, v := range parsed {
 		input[k] = v
@@ -244,15 +292,14 @@ func (r *emailRouter) start(route emailRoute, msgKey string, parsed map[string]a
 	trigger := messaging.Message{
 		Type: messaging.TriggerWorkflow,
 		Args: messaging.TriggerWorkflowMessage{
-			SchemaID:    route.schemaID,
-			WorkflowID:  workflowID,
+			SchemaID:    res.route.schemaID,
+			WorkflowID:  res.workflowID,
 			Input:       input,
-			Environment: route.environment,
+			Environment: res.route.environment,
 		},
 	}
 	if err := r.send(trigger); err != nil {
-		_ = r.idempotency.Delete(key)
-		return fmt.Errorf("start workflow for schema %s: %w", route.schemaID, err)
+		return fmt.Errorf("start workflow for schema %s: %w", res.route.schemaID, err)
 	}
 	return nil
 }
