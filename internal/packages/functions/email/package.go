@@ -16,6 +16,9 @@ import (
 // PackageID is the id of the email package
 const PackageID = "fuse/pkg/email"
 
+// SendFunctionID is the id of the send function
+const SendFunctionID = "send"
+
 // Provider API endpoints
 const (
 	DefaultResendBase     = "https://api.resend.com"
@@ -57,7 +60,7 @@ func New(opts Options) *workflow.Package {
 		e.now = time.Now
 	}
 	return workflow.NewPackage(PackageID,
-		workflow.NewFunction("send", sendMetadata(), e.send),
+		workflow.NewFunction(SendFunctionID, sendMetadata(), e.send),
 		workflow.NewFunction("parse", parseMetadata(), e.parse),
 	)
 }

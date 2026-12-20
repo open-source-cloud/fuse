@@ -92,3 +92,9 @@ call a `webhook` trigger:
   text; the first node is `email/parse` with `raw` mapped from the trigger input.
 - Resend inbound: the webhook payload already carries parsed fields; call `email/parse` only
   when you fetch the raw message.
+
+## AI agents
+
+`send` is not offered to `ai/agent` as a tool: it takes the SMTP password or the provider API
+key, and the host to send them to, as input. Send the agent's answer with a `send` node after
+the agent node. `parse` is available as a tool.
