@@ -67,6 +67,7 @@ copying [`template.md`](template.md).
 | 0038 | [Go SDK over the HTTP API, no gRPC for now](0038-go-sdk-over-the-http-api.md) | Accepted | 2026-12-17 |
 | 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Proposed | 2026-12-17 |
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
+| 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 
 ### Proposed backlog (not yet implemented)
 

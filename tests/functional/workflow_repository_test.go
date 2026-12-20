@@ -52,6 +52,28 @@ func contractTestWorkflowRepository(t *testing.T, newRepo func() repositories.Wo
 		assert.Equal(t, "staging", found.Environment())
 	})
 
+	t.Run("Create refuses an existing id and leaves the first workflow as it was", func(t *testing.T) {
+		reset()
+		repo := newRepo()
+		first := newTestWorkflow(t)
+		first.SetState(internalworkflow.StateRunning)
+		first.RestoreAggregatedOutput(map[string]any{"n1": map[string]any{"winner": true}})
+		if ensureGraph != nil {
+			ensureGraph(t, first)
+		}
+		require.NoError(t, repo.Create(first))
+
+		second := internalworkflow.New(first.ID(), first.Graph(), "other")
+		second.RestoreAggregatedOutput(map[string]any{"n1": map[string]any{"winner": false}})
+		err := repo.Create(second)
+
+		require.ErrorIs(t, err, repositories.ErrWorkflowExists)
+		found, getErr := repo.Get(first.ID().String())
+		require.NoError(t, getErr)
+		assert.Equal(t, internalworkflow.StateRunning, found.State())
+		assert.Equal(t, map[string]any{"n1": map[string]any{"winner": true}}, found.AggregatedOutputSnapshot())
+	})
+
 	t.Run("Exists returns true for saved workflow", func(t *testing.T) {
 		reset()
 		repo := newRepo()

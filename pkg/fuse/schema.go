@@ -102,6 +102,7 @@ const (
 	TriggerCron    = "cron"
 	TriggerWebhook = "webhook"
 	TriggerEvent   = "event"
+	TriggerQueue   = "queue"
 	TriggerEmail   = "email"
 )
 
@@ -111,6 +112,7 @@ type TriggerConfig struct {
 	Cron    *CronTrigger    `json:"cron,omitempty"`
 	Webhook *WebhookTrigger `json:"webhook,omitempty"`
 	Event   *EventTrigger   `json:"event,omitempty"`
+	Queue   *QueueTrigger   `json:"queue,omitempty"`
 	Email   *EmailTrigger   `json:"email,omitempty"`
 }
 
@@ -160,6 +162,21 @@ type WebhookResponse struct {
 	Status      int    `json:"status,omitempty"`
 	Body        string `json:"body,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
+}
+
+// QueueTrigger runs a schema for each message on an SQS queue, a Pub/Sub subscription or a
+// Service Bus queue or subscription. The message is the trigger input.
+type QueueTrigger struct {
+	Driver       string `json:"driver"`
+	Queue        string `json:"queue,omitempty"`
+	Subscription string `json:"subscription,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Region       string `json:"region,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	Credential   string `json:"credential,omitempty"`
+	Environment  string `json:"environment,omitempty"`
+	Concurrency  int    `json:"concurrency,omitempty"`
 }
 
 // EmailTrigger runs a schema when the engine's SMTP receiver accepts a message for Address.

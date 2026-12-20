@@ -102,3 +102,18 @@ func TestMemoryWorkflowRepository_Get_NotFound(t *testing.T) {
 	// Assert
 	assert.ErrorIs(t, err, repositories.ErrWorkflowNotFound)
 }
+
+func TestMemoryWorkflowRepository_Create_RefusesExistingID(t *testing.T) {
+	repo := repositories.NewMemoryWorkflowRepository()
+	first := newTestWorkflow(t)
+	first.SetState(internalworkflow.StateRunning)
+	require.NoError(t, repo.Create(first))
+
+	second := internalworkflow.New(first.ID(), first.Graph(), "default")
+	err := repo.Create(second)
+
+	require.ErrorIs(t, err, repositories.ErrWorkflowExists)
+	got, getErr := repo.Get(first.ID().String())
+	require.NoError(t, getErr)
+	assert.Equal(t, internalworkflow.StateRunning, got.State(), "the first workflow is left as it was")
+}

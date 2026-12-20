@@ -10,6 +10,9 @@ import (
 // ErrWorkflowNotFound is returned when a workflow does not exist.
 var ErrWorkflowNotFound = errors.New("workflow not found")
 
+// ErrWorkflowExists is returned by Create when a workflow with the same id is already saved.
+var ErrWorkflowExists = errors.New("workflow already exists")
+
 // ExecutionListItem is a lightweight projection of a workflow for list endpoints.
 type ExecutionListItem struct {
 	WorkflowID string    `json:"workflowId"`
@@ -44,6 +47,10 @@ type (
 		Exists(id string) bool
 		Get(id string) (*workflow.Workflow, error)
 		Save(workflow *workflow.Workflow) error
+		// Create saves a new workflow and returns ErrWorkflowExists, changing nothing, when one
+		// with the same id is already saved. Two nodes that start the same id (for example a
+		// queue message received by two replicas) therefore cannot overwrite each other.
+		Create(workflow *workflow.Workflow) error
 		// FindByState returns workflow IDs for workflows in any of the given states
 		FindByState(states ...workflow.State) ([]string, error)
 		// SaveSubWorkflowRef stores a parent-child workflow relationship

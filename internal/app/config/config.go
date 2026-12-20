@@ -104,7 +104,7 @@ type (
 		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
 	}
 
-	// CloudConfig configures the aws, gcp and azure packages.
+	// CloudConfig configures the aws, gcp and azure packages and the queue triggers.
 	CloudConfig struct {
 		// AllowAmbientCredentials lets a node without credentials use the server's own cloud
 		// identity (IAM role, Application Default Credentials, managed identity). Off by
