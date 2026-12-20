@@ -14,15 +14,18 @@ const (
 	TriggerEvent TriggerType = "event"
 	// TriggerQueue triggers for each message on a queue or subscription (ADR-0041)
 	TriggerQueue TriggerType = "queue"
+	// TriggerEmail triggers when the built-in SMTP receiver accepts a message
+	TriggerEmail TriggerType = "email"
 )
 
 // TriggerConfig defines the trigger configuration for a workflow schema
 type TriggerConfig struct {
-	Type    TriggerType    `json:"type" validate:"required,oneof=http cron webhook event queue"`
+	Type    TriggerType    `json:"type" validate:"required,oneof=http cron webhook event queue email"`
 	Cron    *CronConfig    `json:"cron,omitempty"`
 	Webhook *WebhookConfig `json:"webhook,omitempty"`
 	Event   *EventConfig   `json:"event,omitempty"`
 	Queue   *QueueConfig   `json:"queue,omitempty"`
+	Email   *EmailConfig   `json:"email,omitempty"`
 }
 
 // CronConfig defines cron trigger parameters
@@ -133,4 +136,14 @@ type QueueConfig struct {
 	Environment string `json:"environment,omitempty"`
 	// Concurrency caps the messages handled at once by this trigger on one node (default 4).
 	Concurrency int `json:"concurrency,omitempty" validate:"omitempty,min=1,max=100"`
+}
+
+// EmailConfig defines e-mail trigger parameters. The built-in SMTP receiver
+// (EMAIL_SMTP_ADDR) starts a workflow for each message sent to Address.
+type EmailConfig struct {
+	// Address is the recipient that starts the workflow: a full address
+	// ("orders@in.example.com") or a whole domain ("@in.example.com").
+	Address string `json:"address" validate:"required"`
+	// Environment is the secret and credential environment for the run.
+	Environment string `json:"environment,omitempty"`
 }

@@ -44,10 +44,27 @@ type (
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		Cloud       CloudConfig
+		Email       EmailConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// EmailConfig configures the built-in SMTP receiver that feeds e-mail
+	// triggers. It is off unless EMAIL_SMTP_ADDR is set.
+	EmailConfig struct {
+		// SMTPAddr is the listen address, for example ":2525". Empty disables it.
+		SMTPAddr string `env:"EMAIL_SMTP_ADDR"`
+		// Domain is the name the server announces in its greeting.
+		Domain string `env:"EMAIL_SMTP_DOMAIN" envDefault:"localhost"`
+		// MaxBytes is the largest message accepted.
+		MaxBytes int64 `env:"EMAIL_SMTP_MAX_BYTES" envDefault:"26214400"`
+		// MaxRecipients caps RCPT TO per message.
+		MaxRecipients int `env:"EMAIL_SMTP_MAX_RECIPIENTS" envDefault:"50"`
+		// TLSCertFile and TLSKeyFile, when both set, enable STARTTLS.
+		TLSCertFile string `env:"EMAIL_SMTP_TLS_CERT_FILE"`
+		TLSKeyFile  string `env:"EMAIL_SMTP_TLS_KEY_FILE"`
 	}
 
 	// SignalsConfig configures delivery of async results and awakeable resolutions across

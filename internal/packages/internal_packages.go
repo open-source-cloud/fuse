@@ -9,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
@@ -16,6 +17,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -54,6 +57,8 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// Cloud configures the aws, gcp and azure packages
 	Cloud cloud.Options
+	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
+	Credentials whatsapp.CredentialSaver
 }
 
 // NewInternalWithOptions is NewInternal with the given engine services.
@@ -64,21 +69,23 @@ func NewInternalWithOptions(
 	opts InternalOptions,
 ) InternalPackages {
 	return &DefaultInternalPackages{
-		providers: providers,
-		tools:     NewAgentToolRegistry(registry),
-		usage:     newUsageRecorder(fuseMetrics),
-		files:     files.New(opts.ObjectStore),
-		cloud:     opts.Cloud,
+		providers:   providers,
+		tools:       NewAgentToolRegistry(registry),
+		usage:       newUsageRecorder(fuseMetrics),
+		files:       files.New(opts.ObjectStore),
+		cloud:       opts.Cloud,
+		credentials: opts.Credentials,
 	}
 }
 
 // DefaultInternalPackages service for registering internal packages
 type DefaultInternalPackages struct {
-	providers llm.Registry
-	tools     ai.ToolRegistry
-	usage     ai.UsageRecorder
-	files     *files.Store
-	cloud     cloud.Options
+	providers   llm.Registry
+	tools       ai.ToolRegistry
+	usage       ai.UsageRecorder
+	files       *files.Store
+	cloud       cloud.Options
+	credentials whatsapp.CredentialSaver
 }
 
 // List returns the list of internal packages
@@ -96,5 +103,8 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
+		email.New(email.Options{Files: p.files}),
+		telegram.New(p.files),
+		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
 	}
 }

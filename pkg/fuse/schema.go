@@ -103,6 +103,7 @@ const (
 	TriggerWebhook = "webhook"
 	TriggerEvent   = "event"
 	TriggerQueue   = "queue"
+	TriggerEmail   = "email"
 )
 
 // TriggerConfig says how a schema starts. Type is one of the Trigger* constants.
@@ -112,6 +113,7 @@ type TriggerConfig struct {
 	Webhook *WebhookTrigger `json:"webhook,omitempty"`
 	Event   *EventTrigger   `json:"event,omitempty"`
 	Queue   *QueueTrigger   `json:"queue,omitempty"`
+	Email   *EmailTrigger   `json:"email,omitempty"`
 }
 
 // CronTrigger runs a schema on a cron expression.
@@ -175,6 +177,12 @@ type QueueTrigger struct {
 	Credential   string `json:"credential,omitempty"`
 	Environment  string `json:"environment,omitempty"`
 	Concurrency  int    `json:"concurrency,omitempty"`
+}
+
+// EmailTrigger runs a schema when the engine's SMTP receiver accepts a message for Address.
+type EmailTrigger struct {
+	Address     string `json:"address"`
+	Environment string `json:"environment,omitempty"`
 }
 
 // EventTrigger runs a schema when an engine event of EventType happens.
