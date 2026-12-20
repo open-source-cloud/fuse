@@ -2,6 +2,7 @@ package sheet_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
@@ -118,10 +119,52 @@ func TestCSVWrite_MissingRows(t *testing.T) {
 func TestCSVWrite_EscapeFormulas(t *testing.T) {
 	rows := []any{[]any{"=HYPERLINK(\"http://x\")", "+1", "ok", "-2", "@cmd"}}
 
-	plain := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false})
-	escaped := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false, "escapeFormulas": true})
+	plain := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false, "escapeFormulas": false})
+	escaped := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false})
 
 	require.Equal(t, workflow.FunctionSuccess, escaped.Status, escaped.Data)
 	assert.Equal(t, "\"=HYPERLINK(\"\"http://x\"\")\",+1,ok,-2,@cmd\n", plain.Data["content"])
 	assert.Equal(t, "\"'=HYPERLINK(\"\"http://x\"\")\",'+1,ok,'-2,'@cmd\n", escaped.Data["content"])
+}
+
+func TestCSVRead_WideEmptyHeaderStaysSmall(t *testing.T) {
+	// Arrange: a 20000 column header of empty names and 10000 rows of one cell
+	header := strings.Repeat(",", 19999)
+	body := strings.Repeat("x\n", 10000)
+	store := newStore()
+	putFile(t, store, "wide.csv", header+"\n"+body)
+
+	// Act
+	out := run(t, store, sheet.CSVReadFunctionID, map[string]any{"file": "wide.csv"})
+
+	// Assert
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	assert.Equal(t, []string{}, out.Data["columns"])
+	assert.Equal(t, 10000, out.Data["count"])
+	assert.Equal(t, map[string]any{}, out.Data["rows"].([]any)[0])
+}
+
+func TestCSVRead_TooManyColumnsFails(t *testing.T) {
+	store := newStore()
+	putFile(t, store, "wide.csv", strings.Repeat("a,", 1500)+"a\n")
+
+	out := run(t, store, sheet.CSVReadFunctionID, map[string]any{"file": "wide.csv", "header": false})
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Equal(t, sheet.ErrTooManyColumns.Error(), out.Data["error"])
+}
+
+func TestCSVRead_CellBudgetTruncates(t *testing.T) {
+	// Arrange: 2000 rows of 600 cells is 1.2M cells, over the 1M budget
+	row := strings.Repeat("v,", 599) + "v\n"
+	store := newStore()
+	putFile(t, store, "big.csv", strings.Repeat(row, 2000))
+
+	// Act
+	out := run(t, store, sheet.CSVReadFunctionID, map[string]any{"file": "big.csv", "header": false, "limit": 5000})
+
+	// Assert
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	assert.Equal(t, true, out.Data["truncated"])
+	assert.Equal(t, 1666, out.Data["count"])
 }
