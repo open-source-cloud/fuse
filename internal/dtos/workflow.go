@@ -5,6 +5,8 @@ import "github.com/open-source-cloud/fuse/pkg/workflow"
 // UpsertSchemaResponse represents schema upsert response
 type UpsertSchemaResponse struct {
 	SchemaID string `json:"schemaId" example:"my-workflow-schema"`
+	// TelegramWebhook is set when the trigger has (or had) a Telegram webhook (issue #158).
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
 }
 
 // TriggerWorkflowRequest represents the data structure for triggering a workflow

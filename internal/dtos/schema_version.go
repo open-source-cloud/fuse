@@ -39,6 +39,27 @@ type ActivateVersionResponse struct {
 	SchemaID        string `json:"schemaId" example:"my-workflow"`
 	ActiveVersion   int    `json:"activeVersion" example:"2"`
 	PreviousVersion int    `json:"previousVersion" example:"3"`
+	// TelegramWebhook is set when the active trigger has (or had) a Telegram webhook.
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
+}
+
+// Telegram webhook sync actions (issue #158).
+const (
+	TelegramWebhookSet     = "set"
+	TelegramWebhookDeleted = "deleted"
+	TelegramWebhookFailed  = "failed"
+)
+
+// TelegramWebhookResult reports what the engine did with a Telegram bot's webhook after a schema
+// save or a version activation. The schema is saved either way; Error says why the bot was not
+// updated.
+type TelegramWebhookResult struct {
+	// Action is set, deleted or failed
+	Action string `json:"action" example:"set"`
+	// URL is the route Telegram was pointed at
+	URL string `json:"url,omitempty" example:"https://engine.example.com/v1/hooks/telegram/support"`
+	// Error is the reason the webhook was not set or deleted
+	Error string `json:"error,omitempty"`
 }
 
 // RollbackRequest is the request body for POST /v1/schemas/{schemaID}/rollback.
