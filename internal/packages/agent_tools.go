@@ -128,6 +128,9 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
+	if isCloudFunction(fullID) {
+		return false
+	}
 	// Every whatsapp function takes the access token (or app secret) as input, which a model
 	// would have to produce and the LLM provider would see.
 	if strings.HasPrefix(fullID, whatsapp.PackageID+"/") {

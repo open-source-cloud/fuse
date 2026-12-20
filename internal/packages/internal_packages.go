@@ -4,9 +4,13 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -51,6 +55,8 @@ func NewInternalWithObjectStore(
 type InternalOptions struct {
 	// ObjectStore holds user files (ADR-0019)
 	ObjectStore objectstore.ObjectStore
+	// Cloud configures the aws, gcp and azure packages
+	Cloud cloud.Options
 	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
 	Credentials whatsapp.CredentialSaver
 }
@@ -67,6 +73,7 @@ func NewInternalWithOptions(
 		tools:       NewAgentToolRegistry(registry),
 		usage:       newUsageRecorder(fuseMetrics),
 		files:       files.New(opts.ObjectStore),
+		cloud:       opts.Cloud,
 		credentials: opts.Credentials,
 	}
 }
@@ -77,6 +84,7 @@ type DefaultInternalPackages struct {
 	tools       ai.ToolRegistry
 	usage       ai.UsageRecorder
 	files       *files.Store
+	cloud       cloud.Options
 	credentials whatsapp.CredentialSaver
 }
 
@@ -92,6 +100,9 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		aws.New(p.files, p.cloud),
+		gcp.New(p.files, p.cloud),
+		azure.New(p.files, p.cloud),
 		email.New(email.Options{Files: p.files}),
 		telegram.New(p.files),
 		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
