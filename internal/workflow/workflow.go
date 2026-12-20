@@ -150,7 +150,7 @@ type (
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
 		triggerInput map[string]any
-		state            RunningState
+		state        RunningState
 		// secretResolver resolves secret references during input mapping. It is a
 		// non-serializable runtime dependency injected by the actor at Init (set on
 		// both the new and replay paths); nil when no secret store is wired.

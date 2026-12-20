@@ -9,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -63,6 +64,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		http.New(),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage),
+		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
 	}
