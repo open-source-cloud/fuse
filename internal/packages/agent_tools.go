@@ -28,11 +28,6 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	// server the engine connects to or send a credential to it.
 	mcp.PackageID + "/" + mcp.CallFunctionID:        {},
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
-	system.SleepFullFunctionID:                      {}, // intercepted by WorkflowHandler
-	system.WaitFullFunctionID:                       {}, // intercepted
-	system.SubWorkflowFullFunctionID:                {}, // intercepted
-	system.ForEachFullFunctionID:                    {}, // intercepted
-	logic.PackageID + "/" + logic.TimerFunctionID:   {}, // async (delivers via Finish)
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
 }
