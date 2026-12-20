@@ -31,5 +31,8 @@ const CronSchedulerName = "cron_scheduler"
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
 
+// EmailReceiverName is the inbound SMTP receiver actor name.
+const EmailReceiverName = "email_receiver"
+
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"

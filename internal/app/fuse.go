@@ -40,6 +40,7 @@ func NewApp(
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
+	emailReceiver *actors.EmailReceiverFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
 	readinessFlag *readiness.Flag,
@@ -62,6 +63,7 @@ func NewApp(
 		signalDispatcher:     signalDispatcher,
 		cronScheduler:        cronScheduler,
 		eventTrigger:         eventTrigger,
+		emailReceiver:        emailReceiver,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
 	})
@@ -168,6 +170,7 @@ type Fuse struct {
 	signalDispatcher     *actors.SignalDispatcherActorFactory
 	cronScheduler        *actors.CronSchedulerFactory
 	eventTrigger         *actors.EventTriggerFactory
+	emailReceiver        *actors.EmailReceiverFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
 	node                 gen.Node
@@ -206,6 +209,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.EventTriggerName,
 			Factory: app.eventTrigger.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.EmailReceiverName,
+			Factory: app.emailReceiver.Factory,
 			Options: opts,
 		},
 	}

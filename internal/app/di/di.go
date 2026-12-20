@@ -69,16 +69,18 @@ var PackageModule = fx.Module(
 	}),
 )
 
-// provideInternalPackages builds the internal packages with the server's package settings.
+// provideInternalPackages builds the internal packages with the engine services and package settings they use.
 func provideInternalPackages(
 	providers llm.Registry,
 	registry packages.Registry,
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
+	credentials services.CredentialService,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
+		Credentials: credentials,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,

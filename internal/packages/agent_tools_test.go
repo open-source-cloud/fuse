@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -190,4 +191,14 @@ func TestListTools_NoSQLFunctions(t *testing.T) {
 
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
+}
+
+func TestListTools_NoWhatsAppFunctions(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(whatsapp.New(whatsapp.Options{}))
+
+	for id := range toolIDSet(NewAgentToolRegistry(reg).ListTools()) {
+		assert.NotContains(t, id, whatsapp.PackageID)
+	}
 }
