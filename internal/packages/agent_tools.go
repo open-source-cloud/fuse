@@ -2,12 +2,14 @@ package packages
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -121,6 +123,11 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 		return false
 	}
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
+		return false
+	}
+	// Every whatsapp function takes the access token (or app secret) as input, which a model
+	// would have to produce and the LLM provider would see.
+	if strings.HasPrefix(fullID, whatsapp.PackageID+"/") {
 		return false
 	}
 	return true

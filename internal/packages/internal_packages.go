@@ -12,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -41,20 +42,40 @@ func NewInternalWithObjectStore(
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
 ) InternalPackages {
+	return NewInternalWithOptions(providers, registry, fuseMetrics, InternalOptions{ObjectStore: objects})
+}
+
+// InternalOptions are the engine services some internal packages use. Every field may be nil.
+type InternalOptions struct {
+	// ObjectStore holds user files (ADR-0019)
+	ObjectStore objectstore.ObjectStore
+	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
+	Credentials whatsapp.CredentialSaver
+}
+
+// NewInternalWithOptions is NewInternal with the given engine services.
+func NewInternalWithOptions(
+	providers llm.Registry,
+	registry Registry,
+	fuseMetrics *metrics.FuseMetrics,
+	opts InternalOptions,
+) InternalPackages {
 	return &DefaultInternalPackages{
-		providers: providers,
-		tools:     NewAgentToolRegistry(registry),
-		usage:     newUsageRecorder(fuseMetrics),
-		files:     files.New(objects),
+		providers:   providers,
+		tools:       NewAgentToolRegistry(registry),
+		usage:       newUsageRecorder(fuseMetrics),
+		files:       files.New(opts.ObjectStore),
+		credentials: opts.Credentials,
 	}
 }
 
 // DefaultInternalPackages service for registering internal packages
 type DefaultInternalPackages struct {
-	providers llm.Registry
-	tools     ai.ToolRegistry
-	usage     ai.UsageRecorder
-	files     *files.Store
+	providers   llm.Registry
+	tools       ai.ToolRegistry
+	usage       ai.UsageRecorder
+	files       *files.Store
+	credentials whatsapp.CredentialSaver
 }
 
 // List returns the list of internal packages
@@ -69,5 +90,6 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
 	}
 }
