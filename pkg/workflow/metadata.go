@@ -7,6 +7,8 @@ type FunctionMetadata struct {
 	Transport transport.Type `json:"transport"`
 	Input     InputMetadata  `json:"input"`
 	Output    OutputMetadata `json:"output,omitempty"`
+	// HTTP describes the request a transport.REST function sends. Nil for other transports.
+	HTTP *HTTPOperation `json:"http,omitempty"`
 }
 
 // InputMetadata represents one Input or Result Metadata descriptor

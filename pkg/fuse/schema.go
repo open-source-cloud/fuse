@@ -1,0 +1,167 @@
+package fuse
+
+// Schema is a workflow graph schema, the body of PUT /v1/schemas/{schemaID}. It mirrors the
+// engine's JSON format; durations are strings such as "30s" or "5m".
+type Schema struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Nodes         []Node            `json:"nodes"`
+	Edges         []Edge            `json:"edges"`
+	Metadata      map[string]string `json:"metadata,omitempty"`
+	Tags          map[string]string `json:"tags,omitempty"`
+	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
+	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
+	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
+}
+
+// Node is one step of a schema: it runs a function from a registered package.
+type Node struct {
+	ID string `json:"id"`
+	// Function is the package function reference, for example "fuse/pkg/debug/nil".
+	Function string       `json:"function"`
+	Retry    *RetryPolicy `json:"retry,omitempty"`
+	Timeout  *NodeTimeout `json:"timeout,omitempty"`
+	Merge    *Merge       `json:"merge,omitempty"`
+}
+
+// RetryPolicy controls how a failed node is retried.
+type RetryPolicy struct {
+	MaxAttempts int     `json:"maxAttempts"`
+	Backoff     Backoff `json:"backoff"`
+}
+
+// Backoff is the wait between retries. Type is "fixed", "exponential" or "linear".
+type Backoff struct {
+	Type            string  `json:"type"`
+	InitialInterval string  `json:"initialInterval"`
+	MaxInterval     string  `json:"maxInterval"`
+	Multiplier      float64 `json:"multiplier,omitempty"`
+}
+
+// NodeTimeout limits how long one node execution may run.
+type NodeTimeout struct {
+	Execution string `json:"execution,omitempty"`
+}
+
+// GraphTimeout limits how long a whole workflow execution may run.
+type GraphTimeout struct {
+	Total string `json:"total,omitempty"`
+}
+
+// Merge sets how a node joins the outputs of parallel branches. Strategy is "append",
+// "merge", "first", "last" or "keyed".
+type Merge struct {
+	Strategy string `json:"strategy"`
+}
+
+// Concurrency caps concurrent executions of a schema, optionally per Key expression.
+type Concurrency struct {
+	Limit int    `json:"limit"`
+	Key   string `json:"key,omitempty"`
+}
+
+// Edge connects two nodes, optionally with a condition and input mappings.
+type Edge struct {
+	ID          string         `json:"id"`
+	From        string         `json:"from"`
+	To          string         `json:"to"`
+	Conditional *EdgeCondition `json:"conditional,omitempty"`
+	Input       []InputMapping `json:"input,omitempty"`
+	OnError     bool           `json:"onError,omitempty"`
+}
+
+// EdgeCondition gates an edge. Type is "exact" (default), "expression" or "default".
+type EdgeCondition struct {
+	Name       string `json:"name"`
+	Type       string `json:"type,omitempty"`
+	Value      any    `json:"value,omitempty"`
+	Expression string `json:"expression,omitempty"`
+}
+
+// Input mapping sources.
+const (
+	SourceSchema     = "schema"
+	SourceFlow       = "flow"
+	SourceSecret     = "secret"
+	SourceCredential = "credential"
+)
+
+// InputMapping maps a value into a node input field (MapTo). Source is one of the Source*
+// constants: "schema" takes Value, "flow" reads Variable from earlier outputs, "secret" and
+// "credential" resolve Variable from the secret store.
+type InputMapping struct {
+	Source   string `json:"source"`
+	Variable string `json:"variable,omitempty"`
+	Value    any    `json:"value,omitempty"`
+	MapTo    string `json:"mapTo"`
+}
+
+// Trigger types.
+const (
+	TriggerHTTP    = "http"
+	TriggerCron    = "cron"
+	TriggerWebhook = "webhook"
+	TriggerEvent   = "event"
+)
+
+// TriggerConfig says how a schema starts. Type is one of the Trigger* constants.
+type TriggerConfig struct {
+	Type    string          `json:"type"`
+	Cron    *CronTrigger    `json:"cron,omitempty"`
+	Webhook *WebhookTrigger `json:"webhook,omitempty"`
+	Event   *EventTrigger   `json:"event,omitempty"`
+}
+
+// CronTrigger runs a schema on a cron expression.
+type CronTrigger struct {
+	Expression string         `json:"expression"`
+	Timezone   string         `json:"timezone,omitempty"`
+	Input      map[string]any `json:"input,omitempty"`
+}
+
+// WebhookTrigger runs a schema when a request reaches /v1/hooks/{Path}. Secret can hold a
+// {{secret:NAME}} or {{credential:ID.FIELD}} reference, resolved in Environment.
+type WebhookTrigger struct {
+	Path        string            `json:"path"`
+	Method      string            `json:"method,omitempty"`
+	Secret      string            `json:"secret,omitempty"`
+	Environment string            `json:"environment,omitempty"`
+	Verify      *WebhookVerify    `json:"verify,omitempty"`
+	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
+	Response    *WebhookResponse  `json:"response,omitempty"`
+}
+
+// Webhook verification types for WebhookVerify.Type.
+const (
+	WebhookVerifyHMAC   = "hmac"
+	WebhookVerifyStripe = "stripe"
+	WebhookVerifyToken  = "token"
+)
+
+// WebhookVerify says how the webhook secret is checked.
+type WebhookVerify struct {
+	Type             string  `json:"type,omitempty"`
+	Header           string  `json:"header,omitempty"`
+	Prefix           *string `json:"prefix,omitempty"`
+	Algorithm        string  `json:"algorithm,omitempty"`
+	Encoding         string  `json:"encoding,omitempty"`
+	ToleranceSeconds int     `json:"toleranceSeconds,omitempty"`
+}
+
+// WebhookChallenge answers the GET verification handshake used by Meta.
+type WebhookChallenge struct {
+	VerifyToken string `json:"verifyToken"`
+}
+
+// WebhookResponse replaces the default reply sent after the workflow is triggered.
+type WebhookResponse struct {
+	Status      int    `json:"status,omitempty"`
+	Body        string `json:"body,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+}
+
+// EventTrigger runs a schema when an engine event of EventType happens.
+type EventTrigger struct {
+	EventType string `json:"eventType"`
+	Filter    string `json:"filter,omitempty"`
+}

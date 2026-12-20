@@ -1,0 +1,33 @@
+{
+  "id": "ai-transform-example",
+  "name": "Map a CRM export record to a contact schema",
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "to-contact", "function": "fuse/pkg/ai/transform" }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "to-contact",
+      "input": [
+        {
+          "source": "schema",
+          "value": { "nome": "Ana", "sobrenome": "Souza", "mail": "ANA.SOUZA@Example.com", "pais": "Brasil", "tel": "(41) 99999-0000" },
+          "mapTo": "input"
+        },
+        {
+          "source": "schema",
+          "value": [
+            { "name": "fullName", "type": "string", "required": true },
+            { "name": "email", "type": "string", "required": true, "description": "Lowercase email address" },
+            { "name": "country", "type": "string", "description": "ISO 3166-1 alpha-2 code" },
+            { "name": "phone", "type": "string", "description": "E.164 format" }
+          ],
+          "mapTo": "outputSchema"
+        },
+        { "source": "schema", "value": "Phone numbers without a country code are from the record's country.", "mapTo": "instructions" }
+      ]
+    }
+  ]
+}

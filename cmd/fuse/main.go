@@ -8,6 +8,11 @@
 // @license.url https://github.com/open-source-cloud/fuse
 // @host localhost:9090
 // @BasePath /
+//
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description API key as "Bearer fuse_<id>_<secret>". Required on /v1 routes (except webhooks) when API_AUTH_ENABLED=true.
 package main
 
 import "github.com/open-source-cloud/fuse/internal/app/cli"

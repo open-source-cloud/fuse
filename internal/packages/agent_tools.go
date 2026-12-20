@@ -5,8 +5,11 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -21,6 +24,12 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	system.SubWorkflowFullFunctionID:              {}, // intercepted
 	system.ForEachFullFunctionID:                  {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
+	// mcp functions take the server url and token as input: a model must not choose which
+	// server the engine connects to or send a credential to it.
+	mcp.PackageID + "/" + mcp.CallFunctionID:        {},
+	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
+	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
@@ -66,6 +75,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
+				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
 			})
 		}
 	}
@@ -96,9 +106,15 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if fn == nil || fn.Metadata == nil {
 		return false
 	}
-	// Only internal functions can be invoked in-process; non-internal functions
-	// have a nil Transport in the registry and cannot be executed by the agent.
-	if fn.Transport == nil || fn.Metadata.Transport != transport.Internal {
+	// Internal functions run in process, rest functions answer inline, and worker (http)
+	// functions are called and awaited (ADR-0037). Functions without a transport are metadata
+	// only and cannot run.
+	if fn.Transport == nil {
+		return false
+	}
+	switch fn.Metadata.Transport {
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+	default:
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {

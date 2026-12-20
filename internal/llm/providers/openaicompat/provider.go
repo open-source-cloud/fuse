@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	fusehttp "github.com/open-source-cloud/fuse/pkg/http"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -38,7 +39,8 @@ type Provider struct {
 
 // New builds a Provider from cfg.
 func New(cfg Config) *Provider {
-	opts := make([]option.RequestOption, 0, 2+len(cfg.Headers))
+	opts := make([]option.RequestOption, 0, 3+len(cfg.Headers))
+	opts = append(opts, option.WithHTTPClient(fusehttp.NewTracingClient()))
 	if cfg.APIKey != "" {
 		opts = append(opts, option.WithAPIKey(cfg.APIKey))
 	}

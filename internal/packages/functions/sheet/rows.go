@@ -16,6 +16,11 @@ import (
 const (
 	defaultLimit = 10000
 	timeout      = 2 * time.Minute
+	// maxColumns is the widest row a read accepts, after trailing empty cells are dropped.
+	maxColumns = 1000
+	// maxCells caps the cells a read keeps in node output. Each row counts at least one cell, so
+	// a file of empty rows also stops.
+	maxCells = 1_000_000
 )
 
 var (
@@ -23,6 +28,8 @@ var (
 	ErrRowsRequired = errors.New("rows is required: a list of objects or a list of lists")
 	// ErrBadRow is returned when a row is neither an object nor a list
 	ErrBadRow = errors.New("each row must be an object or a list")
+	// ErrTooManyColumns is returned when a row read has more than maxColumns cells
+	ErrTooManyColumns = fmt.Errorf("a row has more than %d columns", maxColumns)
 )
 
 func newContext() (context.Context, context.CancelFunc) {
@@ -54,7 +61,7 @@ var (
 		param("rows", "[]any", "Rows read: objects keyed by column when header is true, lists otherwise", nil),
 		param("columns", "[]string", "Column names from the header row", nil),
 		param("count", "int", "Number of rows returned", nil),
-		param("truncated", "bool", "True when the file has more rows than limit", nil),
+		param("truncated", "bool", "True when the file has more rows than limit, or more than 1,000,000 cells", nil),
 	}
 )
 
@@ -111,42 +118,83 @@ func headerNames(row []string) []string {
 	return names
 }
 
-// rowCollector builds the output of a read, one record at a time, so large files stop at limit.
+// rowCollector builds the output of a read, one record at a time, so large files stop at limit
+// rows or maxCells cells, whichever comes first.
 type rowCollector struct {
 	header    bool
 	limit     int
 	columns   []string
 	rows      []any
+	cells     int
 	truncated bool
 }
 
-// add takes the next record and reports whether more records are wanted.
-func (c *rowCollector) add(record []string) bool {
+// trimRow drops the empty cells at the end of a record.
+func trimRow(record []string) []string {
+	n := len(record)
+	for n > 0 && record[n-1] == "" {
+		n--
+	}
+	return record[:n]
+}
+
+// add takes the next record and reports whether more records are wanted. Empty cells at the end
+// of a record are dropped, and object rows leave out empty values.
+func (c *rowCollector) add(record []string) (bool, error) {
+	record = trimRow(record)
 	if c.header && c.columns == nil {
+		if len(record) > maxColumns {
+			return false, ErrTooManyColumns
+		}
 		c.columns = headerNames(record)
-		return true
+		return true, nil
 	}
 	if len(c.rows) >= c.limit {
 		c.truncated = true
-		return false
+		return false, nil
 	}
 	if !c.header {
+		if len(record) > maxColumns {
+			return false, ErrTooManyColumns
+		}
+		if !c.spend(len(record)) {
+			return false, nil
+		}
 		row := make([]any, len(record))
 		for i, cell := range record {
 			row[i] = cell
 		}
 		c.rows = append(c.rows, row)
-		return true
+		return true, nil
 	}
-	row := make(map[string]any, len(c.columns))
-	for i, name := range c.columns {
-		value := ""
-		if i < len(record) {
-			value = record[i]
+	width := min(len(record), len(c.columns))
+	filled := 0
+	for _, cell := range record[:width] {
+		if cell != "" {
+			filled++
 		}
-		row[name] = value
+	}
+	if !c.spend(filled) {
+		return false, nil
+	}
+	row := make(map[string]any, filled)
+	for i, cell := range record[:width] {
+		if cell != "" {
+			row[c.columns[i]] = cell
+		}
 	}
 	c.rows = append(c.rows, row)
+	return true, nil
+}
+
+// spend takes n cells (at least one) from the budget, or marks the read truncated.
+func (c *rowCollector) spend(n int) bool {
+	n = max(n, 1)
+	if c.cells+n > maxCells {
+		c.truncated = true
+		return false
+	}
+	c.cells += n
 	return true
 }
 
@@ -164,7 +212,9 @@ func (c *rowCollector) output() map[string]any {
 
 // tableFrom turns the rows input into cells, with the header row first when header is true and
 // the columns are known. It also returns the number of data rows.
-func tableFrom(input *workflow.FunctionInput, header bool) ([][]any, int, error) {
+// fallbackColumns orders object rows when the columns input is empty (the header of the sheet
+// being appended to).
+func tableFrom(input *workflow.FunctionInput, header bool, fallbackColumns []string) ([][]any, int, error) {
 	rows, ok := input.Get("rows").([]any)
 	if !ok {
 		if input.Get("rows") == nil {
@@ -173,6 +223,9 @@ func tableFrom(input *workflow.FunctionInput, header bool) ([][]any, int, error)
 		return nil, 0, ErrBadRow
 	}
 	columns := stringsInput(input, "columns")
+	if columns == nil {
+		columns = fallbackColumns
+	}
 	if columns == nil {
 		columns = objectKeys(rows)
 	}

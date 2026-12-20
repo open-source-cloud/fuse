@@ -1,0 +1,114 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/open-source-cloud/fuse/internal/auth"
+	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/rs/zerolog/log"
+)
+
+const (
+	// Unauthorized is the error code for a missing or invalid API key.
+	Unauthorized = "UNAUTHORIZED"
+	// Forbidden is the error code for a key without the scope a request needs.
+	Forbidden = "FORBIDDEN"
+
+	apiKeysPathPrefix = "/v1/api-keys" //nolint:gosec // G101 false positive: route path, not a secret
+
+	// MCPPath is where the MCP server is mounted (#105).
+	MCPPath = "/mcp"
+)
+
+type apiKeyContextKey struct{}
+
+// APIKeyFromContext returns the API key that authenticated the request, if any.
+func APIKeyFromContext(ctx context.Context) (*auth.APIKey, bool) {
+	key, ok := ctx.Value(apiKeyContextKey{}).(*auth.APIKey)
+	return key, ok
+}
+
+// RequiredScope returns the scope a request needs, and false when the route is open.
+// Every /v1 route needs a key except webhooks, which verify their own signatures. Key
+// management needs admin, reads need read, everything else needs write. CORS preflight
+// requests carry no credentials, so they stay open. The MCP endpoint needs read to connect;
+// each tool call then goes through the API with the same key, so writes still need write.
+func RequiredScope(r *http.Request) (auth.Scope, bool) {
+	path := r.URL.Path
+	if r.Method == http.MethodOptions {
+		return "", false
+	}
+	if path == MCPPath {
+		return auth.ScopeRead, true
+	}
+	if !strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v1/hooks/") {
+		return "", false
+	}
+	if path == apiKeysPathPrefix || strings.HasPrefix(path, apiKeysPathPrefix+"/") {
+		return auth.ScopeAdmin, true
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return auth.ScopeRead, true
+	}
+	return auth.ScopeWrite, true
+}
+
+// NewAPIKeyMiddleware returns middleware that authenticates /v1 requests with
+// "Authorization: Bearer <key>" (ADR-0034).
+func NewAPIKeyMiddleware(svc services.APIKeyService) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			required, protected := RequiredScope(r)
+			if !protected {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			token, ok := bearerToken(r)
+			if !ok {
+				writeAuthError(w, http.StatusUnauthorized, Unauthorized, "missing API key: send Authorization: Bearer <key>")
+				return
+			}
+			key, err := svc.Authenticate(token)
+			if err != nil {
+				if !errors.Is(err, services.ErrInvalidAPIKey) {
+					log.Error().Err(err).Msg("API key authentication failed")
+					writeAuthError(w, http.StatusInternalServerError, InternalServerError, "Internal server error")
+					return
+				}
+				writeAuthError(w, http.StatusUnauthorized, Unauthorized, "invalid API key")
+				return
+			}
+			if !key.Allows(required) {
+				writeAuthError(w, http.StatusForbidden, Forbidden, "API key lacks the "+string(required)+" scope")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), apiKeyContextKey{}, key)))
+		})
+	}
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != ""
+}
+
+func writeAuthError(w http.ResponseWriter, status int, code, message string) {
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="fuse"`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(dtos.ErrorResponse{Message: message, Code: code, Fields: EmptyFields})
+}

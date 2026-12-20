@@ -95,3 +95,25 @@ func TestStore_Load(t *testing.T) {
 		})
 	}
 }
+
+func TestStore_RefusesFilesOverTheLimit(t *testing.T) {
+	ctx := context.Background()
+	store := files.New(objectstore.NewMemoryObjectStore()).WithMaxSize(10)
+	_, err := store.Put(ctx, "big.csv", make([]byte, 11))
+	require.NoError(t, err)
+	_, err = store.Put(ctx, "ok.csv", make([]byte, 10))
+	require.NoError(t, err)
+
+	_, err = store.Get(ctx, "big.csv")
+	require.ErrorIs(t, err, files.ErrTooLarge)
+	_, err = store.Get(ctx, "ok.csv")
+	require.NoError(t, err)
+
+	get := func(name string) string {
+		return map[string]string{"content": "12345678901", "b64": base64.StdEncoding.EncodeToString(make([]byte, 11))}[name]
+	}
+	_, err = store.Load(ctx, get, files.Source{Text: "content"})
+	require.ErrorIs(t, err, files.ErrTooLarge)
+	_, err = store.Load(ctx, get, files.Source{Base64: "b64"})
+	require.ErrorIs(t, err, files.ErrTooLarge)
+}

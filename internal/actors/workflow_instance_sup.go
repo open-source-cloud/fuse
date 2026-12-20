@@ -53,7 +53,7 @@ type (
 func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, error) {
 	a.Log().Info("starting process %s with args %s", a.PID(), args)
 
-	if len(args) != 3 {
+	if len(args) != 3 && len(args) != 4 {
 		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]")
 	}
 	workflowID, ok := args[0].(workflow.ID)
@@ -69,10 +69,17 @@ func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, erro
 		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]; third arg must be a string, got %T", args[2])
 	}
 
+	// An optional fourth arg carries the trigger input (nil on recovery and retry).
+	var input map[string]any
+	if len(args) == 4 {
+		input, _ = args[3].(map[string]any)
+	}
+
 	handlerInitArgs := WorkflowHandlerInitArgs{
 		schemaID:    schemaID,
 		workflowID:  workflowID,
 		environment: environment,
+		input:       input,
 	}
 
 	// supervisor specification

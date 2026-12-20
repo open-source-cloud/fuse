@@ -37,8 +37,8 @@ func NewApp(
 	schemaReplicationSup *actors.SchemaReplicationActorFactory,
 	claimActor *actors.WorkflowClaimActorFactory,
 	pgListenerActor *actors.PgListenerActorFactory,
+	signalDispatcher *actors.SignalDispatcherActorFactory,
 	cronScheduler *actors.CronSchedulerFactory,
-	webhookRouter *actors.WebhookRouterFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
@@ -59,8 +59,8 @@ func NewApp(
 		schemaReplicationSup: schemaReplicationSup,
 		claimActor:           claimActor,
 		pgListenerActor:      pgListenerActor,
+		signalDispatcher:     signalDispatcher,
 		cronScheduler:        cronScheduler,
-		webhookRouter:        webhookRouter,
 		eventTrigger:         eventTrigger,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
@@ -165,8 +165,8 @@ type Fuse struct {
 	schemaReplicationSup *actors.SchemaReplicationActorFactory
 	claimActor           *actors.WorkflowClaimActorFactory
 	pgListenerActor      *actors.PgListenerActorFactory
+	signalDispatcher     *actors.SignalDispatcherActorFactory
 	cronScheduler        *actors.CronSchedulerFactory
-	webhookRouter        *actors.WebhookRouterFactory
 	eventTrigger         *actors.EventTriggerFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
@@ -204,15 +204,17 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Options: opts,
 		},
 		{
-			Name:    actornames.WebhookRouterName,
-			Factory: app.webhookRouter.Factory,
-			Options: opts,
-		},
-		{
 			Name:    actornames.EventTriggerName,
 			Factory: app.eventTrigger.Factory,
 			Options: opts,
 		},
+	}
+	if app.signalDispatcher.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.SignalDispatcherActorName,
+			Factory: app.signalDispatcher.Factory,
+			Options: opts,
+		})
 	}
 	if app.config.HA.Enabled {
 		group = append(group, gen.ApplicationMemberSpec{

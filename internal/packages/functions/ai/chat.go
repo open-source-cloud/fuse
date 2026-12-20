@@ -120,7 +120,7 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 		// Resolution is in here too because per-context provider keys (ADR-0031) may hit the
 		// secret store, which is I/O we must keep off the pool worker.
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
+			ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
 			defer cancel()
 
 			provider, err := resolveProvider(ctx, providers, execInfo.Environment, providerName)

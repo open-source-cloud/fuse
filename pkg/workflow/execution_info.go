@@ -1,5 +1,7 @@
 package workflow
 
+import "context"
+
 // NewExecutionInfo creates a new ExecutionInfo to pass to an executable function
 func NewExecutionInfo(workflowID ID, execID ExecID, environment string, input *FunctionInput) *ExecutionInfo {
 	return &ExecutionInfo{
@@ -20,4 +22,24 @@ type ExecutionInfo struct {
 	Environment string
 	Input       *FunctionInput
 	Finish      func(FunctionOutput)
+
+	ctx context.Context
+}
+
+// WithContext sets the context the function runs in and returns the same ExecutionInfo.
+// The engine sets it to the node's span context, so function code can start child spans
+// and propagate traceparent on outbound calls.
+func (e *ExecutionInfo) WithContext(ctx context.Context) *ExecutionInfo {
+	e.ctx = ctx
+	return e
+}
+
+// Context returns the context the function runs in. It carries the node's trace span and is
+// never cancelled by the engine; derive a context with a deadline for outbound calls.
+// It returns context.Background() when no context was set.
+func (e *ExecutionInfo) Context() context.Context {
+	if e == nil || e.ctx == nil {
+		return context.Background()
+	}
+	return e.ctx
 }

@@ -320,6 +320,38 @@ func TestAgent_AllowedToolsFilter(t *testing.T) {
 	assert.Equal(t, "fuse__pkg__logic__sum", prov.requests[0].Tools[0].Name)
 }
 
+func TestAgent_OptInToolsNeedAllowedTools(t *testing.T) {
+	restTool := ToolDescriptor{FunctionID: "petstore/listPets", MangledName: MangleToolName("petstore/listPets"), OptIn: true}
+	tests := []struct {
+		name      string
+		allowed   []any
+		wantTools []string
+	}{
+		{name: "no allowlist offers built-in tools only", wantTools: []string{"fuse__pkg__logic__sum"}},
+		{name: "allowlisted opt-in tool is offered", allowed: []any{"petstore/listPets"}, wantTools: []string{"petstore__listPets"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+			tools := &fakeToolRegistry{descriptors: []ToolDescriptor{sumDescriptor, restTool}}
+			input := map[string]any{"input": "do it"}
+			if tt.allowed != nil {
+				input["allowedTools"] = tt.allowed
+			}
+
+			_, out := runAgent(t, registryWith(prov), tools, input)
+
+			assert.Equal(t, workflow.FunctionSuccess, out.Status)
+			require.Len(t, prov.requests, 1)
+			names := make([]string, 0, len(prov.requests[0].Tools))
+			for _, tool := range prov.requests[0].Tools {
+				names = append(names, tool.Name)
+			}
+			assert.Equal(t, tt.wantTools, names)
+		})
+	}
+}
+
 func TestAgent_ProviderErrorDeliveredAsErrorOutput(t *testing.T) {
 	prov := &scriptedProvider{name: "stub", err: errors.New("upstream boom"), errOnCall: 0}
 	_, out := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": "hi"})

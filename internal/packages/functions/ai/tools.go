@@ -38,6 +38,9 @@ type ToolDescriptor struct {
 	Description string
 	// Parameters is a JSON Schema object describing the tool's arguments.
 	Parameters map[string]any
+	// OptIn tools are offered only when allowedTools names them. Imported packages can add
+	// hundreds of functions, and providers cap the number of tools (OpenAI: 128).
+	OptIn bool
 }
 
 // toolNameSeparator replaces "/" in tool names because most providers restrict

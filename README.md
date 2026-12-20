@@ -38,7 +38,7 @@ Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Awakeables** — Durable sleep and wait-for-event primitives
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
-- **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core
+- **AI nodes**: LLM chat, agents with tools, structured output, classification and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`)
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
 - **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud (single replica for now)
 
@@ -128,6 +128,28 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 ```
 
 See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, and awakeables.
+
+### Go SDK
+
+Go applications can call the engine with [`pkg/fuse`](pkg/fuse), a client for the HTTP API
+with no dependencies outside the standard library:
+
+```go
+import "github.com/open-source-cloud/fuse/pkg/fuse"
+
+client, err := fuse.NewClient("http://localhost:9090", fuse.WithAPIKey(os.Getenv("FUSE_API_KEY")))
+if err != nil {
+	return err
+}
+run, err := client.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: "my-workflow"})
+if err != nil {
+	return err
+}
+status, err := client.WaitForWorkflow(ctx, run.WorkflowID, time.Second)
+```
+
+It covers every `/v1` route. See the [package docs](pkg/fuse/doc.go) and
+[ADR-0038](docs/adr/0038-go-sdk-over-the-http-api.md) for why it is HTTP only.
 
 ## Workflow execution
 

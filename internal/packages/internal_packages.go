@@ -4,13 +4,16 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
-	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
-	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
-	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -65,6 +68,9 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		http.New(),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage),
+		mcp.New(),
+		sqlpkg.New(),
+		brasilapi.New(),
 		sheet.New(p.files),
 		aws.New(p.files),
 		gcp.New(p.files),

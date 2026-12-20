@@ -1,0 +1,347 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
+)
+
+// WorkflowRepository implements WorkflowRepository backed by MySQL + ObjectStore.
+type WorkflowRepository struct {
+	repositories.WorkflowRepository
+	db    *sql.DB
+	store objectstore.ObjectStore
+}
+
+// NewWorkflowRepository creates a new MySQL-backed WorkflowRepository.
+func NewWorkflowRepository(db *sql.DB, store objectstore.ObjectStore) repositories.WorkflowRepository {
+	return &WorkflowRepository{db: db, store: store}
+}
+
+func workflowOutputKey(id string) string {
+	return fmt.Sprintf("workflows/%s/output.json", id)
+}
+
+// Exists checks if a workflow exists.
+func (r *WorkflowRepository) Exists(id string) bool {
+	ctx := context.Background()
+	var exists bool
+	_ = r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM workflows WHERE workflow_id = ?)`, id,
+	).Scan(&exists)
+	return exists
+}
+
+// Get retrieves a workflow by its business ID.
+// Returns a thin Workflow reconstructed from DB metadata + graph schema from object store.
+// Callers that need the full state replay the journal after calling Get().
+func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
+	ctx := context.Background()
+
+	var schemaID, state, environment string
+	var outputRef *string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT schema_id, state, output_ref, environment
+		FROM workflows WHERE workflow_id = ?
+	`, id).Scan(&schemaID, &state, &outputRef, &environment)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
+		}
+		return nil, fmt.Errorf("mysql/workflow: get: %w", err)
+	}
+
+	graph, err := loadGraphByRef(ctx, r.db, r.store,
+		`SELECT definition_ref FROM graph_schemas WHERE schema_id = ?`, schemaID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: load graph for %q: %w", schemaID, err)
+	}
+
+	wf := workflow.New(pkgwf.ID(id), graph, environment)
+
+	// SetState appends a state:changed journal entry; callers that replay the journal
+	// overwrite it via LoadFrom, and callers that only read State() get the right value.
+	if workflow.State(state) != workflow.StateUntriggered {
+		wf.SetState(workflow.State(state))
+	}
+	if err := r.restoreOutput(ctx, wf, outputRef); err != nil {
+		return nil, err
+	}
+	return wf, nil
+}
+
+// restoreOutput loads the aggregated output that Save wrote to the object store, so readers such
+// as a parent collecting a finished sub-workflow's result see it without replaying the journal.
+func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, outputRef *string) error {
+	if outputRef == nil || *outputRef == "" {
+		return nil
+	}
+	data, err := r.store.Get(ctx, *outputRef)
+	if errors.Is(err, objectstore.ErrObjectNotFound) {
+		// Journal replay still rebuilds the output of a run that is resumed.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("mysql/workflow: get output %q: %w", *outputRef, err)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(data, &output); err != nil {
+		return fmt.Errorf("mysql/workflow: unmarshal output %q: %w", *outputRef, err)
+	}
+	wf.RestoreAggregatedOutput(output)
+	return nil
+}
+
+// Save persists a workflow envelope to MySQL and output to the object store.
+func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
+	ctx := context.Background()
+	wfID := wf.ID().String()
+
+	var outputRef *string
+	output := wf.AggregatedOutputSnapshot()
+	if len(output) > 0 {
+		key := workflowOutputKey(wfID)
+		data, err := json.Marshal(output)
+		if err != nil {
+			return fmt.Errorf("mysql/workflow: marshal output: %w", err)
+		}
+		if err := r.store.Put(ctx, key, data); err != nil {
+			return fmt.Errorf("mysql/workflow: put output: %w", err)
+		}
+		outputRef = &key
+	}
+
+	// environment is set once at create and intentionally left out of the update clause:
+	// later saves must not clobber the original scope (ADR-0031).
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6)) AS new
+		ON DUPLICATE KEY UPDATE
+			state = new.state,
+			output_ref = new.output_ref,
+			updated_at = NOW(6)
+	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	if err != nil {
+		return fmt.Errorf("mysql/workflow: save: %w", err)
+	}
+	return nil
+}
+
+// FindByState returns workflow IDs for workflows in any of the given states.
+func (r *WorkflowRepository) FindByState(states ...workflow.State) ([]string, error) {
+	if len(states) == 0 {
+		return nil, nil
+	}
+	ctx := context.Background()
+
+	args := make([]any, len(states))
+	for i, s := range states {
+		args[i] = s.String()
+	}
+
+	//nolint:gosec // only "?" placeholders and fixed SQL are concatenated; values are bound as args
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT workflow_id FROM workflows
+		WHERE state IN (`+inPlaceholders(len(args))+`)
+		ORDER BY id
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: find by state: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("mysql/workflow: scan id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// SaveSubWorkflowRef stores a parent-child workflow relationship. Saving the same child twice
+// is a no-op.
+func (r *WorkflowRepository) SaveSubWorkflowRef(ref *workflow.SubWorkflowRef) error {
+	ctx := context.Background()
+
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO sub_workflow_refs (
+			child_workflow_id, parent_workflow_id, parent_thread_id,
+			parent_exec_id, child_schema_id, async, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, NOW(6))
+		ON DUPLICATE KEY UPDATE child_workflow_id = child_workflow_id
+	`,
+		ref.ChildWorkflowID.String(), ref.ParentWorkflowID.String(),
+		ref.ParentThreadID, ref.ParentExecID.String(),
+		ref.ChildSchemaID, ref.Async,
+	)
+	if err != nil {
+		return fmt.Errorf("mysql/workflow: save sub-workflow ref: %w", err)
+	}
+	return nil
+}
+
+const subWorkflowColumns = `child_workflow_id, parent_workflow_id, parent_thread_id,
+	parent_exec_id, child_schema_id, async`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanSubWorkflowRef(row rowScanner) (*workflow.SubWorkflowRef, error) {
+	var (
+		childWfID, parentWfID, parentExecID, childSchema string
+		parentThread                                     uint16
+		async                                            bool
+	)
+	if err := row.Scan(&childWfID, &parentWfID, &parentThread, &parentExecID, &childSchema, &async); err != nil {
+		return nil, err
+	}
+	return &workflow.SubWorkflowRef{
+		ParentWorkflowID: pkgwf.ID(parentWfID),
+		ParentThreadID:   parentThread,
+		ParentExecID:     pkgwf.ExecID(parentExecID),
+		ChildWorkflowID:  pkgwf.ID(childWfID),
+		ChildSchemaID:    childSchema,
+		Async:            async,
+	}, nil
+}
+
+// FindSubWorkflowRef finds a sub-workflow reference by child workflow ID.
+func (r *WorkflowRepository) FindSubWorkflowRef(childID string) (*workflow.SubWorkflowRef, error) {
+	ctx := context.Background()
+
+	ref, err := scanSubWorkflowRef(r.db.QueryRowContext(ctx,
+		`SELECT `+subWorkflowColumns+` FROM sub_workflow_refs WHERE child_workflow_id = ?`, childID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("sub-workflow ref for child %s not found", childID)
+		}
+		return nil, fmt.Errorf("mysql/workflow: find sub-workflow ref: %w", err)
+	}
+	return ref, nil
+}
+
+// FindActiveSubWorkflows finds all sub-workflow references for a parent.
+func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflow.SubWorkflowRef, error) {
+	ctx := context.Background()
+
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+subWorkflowColumns+` FROM sub_workflow_refs WHERE parent_workflow_id = ? ORDER BY id`, parentID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: find active sub-workflows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var refs []*workflow.SubWorkflowRef
+	for rows.Next() {
+		ref, err := scanSubWorkflowRef(rows)
+		if err != nil {
+			return nil, fmt.Errorf("mysql/workflow: scan sub-workflow ref: %w", err)
+		}
+		refs = append(refs, ref)
+	}
+	return refs, rows.Err()
+}
+
+// GetSnapshotRef returns the object store key of the execution snapshot.
+func (r *WorkflowRepository) GetSnapshotRef(workflowID string) (string, error) {
+	ctx := context.Background()
+	var ref *string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT snapshot_ref FROM workflows WHERE workflow_id = ?`, workflowID,
+	).Scan(&ref)
+	if err != nil {
+		return "", fmt.Errorf("mysql/workflow: get snapshot ref: %w", err)
+	}
+	if ref == nil {
+		return "", nil
+	}
+	return *ref, nil
+}
+
+// SetSnapshotRef records the object store key of the execution snapshot.
+func (r *WorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef string) error {
+	ctx := context.Background()
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE workflows SET snapshot_ref = ?, updated_at = NOW(6) WHERE workflow_id = ?`,
+		snapshotRef, workflowID,
+	)
+	if err != nil {
+		return fmt.Errorf("mysql/workflow: set snapshot ref: %w", err)
+	}
+	return nil
+}
+
+// FindExecutions returns a paginated list of workflow executions filtered by schema, status, and time range.
+func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFilter) (*repositories.ExecutionListResult, error) {
+	ctx := context.Background()
+
+	page := max(filter.Page, 1)
+	size := filter.Size
+	if size < 1 {
+		size = 20
+	}
+	offset := (page - 1) * size
+
+	conds := []string{"schema_id = ?"}
+	args := []any{filter.SchemaID}
+	if filter.Status != "" {
+		conds = append(conds, "state = ?")
+		args = append(args, filter.Status)
+	}
+	if !filter.From.IsZero() {
+		conds = append(conds, "created_at >= ?")
+		args = append(args, filter.From.UTC())
+	}
+	if !filter.To.IsZero() {
+		conds = append(conds, "created_at <= ?")
+		args = append(args, filter.To.UTC())
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM workflows "+where, args...).Scan(&total); err != nil {
+		return nil, fmt.Errorf("mysql/workflow: count executions: %w", err)
+	}
+
+	//nolint:gosec // only "?" placeholders and fixed SQL are concatenated; values are bound as args
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT workflow_id, schema_id, state, created_at, updated_at
+		FROM workflows `+where+`
+		ORDER BY id DESC
+		LIMIT ? OFFSET ?
+	`, append(args, size, offset)...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: find executions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := []repositories.ExecutionListItem{}
+	for rows.Next() {
+		var item repositories.ExecutionListItem
+		if scanErr := rows.Scan(&item.WorkflowID, &item.SchemaID, &item.State, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
+			return nil, fmt.Errorf("mysql/workflow: scan execution: %w", scanErr)
+		}
+		items = append(items, item)
+	}
+
+	lastPage := max((total+size-1)/size, 1)
+	return &repositories.ExecutionListResult{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		Size:     size,
+		LastPage: lastPage,
+	}, rows.Err()
+}

@@ -13,4 +13,6 @@ func TestShouldSkipExampleWorkflow_CI(t *testing.T) {
 	assert.True(t, shouldSkipExampleWorkflow("sleep-test.json", []byte(`"function": "fuse/pkg/logic/timer/foo"`)))
 	assert.True(t, shouldSkipExampleWorkflow("ai-agent-example.json", []byte(`"function": "fuse/pkg/ai/agent"`)))
 	assert.True(t, shouldSkipExampleWorkflow("ai-chat-example.json", []byte(`"function": "fuse/pkg/ai/chat"`)))
+	assert.True(t, shouldSkipExampleWorkflow("brasilapi-cep-example.json", []byte(`"function": "fuse/pkg/brasilapi/cep-v2"`)))
+	assert.True(t, shouldSkipExampleWorkflow("browser-scrape-example.json", []byte(`"function": "browser/playwright/run"`)))
 }

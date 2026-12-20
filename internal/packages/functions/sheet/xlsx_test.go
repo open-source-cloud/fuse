@@ -1,9 +1,11 @@
 package sheet_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
+	"io"
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
@@ -140,4 +142,93 @@ func TestPackage_Validates(t *testing.T) {
 
 	require.NoError(t, pkg.Validate())
 	assert.Len(t, pkg.Functions, 5)
+}
+
+// zipBomb returns a small valid workbook that carries a large zero-filled media entry.
+func zipBomb(t *testing.T, size int) []byte {
+	t.Helper()
+	src, err := zip.NewReader(bytes.NewReader(workbook(t)), int64(len(workbook(t))))
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, f := range src.File {
+		r, err := f.Open()
+		require.NoError(t, err)
+		dst, err := w.Create(f.Name)
+		require.NoError(t, err)
+		_, err = io.Copy(dst, r) //nolint:gosec // entries of a workbook built in this test
+		require.NoError(t, err)
+		_ = r.Close()
+	}
+	media, err := w.Create("xl/media/image1.bin")
+	require.NoError(t, err)
+	zeros := make([]byte, 1<<20)
+	for written := 0; written < size; written += len(zeros) {
+		_, err = media.Write(zeros)
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	return buf.Bytes()
+}
+
+func TestXLSXRead_RefusesZipBomb(t *testing.T) {
+	bomb := zipBomb(t, 200<<20)
+	require.Less(t, len(bomb), 2<<20, "the bomb must be small on the wire")
+
+	out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{
+		"contentBase64": base64.StdEncoding.EncodeToString(bomb), "sheet": "Vendas",
+	})
+
+	assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
+}
+
+func TestXLSXWrite_AppendObjectsFollowExistingHeader(t *testing.T) {
+	store := newStore()
+	first := run(t, store, sheet.XLSXWriteFunctionID, map[string]any{
+		"file": "out/clientes.xlsx", "rows": []any{map[string]any{"nome": "Ana", "cidade": "Curitiba"}},
+		"columns": []any{"nome", "cidade"},
+	})
+	require.Equal(t, workflow.FunctionSuccess, first.Status, first.Data)
+
+	appended := run(t, store, sheet.XLSXWriteFunctionID, map[string]any{
+		"file": "out/clientes.xlsx", "append": true,
+		"rows": []any{map[string]any{"cidade": "Maringá", "nome": "Bruno"}},
+	})
+	require.Equal(t, workflow.FunctionSuccess, appended.Status, appended.Data)
+
+	read := run(t, store, sheet.XLSXReadFunctionID, map[string]any{"file": "out/clientes.xlsx"})
+	require.Equal(t, workflow.FunctionSuccess, read.Status, read.Data)
+	assert.Equal(t, []any{
+		map[string]any{"nome": "Ana", "cidade": "Curitiba"},
+		map[string]any{"nome": "Bruno", "cidade": "Maringá"},
+	}, read.Data["rows"])
+}
+
+// farColumnWorkbook builds a sheet whose rows each hold one cell in the last column (XFD).
+func farColumnWorkbook(t *testing.T, rows int) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	sw, err := f.NewStreamWriter("Sheet1")
+	require.NoError(t, err)
+	for r := 1; r <= rows; r++ {
+		cell, cellErr := excelize.CoordinatesToCellName(16384, r)
+		require.NoError(t, cellErr)
+		require.NoError(t, sw.SetRow(cell, []any{"x"}))
+	}
+	require.NoError(t, sw.Flush())
+	buf, err := f.WriteToBuffer()
+	require.NoError(t, err)
+	return buf.Bytes()
+}
+
+func TestXLSXRead_FarColumnFailsInsteadOfGrowing(t *testing.T) {
+	data := base64.StdEncoding.EncodeToString(farColumnWorkbook(t, 2000))
+
+	withHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data})
+	withoutHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data, "header": false})
+
+	assert.Equal(t, workflow.FunctionError, withHeader.Status)
+	assert.Contains(t, withHeader.Data["error"], sheet.ErrTooManyColumns.Error())
+	assert.Equal(t, workflow.FunctionError, withoutHeader.Status)
+	assert.Contains(t, withoutHeader.Data["error"], sheet.ErrTooManyColumns.Error())
 }

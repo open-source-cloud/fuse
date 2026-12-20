@@ -4,13 +4,84 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
+**Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications.
+
 **OpenAPI:** With the server running, use Swagger UI at `/docs` (see [README.md](../README.md) and [docs/README.md](README.md)).
 
 ---
 
 ## Authentication
 
-Not required today; may change in a future version.
+When the server runs with `API_AUTH_ENABLED=true`, every `/v1` route needs an API key
+([ADR-0034](adr/0034-api-keys-for-the-http-api.md)):
+
+```
+Authorization: Bearer fuse_<id>_<secret>
+```
+
+Open routes: `/health`, `/healthz`, `/readyz`, `/metrics`, `/docs`, and webhooks under
+`/v1/hooks/` (they verify their own HMAC signature).
+
+| Scope | Allows |
+| ----- | ------ |
+| `read` | `GET` and `HEAD` requests |
+| `write` | Every other request (trigger, upsert, results, resolve). Implies `read` |
+| `admin` | Managing keys under `/v1/api-keys`. Implies `write` |
+
+Create the first key with the CLI against the engine's database, or with the static
+`API_AUTH_ADMIN_KEY` (at least 32 characters):
+
+```bash
+fuse api-keys create uranus-cloud --scopes read,write --expires-in 2160h
+fuse api-keys list
+fuse api-keys revoke <id>
+```
+
+Or over HTTP with an admin key: `POST /v1/api-keys` with `{"name": "...", "scopes": ["read"]}`
+(the response holds the plaintext `key`, shown once), `GET /v1/api-keys`,
+`GET /v1/api-keys/{id}` and `DELETE /v1/api-keys/{id}` (revoke).
+
+To rotate a key without downtime: create the new key, switch the caller to it, then
+revoke the old one.
+
+With `API_AUTH_ENABLED=false` (the default, meant for local development) no key is checked.
+
+---
+
+## MCP server
+
+The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
+HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
+
+Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
+same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
+`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+
+| Tool | REST call |
+| --- | --- |
+| `list_schemas` | `GET /v1/schemas` |
+| `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
+| `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow` | `GET /v1/workflows/{workflowID}` |
+| `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_packages` | `GET /v1/packages` |
+| `get_package` | `GET /v1/packages/{packageID}` |
+| `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+Example client config (Claude Code, Cursor and others use the same shape):
+
+```json
+{
+  "mcpServers": {
+    "fuse": {
+      "type": "http",
+      "url": "https://fuse.example.com/mcp",
+      "headers": { "Authorization": "Bearer fuse_..." }
+    }
+  }
+}
+```
 
 ---
 
@@ -31,6 +102,8 @@ Not required today; may change in a future version.
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `UNAUTHORIZED` | 401 | Missing or invalid API key |
+| `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
@@ -69,6 +142,13 @@ Starts a new workflow instance for the given schema.
 | Field | Type | Required | JSON key |
 | ----- | ---- | -------- | -------- |
 | Schema ID | string | yes | `schemaID` |
+| Idempotency key | string | no | `idempotencyKey` |
+| Environment | string | no | `environment` |
+| Input | object | no | `input` |
+
+`input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
+flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
+when the trigger node is `start`. Webhook, event, cron and message triggers fill the same input.
 
 ```json
 {
@@ -137,7 +217,134 @@ Returns `{ "metadata": { "total", "page", "size" }, "items": [ ... ] }`.
 
 Request/response shapes follow handler and Swagger definitions; see `/docs` for the full package document model.
 
+### Import a package from OpenAPI
+
+**`POST /v1/packages/openapi`**
+
+Turns an OpenAPI 3.0 or 3.1 document into a package with one `rest` function per operation. A `rest` function calls the API directly from the engine, with no worker.
+
+| Field | Description |
+| --- | --- |
+| `spec` | The document: a JSON object, or a string with JSON or YAML |
+| `specUrl` | Used when `spec` is empty: the engine downloads the document (at most 20 MB, redirects only on the same host, up to 5). Relative `servers` URLs resolve against it |
+| `packageId` | Optional. Defaults to a slug of `info.title` |
+| `baseUrl` | Optional. Overrides the document's `servers` |
+| `operations` | Optional. Keep only these function ids |
+| `dryRun` | Return the package without saving it |
+
+```bash
+curl -X POST http://localhost:9090/v1/packages/openapi \
+  -H "Content-Type: application/json" \
+  -d '{"specUrl": "https://api.example.com/openapi.yaml", "packageId": "acme/todo"}'
+```
+
+Response (201, or 200 with `dryRun`): `message`, `saved`, `package` (same shape as `GET /v1/packages/{packageID}`) and `skipped` (operations left out, with the reason).
+
+How an operation becomes a function:
+
+- The function id is the `operationId` (or `<method>-<path>` when there is none).
+- Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
+- A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
+- Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
+- Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).
+- `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes, so a tool that needs a credential cannot authenticate when an agent calls it.
+- The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output. A body over 10 MB is cut, kept as text, and `truncated` is set.
+
+- A call follows redirects only on the host of the first request, so a credential in a header does not reach another host.
+
+Limits: at most 1,000 operations and 50,000 function inputs per document, and a body with more than 128 properties becomes one `body` input. The conversion has a fixed work budget and the generated package is capped at about 8 MB; past any of these the import returns `400`. Descriptions are cut at 1 KB and list at most 20 enum values, a default is kept only when it is a scalar up to 256 bytes, and a server URL or a `$ref` pointer longer than 2 KB or 1 KB is rejected or left unresolved.
+
+Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
+
+### Package workers
+
+A package can run in its own service, a worker ([ADR-0037](adr/0037-package-workers-over-http.md)).
+Register it with an `endpoint` and give its functions `"transport": "http"`:
+
+```json
+{
+  "id": "acme/greeter",
+  "endpoint": "http://greeter-worker:9100",
+  "functions": [
+    {
+      "id": "hello",
+      "metadata": {
+        "transport": "http",
+        "input": { "parameters": [{ "name": "name", "type": "string", "required": true }] },
+        "output": { "parameters": [{ "name": "greeting", "type": "string" }] }
+      }
+    }
+  ]
+}
+```
+
+For each node that uses `acme/greeter/hello`, the engine calls `POST {endpoint}/execute`:
+
+```json
+{
+  "packageId": "acme/greeter",
+  "functionId": "hello",
+  "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+  "execId": "000001a2-7b37-8000-bc3d-2805620a1b2c",
+  "environment": "default",
+  "input": { "name": "Ana" }
+}
+```
+
+The worker answers `200` with `{"status": "success", "data": {"greeting": "hello Ana"}}` (or
+`"status": "error"`), or `202` and posts the same output later as `{"result": {...}}` to
+`POST /v1/workflows/{workflowId}/execs/{execId}`. Any other status fails the node.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PACKAGE_WORKERS_TOKEN` | empty | Sent to workers as `Authorization: Bearer <token>`. Requires `PACKAGE_WORKERS_ALLOWED_HOSTS`: the engine refuses to start with a token and no allowlist. |
+| `PACKAGE_WORKERS_TIMEOUT` | `5m` | Longest wait for one worker call. |
+| `PACKAGE_WORKERS_ALLOWED_HOSTS` | empty | Comma separated hosts (`host` or `host:port`) that endpoints may use. When set, registration and execution reject any other host. |
+
+Secret inputs reach the worker in plaintext, so keep the endpoint on a private network or TLS.
+Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not fully trusted:
+the input and the token go to whatever endpoint a package names. The engine does not follow
+redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
+packages: registering one returns `400`, and a registration never replaces a built-in function.
+
 ---
+
+## Webhooks
+
+`POST /v1/hooks/{path}` triggers the schema whose `triggerConfig` is a webhook with that `path`.
+The JSON body becomes the trigger input (a non JSON body arrives as `{"body": "<text>"}`).
+Routes are looked up on every request, so a schema saved on any replica is routed at once.
+
+```json
+"triggerConfig": {
+  "type": "webhook",
+  "webhook": {
+    "path": "/hooks/stripe",
+    "secret": "{{credential:stripe.webhookSecret}}",
+    "environment": "production",
+    "verify": { "type": "stripe", "toleranceSeconds": 300 },
+    "response": { "status": 200, "body": "ok" }
+  }
+}
+```
+
+- `secret`: a literal, or a `{{secret:NAME}}` / `{{credential:ID.FIELD}}` reference resolved in
+  `environment` (default: the engine's `FUSE_ENVIRONMENT`). When set, every request is verified.
+- `verify.type`:
+  - `hmac` (default): HMAC of the raw body. `header` (default `X-Hub-Signature-256`), `prefix`
+    (default `sha256=` with the default header, none with a custom one), `algorithm` (`sha256`,
+    `sha1`, `sha512`) and `encoding` (`hex`, `base64`). Covers GitHub, Meta and Shopify.
+  - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
+    `toleranceSeconds` (default 300).
+  - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
+- `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
+  with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
+- `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
+
+A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
+
+Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
+removed after startup apply without a restart. `cron.timezone` is honored.
 
 ## Async function result
 
