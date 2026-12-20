@@ -102,6 +102,13 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 			return nil
 		}
 
+		// A trigger for a workflow this node already runs is a duplicate (for example a
+		// redelivered queue message): starting it again would fail and must not take a slot.
+		if a.isDuplicateTrigger(triggerMsg.WorkflowID) {
+			a.Log().Info("workflow %s is already running here, dropping duplicate trigger", triggerMsg.WorkflowID)
+			return nil
+		}
+
 		// Check workflow-level concurrency limit
 		if graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID); gErr == nil && graph.Schema().Concurrency != nil {
 			release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
@@ -234,6 +241,16 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 			a.Log().Error("failed to recover workflow %s: %s", id, spawnErr)
 		}
 	}
+}
+
+// isDuplicateTrigger reports whether workflowID already has an instance or a concurrency
+// slot on this node.
+func (a *WorkflowSupervisor) isDuplicateTrigger(workflowID workflow.ID) bool {
+	if _, running := a.workflowActors[workflowID]; running {
+		return true
+	}
+	_, holdsSlot := a.releaseMap[workflowID]
+	return holdsSlot
 }
 
 func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any) error {

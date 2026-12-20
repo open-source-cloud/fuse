@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/queue"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -50,9 +49,8 @@ func newTestQueueManager(t *testing.T, create bool) (*queueManager, *fakeWorkflo
 	wfs := &fakeWorkflows{ids: map[string]bool{}}
 	sent := &sentTriggers{}
 	m := newQueueManager(queueManagerDeps{
-		idempotency: idempotency.NewMemoryStore(t.Context()),
-		workflows:   wfs,
-		defaultEnv:  "default",
+		workflows:  wfs,
+		defaultEnv: "default",
 	})
 	m.createTimeout = 200 * time.Millisecond
 	m.pollEvery = 5 * time.Millisecond
@@ -128,8 +126,20 @@ func TestQueueManagerHandler_NacksUntilWorkflowIsSavedAndReusesID(t *testing.T) 
 	assert.Len(t, sent.all(), 1, "already saved: ack without a second trigger")
 }
 
-func TestQueueManagerHandler_RetryAfterLostTriggerKeepsWorkflowID(t *testing.T) {
+func TestQueueManagerHandler_RedeliveryWhileTriggerPendingDoesNotResend(t *testing.T) {
 	m, _, sent := newTestQueueManager(t, false)
+	h := m.handler(testQueueRoute, "default")
+	msg := queue.Message{ID: "m1", Body: []byte("x")}
+
+	require.Error(t, h(context.Background(), msg))
+	require.Error(t, h(context.Background(), msg), "trigger still queued in the supervisor")
+
+	assert.Len(t, sent.all(), 1)
+}
+
+func TestQueueManagerHandler_ResendsAfterPendingTTLKeepingWorkflowID(t *testing.T) {
+	m, _, sent := newTestQueueManager(t, false)
+	m.pendingTTL = 0
 	h := m.handler(testQueueRoute, "default")
 	msg := queue.Message{ID: "m1", Body: []byte("x")}
 
@@ -139,6 +149,35 @@ func TestQueueManagerHandler_RetryAfterLostTriggerKeepsWorkflowID(t *testing.T) 
 	msgs := sent.all()
 	require.Len(t, msgs, 2)
 	assert.Equal(t, msgs[0].WorkflowID, msgs[1].WorkflowID)
+}
+
+func TestQueueManagerHandler_FailedSendClearsPending(t *testing.T) {
+	m, _, _ := newTestQueueManager(t, true)
+	calls := 0
+	m.send = func(messaging.Message) error {
+		calls++
+		return errors.New("supervisor down")
+	}
+	h := m.handler(testQueueRoute, "default")
+	msg := queue.Message{ID: "m1", Body: []byte("x")}
+
+	require.Error(t, h(context.Background(), msg))
+	require.Error(t, h(context.Background(), msg))
+
+	assert.Equal(t, 2, calls)
+}
+
+func TestQueueWorkflowID_SameOnEveryReplica(t *testing.T) {
+	msg := queue.Message{ID: "m1", Body: []byte("x")}
+	replicaA, _, sentA := newTestQueueManager(t, true)
+	replicaB, _, sentB := newTestQueueManager(t, true)
+
+	require.NoError(t, replicaA.handler(testQueueRoute, "default")(context.Background(), msg))
+	require.NoError(t, replicaB.handler(testQueueRoute, "default")(context.Background(), msg))
+
+	assert.Equal(t, sentA.all()[0].WorkflowID, sentB.all()[0].WorkflowID)
+	assert.NotEqual(t, queueWorkflowID("orders", msg), queueWorkflowID("other", msg))
+	assert.NotEqual(t, queueWorkflowID("orders", msg), queueWorkflowID("orders", queue.Message{ID: "m2"}))
 }
 
 type fakeConsumer struct {

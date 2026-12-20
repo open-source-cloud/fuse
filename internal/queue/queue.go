@@ -1,5 +1,5 @@
 // Package queue consumes messages from cloud queues and topics (SQS, Pub/Sub, Service Bus)
-// for the queue trigger (ADR-0040). A Consumer pulls messages, runs a Handler for each one
+// for the queue trigger (ADR-0041). A Consumer pulls messages, runs a Handler for each one
 // with bounded concurrency, and acks a message only when its Handler returns nil.
 package queue
 
@@ -55,6 +55,15 @@ type Config struct {
 	Endpoint     string
 	Concurrency  int
 	Credentials  map[string]string
+	// Logf reports errors that cannot be returned, such as a failed ack or nack.
+	Logf func(format string, args ...any)
+}
+
+func (c Config) logf() func(format string, args ...any) {
+	if c.Logf != nil {
+		return c.Logf
+	}
+	return func(string, ...any) {}
 }
 
 // CredentialFields lists the credential fields each driver reads.

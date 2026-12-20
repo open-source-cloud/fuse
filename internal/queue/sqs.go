@@ -28,6 +28,7 @@ type sqsConsumer struct {
 	concurrency int
 	wait        int32
 	retryDelay  time.Duration
+	logf        func(format string, args ...any)
 }
 
 func newSQS(ctx context.Context, cfg Config) (*sqsConsumer, error) {
@@ -51,11 +52,13 @@ func newSQS(ctx context.Context, cfg Config) (*sqsConsumer, error) {
 			o.BaseEndpoint = aws.String(cfg.Endpoint)
 		}
 	})
-	return newSQSConsumer(client, cfg.Queue, cfg.Concurrency), nil
+	c := newSQSConsumer(client, cfg.Queue, cfg.Concurrency)
+	c.logf = cfg.logf()
+	return c, nil
 }
 
 func newSQSConsumer(api sqsAPI, queueURL string, concurrency int) *sqsConsumer {
-	return &sqsConsumer{api: api, queueURL: queueURL, concurrency: concurrency, wait: 20, retryDelay: 5 * time.Second}
+	return &sqsConsumer{api: api, queueURL: queueURL, concurrency: concurrency, wait: 20, retryDelay: 5 * time.Second, logf: Config{}.logf()}
 }
 
 func (c *sqsConsumer) Run(ctx context.Context, h Handler) error {
@@ -94,14 +97,18 @@ func (c *sqsConsumer) handle(ctx context.Context, h Handler, m types.Message) {
 	sctx, cancel := settleContext()
 	defer cancel()
 	if err == nil {
-		_, _ = c.api.DeleteMessage(sctx, &sqs.DeleteMessageInput{QueueUrl: aws.String(c.queueURL), ReceiptHandle: m.ReceiptHandle})
+		if _, dErr := c.api.DeleteMessage(sctx, &sqs.DeleteMessageInput{QueueUrl: aws.String(c.queueURL), ReceiptHandle: m.ReceiptHandle}); dErr != nil {
+			c.logf("sqs: delete message %s (it will be redelivered): %v", msg.ID, dErr)
+		}
 		return
 	}
 	// Make the message visible again after a short delay instead of the full visibility timeout.
-	_, _ = c.api.ChangeMessageVisibility(sctx, &sqs.ChangeMessageVisibilityInput{
+	if _, vErr := c.api.ChangeMessageVisibility(sctx, &sqs.ChangeMessageVisibilityInput{
 		QueueUrl: aws.String(c.queueURL), ReceiptHandle: m.ReceiptHandle,
 		VisibilityTimeout: int32(c.retryDelay / time.Second), //nolint:gosec // a few seconds
-	})
+	}); vErr != nil {
+		c.logf("sqs: release message %s after %v: %v", msg.ID, err, vErr)
+	}
 }
 
 func sqsMessage(m types.Message) Message {

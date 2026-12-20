@@ -22,6 +22,7 @@ type serviceBusConsumer struct {
 	client      *azservicebus.Client
 	receiver    sbReceiver
 	concurrency int
+	logf        func(format string, args ...any)
 }
 
 func newServiceBus(cfg Config) (*serviceBusConsumer, error) {
@@ -55,12 +56,13 @@ func newServiceBus(cfg Config) (*serviceBusConsumer, error) {
 		return nil, fmt.Errorf("servicebus: new receiver: %w", err)
 	}
 	c := newServiceBusConsumer(receiver, cfg.Concurrency)
+	c.logf = cfg.logf()
 	c.client = client
 	return c, nil
 }
 
 func newServiceBusConsumer(receiver sbReceiver, concurrency int) *serviceBusConsumer {
-	return &serviceBusConsumer{receiver: receiver, concurrency: concurrency}
+	return &serviceBusConsumer{receiver: receiver, concurrency: concurrency, logf: Config{}.logf()}
 }
 
 func (c *serviceBusConsumer) Run(ctx context.Context, h Handler) error {
@@ -99,10 +101,14 @@ func (c *serviceBusConsumer) handle(ctx context.Context, h Handler, m *azservice
 	sctx, cancel := settleContext()
 	defer cancel()
 	if err == nil {
-		_ = c.receiver.CompleteMessage(sctx, m, nil)
+		if cErr := c.receiver.CompleteMessage(sctx, m, nil); cErr != nil {
+			c.logf("servicebus: complete message %s (it will be redelivered): %v", msg.ID, cErr)
+		}
 		return
 	}
-	_ = c.receiver.AbandonMessage(sctx, m, nil)
+	if aErr := c.receiver.AbandonMessage(sctx, m, nil); aErr != nil {
+		c.logf("servicebus: abandon message %s after %v: %v", msg.ID, err, aErr)
+	}
 }
 
 func (c *serviceBusConsumer) Close() error {

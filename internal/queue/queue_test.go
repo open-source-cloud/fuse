@@ -3,6 +3,8 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,6 +67,7 @@ type fakeSQS struct {
 	deleted   []string
 	requeued  []string
 	visibilty []int32
+	settleErr error
 }
 
 func (f *fakeSQS) ReceiveMessage(ctx context.Context, in *sqs.ReceiveMessageInput, _ ...func(*sqs.Options)) (*sqs.ReceiveMessageOutput, error) {
@@ -87,7 +90,7 @@ func (f *fakeSQS) DeleteMessage(_ context.Context, in *sqs.DeleteMessageInput, _
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleted = append(f.deleted, aws.ToString(in.ReceiptHandle))
-	return &sqs.DeleteMessageOutput{}, nil
+	return &sqs.DeleteMessageOutput{}, f.settleErr
 }
 
 func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, in *sqs.ChangeMessageVisibilityInput, _ ...func(*sqs.Options)) (*sqs.ChangeMessageVisibilityOutput, error) {
@@ -95,7 +98,7 @@ func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, in *sqs.ChangeMessa
 	defer f.mu.Unlock()
 	f.requeued = append(f.requeued, aws.ToString(in.ReceiptHandle))
 	f.visibilty = append(f.visibilty, in.VisibilityTimeout)
-	return &sqs.ChangeMessageVisibilityOutput{}, nil
+	return &sqs.ChangeMessageVisibilityOutput{}, f.settleErr
 }
 
 func sqsMsg(id, body string) types.Message {
@@ -127,6 +130,25 @@ func TestSQSConsumer_AcksSuccessAndRequeuesFailure(t *testing.T) {
 	assert.Equal(t, "acme", m1.Attributes["tenant"])
 	assert.Equal(t, 2, m1.DeliveryCount)
 	assert.Equal(t, time.UnixMilli(1766016000000).UTC(), m1.PublishedAt)
+}
+
+func TestSQSConsumer_LogsSettleErrors(t *testing.T) {
+	api := &fakeSQS{pending: []types.Message{sqsMsg("m1", "ok"), sqsMsg("m2", "fail")}, settleErr: errors.New("access denied")}
+	var mu sync.Mutex
+	var logged []string
+	logf := func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
+
+	runUntil(t, queue.NewSQSConsumerWithLogForTest(api, logf), newCollector(2))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, logged, 2)
+	assert.Contains(t, strings.Join(logged, "\n"), "delete message m1")
+	assert.Contains(t, strings.Join(logged, "\n"), "release message m2")
 }
 
 type fakeServiceBus struct {

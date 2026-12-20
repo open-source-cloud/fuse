@@ -2,7 +2,7 @@
 
 A schema with a `queue` trigger starts one workflow for each message on an AWS SQS queue, a GCP
 Pub/Sub subscription or an Azure Service Bus queue or topic subscription. The design is in
-[ADR-0040](../adr/0040-queue-triggers.md).
+[ADR-0041](../adr/0041-queue-triggers.md).
 
 ```json
 "triggerConfig": {
@@ -65,11 +65,19 @@ Map fields from the trigger node as usual, for example
   in the workflow does not put the message back; use error edges and retries for that.
 - If the workflow is not saved within 30 seconds (for example when the schema's concurrency
   limit is full) the message goes back to the queue and comes again later.
-- A redelivered message never starts a second run: the message id is an idempotency key for 24
-  hours and the retry reuses the same workflow id.
+- A redelivered message never starts a second run, on any replica: the workflow id is derived
+  from the schema id and the message id (or a hash of the body when the broker gives no id), and
+  a message whose workflow already exists is acked without a new run. A message id is therefore
+  used once per schema.
 - Every replica consumes; the broker spreads messages across them.
-- Dead lettering is the broker's job: set a redrive policy (SQS), a dead letter topic (Pub/Sub)
-  or max delivery count (Service Bus).
+- The engine holds a message for up to 30 seconds while the workflow is saved. Set the SQS
+  visibility timeout and the Service Bus lock duration above that (60 seconds or more); the
+  Pub/Sub client extends the ack deadline on its own.
+- Dead lettering is the broker's job. Configure one so a message that keeps failing stops
+  coming back: a redrive policy with `maxReceiveCount` (SQS), a dead letter topic with max
+  delivery attempts (Pub/Sub) or max delivery count (Service Bus, default 10).
+- A failed ack or nack is logged with the schema id; the broker then redelivers the message and
+  it is acked without a second run.
 - New, changed and deleted schemas are picked up within 30 seconds. A changed credential value is
   picked up when the schema changes or the engine restarts.
 

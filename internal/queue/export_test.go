@@ -13,6 +13,14 @@ func NewSQSConsumerForTest(api sqsAPI, queueURL string, concurrency int) Consume
 	return c
 }
 
+func NewSQSConsumerWithLogForTest(api sqsAPI, logf func(string, ...any)) Consumer {
+	c := newSQSConsumer(api, "https://sqs.local/q", 1)
+	c.wait = 0
+	c.retryDelay = time.Second
+	c.logf = logf
+	return c
+}
+
 func NewServiceBusConsumerForTest(r sbReceiver, concurrency int) Consumer {
 	return newServiceBusConsumer(r, concurrency)
 }

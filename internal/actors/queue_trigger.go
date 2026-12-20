@@ -11,9 +11,9 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
-	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/queue"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -25,7 +25,7 @@ import (
 
 const (
 	queueResyncInterval   = 30 * time.Second
-	queueIdempotencyTTL   = 24 * time.Hour
+	queuePendingTTL       = 10 * time.Minute
 	queueCreateTimeout    = 30 * time.Second
 	queueRestartBackoff   = 5 * time.Second
 	queueMaxRestartPeriod = time.Minute
@@ -41,7 +41,6 @@ func NewQueueTriggerFactory(
 	cfg *config.Config,
 	graphService services.GraphService,
 	secretStore secrets.SecretStore,
-	idempotencyStore idempotency.Store,
 	workflowRepo repositories.WorkflowRepository,
 ) *QueueTriggerFactory {
 	return &QueueTriggerFactory{
@@ -49,7 +48,6 @@ func NewQueueTriggerFactory(
 			return &QueueTrigger{manager: newQueueManager(queueManagerDeps{
 				graphService: graphService,
 				secrets:      secretStore,
-				idempotency:  idempotencyStore,
 				workflows:    workflowRepo,
 				defaultEnv:   cfg.Environment,
 			})}
@@ -57,7 +55,7 @@ func NewQueueTriggerFactory(
 	}
 }
 
-// QueueTrigger runs one consumer per schema with a queue trigger (ADR-0040) and keeps
+// QueueTrigger runs one consumer per schema with a queue trigger (ADR-0041) and keeps
 // the set in step with the saved schemas.
 type QueueTrigger struct {
 	act.Actor
@@ -120,7 +118,6 @@ type runningConsumer struct {
 type queueManagerDeps struct {
 	graphService services.GraphService
 	secrets      secrets.SecretStore
-	idempotency  idempotency.Store
 	workflows    workflowExister
 	defaultEnv   string
 }
@@ -140,9 +137,13 @@ type queueManager struct {
 	createTimeout time.Duration
 	pollEvery     time.Duration
 	backoff       time.Duration
+	pendingTTL    time.Duration
 
 	mu      sync.Mutex
 	running map[string]*runningConsumer
+
+	pendingMu sync.Mutex
+	pending   map[workflow.ID]time.Time
 }
 
 func newQueueManager(deps queueManagerDeps) *queueManager {
@@ -153,7 +154,9 @@ func newQueueManager(deps queueManagerDeps) *queueManager {
 		createTimeout:    queueCreateTimeout,
 		pollEvery:        50 * time.Millisecond,
 		backoff:          queueRestartBackoff,
+		pendingTTL:       queuePendingTTL,
 		running:          make(map[string]*runningConsumer),
+		pending:          make(map[workflow.ID]time.Time),
 	}
 	m.listRoutes = m.routes
 	return m
@@ -229,6 +232,7 @@ func (m *queueManager) start(r queueRoute) error {
 		Driver: r.cfg.Driver, Queue: r.cfg.Queue, Subscription: r.cfg.Subscription, Project: r.cfg.Project,
 		Region: r.cfg.Region, Namespace: r.cfg.Namespace, Endpoint: r.cfg.Endpoint,
 		Concurrency: r.cfg.Concurrency, Credentials: creds,
+		Logf: func(format string, args ...any) { m.logf("queue trigger for schema "+r.schemaID+": "+format, args...) },
 	})
 	if err != nil {
 		cancel()
@@ -294,26 +298,60 @@ func (m *queueManager) credentials(r queueRoute, env string) (map[string]string,
 	return out, nil
 }
 
+// queueNamespace scopes the workflow ids derived from queue messages.
+var queueNamespace = uuid.NewSHA1(uuid.NameSpaceURL, []byte("https://github.com/open-source-cloud/fuse/queue-trigger"))
+
+// queueWorkflowID derives the workflow id from the schema and the message, so every replica
+// and every redelivery of one message names the same workflow. The workflow handler claims
+// the id before it runs (ADR-0018), so two replicas that receive the same message start it once.
+func queueWorkflowID(schemaID string, msg queue.Message) workflow.ID {
+	return workflow.ID(uuid.NewSHA1(queueNamespace, []byte(schemaID+"\x00"+messageIdentity(msg))).String())
+}
+
 // handler starts one workflow per message and returns nil (ack) only once the workflow
-// is saved. A redelivered message reuses the workflow id recorded for it, so it never
-// starts a second run.
+// is saved. A redelivered message maps to the same workflow id: when that workflow exists
+// it is acked, and while its trigger is still pending here it is not sent again.
 func (m *queueManager) handler(r queueRoute, env string) queue.Handler {
 	return func(ctx context.Context, msg queue.Message) error {
-		key := "queue:" + r.schemaID + ":" + messageIdentity(msg)
-		workflowID := workflow.NewID()
-		if existing, existed := m.idempotency.CheckAndSet(key, workflowID.String(), queueIdempotencyTTL); existed {
-			if m.workflows.Exists(existing) {
-				return nil
+		workflowID := queueWorkflowID(r.schemaID, msg)
+		if m.workflows.Exists(workflowID.String()) {
+			m.donePending(workflowID)
+			return nil
+		}
+		if m.markPending(workflowID) {
+			trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, messageInput(r, msg), env)
+			if err := m.send(trigger); err != nil {
+				m.donePending(workflowID)
+				return fmt.Errorf("start workflow: %w", err)
 			}
-			workflowID = workflow.ID(existing)
 		}
-
-		trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, messageInput(r, msg), env)
-		if err := m.send(trigger); err != nil {
-			return fmt.Errorf("start workflow: %w", err)
+		if err := m.waitCreated(ctx, workflowID); err != nil {
+			return err
 		}
-		return m.waitCreated(ctx, workflowID)
+		m.donePending(workflowID)
+		return nil
 	}
+}
+
+// markPending records that a trigger for id is being sent and reports whether the caller
+// should send it. A trigger sent less than queuePendingTTL ago is still queued in the
+// supervisor (for example behind a concurrency limit), so it is not sent twice; after that
+// it is treated as lost and sent again.
+func (m *queueManager) markPending(id workflow.ID) bool {
+	m.pendingMu.Lock()
+	defer m.pendingMu.Unlock()
+	now := time.Now()
+	if at, ok := m.pending[id]; ok && now.Sub(at) < m.pendingTTL {
+		return false
+	}
+	m.pending[id] = now
+	return true
+}
+
+func (m *queueManager) donePending(id workflow.ID) {
+	m.pendingMu.Lock()
+	delete(m.pending, id)
+	m.pendingMu.Unlock()
 }
 
 func (m *queueManager) waitCreated(ctx context.Context, id workflow.ID) error {

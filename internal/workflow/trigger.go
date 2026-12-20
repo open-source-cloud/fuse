@@ -12,7 +12,7 @@ const (
 	TriggerWebhook TriggerType = "webhook"
 	// TriggerEvent triggers when a matching internal event is emitted
 	TriggerEvent TriggerType = "event"
-	// TriggerQueue triggers for each message on a queue or subscription (ADR-0040)
+	// TriggerQueue triggers for each message on a queue or subscription (ADR-0041)
 	TriggerQueue TriggerType = "queue"
 )
 
@@ -53,7 +53,7 @@ type EventConfig struct {
 	Filter string `json:"filter,omitempty"`
 }
 
-// QueueConfig defines queue trigger parameters (ADR-0040). Each message starts one workflow
+// QueueConfig defines queue trigger parameters (ADR-0041). Each message starts one workflow
 // whose trigger input is the message; the message is acked once the workflow is saved.
 type QueueConfig struct {
 	// Driver is "sqs", "pubsub" or "servicebus".
