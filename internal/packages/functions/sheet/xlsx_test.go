@@ -3,6 +3,7 @@ package sheet_test
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -153,6 +154,9 @@ func zipBomb(t *testing.T, size int) []byte {
 	require.NoError(t, err)
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
+	w.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(out, flate.BestSpeed)
+	})
 	for _, f := range src.File {
 		r, err := f.Open()
 		require.NoError(t, err)
@@ -174,7 +178,7 @@ func zipBomb(t *testing.T, size int) []byte {
 }
 
 func TestXLSXRead_RefusesZipBomb(t *testing.T) {
-	bomb := zipBomb(t, 200<<20)
+	bomb := zipBomb(t, 65<<20) // just over the 64 MiB unzip limit
 	require.Less(t, len(bomb), 2<<20, "the bomb must be small on the wire")
 
 	out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{
@@ -317,6 +321,13 @@ func TestXLSXRead_PreflightRefusesExpandingFiles(t *testing.T) {
 			"xl/worksheets/sheet1.xml": sheetXML(""),
 			"xl/Worksheets/sheet1.xml": sheetXML(""),
 		}},
+		{name: "sheet declared as ISO-8859-1", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": latin1Decl + sheetXML(farRows(2000)),
+		}},
+		{name: "shared strings declared as ISO-8859-1", parts: map[string]string{
+			"xl/sharedStrings.xml":     latin1Decl + `<sst><si><t>` + strings.Repeat("a", 40000) + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`),
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -326,6 +337,55 @@ func TestXLSXRead_PreflightRefusesExpandingFiles(t *testing.T) {
 			assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
 		})
 	}
+}
+
+const latin1Decl = `<?xml version="1.0" encoding="ISO-8859-1"?>`
+
+func TestXLSXRead_PreflightRefusesPartsItCannotParse(t *testing.T) {
+	tests := []struct {
+		name  string
+		parts map[string]string
+	}{
+		{name: "unknown encoding", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="x-made-up"?>` + sheetXML(farRows(10)),
+		}},
+		{name: "broken sheet after its root element", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1"></row></sheetData></worksheet>`,
+		}},
+		{name: "broken shared strings", parts: map[string]string{
+			"xl/sharedStrings.xml": `<sst><si><t>a</si></sst>`,
+		}},
+		{name: "XML part under a name that is not .xml", parts: map[string]string{
+			"xl/worksheets/sheet1.bin": `<?xml version="1.0" encoding="x-made-up"?><worksheet/>`,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": rawXLSX(t, tt.parts)})
+
+			assert.Equal(t, workflow.FunctionError, out.Status)
+			assert.Contains(t, out.Data["error"], sheet.ErrXLSXUnreadable.Error())
+		})
+	}
+}
+
+func TestXLSXWrite_AppendRefusesLatin1Sheet(t *testing.T) {
+	store := newStore()
+	putFile(t, store, "wide.xlsx", string(mustDecode(t, rawXLSX(t, map[string]string{
+		"xl/worksheets/sheet1.xml": latin1Decl + sheetXML(farRows(2000)),
+	}))))
+
+	out := run(t, store, sheet.XLSXWriteFunctionID, map[string]any{"file": "wide.xlsx", "append": true, "rows": []any{[]any{"x"}}})
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
+}
+
+func mustDecode(t *testing.T, b64 string) []byte {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString(b64)
+	require.NoError(t, err)
+	return b
 }
 
 func TestXLSXWrite_AppendRefusesExpandingSheet(t *testing.T) {

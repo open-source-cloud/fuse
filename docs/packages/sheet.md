@@ -67,7 +67,9 @@ Before an XLSX is opened, its raw XML is checked: per sheet, the cells up to eac
 column may add up to at most 1,000,000 (this also bounds appends, which load the whole sheet), a
 sheet may have at most 10,000 merged ranges, one shared string may have at most 32,767 characters
 (Excel's own limit), and the shared strings a sheet's cells point to may add up to at most 64 MiB.
-A file past any of these fails the node before it is loaded.
+A file past any of these fails the node before it is loaded. Parts are decoded in the encoding
+they declare (UTF-8, ISO-8859-1 and so on), and an XML part that cannot be parsed fails the node
+too, since it cannot be checked.
 
 A read keeps at most 1,000,000 cells and a row may have at most 1,000 columns (after empty cells
 at the end are dropped). A wider row fails the node, so a file with a cell far out to the right

@@ -2,6 +2,7 @@ package sheet
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"encoding/xml"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 )
 
 // Limits checked on the raw XLSX before excelize opens it. excelize expands every row up to its
@@ -33,10 +36,32 @@ const (
 // ErrXLSXTooLarge is returned when a workbook would expand past the preflight limits
 var ErrXLSXTooLarge = errors.New("xlsx expands past the limits for this engine")
 
+// ErrXLSXUnreadable is returned when an XML part cannot be checked. The preflight fails
+// closed: a part it cannot parse could still be one excelize expands.
+var ErrXLSXUnreadable = errors.New("xlsx has a part that cannot be checked")
+
+// newXMLDecoder decodes any encoding a part declares, as excelize does, so a declaration
+// such as ISO-8859-1 cannot hide a part from the preflight.
+func newXMLDecoder(r io.Reader) *xml.Decoder {
+	dec := xml.NewDecoder(r)
+	dec.CharsetReader = charset.NewReaderLabel
+	return dec
+}
+
+// partError keeps limit errors as they are and turns any other decode error into
+// ErrXLSXUnreadable.
+func partError(name string, err error) error {
+	if errors.Is(err, ErrXLSXTooLarge) {
+		return err
+	}
+	return fmt.Errorf("%w: %s: %w", ErrXLSXUnreadable, name, err)
+}
+
 // preflightXLSX checks a workbook before it is opened. Parts are chosen by their root element,
 // not by their path, so a sheet that the workbook relationships place anywhere, under any case
-// or with backslashes, is still checked. It returns nil for anything it cannot read, so
-// excelize still reports the real error for a broken file.
+// or with backslashes, is still checked. A file that is not a zip, or a part that cannot be
+// opened, is left to excelize, which reports the real error. An XML part that cannot be
+// parsed is refused.
 func preflightXLSX(data []byte) error {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -90,26 +115,42 @@ func checkNames(entries []*zip.File) error {
 }
 
 // rootElement returns the local name of an entry's first XML element, or "" when the entry is
-// not XML.
+// not XML (an image or a binary part). An entry that is named .xml or .rels, or starts like
+// XML, and cannot be parsed is refused.
 func rootElement(f *zip.File, budget *unzipBudget) (string, error) {
 	rc, r, err := budget.open(f)
 	if err != nil {
 		return "", nil //nolint:nilerr // excelize reports unreadable parts
 	}
 	defer func() { _ = rc.Close() }()
-	dec := xml.NewDecoder(r)
+	br := bufio.NewReader(r)
+	head, peekErr := br.Peek(512)
+	if errors.Is(peekErr, ErrXLSXTooLarge) {
+		return "", peekErr
+	}
+	if !looksLikeXML(f.Name, head) {
+		return "", nil
+	}
+	dec := newXMLDecoder(br)
 	for {
 		tok, tokErr := dec.Token()
 		if tokErr != nil {
-			if errors.Is(tokErr, ErrXLSXTooLarge) {
-				return "", tokErr
-			}
-			return "", nil
+			return "", partError(f.Name, tokErr)
 		}
 		if start, ok := tok.(xml.StartElement); ok {
 			return start.Name.Local, nil
 		}
 	}
+}
+
+func looksLikeXML(name string, head []byte) bool {
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".xml") || strings.HasSuffix(lower, ".rels") {
+		return true
+	}
+	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
+	head = bytes.TrimLeft(head, " \t\r\n")
+	return bytes.HasPrefix(head, []byte("<"))
 }
 
 // unzipBudget bounds the bytes the preflight inflates across all parts.
@@ -145,7 +186,7 @@ func sharedStringLengths(f *zip.File, budget *unzipBudget) ([]int, error) {
 		return nil, nil //nolint:nilerr // excelize reports unreadable parts
 	}
 	defer func() { _ = rc.Close() }()
-	dec := xml.NewDecoder(r)
+	dec := newXMLDecoder(r)
 	var lens []int
 	inItem, inText := false, false
 	size, chars := 0, 0
@@ -155,10 +196,7 @@ func sharedStringLengths(f *zip.File, budget *unzipBudget) ([]int, error) {
 			return lens, nil
 		}
 		if tokErr != nil {
-			if errors.Is(tokErr, ErrXLSXTooLarge) {
-				return nil, tokErr
-			}
-			return lens, nil
+			return nil, partError(f.Name, tokErr)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -208,17 +246,14 @@ func checkWorksheet(f *zip.File, stringLens []int, budget *unzipBudget) error {
 	}
 	defer func() { _ = rc.Close() }()
 	c := &sheetCounter{stringLens: stringLens}
-	dec := xml.NewDecoder(r)
+	dec := newXMLDecoder(r)
 	for {
 		tok, tokErr := dec.Token()
 		if errors.Is(tokErr, io.EOF) {
 			return nil
 		}
 		if tokErr != nil {
-			if errors.Is(tokErr, ErrXLSXTooLarge) {
-				return tokErr
-			}
-			return nil
+			return partError(f.Name, tokErr)
 		}
 		if err := c.token(tok); err != nil {
 			return err
