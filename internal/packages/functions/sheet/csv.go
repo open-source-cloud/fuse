@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -188,7 +189,15 @@ func (s *sheets) csvWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 
 // escapeFormula prefixes a cell that a spreadsheet app would run as a formula (CSV injection).
 func escapeFormula(cell string) string {
-	if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
+	if cell == "" {
+		return cell
+	}
+	if cell[0] == '-' || cell[0] == '+' {
+		if _, err := strconv.ParseFloat(cell, 64); err == nil {
+			return cell // a plain number such as -2 cannot run as a formula
+		}
+	}
+	if strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
 		return "'" + cell
 	}
 	return cell
