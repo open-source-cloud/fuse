@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -34,32 +33,83 @@ const (
 // ErrXLSXTooLarge is returned when a workbook would expand past the preflight limits
 var ErrXLSXTooLarge = errors.New("xlsx expands past the limits for this engine")
 
-// preflightXLSX checks a workbook before it is opened. It returns nil for anything it cannot
-// read, so excelize still reports the real error for a broken file.
+// preflightXLSX checks a workbook before it is opened. Parts are chosen by their root element,
+// not by their path, so a sheet that the workbook relationships place anywhere, under any case
+// or with backslashes, is still checked. It returns nil for anything it cannot read, so
+// excelize still reports the real error for a broken file.
 func preflightXLSX(data []byte) error {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil
 	}
+	if err := checkNames(zr.File); err != nil {
+		return err
+	}
 	budget := &unzipBudget{left: unzipSizeLimit}
+	var sheets []*zip.File
 	var stringLens []int
+	sharedStrings := 0
 	for _, f := range zr.File {
-		if f.Name == "xl/sharedStrings.xml" {
+		root, rootErr := rootElement(f, budget)
+		if rootErr != nil {
+			return rootErr
+		}
+		switch root {
+		case "sst":
+			sharedStrings++
+			if sharedStrings > 1 {
+				return fmt.Errorf("%w: more than one shared string table", ErrXLSXTooLarge)
+			}
 			if stringLens, err = sharedStringLengths(f, budget); err != nil {
 				return err
 			}
+		case "worksheet", "chartsheet", "dialogsheet", "macrosheet":
+			sheets = append(sheets, f)
 		}
 	}
-	for _, f := range zr.File {
-		dir, name := path.Split(f.Name)
-		if dir != "xl/worksheets/" || !strings.HasSuffix(name, ".xml") {
-			continue
-		}
+	for _, f := range sheets {
 		if err := checkWorksheet(f, stringLens, budget); err != nil {
-			return fmt.Errorf("%s: %w", strings.TrimSuffix(name, ".xml"), err)
+			return fmt.Errorf("%s: %w", f.Name, err)
 		}
 	}
 	return nil
+}
+
+// checkNames refuses archives with two entries whose names differ only by case or slash
+// direction, since readers disagree on which one a path means.
+func checkNames(entries []*zip.File) error {
+	seen := make(map[string]bool, len(entries))
+	for _, f := range entries {
+		name := strings.ToLower(strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "/"))
+		if seen[name] {
+			return fmt.Errorf("%w: duplicate part %s", ErrXLSXTooLarge, f.Name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
+// rootElement returns the local name of an entry's first XML element, or "" when the entry is
+// not XML.
+func rootElement(f *zip.File, budget *unzipBudget) (string, error) {
+	rc, r, err := budget.open(f)
+	if err != nil {
+		return "", nil //nolint:nilerr // excelize reports unreadable parts
+	}
+	defer func() { _ = rc.Close() }()
+	dec := xml.NewDecoder(r)
+	for {
+		tok, tokErr := dec.Token()
+		if tokErr != nil {
+			if errors.Is(tokErr, ErrXLSXTooLarge) {
+				return "", tokErr
+			}
+			return "", nil
+		}
+		if start, ok := tok.(xml.StartElement); ok {
+			return start.Name.Local, nil
+		}
+	}
 }
 
 // unzipBudget bounds the bytes the preflight inflates across all parts.

@@ -263,6 +263,15 @@ func rawXLSX(t *testing.T, parts map[string]string) string {
 	return base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
+// farRows returns n rows that each have one cell in column XFD.
+func farRows(n int) string {
+	var b strings.Builder
+	for r := 1; r <= n; r++ {
+		fmt.Fprintf(&b, `<row r="%d"><c r="XFD%d"><v>1</v></c></row>`, r, r)
+	}
+	return b.String()
+}
+
 func sheetXML(rows string) string {
 	return `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` + rows + `</sheetData></worksheet>`
 }
@@ -293,6 +302,20 @@ func TestXLSXRead_PreflightRefusesExpandingFiles(t *testing.T) {
 		}},
 		{name: "too many merged ranges", parts: map[string]string{
 			"xl/worksheets/sheet1.xml": merges.String(),
+		}},
+		{name: "sheet outside xl/worksheets with backslashes", parts: map[string]string{
+			"xl\\elsewhere\\data.xml": sheetXML(farRows(2000)),
+		}},
+		{name: "sheet under an upper case path", parts: map[string]string{
+			"XL/WORKSHEETS/Sheet1.XML": sheetXML(farRows(2000)),
+		}},
+		{name: "shared strings under another case", parts: map[string]string{
+			"xl/SharedStrings.xml":     `<sst><si><t>` + strings.Repeat("a", 40000) + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`),
+		}},
+		{name: "two parts whose names differ only by case", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": sheetXML(""),
+			"xl/Worksheets/sheet1.xml": sheetXML(""),
 		}},
 	}
 	for _, tt := range tests {
