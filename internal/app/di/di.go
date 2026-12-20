@@ -2,6 +2,7 @@
 package di
 
 import (
+	"context"
 	"fmt"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
+	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
@@ -50,6 +52,7 @@ var PackageModule = fx.Module(
 		provideInternalPackages,
 		providePackageRegistration,
 	),
+	fx.Invoke(closeSQLPoolsOnStop),
 	fx.Invoke(func(cfg *config.Config) error {
 		opts := transport.HTTPOptions{
 			Timeout:      cfg.Workers.Timeout,
@@ -63,6 +66,11 @@ var PackageModule = fx.Module(
 		return nil
 	}),
 )
+
+// closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.
+func closeSQLPoolsOnStop(lc fx.Lifecycle) {
+	lc.Append(fx.Hook{OnStop: func(context.Context) error { return sqlpkg.CloseDefaultPools() }})
+}
 
 // FuseAppModule FX module with the FUSE application providers
 var FuseAppModule = fx.Module(

@@ -73,7 +73,7 @@ func (s *sheets) openWorkbook(ctx context.Context, input *workflow.FunctionInput
 
 // Zip bomb guards: excelize defaults allow 16 GB unzipped.
 const (
-	unzipSizeLimit    = 100 << 20
+	unzipSizeLimit    = 64 << 20
 	unzipXMLSizeLimit = 16 << 20
 )
 
@@ -173,7 +173,11 @@ func (s *sheets) xlsxRead(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 		if colErr != nil {
 			return workflow.NewFunctionResultError(colErr)
 		}
-		if !collector.add(rng.cut(cells)) {
+		more, addErr := collector.add(rng.cut(cells))
+		if addErr != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("row %d: %w", rowNum, addErr))
+		}
+		if !more {
 			break
 		}
 	}
@@ -286,13 +290,36 @@ func (s *sheets) workbookForWrite(ctx context.Context, key, sheet string, append
 		}
 		return f, 1, nil, nil
 	}
-	rows, err := f.GetRows(sheet)
+	header, count, err := headerAndCount(f, sheet)
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	var existing []string
-	if len(rows) > 0 {
-		existing = rows[0]
+	return f, count + 1, header, nil
+}
+
+// headerAndCount streams a sheet and keeps only its first row, so appending to a large or very
+// wide sheet does not load every cell.
+func headerAndCount(f *excelize.File, sheet string) ([]string, int, error) {
+	rows, err := f.Rows(sheet)
+	if err != nil {
+		return nil, 0, err
 	}
-	return f, len(rows) + 1, existing, nil
+	defer func() { _ = rows.Close() }()
+	var header []string
+	count := 0
+	for rows.Next() {
+		count++
+		if count > 1 {
+			continue
+		}
+		cells, colErr := rows.Columns()
+		if colErr != nil {
+			return nil, 0, colErr
+		}
+		header = trimRow(cells)
+		if len(header) > maxColumns {
+			return nil, 0, ErrTooManyColumns
+		}
+	}
+	return header, count, rows.Error()
 }
