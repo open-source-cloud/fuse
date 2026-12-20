@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -31,8 +32,18 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	mcp.PackageID + "/" + mcp.CallFunctionID:        {},
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
-	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
+
+// bindableTools lists functions that are not agent tools on their own because some inputs carry
+// a credential, but that a node may offer when it binds those inputs to values the schema author
+// wrote (issue #159). The value lists the inputs that must be bound.
+var bindableTools = map[string][]string{
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {"dsn"},
+}
+
+// ErrNotBindable is returned by BoundTool for a function that cannot be offered with bindings.
+var ErrNotBindable = errors.New("function cannot be an agent tool")
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
 // ai/agent node depends on. It lives in package packages (not ai) so that ai
@@ -99,6 +110,75 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 		}
 	}
 	return workflow.FunctionResult{}, fmt.Errorf("tool function %q not found", functionID)
+}
+
+// BoundTool returns the descriptor of fullID with the bound inputs removed from its schema. The
+// function must be an ordinary tool or listed in bindableTools with all its credential inputs
+// bound, and every bound name must be one of its inputs.
+func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.ToolDescriptor, error) {
+	fn, err := a.findFunction(functionID)
+	if err != nil {
+		return ai.ToolDescriptor{}, err
+	}
+	required, bindable := bindableTools[functionID]
+	eligible := isExposableTool(functionID, fn)
+	if bindable {
+		eligible = isExposableIgnoringDenylist(fn)
+	}
+	if !eligible {
+		return ai.ToolDescriptor{}, fmt.Errorf("%w: %s", ErrNotBindable, functionID)
+	}
+	boundSet := make(map[string]struct{}, len(bound))
+	for _, name := range bound {
+		if _, ok := fn.Metadata.Input.Parameters[name]; !ok {
+			return ai.ToolDescriptor{}, fmt.Errorf("%s has no input %q to bind", functionID, name)
+		}
+		boundSet[name] = struct{}{}
+	}
+	for _, name := range required {
+		if _, ok := boundSet[name]; !ok {
+			return ai.ToolDescriptor{}, fmt.Errorf("%w: %s needs %q bound on the node (it carries a credential)", ErrNotBindable, functionID, name)
+		}
+	}
+	params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
+	for name, p := range fn.Metadata.Input.Parameters {
+		if _, isBound := boundSet[name]; !isBound {
+			params = append(params, p)
+		}
+	}
+	return ai.ToolDescriptor{
+		FunctionID:  functionID,
+		MangledName: ai.MangleToolName(functionID),
+		Description: fmt.Sprintf("FUSE function %s", functionID),
+		Parameters:  ai.ParameterSchemaToJSONSchema(params),
+	}, nil
+}
+
+func (a *AgentToolRegistry) findFunction(functionID string) (*LoadedFunction, error) {
+	pkgs, err := a.registry.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, pkg := range pkgs {
+		if fn, ok := pkg.Functions[functionID]; ok && fn != nil && fn.Metadata != nil {
+			return fn, nil
+		}
+	}
+	return nil, fmt.Errorf("tool function %q not found", functionID)
+}
+
+// isExposableIgnoringDenylist applies the transport and schema rules of isExposableTool without
+// the credential denylists, for functions in bindableTools.
+func isExposableIgnoringDenylist(fn *LoadedFunction) bool {
+	if fn.Transport == nil || fn.Metadata.Input.CustomParameters {
+		return false
+	}
+	switch fn.Metadata.Transport {
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+		return true
+	default:
+		return false
+	}
 }
 
 // isExposableTool reports whether a function may be offered to the model as a tool:

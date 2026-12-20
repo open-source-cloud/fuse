@@ -68,6 +68,7 @@ copying [`template.md`](template.md).
 | 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Proposed | 2026-12-17 |
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
+| 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
 
 ### Proposed backlog (not yet implemented)
 

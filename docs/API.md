@@ -247,7 +247,7 @@ How an operation becomes a function:
 - A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).
-- `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes, so a tool that needs a credential cannot authenticate when an agent calls it.
+- `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes. To give such a tool a credential, bind the input on the agent node with `toolBindings` (ADR-0042); the model then never sees it.
 - The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output. A body over 10 MB is cut, kept as text, and `truncated` is set.
 
 - A call follows redirects only on the host of the first request, so a credential in a header does not reach another host.
