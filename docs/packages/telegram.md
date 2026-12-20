@@ -79,3 +79,9 @@ A Bot API error fails the node with `error` and `errorCode`. When Telegram rate 
 (429), the output also has `retryAfter` in seconds, so a retry policy (ADR-0022) or a rate limit
 on the node (ADR-0016) can space the calls. The token is part of the Bot API URL, so errors are
 built without the URL and never contain it.
+
+## AI agents
+
+No telegram function is offered to `ai/agent` as a tool: every one takes the bot token as input,
+which the model would have to produce and the LLM provider would see. Send the agent's answer
+with a `send-message` node after the agent node.
