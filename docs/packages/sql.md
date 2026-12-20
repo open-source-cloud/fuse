@@ -41,7 +41,8 @@ back as strings and dates as RFC 3339 strings.
   `DESCRIBE`, `VALUES` or `TABLE`, and runs them in a read-only transaction, so the database
   refuses writes hidden in a query (for example a Postgres CTE with `DELETE`). MySQL
   `SELECT ... INTO OUTFILE` and `INTO DUMPFILE` are refused too, since they write a file on the
-  database server.
+  database server. The check fails closed: any statement that contains the word `outfile` or
+  `dumpfile` anywhere, even in a string, an identifier or a comment, is refused by `query`.
 - A read-only transaction only stops table writes. Functions such as Postgres
   `pg_read_file` and `pg_advisory_lock` or MySQL `LOAD_FILE` still run when the user has the
   privilege, so connect with a least-privilege user: `SELECT` on the tables the workflow needs,

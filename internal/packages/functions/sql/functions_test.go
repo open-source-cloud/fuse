@@ -62,17 +62,18 @@ const mysqlDSN = "u:p@tcp(127.0.0.1:1)/d"
 
 func TestWritesFile(t *testing.T) {
 	cases := map[string]bool{
-		"SELECT * FROM t INTO OUTFILE '/tmp/x'":             true,
-		"select a into   dumpfile '/tmp/x' from t":          true,
-		"SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */": true,
-		"SELECT * FROM t\nINTO\n-- note\nOUTFILE '/tmp/x'":  true,
-		"SELECT 'into outfile' AS s":                        false,
-		"SELECT `into outfile` FROM t":                      false,
-		"SELECT * FROM t -- into outfile":                   false,
-		"SELECT * FROM t /* into outfile */":                false,
-		"SELECT 'it''s' AS a, 'x\\' into' AS b":             false,
-		"SELECT a INTO @v FROM t":                           false,
-		"SELECT outfile FROM t":                             false,
+		"SELECT * FROM t INTO OUTFILE '/tmp/x'":                   true,
+		"select a into   dumpfile '/tmp/x' from t":                true,
+		"SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */":       true,
+		"SELECT * FROM t /*M! INTO OUTFILE '/tmp/x' */":           true,
+		"SELECT * FROM t\nINTO\n-- note\nOUTFILE '/tmp/x'":        true,
+		"SELECT a FROM t WHERE 1--0 INTO DUMPFILE '/x'":           true,
+		"SELECT 1 AS `a\\` INTO OUTFILE '/x'":                     true,
+		"SELECT 'a\\' INTO OUTFILE '/x' -- '":                     true,
+		"SELECT * FROM t INTO/**/OUTFILE '/x'":                    true,
+		"SELECT 'outfile' AS s":                                   true, // fails closed on the word
+		"SELECT a INTO @v FROM t":                                 false,
+		"SELECT name, 'into' AS w FROM files WHERE kind = 'dump'": false,
 	}
 	for query, want := range cases {
 		assert.Equal(t, want, sqlpkg.WritesFile(query), query)

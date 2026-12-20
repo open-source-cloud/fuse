@@ -31,7 +31,8 @@ var (
 	// ErrNotAQuery is returned when sql/query gets a statement that does not read
 	ErrNotAQuery = errors.New("sql/query only runs SELECT, WITH, SHOW, EXPLAIN, DESCRIBE, VALUES or TABLE; use sql/exec to change data")
 	// ErrIntoFile is returned when sql/query writes a file with SELECT ... INTO OUTFILE or DUMPFILE
-	ErrIntoFile = errors.New("sql/query cannot write files (INTO OUTFILE, INTO DUMPFILE)")
+	ErrIntoFile = errors.New("sql/query refuses any statement that contains OUTFILE or DUMPFILE, " +
+		"even in a string or comment, since INTO OUTFILE and INTO DUMPFILE write files on the server")
 	// ErrBadLimit is returned when limit is above the maximum
 	ErrBadLimit = fmt.Errorf("limit must be at most %d", maxLimit)
 	// ErrBadTimeout is returned when timeout is negative or above the maximum
@@ -148,84 +149,14 @@ func isReadStatement(query string) bool {
 	return ok
 }
 
-// writesFile reports whether a MySQL statement writes a server file with INTO OUTFILE or
-// INTO DUMPFILE. String literals, quoted identifiers and comments are skipped, so a value that
-// merely contains those words is allowed.
+// writesFile reports whether a statement could write a server file with MySQL INTO OUTFILE or
+// INTO DUMPFILE. It fails closed: any occurrence of either word, in any case and even inside a
+// string, a quoted identifier or a comment, refuses the query. Parsing MySQL quoting and
+// comments exactly depends on sql_mode and the server flavor (MariaDB /*M! */, "--" without a
+// space, backslashes in backticks), so a lexer here could be fooled; a plain search cannot.
 func writesFile(query string) bool {
-	words := sqlWords(query)
-	for i := 0; i+1 < len(words); i++ {
-		if words[i] == "into" && (words[i+1] == "outfile" || words[i+1] == "dumpfile") {
-			return true
-		}
-	}
-	return false
-}
-
-// sqlWords returns the lower case bare words of a statement, outside quotes and comments.
-func sqlWords(query string) []string {
-	var words []string
-	var word strings.Builder
-	flush := func() {
-		if word.Len() > 0 {
-			words = append(words, strings.ToLower(word.String()))
-			word.Reset()
-		}
-	}
-	for i := 0; i < len(query); i++ {
-		c := query[i]
-		switch {
-		case c == '\'' || c == '"' || c == '`':
-			flush()
-			i = skipQuoted(query, i)
-		case c == '#' || (c == '-' && strings.HasPrefix(query[i:], "--")):
-			flush()
-			if nl := strings.IndexByte(query[i:], '\n'); nl >= 0 {
-				i += nl
-			} else {
-				i = len(query)
-			}
-		case c == '/' && strings.HasPrefix(query[i:], "/*"):
-			flush()
-			// MySQL runs /*! ... */ as code, so its body is read as words.
-			if strings.HasPrefix(query[i:], "/*!") {
-				i += 2
-				continue
-			}
-			if end := strings.Index(query[i+2:], "*/"); end >= 0 {
-				i += end + 3
-			} else {
-				i = len(query)
-			}
-		case c == '*' && strings.HasPrefix(query[i:], "*/"):
-			flush()
-			i++
-		case c == '_' || unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)):
-			word.WriteByte(c)
-		default:
-			flush()
-		}
-	}
-	flush()
-	return words
-}
-
-// skipQuoted returns the index of the quote that closes the one at start. A doubled quote or
-// a backslash escape stays inside.
-func skipQuoted(query string, start int) int {
-	q := query[start]
-	for i := start + 1; i < len(query); i++ {
-		switch query[i] {
-		case '\\':
-			i++
-		case q:
-			if i+1 < len(query) && query[i+1] == q {
-				i++
-				continue
-			}
-			return i
-		}
-	}
-	return len(query)
+	lower := strings.ToLower(query)
+	return strings.Contains(lower, "outfile") || strings.Contains(lower, "dumpfile")
 }
 
 // query runs only read statements, in a read-only transaction, so the database refuses any
