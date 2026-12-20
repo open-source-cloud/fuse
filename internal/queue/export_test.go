@@ -28,3 +28,5 @@ func NewServiceBusConsumerForTest(r sbReceiver, concurrency int) Consumer {
 func NewPubSubConsumerForTest(client *pubsub.Client, subscription string, concurrency int) Consumer {
 	return newPubSubConsumer(client, subscription, concurrency)
 }
+
+var CheckAmbientForTest = checkAmbient

@@ -36,6 +36,7 @@ func NewWorkflowSupervisorFactory(
 				concurrencyManager:  concurrencyMgr,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				releaseMap:          make(map[workflow.ID]func()),
+				queuedTriggers:      make(map[workflow.ID]struct{}),
 			}
 		},
 	}
@@ -53,6 +54,14 @@ type WorkflowSupervisor struct {
 
 	workflowActors map[workflow.ID]gen.PID
 	releaseMap     map[workflow.ID]func()
+	// queuedTriggers are triggers waiting for a concurrency slot, by workflow id
+	queuedTriggers map[workflow.ID]struct{}
+}
+
+// requeuedTrigger is a trigger the supervisor sent to itself to retry once a concurrency slot
+// may be free. It is told apart from a new trigger for the same workflow, which is dropped.
+type requeuedTrigger struct {
+	message messaging.Message
 }
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
@@ -86,6 +95,10 @@ func (a *WorkflowSupervisor) Init(_ ...any) (act.SupervisorSpec, error) {
 // To stop this process normally, return gen.TerminateReasonNormal or
 // gen.TerminateReasonShutdown. Any other - for abnormal termination.
 func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
+	if rq, requeued := message.(requeuedTrigger); requeued {
+		a.handleTrigger(rq.message, true)
+		return nil
+	}
 	msg, ok := message.(messaging.Message)
 	if !ok {
 		a.Log().Error("message from %s is not a messaging.Message", from)
@@ -96,42 +109,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 
 	switch msg.Type {
 	case messaging.TriggerWorkflow:
-		triggerMsg, err := msg.TriggerWorkflowMessage()
-		if err != nil {
-			a.Log().Error("failed to get trigger workflow message from message: %s", msg)
-			return nil
-		}
-
-		// A trigger for a workflow this node already runs is a duplicate (for example a
-		// redelivered queue message): starting it again would fail and must not take a slot.
-		if a.isDuplicateTrigger(triggerMsg.WorkflowID) {
-			a.Log().Info("workflow %s is already running here, dropping duplicate trigger", triggerMsg.WorkflowID)
-			return nil
-		}
-
-		// Check workflow-level concurrency limit
-		if graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID); gErr == nil && graph.Schema().Concurrency != nil {
-			release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
-			if !ok {
-				a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, triggerMsg.WorkflowID)
-				if _, retryErr := a.SendAfter(a.PID(), message, 500*time.Millisecond); retryErr != nil {
-					a.Log().Error("failed to requeue trigger for workflow %s: %s", triggerMsg.WorkflowID, retryErr)
-				}
-				return nil
-			}
-			a.releaseMap[triggerMsg.WorkflowID] = release
-		}
-
-		err = a.spawnWorkflowActor(triggerMsg.SchemaID, triggerMsg.WorkflowID, triggerMsg.Environment, triggerMsg.Input)
-		if err != nil {
-			a.Log().Error("failed to spawn workflow actor for schema id %s : %s", triggerMsg.SchemaID, err)
-			// Release concurrency slot on spawn failure
-			if release, exists := a.releaseMap[triggerMsg.WorkflowID]; exists {
-				release()
-				delete(a.releaseMap, triggerMsg.WorkflowID)
-			}
-			return nil
-		}
+		a.handleTrigger(msg, false)
 	case messaging.RecoverWorkflows:
 		a.recoverWorkflows()
 	case messaging.CancelWorkflow:
@@ -243,14 +221,63 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 	}
 }
 
-// isDuplicateTrigger reports whether workflowID already has an instance or a concurrency
-// slot on this node.
-func (a *WorkflowSupervisor) isDuplicateTrigger(workflowID workflow.ID) bool {
-	if _, running := a.workflowActors[workflowID]; running {
-		return true
+// handleTrigger starts the workflow of a trigger message, or requeues it while the schema's
+// concurrency limit is full. A new trigger for a workflow that already runs here, holds a slot
+// or waits in the requeue loop is a duplicate (for example a redelivered queue message) and is
+// dropped, so it can neither take a second slot nor start the workflow twice.
+func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool) {
+	triggerMsg, err := msg.TriggerWorkflowMessage()
+	if err != nil {
+		a.Log().Error("failed to get trigger workflow message from message: %s", msg)
+		return
 	}
-	_, holdsSlot := a.releaseMap[workflowID]
-	return holdsSlot
+	id := triggerMsg.WorkflowID
+	if reason := a.duplicateReason(id, requeued); reason != "" {
+		a.Log().Info("dropping duplicate trigger for workflow %s: %s", id, reason)
+		return
+	}
+
+	// Check workflow-level concurrency limit
+	if graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID); gErr == nil && graph.Schema().Concurrency != nil {
+		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
+		if !ok {
+			a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, id)
+			if _, retryErr := a.SendAfter(a.PID(), requeuedTrigger{message: msg}, 500*time.Millisecond); retryErr != nil {
+				a.Log().Error("failed to requeue trigger for workflow %s: %s", id, retryErr)
+				delete(a.queuedTriggers, id)
+				return
+			}
+			a.queuedTriggers[id] = struct{}{}
+			return
+		}
+		a.releaseMap[id] = release
+	}
+	delete(a.queuedTriggers, id)
+
+	if err := a.spawnWorkflowActor(triggerMsg.SchemaID, id, triggerMsg.Environment, triggerMsg.Input); err != nil {
+		a.Log().Error("failed to spawn workflow actor for schema id %s : %s", triggerMsg.SchemaID, err)
+		// Release concurrency slot on spawn failure
+		if release, exists := a.releaseMap[id]; exists {
+			release()
+			delete(a.releaseMap, id)
+		}
+	}
+}
+
+// duplicateReason says why a trigger for workflowID must be dropped, or returns "" when it
+// may start. A requeued trigger is the one waiting for a slot, so only a new trigger is
+// dropped for being queued.
+func (a *WorkflowSupervisor) duplicateReason(workflowID workflow.ID, requeued bool) string {
+	if _, running := a.workflowActors[workflowID]; running {
+		return "it already runs here"
+	}
+	if _, holdsSlot := a.releaseMap[workflowID]; holdsSlot {
+		return "it already holds a concurrency slot"
+	}
+	if _, queued := a.queuedTriggers[workflowID]; queued && !requeued {
+		return "it is already waiting for a concurrency slot"
+	}
+	return ""
 }
 
 func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any) error {

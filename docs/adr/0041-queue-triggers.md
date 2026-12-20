@@ -36,7 +36,11 @@ and Service Bus queues, which have no push, needs no public URL, and gives backp
 
 - `triggerConfig.type = "queue"` with `queue.driver` (`sqs`, `pubsub`, `servicebus`), the queue
   or subscription, and an optional `credential` ([ADR-0031](0031-settings-secrets-and-environments.md)).
-  Without a credential each SDK uses its default chain (instance role, workload identity, env).
+  Without a credential a trigger is refused unless the server sets
+  `CLOUD_ALLOW_AMBIENT_CREDENTIALS` (shared with the cloud packages): the default chain is the
+  engine's own identity. With it on, a trigger without a credential may not set `endpoint`, and
+  its SQS queue URL and Service Bus namespace must be the provider's own domains, so the token
+  only reaches the provider.
 - A `QueueTrigger` actor runs one consumer per schema on each replica. Brokers already spread
   messages across competing consumers, so no leader election is needed.
 - Per message: the workflow id is a UUIDv5 of the schema id and the message id (a SHA-256 of
@@ -44,11 +48,14 @@ and Service Bus queues, which have no push, needs no public URL, and gives backp
   workflow. A message whose workflow already exists is acked without a trigger. Otherwise the
   trigger is sent and the consumer acks only when the workflow row exists (it is saved before
   the first node runs). If it is not saved within 30 seconds the message is left for
-  redelivery. A redelivery on the same replica does not send the trigger again while the first
-  one is still queued (up to 10 minutes), and the supervisor drops a trigger for a workflow it
-  already runs or holds a concurrency slot for. Two replicas that start the same id at once are
-  settled by the workflow claim ([ADR-0018](0018-high-availability-and-clustering.md)): only the
-  node that wins the claim runs it.
+  redelivery, and the redelivery sends the trigger again. The supervisor drops a trigger for a
+  workflow it already runs, holds a concurrency slot for or is still retrying behind the
+  concurrency limit, so a resend never takes a second slot, and a trigger it gave up on is
+  simply sent again. Two replicas that start the same id at once are settled in the database:
+  a new workflow is created insert-only (`WorkflowRepository.Create`), so the second insert
+  stops its instance instead of overwriting the first, and the workflow claim
+  ([ADR-0018](0018-high-availability-and-clustering.md)) keeps a single owner after that. This
+  needs a shared database (Postgres or MySQL) in HA.
 - The in-memory idempotency store ([ADR-0017](0017-idempotency-check-and-set.md)) is not used
   here: it is per process, so it cannot stop a duplicate across replicas.
 - `concurrency` (default 4) caps messages in flight per trigger per replica. A schema

@@ -257,10 +257,16 @@ func TestNew_UnknownDriver(t *testing.T) {
 }
 
 func TestNew_RequiredFields(t *testing.T) {
-	for _, d := range []string{queue.DriverSQS, queue.DriverPubSub, queue.DriverServiceBus} {
+	creds := map[string]map[string]string{
+		queue.DriverSQS:        {"accessKeyId": "x", "secretAccessKey": "y"},
+		queue.DriverPubSub:     {"serviceAccountJson": "{}"},
+		queue.DriverServiceBus: {"connectionString": "x"},
+	}
+	for d, c := range creds {
 		t.Run(d, func(t *testing.T) {
-			_, err := queue.New(context.Background(), queue.Config{Driver: d})
+			_, err := queue.New(context.Background(), queue.Config{Driver: d, Credentials: c})
 			require.Error(t, err)
+			assert.NotErrorIs(t, err, queue.ErrCredentialsRequired, "the driver's own field check must fail")
 		})
 	}
 }

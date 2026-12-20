@@ -126,20 +126,8 @@ func TestQueueManagerHandler_NacksUntilWorkflowIsSavedAndReusesID(t *testing.T) 
 	assert.Len(t, sent.all(), 1, "already saved: ack without a second trigger")
 }
 
-func TestQueueManagerHandler_RedeliveryWhileTriggerPendingDoesNotResend(t *testing.T) {
+func TestQueueManagerHandler_RetryKeepsWorkflowID(t *testing.T) {
 	m, _, sent := newTestQueueManager(t, false)
-	h := m.handler(testQueueRoute, "default")
-	msg := queue.Message{ID: "m1", Body: []byte("x")}
-
-	require.Error(t, h(context.Background(), msg))
-	require.Error(t, h(context.Background(), msg), "trigger still queued in the supervisor")
-
-	assert.Len(t, sent.all(), 1)
-}
-
-func TestQueueManagerHandler_ResendsAfterPendingTTLKeepingWorkflowID(t *testing.T) {
-	m, _, sent := newTestQueueManager(t, false)
-	m.pendingTTL = 0
 	h := m.handler(testQueueRoute, "default")
 	msg := queue.Message{ID: "m1", Body: []byte("x")}
 
@@ -147,24 +135,8 @@ func TestQueueManagerHandler_ResendsAfterPendingTTLKeepingWorkflowID(t *testing.
 	require.Error(t, h(context.Background(), msg))
 
 	msgs := sent.all()
-	require.Len(t, msgs, 2)
+	require.Len(t, msgs, 2, "the supervisor drops the second while the first waits")
 	assert.Equal(t, msgs[0].WorkflowID, msgs[1].WorkflowID)
-}
-
-func TestQueueManagerHandler_FailedSendClearsPending(t *testing.T) {
-	m, _, _ := newTestQueueManager(t, true)
-	calls := 0
-	m.send = func(messaging.Message) error {
-		calls++
-		return errors.New("supervisor down")
-	}
-	h := m.handler(testQueueRoute, "default")
-	msg := queue.Message{ID: "m1", Body: []byte("x")}
-
-	require.Error(t, h(context.Background(), msg))
-	require.Error(t, h(context.Background(), msg))
-
-	assert.Equal(t, 2, calls)
 }
 
 func TestQueueWorkflowID_SameOnEveryReplica(t *testing.T) {

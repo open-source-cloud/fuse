@@ -28,8 +28,8 @@ Pub/Sub subscription or an Azure Service Bus queue or topic subscription. The de
 | `project` | pubsub | GCP project id |
 | `region` | sqs | AWS region (default from the environment) |
 | `namespace` | servicebus | `<name>.servicebus.windows.net`, used when there is no connection string |
-| `endpoint` | all | Override the service endpoint, for LocalStack or an emulator |
-| `credential` | all | Credential id with the keys below; empty uses the SDK default chain |
+| `endpoint` | all | Override the service endpoint, for LocalStack or an emulator. Needs `credential` |
+| `credential` | all | Credential id with the keys below. Required unless the server allows ambient credentials |
 | `environment` | all | Secret and credential environment for the runs |
 | `concurrency` | all | Messages handled at once by this trigger on each replica (default 4, max 100) |
 
@@ -41,9 +41,17 @@ Credential fields by driver:
 | `pubsub` | `serviceAccountJson` |
 | `servicebus` | `connectionString` |
 
-Without `credential` the SDKs use their normal chain: IAM roles and `AWS_*` variables, Google
-Application Default Credentials, or `DefaultAzureCredential` with `namespace`. `PUBSUB_EMULATOR_HOST`
-works too.
+A trigger without `credential` is not started by default: the server's own cloud identity belongs
+to the engine, and every schema author would share it, reading and deleting messages on any queue
+the host can reach. Set `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true` (the same switch as the cloud
+packages) only on a server where everyone who can save a schema may use that identity. The SDKs
+then use their normal chain: IAM roles and `AWS_*` variables, Google Application Default
+Credentials, or `DefaultAzureCredential` with `namespace`. Even then, a trigger without
+`credential` may not set `endpoint`, its SQS `queue` must be an `https://...amazonaws.com` URL and
+its `namespace` a Service Bus domain (`*.servicebus.windows.net` and the sovereign clouds), so the
+identity's token only goes to the provider. A Pub/Sub trigger may run without `credential` against
+the emulator the server sets with `PUBSUB_EMULATOR_HOST`. A trigger that is refused is logged with
+its schema id and retried on the next resync.
 
 ## Trigger input
 
@@ -68,7 +76,11 @@ Map fields from the trigger node as usual, for example
 - A redelivered message never starts a second run, on any replica: the workflow id is derived
   from the schema id and the message id (or a hash of the body when the broker gives no id), and
   a message whose workflow already exists is acked without a new run. A message id is therefore
-  used once per schema.
+  used once per schema. SQS and Pub/Sub assign the id; a Service Bus `MessageId` is set by the
+  sender, so two messages sent with the same `MessageId` start one run, and so do two identical
+  bodies sent without one.
+- Across replicas this relies on the shared database: run queue triggers in HA only with the
+  Postgres or MySQL driver, not the in-memory repositories.
 - Every replica consumes; the broker spreads messages across them.
 - The engine holds a message for up to 30 seconds while the workflow is saved. Set the SQS
   visibility timeout and the Service Bus lock duration above that (60 seconds or more); the
