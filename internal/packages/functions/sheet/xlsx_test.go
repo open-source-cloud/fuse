@@ -203,3 +203,32 @@ func TestXLSXWrite_AppendObjectsFollowExistingHeader(t *testing.T) {
 		map[string]any{"nome": "Bruno", "cidade": "Maringá"},
 	}, read.Data["rows"])
 }
+
+// farColumnWorkbook builds a sheet whose rows each hold one cell in the last column (XFD).
+func farColumnWorkbook(t *testing.T, rows int) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	sw, err := f.NewStreamWriter("Sheet1")
+	require.NoError(t, err)
+	for r := 1; r <= rows; r++ {
+		cell, cellErr := excelize.CoordinatesToCellName(16384, r)
+		require.NoError(t, cellErr)
+		require.NoError(t, sw.SetRow(cell, []any{"x"}))
+	}
+	require.NoError(t, sw.Flush())
+	buf, err := f.WriteToBuffer()
+	require.NoError(t, err)
+	return buf.Bytes()
+}
+
+func TestXLSXRead_FarColumnFailsInsteadOfGrowing(t *testing.T) {
+	data := base64.StdEncoding.EncodeToString(farColumnWorkbook(t, 2000))
+
+	withHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data})
+	withoutHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data, "header": false})
+
+	assert.Equal(t, workflow.FunctionError, withHeader.Status)
+	assert.Contains(t, withHeader.Data["error"], sheet.ErrTooManyColumns.Error())
+	assert.Equal(t, workflow.FunctionError, withoutHeader.Status)
+	assert.Contains(t, withoutHeader.Data["error"], sheet.ErrTooManyColumns.Error())
+}

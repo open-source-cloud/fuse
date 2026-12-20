@@ -1,6 +1,7 @@
 package sheet_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
@@ -29,4 +30,11 @@ func run(t *testing.T, store *files.Store, fn string, data map[string]any) workf
 
 func newStore() *files.Store {
 	return files.New(objectstore.NewMemoryObjectStore())
+}
+
+// putFile saves content under files/<key> in store.
+func putFile(t *testing.T, store *files.Store, key, content string) {
+	t.Helper()
+	_, err := store.Put(context.Background(), key, []byte(content))
+	require.NoError(t, err)
 }
