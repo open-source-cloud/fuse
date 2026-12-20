@@ -23,6 +23,11 @@ func TestCheckAmbient(t *testing.T) {
 		{name: "ambient with a foreign queue URL", cfg: queue.Config{Driver: queue.DriverSQS, Queue: "https://amazonaws.com.attacker.example/q", AllowAmbientCredentials: true}, wantErr: queue.ErrAmbientHost},
 		{name: "ambient Service Bus namespace", cfg: queue.Config{Driver: queue.DriverServiceBus, Queue: "q", Namespace: "acme.servicebus.windows.net", AllowAmbientCredentials: true}},
 		{name: "ambient with a foreign namespace", cfg: queue.Config{Driver: queue.DriverServiceBus, Queue: "q", Namespace: "attacker.example", AllowAmbientCredentials: true}, wantErr: queue.ErrAmbientHost},
+		{name: "namespace with a path", cfg: sbNamespace("evil.example/x.servicebus.windows.net"), wantErr: queue.ErrAmbientHost},
+		{name: "namespace with a port and query", cfg: sbNamespace("evil.example:443?.servicebus.windows.net"), wantErr: queue.ErrAmbientHost},
+		{name: "namespace with a fragment", cfg: sbNamespace("evil.example#.servicebus.windows.net"), wantErr: queue.ErrAmbientHost},
+		{name: "namespace with user info", cfg: sbNamespace("u@evil.example/.servicebus.windows.net"), wantErr: queue.ErrAmbientHost},
+		{name: "namespace in another Azure cloud", cfg: sbNamespace("acme.servicebus.usgovcloudapi.net")},
 		{name: "ambient Pub/Sub with a custom endpoint", cfg: queue.Config{Driver: queue.DriverPubSub, Project: "p", Subscription: "s", Endpoint: "attacker.example:443", AllowAmbientCredentials: true}, wantErr: queue.ErrAmbientHost},
 		{name: "Pub/Sub emulator set by the server", cfg: queue.Config{Driver: queue.DriverPubSub, Project: "p", Subscription: "s"}, emu: "localhost:8085"},
 		{name: "Service Bus connection string", cfg: queue.Config{Driver: queue.DriverServiceBus, Queue: "q", Credentials: map[string]string{"connectionString": "Endpoint=sb://x/"}}},
@@ -40,4 +45,8 @@ func TestCheckAmbient(t *testing.T) {
 			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
+}
+
+func sbNamespace(ns string) queue.Config {
+	return queue.Config{Driver: queue.DriverServiceBus, Queue: "q", Namespace: ns, AllowAmbientCredentials: true}
 }

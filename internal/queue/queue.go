@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -37,6 +38,10 @@ var ErrAmbientHost = errors.New("a queue trigger without a credential must use t
 
 // sqsSuffixes are the SQS queue URL domains of the AWS partitions.
 var sqsSuffixes = []string{".amazonaws.com", ".amazonaws.com.cn"}
+
+// bareHost matches a plain DNS name: labels of letters, digits and hyphens, with no port,
+// path, query, fragment or user info that a client could read as a different host.
+var bareHost = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 
 // serviceBusSuffixes are the Service Bus namespace domains of the Azure clouds.
 var serviceBusSuffixes = []string{
@@ -153,7 +158,8 @@ func checkAmbient(cfg Config) error {
 			return fmt.Errorf("%w: queue %q is not an amazonaws.com URL", ErrAmbientHost, cfg.Queue)
 		}
 	case DriverServiceBus:
-		if !hasAnySuffix(strings.ToLower(cfg.Namespace), serviceBusSuffixes) {
+		ns := strings.ToLower(cfg.Namespace)
+		if !bareHost.MatchString(ns) || !hasAnySuffix(ns, serviceBusSuffixes) {
 			return fmt.Errorf("%w: namespace %q is not a Service Bus domain", ErrAmbientHost, cfg.Namespace)
 		}
 	}

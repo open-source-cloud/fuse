@@ -123,12 +123,14 @@ func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflo
 }
 
 // Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
-// is taken. It never updates an existing row.
+// is taken. It never updates an existing row, and writes the output object only after its own
+// insert won, so a losing duplicate cannot replace the winner's output.
 func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	ctx := context.Background()
-	outputRef, err := r.putOutput(ctx, wf)
-	if err != nil {
-		return err
+	var outputRef *string
+	if len(wf.AggregatedOutputSnapshot()) > 0 {
+		key := workflowOutputKey(wf.ID().String())
+		outputRef = &key
 	}
 	tag, err := r.pool.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
@@ -141,7 +143,8 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	if tag.RowsAffected() == 0 {
 		return repositories.ErrWorkflowExists
 	}
-	return nil
+	_, err = r.putOutput(ctx, wf)
+	return err
 }
 
 // Save persists a workflow envelope to PostgreSQL and output to the object store.

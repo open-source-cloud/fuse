@@ -232,6 +232,10 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool)
 		return
 	}
 	id := triggerMsg.WorkflowID
+	if requeued {
+		// This is the waiting trigger itself: it is put back below if it has to wait again.
+		delete(a.queuedTriggers, id)
+	}
 	if reason := a.duplicateReason(id, requeued); reason != "" {
 		a.Log().Info("dropping duplicate trigger for workflow %s: %s", id, reason)
 		return

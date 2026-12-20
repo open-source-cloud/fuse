@@ -146,14 +146,16 @@ func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflo
 }
 
 // Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
-// is taken. It never updates an existing row.
+// is taken. It never updates an existing row, and writes the output object only after its own
+// insert won, so a losing duplicate cannot replace the winner's output.
 func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	ctx := context.Background()
-	outputRef, err := r.putOutput(ctx, wf)
-	if err != nil {
-		return err
+	var outputRef *string
+	if len(wf.AggregatedOutputSnapshot()) > 0 {
+		key := workflowOutputKey(wf.ID().String())
+		outputRef = &key
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6))
 	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
@@ -164,7 +166,8 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	if err != nil {
 		return fmt.Errorf("mysql/workflow: create: %w", err)
 	}
-	return nil
+	_, err = r.putOutput(ctx, wf)
+	return err
 }
 
 // FindByState returns workflow IDs for workflows in any of the given states.
