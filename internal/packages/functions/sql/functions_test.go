@@ -41,6 +41,11 @@ func TestQuery_InputErrors(t *testing.T) {
 		{name: "bad driver", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "driver": "oracle"}, want: sqlpkg.ErrBadDriver.Error()},
 		{name: "bad args", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "args": "1"}, want: sqlpkg.ErrBadArgs.Error()},
 		{name: "read only exec", fn: sqlpkg.ExecFunctionID, data: map[string]any{"sql": "delete from t", "dsn": "x", "readOnly": true}, want: sqlpkg.ErrReadOnly.Error()},
+		{name: "timeout above the cap", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "timeout": 301}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "negative timeout", fn: sqlpkg.ExecFunctionID, data: map[string]any{"sql": "delete from t", "dsn": "x", "timeout": -1}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "timeout that would overflow", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "dsn": "x", "timeout": 18446744075}, want: sqlpkg.ErrBadTimeout.Error()},
+		{name: "limit above the cap", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "select 1", "driver": "mysql", "dsn": mysqlDSN, "limit": 100001}, want: sqlpkg.ErrBadLimit.Error()},
+		{name: "into outfile", fn: sqlpkg.QueryFunctionID, data: map[string]any{"sql": "SELECT * FROM t INTO OUTFILE '/tmp/x'", "driver": "mysql", "dsn": mysqlDSN}, want: sqlpkg.ErrIntoFile.Error()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,6 +54,28 @@ func TestQuery_InputErrors(t *testing.T) {
 			assert.Equal(t, workflow.FunctionError, out.Status)
 			assert.Equal(t, tt.want, out.Data["error"])
 		})
+	}
+}
+
+// mysqlDSN parses but is never dialed: these cases fail before any connection.
+const mysqlDSN = "u:p@tcp(127.0.0.1:1)/d"
+
+func TestWritesFile(t *testing.T) {
+	cases := map[string]bool{
+		"SELECT * FROM t INTO OUTFILE '/tmp/x'":             true,
+		"select a into   dumpfile '/tmp/x' from t":          true,
+		"SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */": true,
+		"SELECT * FROM t\nINTO\n-- note\nOUTFILE '/tmp/x'":  true,
+		"SELECT 'into outfile' AS s":                        false,
+		"SELECT `into outfile` FROM t":                      false,
+		"SELECT * FROM t -- into outfile":                   false,
+		"SELECT * FROM t /* into outfile */":                false,
+		"SELECT 'it''s' AS a, 'x\\' into' AS b":             false,
+		"SELECT a INTO @v FROM t":                           false,
+		"SELECT outfile FROM t":                             false,
+	}
+	for query, want := range cases {
+		assert.Equal(t, want, sqlpkg.WritesFile(query), query)
 	}
 }
 
@@ -206,7 +233,7 @@ func TestQuery_DSNCannotReopenMultiStatements(t *testing.T) {
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
 			check := run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{
 				"driver": conn["driver"], "dsn": secrets.NewSecretValue(dsn),
-				"sql": "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = " + placeholder(driver, 1),
+				"sql":  "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = " + placeholder(driver, 1),
 				"args": []any{table},
 			})
 			require.Equal(t, workflow.FunctionSuccess, check.Status, check.Data)

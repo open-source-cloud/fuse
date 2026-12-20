@@ -19,8 +19,8 @@ Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
 | `dsn` | string | Connection string, mapped from a credential |
 | `sql` | string | SQL with placeholders: `$1`, `$2` on Postgres, `?` on MySQL |
 | `args` | list | Values bound to the placeholders, in order |
-| `timeout` | int | Seconds, default 30 |
-| `limit` | int | `query` only: maximum rows, default 1000 |
+| `timeout` | int | Seconds, default 30, at most 300 |
+| `limit` | int | `query` only: maximum rows, default 1000, at most 100000 |
 | `readOnly` | bool | `exec` only: refuse to run (map it from the credential) |
 
 Values from node input only ever travel as bound parameters. Do not build the `sql` text from
@@ -39,7 +39,13 @@ back as strings and dates as RFC 3339 strings.
 
 - `query` only accepts statements that start with `SELECT`, `WITH`, `SHOW`, `EXPLAIN`,
   `DESCRIBE`, `VALUES` or `TABLE`, and runs them in a read-only transaction, so the database
-  refuses writes hidden in a query (for example a Postgres CTE with `DELETE`).
+  refuses writes hidden in a query (for example a Postgres CTE with `DELETE`). MySQL
+  `SELECT ... INTO OUTFILE` and `INTO DUMPFILE` are refused too, since they write a file on the
+  database server.
+- A read-only transaction only stops table writes. Functions such as Postgres
+  `pg_read_file` and `pg_advisory_lock` or MySQL `LOAD_FILE` still run when the user has the
+  privilege, so connect with a least-privilege user: `SELECT` on the tables the workflow needs,
+  no superuser, no `pg_read_server_files` role on Postgres and no `FILE` privilege on MySQL.
 - To make a whole connection read-only, give the credential a `readOnly` field set to `true` and
   map it into `exec`. Better still, use a database user that only has `SELECT`.
 - Neither `query` nor `exec` is offered to `ai/agent` as a tool. A model never picks the

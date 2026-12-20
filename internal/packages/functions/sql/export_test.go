@@ -11,3 +11,6 @@ func NewPoolsWithClock(now func() time.Time) *Pools {
 	p.now = now
 	return p
 }
+
+// WritesFile exposes writesFile to the tests.
+var WritesFile = writesFile
