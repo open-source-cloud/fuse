@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud/cloudtest"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -83,7 +84,7 @@ func TestBlob_PutGetListAgainstFake(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	cs := connectionString(srv.URL)
-	pkg := azure.New(cloudtest.NewStore())
+	pkg := azure.New(cloudtest.NewStore(), cloud.Options{})
 
 	put := cloudtest.Run(t, pkg, azure.BlobPutFunctionID, map[string]any{
 		"container": "docs", "key": "contracts/c1.txt", "content": "assinado", "contentType": "text/plain", "connectionString": cs,
@@ -105,7 +106,7 @@ func TestBlob_PutGetListAgainstFake(t *testing.T) {
 }
 
 func TestBlobSASURL_SignsWithAccountKey(t *testing.T) {
-	out := cloudtest.Run(t, azure.New(nil), azure.BlobSASURLFunctionID, map[string]any{
+	out := cloudtest.Run(t, azure.New(nil, cloud.Options{}), azure.BlobSASURLFunctionID, map[string]any{
 		"container": "docs", "key": "c1.pdf", "method": "PUT", "accountName": "acme", "accountKey": accountKey,
 	})
 
@@ -119,7 +120,7 @@ func TestBlobSASURL_SignsWithAccountKey(t *testing.T) {
 }
 
 func TestAzure_MissingAuthFails(t *testing.T) {
-	pkg := azure.New(nil)
+	pkg := azure.New(nil, cloud.Options{})
 
 	blob := cloudtest.Run(t, pkg, azure.BlobGetFunctionID, map[string]any{"container": "docs", "key": "a"})
 	sb := cloudtest.Run(t, pkg, azure.ServiceBusSendFunctionID, map[string]any{"queue": "orders", "body": "x"})
@@ -140,4 +141,16 @@ func TestServiceBusPublish_MapsMessage(t *testing.T) {
 	assert.JSONEq(t, `{"id":1}`, string(f.Sent.Body))
 	assert.Equal(t, "acme", f.Sent.ApplicationProperties["tenant"])
 	assert.Equal(t, "s-1", *f.Sent.SessionID)
+}
+
+func TestAzure_DefaultCredentialNeedsServerOptIn(t *testing.T) {
+	pkg := azure.New(nil, cloud.Options{})
+
+	blob := cloudtest.Run(t, pkg, azure.BlobGetFunctionID, map[string]any{
+		"container": "docs", "key": "a", "accountUrl": "https://acct.blob.core.windows.net/"})
+	sb := cloudtest.Run(t, pkg, azure.ServiceBusSendFunctionID, map[string]any{
+		"queue": "orders", "body": "x", "namespace": "ns.servicebus.windows.net"})
+
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), blob.Data["error"])
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), sb.Data["error"])
 }

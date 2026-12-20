@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -28,6 +26,8 @@ var (
 
 type blobStorage struct {
 	client *azblob.Client
+	// sharedKey is true when the client signs with an account key, which a SAS URL needs
+	sharedKey bool
 }
 
 func openBlob(_ context.Context, input *workflow.FunctionInput) (cloud.Storage, error) {
@@ -59,16 +59,20 @@ func openBlob(_ context.Context, input *workflow.FunctionInput) (cloud.Storage, 
 	if err != nil {
 		return nil, fmt.Errorf("blob client: %w", err)
 	}
-	return &blobStorage{client: client}, nil
+	return &blobStorage{client: client, sharedKey: hasBlobKey(input)}, nil
 }
 
-func (s *blobStorage) Get(ctx context.Context, containerName, key string) ([]byte, string, error) {
+func (s *blobStorage) Get(ctx context.Context, containerName, key string, limit int64) ([]byte, string, error) {
 	resp, err := s.client.DownloadStream(ctx, containerName, key, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("blob get %s/%s: %w", containerName, key, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(resp.Body)
+	size := int64(-1)
+	if resp.ContentLength != nil {
+		size = *resp.ContentLength
+	}
+	data, err := cloud.ReadLimited(resp.Body, size, limit)
 	if err != nil {
 		return nil, "", fmt.Errorf("blob read %s/%s: %w", containerName, key, err)
 	}
@@ -134,6 +138,9 @@ func blobObject(item *container.BlobItem) cloud.Object {
 }
 
 func (s *blobStorage) SignURL(_ context.Context, containerName, key, method string, expires time.Duration) (string, error) {
+	if !s.sharedKey {
+		return "", ErrSASNeedsKey
+	}
 	perms := sas.BlobPermissions{Read: true}
 	if method == http.MethodPut {
 		perms = sas.BlobPermissions{Create: true, Write: true}
@@ -141,10 +148,6 @@ func (s *blobStorage) SignURL(_ context.Context, containerName, key, method stri
 	url, err := s.client.ServiceClient().NewContainerClient(containerName).NewBlobClient(key).
 		GetSASURL(perms, time.Now().Add(expires), nil)
 	if err != nil {
-		// The SDK can only sign with a shared key; a token credential needs a user delegation key.
-		if strings.Contains(err.Error(), "SharedKeyCredential") {
-			return "", ErrSASNeedsKey
-		}
 		return "", fmt.Errorf("blob sas: %w", err)
 	}
 	return url, nil

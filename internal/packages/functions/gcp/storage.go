@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
@@ -31,14 +30,14 @@ func openStorage(ctx context.Context, input *workflow.FunctionInput) (cloud.Stor
 	return &gcsStorage{client: client}, nil
 }
 
-func (s *gcsStorage) Get(ctx context.Context, bucket, key string) ([]byte, string, error) {
+func (s *gcsStorage) Get(ctx context.Context, bucket, key string, limit int64) ([]byte, string, error) {
 	defer func() { _ = s.client.Close() }()
 	r, err := s.client.Bucket(bucket).Object(key).NewReader(ctx)
 	if err != nil {
 		return nil, "", fmt.Errorf("storage get %s/%s: %w", bucket, key, err)
 	}
 	defer func() { _ = r.Close() }()
-	data, err := io.ReadAll(r)
+	data, err := cloud.ReadLimited(r, r.Attrs.Size, limit)
 	if err != nil {
 		return nil, "", fmt.Errorf("storage read %s/%s: %w", bucket, key, err)
 	}

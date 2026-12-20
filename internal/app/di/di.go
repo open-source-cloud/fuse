@@ -4,7 +4,10 @@ package di
 import (
 	"context"
 	"fmt"
+
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
@@ -12,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -47,7 +51,7 @@ var PackageModule = fx.Module(
 	"package",
 	fx.Provide(
 		packages.NewPackageRegistry,
-		packages.NewInternalWithObjectStore,
+		provideInternalPackages,
 		providePackageRegistration,
 	),
 	fx.Invoke(closeSQLPoolsOnStop),
@@ -64,6 +68,24 @@ var PackageModule = fx.Module(
 		return nil
 	}),
 )
+
+// provideInternalPackages builds the internal packages with the server's package settings.
+func provideInternalPackages(
+	providers llm.Registry,
+	registry packages.Registry,
+	fuseMetrics *metrics.FuseMetrics,
+	objects objectstore.ObjectStore,
+	cfg *config.Config,
+) packages.InternalPackages {
+	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
+		Objects: objects,
+		Cloud: cloud.Options{
+			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
+			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
+			Timeout:                 cfg.Cloud.Timeout,
+		},
+	})
+}
 
 // closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.
 func closeSQLPoolsOnStop(lc fx.Lifecycle) {

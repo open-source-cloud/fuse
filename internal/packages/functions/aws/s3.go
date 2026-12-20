@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -37,13 +36,17 @@ func openS3(ctx context.Context, input *workflow.FunctionInput) (cloud.Storage, 
 	})}, nil
 }
 
-func (s *s3Storage) Get(ctx context.Context, bucket, key string) ([]byte, string, error) {
+func (s *s3Storage) Get(ctx context.Context, bucket, key string, limit int64) ([]byte, string, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, "", fmt.Errorf("s3 get %s/%s: %w", bucket, key, err)
 	}
 	defer func() { _ = out.Body.Close() }()
-	data, err := io.ReadAll(out.Body)
+	size := int64(-1)
+	if out.ContentLength != nil {
+		size = *out.ContentLength
+	}
+	data, err := cloud.ReadLimited(out.Body, size, limit)
 	if err != nil {
 		return nil, "", fmt.Errorf("s3 read %s/%s: %w", bucket, key, err)
 	}

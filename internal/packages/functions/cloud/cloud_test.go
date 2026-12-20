@@ -1,6 +1,7 @@
 package cloud_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -22,10 +23,14 @@ type memStorage struct {
 	signed  string
 }
 
-func (m *memStorage) Get(_ context.Context, bucket, key string) ([]byte, string, error) {
+func (m *memStorage) Get(_ context.Context, bucket, key string, limit int64) ([]byte, string, error) {
 	data, ok := m.objects[bucket+"/"+key]
 	if !ok {
 		return nil, "", errors.New("not found")
+	}
+	data, err := cloud.ReadLimited(bytes.NewReader(data), int64(len(data)), limit)
+	if err != nil {
+		return nil, "", err
 	}
 	return data, m.types[bucket+"/"+key], nil
 }
@@ -67,10 +72,15 @@ func (p *memPublisher) Publish(_ context.Context, target string, body []byte, at
 }
 
 func newTestPackage(store *files.Store, s *memStorage, p *memPublisher) *workflow.Package {
+	return newTestPackageWith(store, s, p, cloud.Options{AllowAmbientCredentials: true})
+}
+
+func newTestPackageWith(store *files.Store, s *memStorage, p *memPublisher, opts cloud.Options) *workflow.Package {
+	hasToken := func(input *workflow.FunctionInput) bool { return input.GetStr("token") != "" }
 	fns := cloud.StorageFunctions(cloud.StorageNames{Get: "get", Put: "put", List: "list", SignURL: "sign", Bucket: "bucket"}, nil,
-		func(context.Context, *workflow.FunctionInput) (cloud.Storage, error) { return s, nil }, store)
+		cloud.Guard(opts, hasToken, func(context.Context, *workflow.FunctionInput) (cloud.Storage, error) { return s, nil }), store, opts)
 	fns = append(fns, cloud.PublishFunction("publish", cloud.Param("topic", "string", "", nil), nil,
-		func(context.Context, *workflow.FunctionInput) (cloud.Publisher, error) { return p, nil }))
+		cloud.Guard(opts, hasToken, func(context.Context, *workflow.FunctionInput) (cloud.Publisher, error) { return p, nil }), opts))
 	return workflow.NewPackage("test/cloud", fns...)
 }
 
@@ -178,4 +188,42 @@ func TestPublish_EncodesBodyAndAttributes(t *testing.T) {
 
 	missing := cloudtest.Run(t, pkg, "publish", map[string]any{"topic": "orders"})
 	assert.Equal(t, workflow.FunctionError, missing.Status)
+}
+
+func TestGuard_RefusesNodesWithoutCredentials(t *testing.T) {
+	s := newMem()
+	s.objects["b/k"] = []byte("x")
+	strict := newTestPackageWith(nil, s, &memPublisher{}, cloud.Options{})
+
+	noCred := cloudtest.Run(t, strict, "get", map[string]any{"bucket": "b", "key": "k"})
+	publish := cloudtest.Run(t, strict, "publish", map[string]any{"topic": "t", "body": "x"})
+	withCred := cloudtest.Run(t, strict, "get", map[string]any{"bucket": "b", "key": "k", "token": "t"})
+
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), noCred.Data["error"])
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), publish.Data["error"])
+	assert.Equal(t, workflow.FunctionSuccess, withCred.Status, withCred.Data)
+}
+
+func TestStorage_ObjectSizeLimits(t *testing.T) {
+	store := cloudtest.NewStore()
+	s := newMem()
+	s.objects["b/big"] = bytes.Repeat([]byte("a"), 2048)
+	pkg := newTestPackageWith(store, s, nil, cloud.Options{AllowAmbientCredentials: true, MaxObjectBytes: 1024})
+
+	toFile := cloudtest.Run(t, pkg, "get", map[string]any{"bucket": "b", "key": "big", "file": "out/big"})
+	put := cloudtest.Run(t, pkg, "put", map[string]any{"bucket": "b", "key": "k", "content": strings.Repeat("a", 2048)})
+
+	assert.Equal(t, cloud.ErrObjectTooLarge.Error(), toFile.Data["error"])
+	assert.Equal(t, cloud.ErrObjectTooLarge.Error(), put.Data["error"])
+}
+
+func TestReadLimited(t *testing.T) {
+	_, declared := cloud.ReadLimited(strings.NewReader("abc"), 10, 5)
+	_, streamed := cloud.ReadLimited(strings.NewReader("abcdef"), -1, 5)
+	data, err := cloud.ReadLimited(strings.NewReader("abcde"), -1, 5)
+
+	assert.ErrorIs(t, declared, cloud.ErrObjectTooLarge)
+	assert.ErrorIs(t, streamed, cloud.ErrObjectTooLarge)
+	require.NoError(t, err)
+	assert.Equal(t, "abcde", string(data))
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -20,12 +21,14 @@ import (
 )
 
 const (
-	timeout           = 2 * time.Minute
-	maxInline         = 1 << 20
-	defaultListLimit  = 1000
-	defaultExpiry     = 15 * time.Minute
-	maxExpiry         = 7 * 24 * time.Hour
-	defaultObjectType = "application/octet-stream"
+	defaultTimeout = 2 * time.Minute
+	// DefaultMaxObjectBytes caps one object read or written (CLOUD_MAX_OBJECT_BYTES)
+	DefaultMaxObjectBytes = 100 << 20
+	maxInline             = 1 << 20
+	defaultListLimit      = 1000
+	defaultExpiry         = 15 * time.Minute
+	maxExpiry             = 7 * 24 * time.Hour
+	defaultObjectType     = "application/octet-stream"
 )
 
 var (
@@ -39,7 +42,68 @@ var (
 	ErrBadMethod = errors.New("method must be GET or PUT")
 	// ErrBadExpiry is returned for an expiry outside 1 second to 7 days
 	ErrBadExpiry = errors.New("expiresIn must be between 1 and 604800 seconds")
+	// ErrCredentialsRequired is returned when a node has no credential and the server does not
+	// let packages use its own cloud identity
+	ErrCredentialsRequired = errors.New("credentials are required: map them from a credential " +
+		"(using the server's own cloud identity is off, see CLOUD_ALLOW_AMBIENT_CREDENTIALS)")
+	// ErrObjectTooLarge is returned when an object is larger than the configured maximum
+	ErrObjectTooLarge = errors.New("object is larger than the maximum (CLOUD_MAX_OBJECT_BYTES)")
 )
+
+// Options are the server settings of the cloud packages. The zero value is safe: no ambient
+// credentials, DefaultMaxObjectBytes, and a two minute timeout.
+type Options struct {
+	// AllowAmbientCredentials lets a node without credentials use the server's identity (IAM
+	// role, Application Default Credentials, managed identity). Off by default: those
+	// identities belong to the engine, not to the workflow author.
+	AllowAmbientCredentials bool
+	// MaxObjectBytes caps one object read or written. Zero means DefaultMaxObjectBytes.
+	MaxObjectBytes int64
+	// Timeout bounds one call. Zero means two minutes.
+	Timeout time.Duration
+}
+
+func (o Options) maxBytes() int64 {
+	if o.MaxObjectBytes > 0 {
+		return o.MaxObjectBytes
+	}
+	return DefaultMaxObjectBytes
+}
+
+func (o Options) timeout() time.Duration {
+	if o.Timeout > 0 {
+		return o.Timeout
+	}
+	return defaultTimeout
+}
+
+// Guard wraps an opener so it refuses a node without explicit credentials, unless the server
+// allows ambient credentials. explicit reports whether the node carries its own.
+func Guard[T any](opts Options, explicit func(input *workflow.FunctionInput) bool, open Opener[T]) Opener[T] {
+	return func(ctx context.Context, input *workflow.FunctionInput) (T, error) {
+		if !opts.AllowAmbientCredentials && !explicit(input) {
+			var zero T
+			return zero, ErrCredentialsRequired
+		}
+		return open(ctx, input)
+	}
+}
+
+// ReadLimited reads an object body of the given size (-1 when unknown) up to limit bytes, and
+// fails with ErrObjectTooLarge instead of reading more.
+func ReadLimited(r io.Reader, size, limit int64) ([]byte, error) {
+	if size > limit {
+		return nil, ErrObjectTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, ErrObjectTooLarge
+	}
+	return data, nil
+}
 
 // Object describes a stored object in a listing
 type Object struct {
@@ -52,7 +116,8 @@ type Object struct {
 
 // Storage is a provider's object storage
 type Storage interface {
-	Get(ctx context.Context, bucket, key string) (data []byte, contentType string, err error)
+	// Get reads an object and fails with ErrObjectTooLarge past limit bytes.
+	Get(ctx context.Context, bucket, key string, limit int64) (data []byte, contentType string, err error)
 	Put(ctx context.Context, bucket, key string, data []byte, contentType string) error
 	List(ctx context.Context, bucket, prefix string, limit int) (objects []Object, truncated bool, err error)
 	SignURL(ctx context.Context, bucket, key, method string, expires time.Duration) (string, error)
@@ -74,8 +139,8 @@ type StorageNames struct {
 }
 
 // StorageFunctions returns the get, put, list and signed URL functions of a provider
-func StorageFunctions(names StorageNames, auth []workflow.ParameterSchema, open Opener[Storage], store *files.Store) []*workflow.PackagedFunction {
-	s := &storageFns{bucket: names.Bucket, open: open, files: store}
+func StorageFunctions(names StorageNames, auth []workflow.ParameterSchema, open Opener[Storage], store *files.Store, opts Options) []*workflow.PackagedFunction {
+	s := &storageFns{bucket: names.Bucket, open: open, files: store, opts: opts}
 	bucketDesc := "Bucket name"
 	if names.Bucket == "container" {
 		bucketDesc = "Container name"
@@ -129,6 +194,7 @@ type storageFns struct {
 	bucket string
 	open   Opener[Storage]
 	files  *files.Store
+	opts   Options
 }
 
 func (s *storageFns) target(input *workflow.FunctionInput, needKey bool) (string, string, error) {
@@ -149,18 +215,26 @@ func (s *storageFns) get(execInfo *workflow.ExecutionInfo) (workflow.FunctionRes
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.opts.timeout())
 	defer cancel()
 	client, err := s.open(ctx, input)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
-	data, contentType, err := client.Get(ctx, bucket, key)
+	file := input.GetStr("file")
+	limit := s.opts.maxBytes()
+	if file == "" {
+		limit = min(limit, maxInline)
+	}
+	data, contentType, err := client.Get(ctx, bucket, key, limit)
+	if errors.Is(err, ErrObjectTooLarge) && file == "" {
+		return workflow.NewFunctionResultError(ErrTooLargeInline)
+	}
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
 	out := map[string]any{"contentType": contentType, "size": len(data)}
-	if file := input.GetStr("file"); file != "" {
+	if file != "" {
 		saved, err := s.files.Put(ctx, file, data)
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
@@ -185,11 +259,14 @@ func (s *storageFns) put(execInfo *workflow.ExecutionInfo) (workflow.FunctionRes
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.opts.timeout())
 	defer cancel()
 	data, err := s.files.Load(ctx, input.GetStr, files.Source{Key: "file", Text: "content", Base64: "contentBase64"})
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
+	}
+	if int64(len(data)) > s.opts.maxBytes() {
+		return workflow.NewFunctionResultError(ErrObjectTooLarge)
 	}
 	contentType := input.GetStr("contentType")
 	if contentType == "" {
@@ -215,7 +292,7 @@ func (s *storageFns) list(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.opts.timeout())
 	defer cancel()
 	client, err := s.open(ctx, input)
 	if err != nil {
@@ -256,7 +333,7 @@ func (s *storageFns) signURL(execInfo *workflow.ExecutionInfo) (workflow.Functio
 	if expires < time.Second || expires > maxExpiry {
 		return workflow.NewFunctionResultError(ErrBadExpiry)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.opts.timeout())
 	defer cancel()
 	client, err := s.open(ctx, input)
 	if err != nil {
@@ -273,7 +350,7 @@ func (s *storageFns) signURL(execInfo *workflow.ExecutionInfo) (workflow.Functio
 
 // PublishFunction returns a function that sends one message. target names the input that
 // holds the queue or topic (for example "queueUrl" or "topic").
-func PublishFunction(id string, target workflow.ParameterSchema, auth []workflow.ParameterSchema, open Opener[Publisher]) *workflow.PackagedFunction {
+func PublishFunction(id string, target workflow.ParameterSchema, auth []workflow.ParameterSchema, open Opener[Publisher], opts Options) *workflow.PackagedFunction {
 	target.Required = true
 	params := append([]workflow.ParameterSchema{
 		target,
@@ -292,7 +369,7 @@ func PublishFunction(id string, target workflow.ParameterSchema, auth []workflow
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(context.Background(), opts.timeout())
 		defer cancel()
 		client, err := open(ctx, input)
 		if err != nil {

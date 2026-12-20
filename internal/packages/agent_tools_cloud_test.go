@@ -5,15 +5,16 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestListTools_CloudReadsOnly(t *testing.T) {
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
-	reg.Register(aws.New(nil))
-	reg.Register(gcp.New(nil))
-	reg.Register(azure.New(nil))
+	reg.Register(aws.New(nil, cloud.Options{}))
+	reg.Register(gcp.New(nil, cloud.Options{}))
+	reg.Register(azure.New(nil, cloud.Options{}))
 
 	ids := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 

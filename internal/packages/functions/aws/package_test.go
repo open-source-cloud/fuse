@@ -15,6 +15,7 @@ import (
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud/cloudtest"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -44,7 +45,7 @@ func TestS3_PutGetListAgainstFakeS3(t *testing.T) {
 	require.NoError(t, backend.CreateBucket("invoices"))
 	srv := httptest.NewServer(gofakes3.New(backend).Server())
 	t.Cleanup(srv.Close)
-	pkg := aws.New(cloudtest.NewStore())
+	pkg := aws.New(cloudtest.NewStore(), cloud.Options{})
 	auth := s3Auth(srv.URL)
 
 	put := cloudtest.Run(t, pkg, aws.S3PutFunctionID, with(auth, map[string]any{
@@ -69,7 +70,7 @@ func TestS3_PutGetListAgainstFakeS3(t *testing.T) {
 }
 
 func TestS3Presign_SignsOffline(t *testing.T) {
-	pkg := aws.New(cloudtest.NewStore())
+	pkg := aws.New(cloudtest.NewStore(), cloud.Options{})
 
 	out := cloudtest.Run(t, pkg, aws.S3PresignFunctionID, with(s3Auth(""), map[string]any{
 		"bucket": "invoices", "key": "a b.pdf", "method": "PUT", "expiresIn": 120,
@@ -105,7 +106,7 @@ func TestSQSSend_SendsBodyAttributesAndFIFOFields(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	out := cloudtest.Run(t, aws.New(nil), aws.SQSSendFunctionID, with(s3Auth(srv.URL), map[string]any{
+	out := cloudtest.Run(t, aws.New(nil, cloud.Options{}), aws.SQSSendFunctionID, with(s3Auth(srv.URL), map[string]any{
 		"queueUrl": srv.URL + "/123/orders.fifo", "body": map[string]any{"orderId": 9},
 		"attributes": map[string]any{"tenant": "acme"}, "groupId": "acme",
 	}))
@@ -132,7 +133,7 @@ func TestSNSPublish_SendsMessage(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	out := cloudtest.Run(t, aws.New(nil), aws.SNSPublishFunctionID, with(s3Auth(srv.URL), map[string]any{
+	out := cloudtest.Run(t, aws.New(nil, cloud.Options{}), aws.SNSPublishFunctionID, with(s3Auth(srv.URL), map[string]any{
 		"topicArn": "arn:aws:sns:us-east-1:123:alerts", "body": "disk full", "subject": "Alert",
 	}))
 
@@ -142,4 +143,14 @@ func TestSNSPublish_SendsMessage(t *testing.T) {
 	assert.Equal(t, "disk full", rec.form.Get("Message"))
 	assert.Equal(t, "Alert", rec.form.Get("Subject"))
 	assert.True(t, strings.HasSuffix(rec.form.Get("TopicArn"), ":alerts"))
+}
+
+func TestAWS_RoleCredentialsNeedServerOptIn(t *testing.T) {
+	pkg := aws.New(nil, cloud.Options{})
+
+	get := cloudtest.Run(t, pkg, aws.S3GetFunctionID, map[string]any{"bucket": "b", "key": "k", "region": "us-east-1"})
+	sqs := cloudtest.Run(t, pkg, aws.SQSSendFunctionID, map[string]any{"queueUrl": "https://sqs.example/q", "body": "x"})
+
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), get.Data["error"])
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), sqs.Data["error"])
 }

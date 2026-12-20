@@ -36,12 +36,24 @@ var serviceBusAuth = []workflow.ParameterSchema{
 }
 
 // New creates the Azure package. store may be nil, then only inline content works.
-func New(store *files.Store) *workflow.Package {
+func New(store *files.Store, opts cloud.Options) *workflow.Package {
 	fns := cloud.StorageFunctions(cloud.StorageNames{
 		Get: BlobGetFunctionID, Put: BlobPutFunctionID, List: BlobListFunctionID,
 		SignURL: BlobSASURLFunctionID, Bucket: "container",
-	}, blobAuth, openBlob, store)
+	}, blobAuth, cloud.Guard(opts, hasBlobKey, openBlob), store, opts)
 	fns = append(fns, cloud.PublishFunction(ServiceBusSendFunctionID,
-		cloud.Param("queue", "string", "Queue or topic name", nil), serviceBusAuth, openServiceBus))
+		cloud.Param("queue", "string", "Queue or topic name", nil), serviceBusAuth,
+		cloud.Guard(opts, hasConnectionString, openServiceBus), opts))
 	return workflow.NewPackage(PackageID, fns...)
+}
+
+// hasBlobKey reports whether a node carries a connection string or an account key. Otherwise
+// the client would use DefaultAzureCredential, the server's identity.
+func hasBlobKey(input *workflow.FunctionInput) bool {
+	return input.GetStr("connectionString") != "" || (input.GetStr("accountName") != "" && input.GetStr("accountKey") != "")
+}
+
+// hasConnectionString reports whether a node carries a Service Bus connection string.
+func hasConnectionString(input *workflow.FunctionInput) bool {
+	return input.GetStr("connectionString") != ""
 }

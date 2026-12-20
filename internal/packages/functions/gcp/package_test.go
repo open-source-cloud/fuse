@@ -14,6 +14,7 @@ import (
 	pb "cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/fsouza/fake-gcs-server/fakestorage"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud/cloudtest"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -32,7 +33,7 @@ func TestStorage_PutGetListAgainstFakeGCS(t *testing.T) {
 	store := cloudtest.NewStore()
 	_, err = store.Put(context.Background(), "out/clientes.csv", []byte("nome\nAna\n"))
 	require.NoError(t, err)
-	pkg := gcp.New(store)
+	pkg := gcp.New(store, cloud.Options{})
 
 	put := cloudtest.Run(t, pkg, gcp.StoragePutFunctionID, map[string]any{
 		"bucket": "exports", "key": "daily/clientes.csv", "file": "out/clientes.csv", "contentType": "text/csv",
@@ -68,7 +69,7 @@ func serviceAccountJSON(t *testing.T) string {
 }
 
 func TestStorageSignedURL_SignsWithServiceAccountKey(t *testing.T) {
-	out := cloudtest.Run(t, gcp.New(nil), gcp.StorageSignedURLFunctionID, map[string]any{
+	out := cloudtest.Run(t, gcp.New(nil, cloud.Options{}), gcp.StorageSignedURLFunctionID, map[string]any{
 		"bucket": "exports", "key": "daily/c.csv", "expiresIn": 300, "serviceAccountJson": serviceAccountJSON(t),
 	})
 
@@ -90,7 +91,7 @@ func TestPubSubPublish_AgainstPstest(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("PUBSUB_EMULATOR_HOST", srv.Addr)
 
-	out := cloudtest.Run(t, gcp.New(nil), gcp.PubSubPublishFunctionID, map[string]any{
+	out := cloudtest.Run(t, gcp.New(nil, cloud.Options{}), gcp.PubSubPublishFunctionID, map[string]any{
 		"topic": "projects/proj/topics/orders", "body": map[string]any{"id": 3}, "attributes": map[string]any{"k": "v"},
 	})
 
@@ -101,6 +102,18 @@ func TestPubSubPublish_AgainstPstest(t *testing.T) {
 	assert.JSONEq(t, `{"id":3}`, string(msgs[0].Data))
 	assert.Equal(t, "v", msgs[0].Attributes["k"])
 
-	noProject := cloudtest.Run(t, gcp.New(nil), gcp.PubSubPublishFunctionID, map[string]any{"topic": "orders", "body": "x"})
+	noProject := cloudtest.Run(t, gcp.New(nil, cloud.Options{}), gcp.PubSubPublishFunctionID, map[string]any{"topic": "orders", "body": "x"})
 	assert.Equal(t, workflow.FunctionError, noProject.Status)
+}
+
+func TestGCP_ApplicationDefaultCredentialsNeedServerOptIn(t *testing.T) {
+	t.Setenv("STORAGE_EMULATOR_HOST", "")
+	t.Setenv("PUBSUB_EMULATOR_HOST", "")
+	pkg := gcp.New(nil, cloud.Options{})
+
+	get := cloudtest.Run(t, pkg, gcp.StorageGetFunctionID, map[string]any{"bucket": "b", "key": "k"})
+	pub := cloudtest.Run(t, pkg, gcp.PubSubPublishFunctionID, map[string]any{"topic": "projects/p/topics/t", "body": "x"})
+
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), get.Data["error"])
+	assert.Equal(t, cloud.ErrCredentialsRequired.Error(), pub.Data["error"])
 }

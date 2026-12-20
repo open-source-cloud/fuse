@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
@@ -44,11 +45,30 @@ func NewInternalWithObjectStore(
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
 ) InternalPackages {
+	return NewInternalWithOptions(providers, registry, fuseMetrics, InternalOptions{Objects: objects})
+}
+
+// InternalOptions are the server settings internal packages need
+type InternalOptions struct {
+	// Objects is the object store for user files. May be nil.
+	Objects objectstore.ObjectStore
+	// Cloud configures the aws, gcp and azure packages
+	Cloud cloud.Options
+}
+
+// NewInternalWithOptions is NewInternal with the object store and package settings.
+func NewInternalWithOptions(
+	providers llm.Registry,
+	registry Registry,
+	fuseMetrics *metrics.FuseMetrics,
+	opts InternalOptions,
+) InternalPackages {
 	return &DefaultInternalPackages{
 		providers: providers,
 		tools:     NewAgentToolRegistry(registry),
 		usage:     newUsageRecorder(fuseMetrics),
-		files:     files.New(objects),
+		files:     files.New(opts.Objects),
+		cloud:     opts.Cloud,
 	}
 }
 
@@ -58,6 +78,7 @@ type DefaultInternalPackages struct {
 	tools     ai.ToolRegistry
 	usage     ai.UsageRecorder
 	files     *files.Store
+	cloud     cloud.Options
 }
 
 // List returns the list of internal packages
@@ -72,8 +93,8 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
-		aws.New(p.files),
-		gcp.New(p.files),
-		azure.New(p.files),
+		aws.New(p.files, p.cloud),
+		gcp.New(p.files, p.cloud),
+		azure.New(p.files, p.cloud),
 	}
 }

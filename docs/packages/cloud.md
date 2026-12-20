@@ -20,11 +20,17 @@ Map keys from a credential (ADR-0031) on the edge, never as literals:
 {"source": "credential", "variable": "aws-prod.secretAccessKey", "mapTo": "secretAccessKey"}
 ```
 
-| Provider | Inputs | Without them |
+| Provider | Inputs | Without them, when the server allows it |
 | --- | --- | --- |
 | aws | `region`, `accessKeyId`, `secretAccessKey`, `sessionToken`, `endpoint` | SDK default chain: IAM role, `AWS_*` variables, shared config |
 | gcp | `serviceAccountJson` | Application Default Credentials (workload identity, metadata server) |
 | azure | `connectionString`, or `accountName` + `accountKey`, or `accountUrl` / `namespace` | `DefaultAzureCredential` with `accountUrl` (blob) or `namespace` (Service Bus) |
+
+A node without its own credentials fails by default. The server's own cloud identity (its IAM
+role, Application Default Credentials or managed identity) belongs to the engine, and every
+workflow author would share it. Set `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true` only on a server
+where everyone who can save a schema may use that identity. GCP nodes need no key when
+`STORAGE_EMULATOR_HOST` or `PUBSUB_EMULATOR_HOST` points them at an emulator.
 
 `endpoint` with `forcePathStyle: true` points the S3 functions at any S3 compatible store
 (Cloudflare R2, MinIO, LocalStack). `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` work
@@ -61,8 +67,20 @@ properties) and return `messageId`.
 | `pubsub-publish` | `topic` (id with `project`, or `projects/<p>/topics/<id>`) | `orderingKey` |
 | `servicebus-send` | `queue` (queue or topic) | `sessionId`, `contentType` |
 
+## Limits
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CLOUD_MAX_OBJECT_BYTES` | `104857600` (100 MiB) | Largest object `get` reads or `put` writes. A read stops as soon as it passes the limit (or before, when the provider reports the size) |
+| `CLOUD_TIMEOUT` | `2m` | Time limit for one call |
+| `CLOUD_ALLOW_AMBIENT_CREDENTIALS` | `false` | See Credentials |
+
+`get` without `file` returns the object inline, up to 1 MiB.
+
 ## AI agents
 
-`get` and `list` are available to `ai/agent` as tools. `put`, signed URLs and the messaging
+`get` and `list` are available to `ai/agent` as tools. With ambient credentials off (the
+default) they only work when the model is given keys, so in practice keep cloud access in
+workflow nodes. `put`, signed URLs and the messaging
 functions are not, since they write data, send messages or hand out access; use them as
 workflow nodes.
