@@ -45,18 +45,18 @@ func NewInternalWithObjectStore(
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
 ) InternalPackages {
-	return NewInternalWithOptions(providers, registry, fuseMetrics, InternalOptions{Objects: objects})
+	return NewInternalWithOptions(providers, registry, fuseMetrics, InternalOptions{ObjectStore: objects})
 }
 
-// InternalOptions are the server settings internal packages need
+// InternalOptions are the engine services some internal packages use. Every field may be nil.
 type InternalOptions struct {
-	// Objects is the object store for user files. May be nil.
-	Objects objectstore.ObjectStore
+	// ObjectStore holds user files (ADR-0019)
+	ObjectStore objectstore.ObjectStore
 	// Cloud configures the aws, gcp and azure packages
 	Cloud cloud.Options
 }
 
-// NewInternalWithOptions is NewInternal with the object store and package settings.
+// NewInternalWithOptions is NewInternal with the given engine services.
 func NewInternalWithOptions(
 	providers llm.Registry,
 	registry Registry,
@@ -67,7 +67,7 @@ func NewInternalWithOptions(
 		providers: providers,
 		tools:     NewAgentToolRegistry(registry),
 		usage:     newUsageRecorder(fuseMetrics),
-		files:     files.New(opts.Objects),
+		files:     files.New(opts.ObjectStore),
 		cloud:     opts.Cloud,
 	}
 }
