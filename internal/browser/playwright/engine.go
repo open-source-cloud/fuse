@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	pw "github.com/playwright-community/playwright-go"
+	pw "github.com/mxschmitt/playwright-go"
 
 	"github.com/open-source-cloud/fuse/pkg/browser"
 )
