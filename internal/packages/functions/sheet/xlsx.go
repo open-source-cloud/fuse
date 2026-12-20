@@ -78,6 +78,9 @@ const (
 )
 
 func openXLSX(data []byte) (*excelize.File, error) {
+	if err := preflightXLSX(data); err != nil {
+		return nil, err
+	}
 	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
 		UnzipSizeLimit:    unzipSizeLimit,
 		UnzipXMLSizeLimit: unzipXMLSizeLimit,
@@ -172,6 +175,9 @@ func (s *sheets) xlsxRead(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 		cells, colErr := rows.Columns()
 		if colErr != nil {
 			return workflow.NewFunctionResultError(colErr)
+		}
+		if len(trimRow(cells)) > maxColumns && (rng.fromCol == 0 || rng.toCol > maxColumns) {
+			return workflow.NewFunctionResultError(fmt.Errorf("row %d: %w", rowNum, ErrTooManyColumns))
 		}
 		more, addErr := collector.add(rng.cut(cells))
 		if addErr != nil {

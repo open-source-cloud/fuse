@@ -117,14 +117,14 @@ func TestCSVWrite_MissingRows(t *testing.T) {
 }
 
 func TestCSVWrite_EscapeFormulas(t *testing.T) {
-	rows := []any{[]any{"=HYPERLINK(\"http://x\")", "+1", "ok", "-2", "@cmd"}}
+	rows := []any{[]any{"=HYPERLINK(\"http://x\")", "+1", "ok", "-2", "@cmd", "-2+3"}}
 
 	plain := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false, "escapeFormulas": false})
 	escaped := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{"rows": rows, "header": false})
 
 	require.Equal(t, workflow.FunctionSuccess, escaped.Status, escaped.Data)
-	assert.Equal(t, "\"=HYPERLINK(\"\"http://x\"\")\",+1,ok,-2,@cmd\n", plain.Data["content"])
-	assert.Equal(t, "\"'=HYPERLINK(\"\"http://x\"\")\",'+1,ok,'-2,'@cmd\n", escaped.Data["content"])
+	assert.Equal(t, "\"=HYPERLINK(\"\"http://x\"\")\",+1,ok,-2,@cmd,-2+3\n", plain.Data["content"])
+	assert.Equal(t, "\"'=HYPERLINK(\"\"http://x\"\")\",+1,ok,-2,'@cmd,'-2+3\n", escaped.Data["content"])
 }
 
 func TestCSVRead_WideEmptyHeaderStaysSmall(t *testing.T) {
