@@ -47,7 +47,7 @@ var PackageModule = fx.Module(
 	"package",
 	fx.Provide(
 		packages.NewPackageRegistry,
-		packages.NewInternal,
+		packages.NewInternalWithObjectStore,
 		providePackageRegistration,
 	),
 	fx.Invoke(closeSQLPoolsOnStop),

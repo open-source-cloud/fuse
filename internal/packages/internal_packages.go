@@ -2,15 +2,18 @@ package packages
 
 import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -24,12 +27,25 @@ type (
 // NewInternal creates new InternalPackages service. The LLM provider registry is
 // injected so the ai package can expose chat/agent functions, the package registry
 // backs the agent's tool catalog (synchronous functions become tools), and the metrics
-// recorder surfaces LLM token usage to observability (ADR-0029).
+// recorder surfaces LLM token usage to observability (ADR-0029). File functions only
+// accept inline content; use NewInternalWithObjectStore to give them the object store.
 func NewInternal(providers llm.Registry, registry Registry, fuseMetrics *metrics.FuseMetrics) InternalPackages {
+	return NewInternalWithObjectStore(providers, registry, fuseMetrics, nil)
+}
+
+// NewInternalWithObjectStore is NewInternal with the object store that file functions (sheet,
+// e-mail attachments, ...) read and write user files in (ADR-0019). objects may be nil.
+func NewInternalWithObjectStore(
+	providers llm.Registry,
+	registry Registry,
+	fuseMetrics *metrics.FuseMetrics,
+	objects objectstore.ObjectStore,
+) InternalPackages {
 	return &DefaultInternalPackages{
 		providers: providers,
 		tools:     NewAgentToolRegistry(registry),
 		usage:     newUsageRecorder(fuseMetrics),
+		files:     files.New(objects),
 	}
 }
 
@@ -38,6 +54,7 @@ type DefaultInternalPackages struct {
 	providers llm.Registry
 	tools     ai.ToolRegistry
 	usage     ai.UsageRecorder
+	files     *files.Store
 }
 
 // List returns the list of internal packages
@@ -51,5 +68,6 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		mcp.New(),
 		sqlpkg.New(),
 		brasilapi.New(),
+		sheet.New(p.files),
 	}
 }
