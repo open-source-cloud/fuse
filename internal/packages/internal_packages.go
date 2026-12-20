@@ -6,6 +6,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -91,6 +92,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		email.New(email.Options{Files: p.files}),
 		telegram.New(p.files),
 		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
 	}

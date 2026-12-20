@@ -119,7 +119,7 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	default:
 		return false
 	}
-	if isTelegramFunction(fullID) {
+	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) {
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {
