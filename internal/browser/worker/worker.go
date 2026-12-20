@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -87,7 +89,7 @@ func (w *Worker) handleExecute(rw http.ResponseWriter, r *http.Request) {
 	data, err := w.execute(ctx, req)
 	out := workflow.NewFunctionSuccessOutput(data)
 	if err != nil {
-		log.Warn().Err(err).Str("function", req.FunctionID).Str("workflowID", req.WorkflowID).Msg("browser run failed")
+		log.Warn().Str("error", redactURLs(err.Error())).Str("function", req.FunctionID).Str("workflowID", req.WorkflowID).Msg("browser run failed")
 		out = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
 	}
 	body, err := json.Marshal(out)
@@ -192,4 +194,23 @@ func truncate(s string, n int) (string, bool) {
 		return s, false
 	}
 	return string([]rune(s)[:n]), true
+}
+
+// urlPattern matches URLs inside error text, such as the ones Playwright puts in its errors.
+var urlPattern = regexp.MustCompile(`(?i)\b(?:https?|wss?)://[^\s"'<>]+`)
+
+// redactURLs keeps scheme, host and path of each URL in s and drops query strings, fragments and
+// user info, which can carry tokens, before the text reaches the logs.
+func redactURLs(s string) string {
+	return urlPattern.ReplaceAllStringFunc(s, func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return "[url]"
+		}
+		out := u.Scheme + "://" + u.Host + u.EscapedPath()
+		if u.RawQuery != "" || u.Fragment != "" {
+			out += "?[redacted]"
+		}
+		return out
+	})
 }
