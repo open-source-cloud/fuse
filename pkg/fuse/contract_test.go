@@ -75,6 +75,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.WebhookVerify{}, engine.WebhookVerify{}},
 		{fuse.WebhookChallenge{}, engine.WebhookChallenge{}},
 		{fuse.WebhookResponse{}, engine.WebhookResponse{}},
+		{fuse.WebhookTelegram{}, engine.WebhookTelegram{}},
+		{fuse.TelegramWebhookResult{}, dtos.TelegramWebhookResult{}},
 		{fuse.EventTrigger{}, engine.EventConfig{}},
 		{fuse.QueueTrigger{}, engine.QueueConfig{}},
 		{fuse.EmailTrigger{}, engine.EmailConfig{}},

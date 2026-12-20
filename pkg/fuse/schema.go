@@ -133,6 +133,15 @@ type WebhookTrigger struct {
 	Verify      *WebhookVerify    `json:"verify,omitempty"`
 	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
 	Response    *WebhookResponse  `json:"response,omitempty"`
+	Telegram    *WebhookTelegram  `json:"telegram,omitempty"`
+}
+
+// WebhookTelegram makes the engine point a Telegram bot at the webhook route when the schema is
+// saved, and delete the bot's webhook when the trigger goes away. Token is a credential reference.
+type WebhookTelegram struct {
+	Token              string   `json:"token"`
+	AllowedUpdates     []string `json:"allowedUpdates,omitempty"`
+	DropPendingUpdates bool     `json:"dropPendingUpdates,omitempty"`
 }
 
 // Webhook verification types for WebhookVerify.Type.
