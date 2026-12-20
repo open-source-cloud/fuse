@@ -115,3 +115,18 @@ func TestWorkflowRepository_GetRestoresOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowRepository_CreateRefusesExistingID(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	repo := mysql.NewWorkflowRepository(db, store)
+	first := saveWorkflow(t, db, store, "wf-create")
+
+	err := repo.Create(workflow.New(first.ID(), first.Graph(), "other"))
+
+	require.ErrorIs(t, err, repositories.ErrWorkflowExists)
+	got, getErr := repo.Get("wf-create")
+	require.NoError(t, getErr)
+	assert.Equal(t, workflow.StateRunning, got.State())
+	assert.Equal(t, "staging", got.Environment())
+}

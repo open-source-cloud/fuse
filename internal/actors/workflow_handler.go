@@ -185,8 +185,17 @@ func (a *WorkflowHandler) Init(args ...any) error {
 	a.workflow = internalworkflow.New(initArgs.workflowID, graphRef, env)
 	a.workflow.SetTriggerInput(initArgs.input)
 	a.workflow.SetSecretResolver(a.newSecretResolver(env))
-	if a.workflowRepository.Save(a.workflow) != nil {
-		a.Log().Error("failed to save workflow for id %s: %s", initArgs.workflowID, err)
+	if createErr := a.workflowRepository.Create(a.workflow); createErr != nil {
+		if errors.Is(createErr, repositories.ErrWorkflowExists) {
+			// Another node created the same id first (for example a queue message received
+			// by two replicas): leave its row alone and stop this instance.
+			a.Log().Info("workflow %s was created by another instance; not running it here", initArgs.workflowID)
+			if sendErr := a.Send(a.Parent(), messaging.NewWorkflowCompletedMessage(initArgs.workflowID, "created-elsewhere")); sendErr != nil {
+				a.Log().Error("failed to stop duplicate instance for workflow %s: %s", initArgs.workflowID, sendErr)
+			}
+			return nil
+		}
+		a.Log().Error("failed to save workflow for id %s: %s", initArgs.workflowID, createErr)
 		return nil
 	}
 	// Claim this freshly-created workflow for this node before running it, so the claim sweep on

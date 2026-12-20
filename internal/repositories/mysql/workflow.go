@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	driver "github.com/go-sql-driver/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -105,23 +106,14 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 	ctx := context.Background()
 	wfID := wf.ID().String()
 
-	var outputRef *string
-	output := wf.AggregatedOutputSnapshot()
-	if len(output) > 0 {
-		key := workflowOutputKey(wfID)
-		data, err := json.Marshal(output)
-		if err != nil {
-			return fmt.Errorf("mysql/workflow: marshal output: %w", err)
-		}
-		if err := r.store.Put(ctx, key, data); err != nil {
-			return fmt.Errorf("mysql/workflow: put output: %w", err)
-		}
-		outputRef = &key
+	outputRef, err := r.putOutput(ctx, wf)
+	if err != nil {
+		return err
 	}
 
 	// environment is set once at create and intentionally left out of the update clause:
 	// later saves must not clobber the original scope (ADR-0031).
-	_, err := r.db.ExecContext(ctx, `
+	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6)) AS new
 		ON DUPLICATE KEY UPDATE
@@ -131,6 +123,46 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {
 		return fmt.Errorf("mysql/workflow: save: %w", err)
+	}
+	return nil
+}
+
+// putOutput writes the workflow's aggregated output to the object store and returns its key,
+// or nil when there is no output yet.
+func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflow) (*string, error) {
+	output := wf.AggregatedOutputSnapshot()
+	if len(output) == 0 {
+		return nil, nil
+	}
+	key := workflowOutputKey(wf.ID().String())
+	data, err := json.Marshal(output)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: marshal output: %w", err)
+	}
+	if err := r.store.Put(ctx, key, data); err != nil {
+		return nil, fmt.Errorf("mysql/workflow: put output: %w", err)
+	}
+	return &key, nil
+}
+
+// Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
+// is taken. It never updates an existing row.
+func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
+	ctx := context.Background()
+	outputRef, err := r.putOutput(ctx, wf)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `
+		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6))
+	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	var mysqlErr *driver.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == errDuplicateEntry {
+		return repositories.ErrWorkflowExists
+	}
+	if err != nil {
+		return fmt.Errorf("mysql/workflow: create: %w", err)
 	}
 	return nil
 }

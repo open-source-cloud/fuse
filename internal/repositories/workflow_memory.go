@@ -55,6 +55,18 @@ func (m *MemoryWorkflowRepository) Save(workflow *workflow.Workflow) error {
 	return nil
 }
 
+// Create saves a new workflow, or returns ErrWorkflowExists when the id is taken
+func (m *MemoryWorkflowRepository) Create(workflow *workflow.Workflow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := workflow.ID().String()
+	if _, exists := m.workflows[id]; exists {
+		return ErrWorkflowExists
+	}
+	m.workflows[id] = workflow
+	return nil
+}
+
 // FindByState returns workflow IDs for workflows in any of the given states
 func (m *MemoryWorkflowRepository) FindByState(states ...workflow.State) ([]string, error) {
 	m.mu.RLock()

@@ -104,28 +104,59 @@ func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Wor
 	return nil
 }
 
+// putOutput writes the workflow's aggregated output to the object store and returns its key,
+// or nil when there is no output yet.
+func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflow) (*string, error) {
+	output := wf.AggregatedOutputSnapshot()
+	if len(output) == 0 {
+		return nil, nil
+	}
+	key := workflowOutputKey(wf.ID().String())
+	data, err := json.Marshal(output)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/workflow: marshal output: %w", err)
+	}
+	if err := r.store.Put(ctx, key, data); err != nil {
+		return nil, fmt.Errorf("postgres/workflow: put output: %w", err)
+	}
+	return &key, nil
+}
+
+// Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
+// is taken. It never updates an existing row.
+func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
+	ctx := context.Background()
+	outputRef, err := r.putOutput(ctx, wf)
+	if err != nil {
+		return err
+	}
+	tag, err := r.pool.Exec(ctx, `
+		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+		ON CONFLICT (workflow_id) DO NOTHING
+	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	if err != nil {
+		return fmt.Errorf("postgres/workflow: create: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return repositories.ErrWorkflowExists
+	}
+	return nil
+}
+
 // Save persists a workflow envelope to PostgreSQL and output to the object store.
 func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 	ctx := context.Background()
 	wfID := wf.ID().String()
 
-	var outputRef *string
-	output := wf.AggregatedOutputSnapshot()
-	if len(output) > 0 {
-		key := workflowOutputKey(wfID)
-		data, err := json.Marshal(output)
-		if err != nil {
-			return fmt.Errorf("postgres/workflow: marshal output: %w", err)
-		}
-		if err := r.store.Put(ctx, key, data); err != nil {
-			return fmt.Errorf("postgres/workflow: put output: %w", err)
-		}
-		outputRef = &key
+	outputRef, err := r.putOutput(ctx, wf)
+	if err != nil {
+		return err
 	}
 
 	// environment is set once at create and intentionally excluded from the DO UPDATE clause:
 	// later saves happen on every state change and must not clobber the original scope (ADR-0031).
-	_, err := r.pool.Exec(ctx, `
+	_, err = r.pool.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO UPDATE SET
