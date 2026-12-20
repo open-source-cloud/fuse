@@ -121,11 +121,45 @@ type CronTrigger struct {
 	Input      map[string]any `json:"input,omitempty"`
 }
 
-// WebhookTrigger runs a schema when a request reaches /v1/hooks/{Path}.
+// WebhookTrigger runs a schema when a request reaches /v1/hooks/{Path}. Secret can hold a
+// {{secret:NAME}} or {{credential:ID.FIELD}} reference, resolved in Environment.
 type WebhookTrigger struct {
-	Path   string `json:"path"`
-	Method string `json:"method,omitempty"`
-	Secret string `json:"secret,omitempty"`
+	Path        string            `json:"path"`
+	Method      string            `json:"method,omitempty"`
+	Secret      string            `json:"secret,omitempty"`
+	Environment string            `json:"environment,omitempty"`
+	Verify      *WebhookVerify    `json:"verify,omitempty"`
+	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
+	Response    *WebhookResponse  `json:"response,omitempty"`
+}
+
+// Webhook verification types for WebhookVerify.Type.
+const (
+	WebhookVerifyHMAC   = "hmac"
+	WebhookVerifyStripe = "stripe"
+	WebhookVerifyToken  = "token"
+)
+
+// WebhookVerify says how the webhook secret is checked.
+type WebhookVerify struct {
+	Type             string  `json:"type,omitempty"`
+	Header           string  `json:"header,omitempty"`
+	Prefix           *string `json:"prefix,omitempty"`
+	Algorithm        string  `json:"algorithm,omitempty"`
+	Encoding         string  `json:"encoding,omitempty"`
+	ToleranceSeconds int     `json:"toleranceSeconds,omitempty"`
+}
+
+// WebhookChallenge answers the GET verification handshake used by Meta.
+type WebhookChallenge struct {
+	VerifyToken string `json:"verifyToken"`
+}
+
+// WebhookResponse replaces the default reply sent after the workflow is triggered.
+type WebhookResponse struct {
+	Status      int    `json:"status,omitempty"`
+	Body        string `json:"body,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
 }
 
 // QueueTrigger runs a schema for each message on an SQS queue, a Pub/Sub subscription or a

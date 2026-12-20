@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/di"
 	"github.com/open-source-cloud/fuse/internal/auth"
 	"github.com/open-source-cloud/fuse/internal/logging"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/spf13/cobra"
@@ -23,15 +26,15 @@ var (
 	apiKeyExpiresInFlag time.Duration
 )
 
-// errAPIKeysNeedPostgres is returned when the CLI runs without DB_DRIVER=postgres: the server's
+// errAPIKeysNeedDatabase is returned when the CLI runs with the memory driver: the server's
 // in-memory keys live in its own process, so keys created here would never reach it.
-var errAPIKeysNeedPostgres = errors.New("api-keys commands need DB_DRIVER=postgres; with the memory driver, set API_AUTH_ADMIN_KEY and use the /v1/api-keys endpoints")
+var errAPIKeysNeedDatabase = errors.New("api-keys commands need DB_DRIVER=postgres or mysql; with the memory driver, set API_AUTH_ADMIN_KEY and use the /v1/api-keys endpoints")
 
 func newAPIKeysCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "api-keys",
 		Short: "Manage API keys for the HTTP API",
-		Long: "Create, list and revoke API keys (ADR-0034). Keys are stored hashed in PostgreSQL; " +
+		Long: "Create, list and revoke API keys (ADR-0034). Keys are stored hashed in the database (PostgreSQL or MySQL); " +
 			"the plaintext is printed once on creation. Requests authenticate with " +
 			"Authorization: Bearer <key> when API_AUTH_ENABLED=true.",
 	}
@@ -122,13 +125,14 @@ func newAPIKeysRevokeCommand() *cobra.Command {
 
 type apiKeysAppParams struct {
 	fx.In
-	LC   fx.Lifecycle
-	Cfg  *config.Config
-	Pool *pgxpool.Pool `optional:"true"`
-	SD   fx.Shutdowner
+	LC    fx.Lifecycle
+	Cfg   *config.Config
+	Pool  *pgxpool.Pool `optional:"true"`
+	MySQL *sql.DB       `optional:"true"`
+	SD    fx.Shutdowner
 }
 
-// runAPIKeysApp boots config and the database, runs the action against PostgreSQL, and exits.
+// runAPIKeysApp boots config and the database, runs the action against it, and exits.
 func runAPIKeysApp(action func(services.APIKeyService) error) error {
 	var actionErr error
 	app := fx.New(
@@ -137,10 +141,10 @@ func runAPIKeysApp(action func(services.APIKeyService) error) error {
 		fx.Invoke(func(p apiKeysAppParams) {
 			p.LC.Append(fx.Hook{
 				OnStart: func(_ context.Context) error {
-					if p.Cfg.Database.Driver != config.DBDriverPostgres || p.Pool == nil {
-						actionErr = errAPIKeysNeedPostgres
+					if repo := apiKeyRepoFor(p.Cfg, p.Pool, p.MySQL); repo == nil {
+						actionErr = errAPIKeysNeedDatabase
 					} else {
-						actionErr = action(services.NewAPIKeyService(postgres.NewAPIKeyRepository(p.Pool), nil))
+						actionErr = action(services.NewAPIKeyService(repo, nil))
 					}
 					go func() { _ = p.SD.Shutdown() }()
 					return nil
@@ -154,6 +158,17 @@ func runAPIKeysApp(action func(services.APIKeyService) error) error {
 		return err
 	}
 	return actionErr
+}
+
+// apiKeyRepoFor returns the API key repository for the database driver, or nil for the memory driver.
+func apiKeyRepoFor(cfg *config.Config, pool *pgxpool.Pool, mysqlDB *sql.DB) repositories.APIKeyRepository {
+	if cfg.Database.Driver == config.DBDriverPostgres && pool != nil {
+		return postgres.NewAPIKeyRepository(pool)
+	}
+	if cfg.Database.Driver == config.DBDriverMySQL && mysqlDB != nil {
+		return mysql.NewAPIKeyRepository(mysqlDB)
+	}
+	return nil
 }
 
 func splitScopes(csv string) []string {

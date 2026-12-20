@@ -1,9 +1,12 @@
 package di
 
 import (
+	"database/sql"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/rs/zerolog/log"
@@ -11,7 +14,7 @@ import (
 )
 
 // RepoModule provides all repository interfaces, selecting implementations
-// based on the DB_DRIVER config (memory or postgres).
+// based on the DB_DRIVER config (memory, postgres or mysql).
 var RepoModule = fx.Module(
 	"repo",
 	fx.Provide(
@@ -33,104 +36,157 @@ type repoParams struct {
 	fx.In
 	Config *config.Config
 	Pool   *pgxpool.Pool `optional:"true"`
+	MySQL  *sql.DB       `optional:"true"`
 	Store  objectstore.ObjectStore
 }
 
+func (p repoParams) usePostgres() bool {
+	return p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil
+}
+
+func (p repoParams) useMySQL() bool {
+	return p.Config.Database.Driver == config.DBDriverMySQL && p.MySQL != nil
+}
+
 func provideGraphRepository(p repoParams) repositories.GraphRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres graph repository")
 		return postgres.NewGraphRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql graph repository")
+		return mysql.NewGraphRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory graph repository")
 	return repositories.NewMemoryGraphRepository()
 }
 
 func provideWorkflowRepository(p repoParams) repositories.WorkflowRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres workflow repository")
 		return postgres.NewWorkflowRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql workflow repository")
+		return mysql.NewWorkflowRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory workflow repository")
 	return repositories.NewMemoryWorkflowRepository()
 }
 
 func provideJournalRepository(p repoParams) repositories.JournalRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres journal repository")
 		return postgres.NewJournalRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql journal repository")
+		return mysql.NewJournalRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory journal repository")
 	return repositories.NewMemoryJournalRepository()
 }
 
 func providePackageRepository(p repoParams) repositories.PackageRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres package repository")
 		return postgres.NewPackageRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql package repository")
+		return mysql.NewPackageRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory package repository")
 	return repositories.NewMemoryPackageRepository()
 }
 
 func provideAwakeableRepository(p repoParams) repositories.AwakeableRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres awakeable repository")
 		return postgres.NewAwakeableRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql awakeable repository")
+		return mysql.NewAwakeableRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory awakeable repository")
 	return repositories.NewMemoryAwakeableRepository()
 }
 
 func provideClaimRepository(p repoParams) repositories.ClaimRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres claim repository")
 		return postgres.NewClaimRepository(p.Pool, p.Config.HA.LeaseTimeout)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql claim repository")
+		return mysql.NewClaimRepository(p.MySQL, p.Config.HA.LeaseTimeout)
 	}
 	log.Debug().Msg("using memory claim repository (no-op)")
 	return repositories.NewMemoryClaimRepository()
 }
 
 func provideEnvironmentRepository(p repoParams) repositories.EnvironmentRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres environment repository")
 		return postgres.NewEnvironmentRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql environment repository")
+		return mysql.NewEnvironmentRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory environment repository")
 	return repositories.NewMemoryEnvironmentRepository()
 }
 
 func provideCredentialRepository(p repoParams) repositories.CredentialRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres credential repository")
 		return postgres.NewCredentialRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql credential repository")
+		return mysql.NewCredentialRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory credential repository")
 	return repositories.NewMemoryCredentialRepository()
 }
 
 func provideTraceRepository(p repoParams) repositories.TraceRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres trace repository")
 		return postgres.NewTraceRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql trace repository")
+		return mysql.NewTraceRepository(p.MySQL, p.Store)
 	}
 	log.Debug().Msg("using memory trace repository")
 	return repositories.NewMemoryTraceRepository()
 }
 
-// provideSignalRepository returns the durable signal store for postgres and nil for the
-// memory driver, where signals go straight to the local workflow actor (#103).
+// provideSignalRepository returns the durable signal store for postgres and mysql, and nil
+// for the memory driver, where signals go straight to the local workflow actor (#103).
 func provideSignalRepository(p repoParams) repositories.SignalRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres signal repository")
 		return postgres.NewSignalRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql signal repository")
+		return mysql.NewSignalRepository(p.MySQL)
 	}
 	return nil
 }
 
 func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {
-	if p.Config.Database.Driver == config.DBDriverPostgres && p.Pool != nil {
+	if p.usePostgres() {
 		log.Debug().Msg("using postgres api key repository")
 		return postgres.NewAPIKeyRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql api key repository")
+		return mysql.NewAPIKeyRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory api key repository")
 	return repositories.NewMemoryAPIKeyRepository()

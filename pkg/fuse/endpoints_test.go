@@ -202,6 +202,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/packages",
 		},
 		{
+			name: "ImportOpenAPI",
+			call: func(c *fuse.Client) error {
+				_, err := c.ImportOpenAPI(context.Background(), fuse.ImportOpenAPIRequest{SpecURL: "https://api.example.com/openapi.yaml", DryRun: true})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/packages/openapi", wantBody: `{"specUrl":"https://api.example.com/openapi.yaml","dryRun":true}`,
+		},
+		{
 			name:   "ListEnvironments",
 			call:   func(c *fuse.Client) error { _, err := c.ListEnvironments(context.Background()); return err },
 			method: http.MethodGet, path: "/v1/environments",

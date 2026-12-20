@@ -68,7 +68,7 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 
 		m := function.Metadata
 		metadata := &FunctionMetadata{
-			Transport: transport.Internal,
+			Transport: m.Transport,
 			Input: FunctionInputMetadata{
 				CustomParameters: m.Input.CustomParameters,
 				Parameters:       make(map[string]workflow.ParameterSchema, len(m.Input.Parameters)),
@@ -117,6 +117,14 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 				metadata,
 				function.Function,
 			)
+		case function.Metadata.Transport == pkgtransport.REST && function.Metadata.HTTP != nil:
+			// The request is described by data, so the function stays executable after a
+			// persistence reload or on another replica (ADR-0039).
+			functions[functionID] = &LoadedFunction{
+				ID:        functionID,
+				Metadata:  metadata,
+				Transport: transport.NewRESTFunctionTransport(function.Metadata.HTTP),
+			}
 		case function.Metadata.Transport == pkgtransport.HTTP && pkg.Endpoint != "":
 			// A worker package (ADR-0037): the engine calls the worker at pkg.Endpoint. This also
 			// works after a persistence reload, since the endpoint is part of the package data.

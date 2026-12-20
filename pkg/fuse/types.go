@@ -1,6 +1,9 @@
 package fuse
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Workflow states reported by GetWorkflow and the execution list.
 const (
@@ -296,7 +299,9 @@ type RollbackSchemaResponse struct {
 
 // Package is a set of functions that nodes can reference.
 type Package struct {
-	ID        string            `json:"id"`
+	ID string `json:"id"`
+	// Endpoint is the base URL of the worker that runs the functions with transport "http".
+	Endpoint  string            `json:"endpoint,omitempty"`
 	Functions []Function        `json:"functions"`
 	Tags      map[string]string `json:"tags,omitempty"`
 }
@@ -313,6 +318,73 @@ type FunctionMetadata struct {
 	Transport string         `json:"transport"`
 	Input     InputMetadata  `json:"input"`
 	Output    OutputMetadata `json:"output,omitempty"`
+	// HTTP is the request a "rest" function sends, for packages imported from OpenAPI.
+	HTTP *HTTPOperation `json:"http,omitempty"`
+}
+
+// HTTPOperation describes the API call of a "rest" function and which input fills each part.
+type HTTPOperation struct {
+	BaseURL    string           `json:"baseUrl,omitempty"`
+	Method     string           `json:"method"`
+	Path       string           `json:"path"`
+	Parameters []HTTPParameter  `json:"parameters,omitempty"`
+	Body       *HTTPRequestBody `json:"body,omitempty"`
+	Auth       []HTTPAuth       `json:"auth,omitempty"`
+}
+
+// HTTPParameter maps the input Input to the request parameter Name in In (path, query, header or cookie).
+type HTTPParameter struct {
+	Input   string `json:"input"`
+	Name    string `json:"name"`
+	In      string `json:"in"`
+	Explode bool   `json:"explode,omitempty"`
+}
+
+// HTTPRequestBody is the request body: the whole of input Input, or one property per field.
+type HTTPRequestBody struct {
+	ContentType string          `json:"contentType"`
+	Input       string          `json:"input,omitempty"`
+	Fields      []HTTPBodyField `json:"fields,omitempty"`
+}
+
+// HTTPBodyField maps the input Input to the body property Name.
+type HTTPBodyField struct {
+	Input string `json:"input"`
+	Name  string `json:"name"`
+}
+
+// HTTPAuth sends the input Input as a credential: bearer, basic or apiKey (placed by In and Name).
+type HTTPAuth struct {
+	Input  string `json:"input"`
+	Scheme string `json:"scheme"`
+	In     string `json:"in,omitempty"`
+	Name   string `json:"name,omitempty"`
+}
+
+// ImportOpenAPIRequest asks the engine to turn an OpenAPI 3.x document into a package. Set Spec
+// (a JSON object, or a JSON string holding JSON or YAML) or SpecURL.
+type ImportOpenAPIRequest struct {
+	Spec       json.RawMessage `json:"spec,omitempty"`
+	SpecURL    string          `json:"specUrl,omitempty"`
+	PackageID  string          `json:"packageId,omitempty"`
+	BaseURL    string          `json:"baseUrl,omitempty"`
+	Operations []string        `json:"operations,omitempty"`
+	DryRun     bool            `json:"dryRun,omitempty"`
+}
+
+// ImportOpenAPIResponse is the converted package and the operations left out of it.
+type ImportOpenAPIResponse struct {
+	Message string             `json:"message"`
+	Saved   bool               `json:"saved"`
+	Package Package            `json:"package"`
+	Skipped []SkippedOperation `json:"skipped"`
+}
+
+// SkippedOperation is an operation that could not be converted, and why.
+type SkippedOperation struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // InputMetadata describes the inputs of a function.

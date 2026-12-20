@@ -51,7 +51,7 @@ copying [`template.md`](template.md).
 | 0022 | [Retry and error-handling model](0022-retry-and-error-handling-model.md)                 | Accepted | 2026-06-01 |
 | 0023 | [Timeout enforcement via actor timers](0023-timeout-enforcement-model.md)                | Accepted | 2026-06-01 |
 | 0024 | [Function packages: registry with declarative metadata](0024-package-registry-and-function-metadata.md) | Accepted | 2026-06-01 |
-| 0025 | [Browser automation & web-scraping package](0025-browser-automation-and-web-scraping-package.md) | Proposed | 2026-06-01 |
+| 0025 | [Browser automation & web-scraping package](0025-browser-automation-and-web-scraping-package.md) | Accepted | 2026-06-01 |
 | 0026 | [Agent-as-orchestrator mode](0026-agent-as-orchestrator-mode.md)                       | Proposed | 2026-06-02 |
 | 0027 | [Async tool invocation via a sub-execution channel](0027-async-tool-invocation-sub-execution-channel.md) | Proposed | 2026-06-02 |
 | 0028 | [Agent prompt/context & conversation-memory model](0028-agent-prompt-context-and-memory-model.md) | Accepted | 2026-06-02 |
@@ -65,7 +65,9 @@ copying [`template.md`](template.md).
 | 0036 | [MCP server as a thin layer over the HTTP API](0036-mcp-server-over-the-http-api.md) | Accepted | 2026-12-15 |
 | 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Proposed | 2026-12-15 |
 | 0038 | [Go SDK over the HTTP API, no gRPC for now](0038-go-sdk-over-the-http-api.md) | Accepted | 2026-12-17 |
-| 0040 | [Queue and pub/sub triggers](0040-queue-triggers.md) | Accepted | 2026-12-18 |
+| 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Proposed | 2026-12-17 |
+| 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
+| 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 
 ### Proposed backlog (not yet implemented)
 
@@ -76,5 +78,6 @@ structured-output enforcement (0030). The leaf capabilities shipped first: **002
 (context policy), **0029** Phase A (usage visibility), and **0030** (structured output) are
 `Accepted`. The larger orchestrator (0026) + async-tools (0027) pair stays `Proposed` until
 reassessed. **0025** (browser-automation
-package) is an independent, parallel stream, not part of that series. When an ADR is implemented its
+package) is an independent, parallel stream, not part of that series; its Phase 1 shipped as a
+worker (0037). When an ADR is implemented its
 status moves to `Accepted` and its "More Information" records what shipped (as 0031 does).

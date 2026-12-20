@@ -38,6 +38,8 @@ type FunctionMetadataDTO struct {
 	Transport string            `json:"transport" example:"sync"`
 	Input     InputMetadataDTO  `json:"input"`
 	Output    OutputMetadataDTO `json:"output,omitempty"`
+	// HTTP is the request a "rest" function sends; set for packages imported from OpenAPI.
+	HTTP *workflow.HTTPOperation `json:"http,omitempty"`
 }
 
 // InputMetadataDTO represents input metadata data transfer object
@@ -132,6 +134,7 @@ func ToFunctionMetadataDTO(meta workflow.FunctionMetadata) FunctionMetadataDTO {
 			ConditionalOutput:      meta.Output.ConditionalOutput,
 			ConditionalOutputField: meta.Output.ConditionalOutputField,
 		},
+		HTTP: meta.HTTP,
 	}
 }
 
@@ -189,6 +192,7 @@ func FromPackagedFunctionDTO(dto PackagedFunctionDTO) *workflow.PackagedFunction
 				ConditionalOutput:      dto.Metadata.Output.ConditionalOutput,
 				ConditionalOutputField: dto.Metadata.Output.ConditionalOutputField,
 			},
+			HTTP: dto.Metadata.HTTP,
 		},
 		Tags: dto.Tags,
 	}
