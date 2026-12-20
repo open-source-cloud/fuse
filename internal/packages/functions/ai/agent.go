@@ -45,6 +45,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
+				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields; when set the final output is a validated object matching this schema (ADR-0030)"},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -65,7 +66,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 
 // makeAgentFunction builds the ai/agent function, closing over the provider
 // registry, the tool registry, and the usage recorder (ADR-0029).
-func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRecorder) workflow.Function {
+func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts Options) workflow.Function {
 	return func(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 		input := execInfo.Input
 
@@ -75,6 +76,11 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		}
 
 		providerName := input.GetStr("provider")
+
+		mcpServers, err := parseMCPServers(input)
+		if err != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
+		}
 
 		llmTools, byMangled := buildTools(tools.ListTools(), allowedToolSet(input))
 
@@ -93,6 +99,9 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			maxContextTokens: input.GetInt("maxContextTokens"),
 			contextStrategy:  contextStrategyOrDefault(input.GetStr("contextStrategy")),
 			outputSchema:     parseOutputSchema(input),
+			mcpServers:       mcpServers,
+			mcp:              opts.MCP,
+			refs:             opts.Refs,
 		}
 
 		messages := make([]llm.Message, 0, 4)
@@ -116,6 +125,11 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 				return
 			}
 			executor.provider = provider
+
+			if err := executor.loadMCPTools(ctx); err != nil {
+				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: %v", err)))
+				return
+			}
 
 			execInfo.Finish(executor.run(ctx, messages))
 		}()
@@ -141,6 +155,10 @@ type agentExecutor struct {
 	maxContextTokens int
 	contextStrategy  string
 	outputSchema     []workflow.ParameterSchema
+	mcpServers       []mcpServerConfig
+	mcp              MCPClient
+	refs             RefResolver
+	mcpTargets       map[string]mcpToolTarget // mangled MCP tool name -> server tool
 }
 
 // run drives the reasoning loop until a final answer, an error, or the iteration
@@ -193,7 +211,7 @@ func (e *agentExecutor) run(ctx context.Context, messages []llm.Message) workflo
 		}
 
 		for _, tc := range resp.Message.ToolCalls {
-			toolMsg, step := e.executeToolCall(tc)
+			toolMsg, step := e.executeToolCall(ctx, tc)
 			messages = append(messages, toolMsg)
 			steps = append(steps, step)
 		}
@@ -252,17 +270,22 @@ func (e *agentExecutor) summarizeDropped(ctx context.Context, dropped []llm.Mess
 // call. It never aborts the run: unknown tools, bad arguments, invocation errors,
 // and tool errors are all fed back to the model as the tool's result so it can
 // recover or report them.
-func (e *agentExecutor) executeToolCall(tc llm.ToolCall) (llm.Message, map[string]any) {
+func (e *agentExecutor) executeToolCall(ctx context.Context, tc llm.ToolCall) (llm.Message, map[string]any) {
+	if target, ok := e.mcpTargets[tc.Name]; ok {
+		args, err := toolArguments(tc)
+		if err != nil {
+			return e.toolError(tc, "mcp:"+target.server+"/"+target.tool, nil, err.Error())
+		}
+		return e.executeMCPToolCall(ctx, tc, target, args)
+	}
 	realID, known := e.byMangled[tc.Name]
 	if !known {
 		return e.toolError(tc, tc.Name, nil, fmt.Sprintf("unknown or disallowed tool %q", tc.Name))
 	}
 
-	var args map[string]any
-	if len(tc.Arguments) > 0 {
-		if err := json.Unmarshal(tc.Arguments, &args); err != nil {
-			return e.toolError(tc, realID, nil, fmt.Sprintf("invalid tool arguments: %v", err))
-		}
+	args, err := toolArguments(tc)
+	if err != nil {
+		return e.toolError(tc, realID, nil, err.Error())
 	}
 
 	nestedInput, err := workflow.NewFunctionInputWith(args)
@@ -283,6 +306,17 @@ func (e *agentExecutor) executeToolCall(tc llm.ToolCall) (llm.Message, map[strin
 
 	step := map[string]any{"tool": realID, "arguments": args, "result": result.Output.Data}
 	return toolMessage(tc, result.Output.Data), step
+}
+
+// toolArguments decodes the arguments the model wrote for a tool call.
+func toolArguments(tc llm.ToolCall) (map[string]any, error) {
+	var args map[string]any
+	if len(tc.Arguments) > 0 {
+		if err := json.Unmarshal(tc.Arguments, &args); err != nil {
+			return nil, fmt.Errorf("invalid tool arguments: %w", err)
+		}
+	}
+	return args, nil
 }
 
 // toolError builds the tool-result message and trace step for a failed tool call.

@@ -21,6 +21,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -59,6 +60,8 @@ type InternalOptions struct {
 	Cloud cloud.Options
 	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
 	Credentials whatsapp.CredentialSaver
+	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
+	Secrets secrets.SecretStore
 }
 
 // NewInternalWithOptions is NewInternal with the given engine services.
@@ -75,6 +78,7 @@ func NewInternalWithOptions(
 		files:       files.New(opts.ObjectStore),
 		cloud:       opts.Cloud,
 		credentials: opts.Credentials,
+		agent:       agentOptions(opts.Secrets),
 	}
 }
 
@@ -86,6 +90,7 @@ type DefaultInternalPackages struct {
 	files       *files.Store
 	cloud       cloud.Options
 	credentials whatsapp.CredentialSaver
+	agent       ai.Options
 }
 
 // List returns the list of internal packages
@@ -95,7 +100,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		logic.New(),
 		http.New(),
 		system.New(),
-		ai.New(p.providers, p.tools, p.usage),
+		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
 		sqlpkg.New(),
 		brasilapi.New(),
