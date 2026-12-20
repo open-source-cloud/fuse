@@ -29,7 +29,11 @@ Map keys from a credential (ADR-0031) on the edge, never as literals:
 A node without its own credentials fails by default. The server's own cloud identity (its IAM
 role, Application Default Credentials or managed identity) belongs to the engine, and every
 workflow author would share it. Set `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true` only on a server
-where everyone who can save a schema may use that identity. GCP nodes need no key when
+where everyone who can save a schema may use that identity. With it on, the schema still picks
+`endpoint`, `accountUrl` and `namespace`, so the identity's credentials go to whatever host the
+author names: AWS signs requests to a custom `endpoint` and sends the role's session token in
+the `X-Amz-Security-Token` header, and Azure sends the managed identity's bearer token to the
+account URL. GCP nodes need no key when
 `STORAGE_EMULATOR_HOST` or `PUBSUB_EMULATOR_HOST` points them at an emulator.
 
 `endpoint` with `forcePathStyle: true` points the S3 functions at any S3 compatible store
@@ -79,8 +83,7 @@ properties) and return `messageId`.
 
 ## AI agents
 
-`get` and `list` are available to `ai/agent` as tools. With ambient credentials off (the
-default) they only work when the model is given keys, so in practice keep cloud access in
-workflow nodes. `put`, signed URLs and the messaging
-functions are not, since they write data, send messages or hand out access; use them as
-workflow nodes.
+No aws, gcp or azure function is offered to `ai/agent` as a tool. Every one takes keys and an
+endpoint or account URL as input, so a model would either need the keys in its context or, with
+ambient credentials on, could send the server's identity to a host it picks. Use them as
+workflow nodes, with values the schema author chose.

@@ -159,6 +159,8 @@ func TestStorage_SignURLValidation(t *testing.T) {
 	for name, data := range map[string]map[string]any{
 		"method":      {"bucket": "b", "key": "k", "method": "DELETE"},
 		"expiry":      {"bucket": "b", "key": "k", "expiresIn": 8 * 24 * 3600},
+		"overflow":    {"bucket": "b", "key": "k", "expiresIn": 18446744075}, // wraps to about 1s as a Duration,
+		"negative":    {"bucket": "b", "key": "k", "expiresIn": -60},
 		"missing key": {"bucket": "b"},
 		"missing bkt": {"key": "k"},
 	} {

@@ -1,6 +1,7 @@
 // Package azure provides Blob Storage and Service Bus functions on the official Azure SDK
 // for Go. connectionString (or accountName and accountKey) comes from a credential
-// (ADR-0031); with only accountUrl or namespace, DefaultAzureCredential applies.
+// (ADR-0031). With only accountUrl or namespace a node fails, unless the server sets
+// CLOUD_ALLOW_AMBIENT_CREDENTIALS; then DefaultAzureCredential applies.
 package azure
 
 import (
@@ -25,12 +26,12 @@ var blobAuth = []workflow.ParameterSchema{
 	cloud.Param("connectionString", "string", "Storage account connection string. Map it from a credential", nil),
 	cloud.Param("accountName", "string", "Storage account name, with accountKey, when there is no connection string", nil),
 	cloud.Param("accountKey", "string", "Storage account key. Map it from a credential", nil),
-	cloud.Param("accountUrl", "string", "Account URL (https://<account>.blob.core.windows.net), for DefaultAzureCredential", nil),
+	cloud.Param("accountUrl", "string", "Account URL (https://<account>.blob.core.windows.net), for DefaultAzureCredential when the server allows ambient credentials", nil),
 }
 
 var serviceBusAuth = []workflow.ParameterSchema{
 	cloud.Param("connectionString", "string", "Service Bus connection string. Map it from a credential", nil),
-	cloud.Param("namespace", "string", "<name>.servicebus.windows.net, for DefaultAzureCredential when there is no connection string", nil),
+	cloud.Param("namespace", "string", "<name>.servicebus.windows.net, for DefaultAzureCredential when there is no connection string and the server allows ambient credentials", nil),
 	cloud.Param("sessionId", "string", "Session id, for session enabled queues", nil),
 	cloud.Param("contentType", "string", "Content type of the message", nil),
 }

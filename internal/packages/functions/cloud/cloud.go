@@ -328,6 +328,10 @@ func (s *storageFns) signURL(execInfo *workflow.ExecutionInfo) (workflow.Functio
 	}
 	expires := defaultExpiry
 	if secs := input.GetInt("expiresIn"); secs != 0 {
+		// Check the range in seconds first: a huge value would overflow time.Duration.
+		if secs < 1 || int64(secs) > int64(maxExpiry/time.Second) {
+			return workflow.NewFunctionResultError(ErrBadExpiry)
+		}
 		expires = time.Duration(secs) * time.Second
 	}
 	if expires < time.Second || expires > maxExpiry {

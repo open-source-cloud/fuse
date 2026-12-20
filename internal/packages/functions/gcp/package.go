@@ -25,7 +25,7 @@ const (
 )
 
 var authParams = []workflow.ParameterSchema{
-	cloud.Param("serviceAccountJson", "string", "Service account key JSON. Map it from a credential; empty uses Application Default Credentials", nil),
+	cloud.Param("serviceAccountJson", "string", "Service account key JSON. Map it from a credential; required unless the server allows ambient credentials or points at an emulator", nil),
 }
 
 // New creates the GCP package. store may be nil, then only inline content works.

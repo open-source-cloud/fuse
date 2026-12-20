@@ -1,6 +1,7 @@
 // Package aws provides S3, SQS and SNS functions on the official AWS SDK for Go v2.
-// Credentials come from node inputs (map them from a credential, ADR-0031); when they are
-// empty the SDK default chain applies (instance role, environment, shared config).
+// Credentials come from node inputs (map them from a credential, ADR-0031). Without them a node
+// fails, unless the server sets CLOUD_ALLOW_AMBIENT_CREDENTIALS; then the SDK default chain
+// applies (instance role, environment, shared config).
 package aws
 
 import (
@@ -30,7 +31,7 @@ const (
 
 var authParams = []workflow.ParameterSchema{
 	cloud.Param("region", "string", "AWS region (default from the environment)", nil),
-	cloud.Param("accessKeyId", "string", "Access key id. Map it from a credential; empty uses the default chain", nil),
+	cloud.Param("accessKeyId", "string", "Access key id. Map it from a credential; required unless the server allows ambient credentials", nil),
 	cloud.Param("secretAccessKey", "string", "Secret access key. Map it from a credential", nil),
 	cloud.Param("sessionToken", "string", "Session token for temporary credentials", nil),
 	cloud.Param("endpoint", "string", "Custom endpoint, for S3 compatible storage (R2, MinIO) or LocalStack", nil),
