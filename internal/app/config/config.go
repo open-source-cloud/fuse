@@ -43,6 +43,7 @@ type (
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
+		Cloud       CloudConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
@@ -84,6 +85,19 @@ type (
 		// AllowedHosts, when set, is the comma separated list of hosts ("host" or "host:port") that
 		// package endpoints may use. Registration and execution reject any other host.
 		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
+	}
+
+	// CloudConfig configures the aws, gcp and azure packages.
+	CloudConfig struct {
+		// AllowAmbientCredentials lets a node without credentials use the server's own cloud
+		// identity (IAM role, Application Default Credentials, managed identity). Off by
+		// default, since that identity belongs to the engine and every workflow author would
+		// share it.
+		AllowAmbientCredentials bool `env:"CLOUD_ALLOW_AMBIENT_CREDENTIALS" envDefault:"false"`
+		// MaxObjectBytes caps one object read or written.
+		MaxObjectBytes int64 `env:"CLOUD_MAX_OBJECT_BYTES" envDefault:"104857600"`
+		// Timeout bounds one call to a provider.
+		Timeout time.Duration `env:"CLOUD_TIMEOUT" envDefault:"2m"`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas

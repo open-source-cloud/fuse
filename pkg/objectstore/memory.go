@@ -30,6 +30,17 @@ func (m *MemoryObjectStore) Put(_ context.Context, key string, data []byte) erro
 	return nil
 }
 
+// Size returns the object's size in bytes.
+func (m *MemoryObjectStore) Size(_ context.Context, key string) (int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	data, ok := m.objects[key]
+	if !ok {
+		return 0, ErrObjectNotFound
+	}
+	return int64(len(data)), nil
+}
+
 // Get retrieves data by key from memory.
 func (m *MemoryObjectStore) Get(_ context.Context, key string) ([]byte, error) {
 	m.mu.RLock()

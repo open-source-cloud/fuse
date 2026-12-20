@@ -206,7 +206,7 @@ func TestQuery_DSNCannotReopenMultiStatements(t *testing.T) {
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
 			check := run(t, pkg, sqlpkg.QueryFunctionID, map[string]any{
 				"driver": conn["driver"], "dsn": secrets.NewSecretValue(dsn),
-				"sql": "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = " + placeholder(driver, 1),
+				"sql":  "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = " + placeholder(driver, 1),
 				"args": []any{table},
 			})
 			require.Equal(t, workflow.FunctionSuccess, check.Status, check.Data)
