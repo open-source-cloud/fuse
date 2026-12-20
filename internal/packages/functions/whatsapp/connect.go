@@ -56,6 +56,9 @@ func (w *whatsapp) connect(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 		version: input.GetStr("apiVersion"), appID: input.GetStr("appId"), appSecret: input.GetStr("appSecret"),
 		wabaID: input.GetStr("wabaId"), phoneID: input.GetStr("phoneNumberId"),
 	}
+	if err := checkVersion(c.version); err != nil {
+		return workflow.NewFunctionResultError(err)
+	}
 	ctx, cancel := timeoutContext(input, time.Minute)
 	defer cancel()
 
@@ -66,12 +69,12 @@ func (w *whatsapp) connect(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 		func(ctx context.Context) error { return w.findAccount(ctx, c) },
 		func(ctx context.Context) error { return w.findNumber(ctx, c) },
 		func(ctx context.Context) error {
-			return w.api.postJSON(ctx, c.token, w.api.endpoint(c.version, c.wabaID+"/subscribed_apps"), map[string]any{}, nil)
+			return w.api.postJSON(ctx, c.token, w.api.endpoint(c.version, c.wabaID, "subscribed_apps"), map[string]any{}, nil)
 		},
 	}
 	if pin := input.GetStr("pin"); pin != "" {
 		steps = append(steps, func(ctx context.Context) error {
-			return w.api.postJSON(ctx, c.token, w.api.endpoint(c.version, c.phoneID+"/register"),
+			return w.api.postJSON(ctx, c.token, w.api.endpoint(c.version, c.phoneID, "register"),
 				map[string]any{"messaging_product": "whatsapp", "pin": pin}, nil)
 		})
 	}
@@ -103,7 +106,7 @@ func (w *whatsapp) exchangeCode(ctx context.Context, c *connection, code, redire
 	var out struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := w.api.get(ctx, "", w.api.endpoint(c.version, "oauth/access_token"), query, &out); err != nil {
+	if err := w.api.get(ctx, "", w.api.endpoint(c.version, "oauth", "access_token"), query, &out); err != nil {
 		return err
 	}
 	if out.AccessToken == "" {
@@ -147,7 +150,7 @@ func (w *whatsapp) findNumber(ctx context.Context, c *connection) error {
 			Display string `json:"display_phone_number"`
 		} `json:"data"`
 	}
-	if err := w.api.get(ctx, c.token, w.api.endpoint(c.version, c.wabaID+"/phone_numbers"), nil, &out); err != nil {
+	if err := w.api.get(ctx, c.token, w.api.endpoint(c.version, c.wabaID, "phone_numbers"), nil, &out); err != nil {
 		return err
 	}
 	for _, n := range out.Data {

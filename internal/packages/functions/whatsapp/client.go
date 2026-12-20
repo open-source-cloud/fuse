@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -63,18 +64,38 @@ type client struct {
 	http *http.Client
 }
 
-func (c *client) endpoint(version, path string) string {
+// apiVersionPattern is the form of a Graph API version, such as v21.0
+var apiVersionPattern = regexp.MustCompile(`^v\d{1,3}\.\d{1,3}$`)
+
+// ErrAPIVersion is returned when apiVersion is not like v21.0
+var ErrAPIVersion = errors.New("apiVersion must look like v21.0")
+
+// checkVersion validates an apiVersion input. Empty means DefaultAPIVersion.
+func checkVersion(version string) error {
+	if version != "" && !apiVersionPattern.MatchString(version) {
+		return ErrAPIVersion
+	}
+	return nil
+}
+
+// endpoint builds a Graph API URL. Each part is path escaped, so an id from input cannot add
+// path segments or a query string.
+func (c *client) endpoint(version string, parts ...string) string {
 	if version == "" {
 		version = DefaultAPIVersion
 	}
-	return strings.TrimRight(c.base, "/") + "/" + version + "/" + strings.TrimLeft(path, "/")
+	escaped := make([]string, len(parts))
+	for i, part := range parts {
+		escaped[i] = url.PathEscape(part)
+	}
+	return strings.TrimRight(c.base, "/") + "/" + version + "/" + strings.Join(escaped, "/")
 }
 
 // do sends a request with the bearer token and decodes the JSON answer into out.
 func (c *client) do(ctx context.Context, token, method, rawURL, contentType string, body io.Reader, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
-		return fmt.Errorf("whatsapp: build request: %w", err)
+		return fmt.Errorf("whatsapp: build request: %w", redactURLError(err))
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

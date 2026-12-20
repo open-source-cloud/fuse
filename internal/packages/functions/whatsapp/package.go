@@ -21,6 +21,9 @@ import (
 // PackageID is the id of the whatsapp package
 const PackageID = "fuse/pkg/whatsapp"
 
+// ConnectFunctionID is the embedded signup function, which saves a credential
+const ConnectFunctionID = "connect"
+
 const (
 	kindInteractive = "interactive"
 	kindDocument    = "document"
@@ -68,7 +71,7 @@ func New(opts Options) *workflow.Package {
 		workflow.NewFunction("send-interactive", sendMetadata(interactiveParams), w.send(buildInteractive)),
 		workflow.NewFunction("mark-read", markReadMetadata(), w.markRead),
 		workflow.NewFunction("download-media", downloadMetadata(), w.downloadMedia),
-		workflow.NewFunction("connect", connectMetadata(), w.connect),
+		workflow.NewFunction(ConnectFunctionID, connectMetadata(), w.connect),
 	)
 }
 
@@ -141,7 +144,7 @@ func accountFrom(input *workflow.FunctionInput) (account, error) {
 	if a.token == "" || a.phoneNumberID == "" {
 		return a, errors.New("token and phoneNumberId are required: map them from the WhatsApp credential")
 	}
-	return a, nil
+	return a, checkVersion(a.version)
 }
 
 func timeoutContext(input *workflow.FunctionInput, def time.Duration) (context.Context, context.CancelFunc) {
@@ -262,7 +265,7 @@ func (w *whatsapp) post(ctx context.Context, acc account, input *workflow.Functi
 		payload["context"] = map[string]any{"message_id": reply}
 	}
 	var out map[string]any
-	if err := w.api.postJSON(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID+"/messages"), payload, &out); err != nil {
+	if err := w.api.postJSON(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID, "messages"), payload, &out); err != nil {
 		return errorResult(err)
 	}
 	result := map[string]any{"result": out, "messageId": ""}
@@ -328,7 +331,7 @@ func (w *whatsapp) sendMedia(execInfo *workflow.ExecutionInfo) (workflow.Functio
 		if mimeType == "" {
 			mimeType = http.DetectContentType(data)
 		}
-		id, upErr := w.api.upload(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID+"/media"), path.Base(key), mimeType, data)
+		id, upErr := w.api.upload(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID, "media"), path.Base(key), mimeType, data)
 		if upErr != nil {
 			return errorResult(upErr)
 		}
@@ -365,7 +368,7 @@ func (w *whatsapp) markRead(execInfo *workflow.ExecutionInfo) (workflow.Function
 	ctx, cancel := timeoutContext(input, defaultTimeout)
 	defer cancel()
 	var out map[string]any
-	err = w.api.postJSON(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID+"/messages"), map[string]any{
+	err = w.api.postJSON(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID, "messages"), map[string]any{
 		"messaging_product": "whatsapp", "status": "read", "message_id": input.GetStr("messageId"),
 	}, &out)
 	if err != nil {
@@ -395,6 +398,9 @@ func (w *whatsapp) downloadMedia(execInfo *workflow.ExecutionInfo) (workflow.Fun
 	token, mediaID := input.GetStr("token"), input.GetStr("mediaId")
 	if token == "" || mediaID == "" {
 		return workflow.NewFunctionResultError(errors.New("token and mediaId are required"))
+	}
+	if err := checkVersion(input.GetStr("apiVersion")); err != nil {
+		return workflow.NewFunctionResultError(err)
 	}
 	ctx, cancel := timeoutContext(input, 2*time.Minute)
 	defer cancel()

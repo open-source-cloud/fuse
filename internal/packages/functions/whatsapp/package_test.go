@@ -345,3 +345,30 @@ func TestSendTemplate_LanguageRequired(t *testing.T) {
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Equal(t, "language is required", out.Data["error"])
 }
+
+func TestConnect_BadAPIVersionLeaksNothing(t *testing.T) {
+	g := newFakeGraph(t)
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL, Credentials: &recordingSaver{}})
+
+	for _, version := range []string{"v26.0%zz", "v26.0\n", "v26.0/../x?y=1"} {
+		out := run(t, pkg, "connect", map[string]any{
+			"code": "THECODE", "appId": "APP", "appSecret": secrets.NewSecretValue("APPSECRET"), "credentialId": "c",
+			"apiVersion": version,
+		}, "")
+
+		require.Equal(t, workflow.FunctionError, out.Status, version)
+		assert.Equal(t, whatsapp.ErrAPIVersion.Error(), out.Data["error"], version)
+		assert.NotContains(t, fmt.Sprint(out.Data), "APPSECRET")
+	}
+}
+
+func TestSend_IDsArePathEscaped(t *testing.T) {
+	g := newFakeGraph(t)
+	g.replies["POST /1%2F..%2Fx%3Fy/messages"] = sent
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
+
+	out := run(t, pkg, "send-text", account(map[string]any{"phoneNumberId": "1/../x?y", "text": "oi"}), "")
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Empty(t, g.req("POST /x/messages").header)
+}

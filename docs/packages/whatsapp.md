@@ -77,5 +77,8 @@ Use a retry policy with backoff (ADR-0022) and a rate limit on the node (ADR-001
   documents; images, audio and video have lower limits that Meta enforces).
 - `download-media` only sends the access token to Meta hosts (`*.fbsbx.com`, `*.facebook.com`,
   `*.whatsapp.net`). A media URL anywhere else fails the node.
+- `apiVersion` must look like `v21.0`, and ids from input (`phoneNumberId`, `wabaId`, `mediaId`) are
+  path escaped, so input cannot change which Graph API URL is called.
+- `connect` is not offered to `ai/agent` as a tool.
 - Errors never include the query string of a request, so the OAuth `code`, app secret and app
   access token used by `connect` do not reach node output or logs.

@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -30,6 +31,8 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
+	// whatsapp/connect takes the app secret and saves a credential: never a model's call.
+	whatsapp.PackageID + "/" + whatsapp.ConnectFunctionID: {},
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
