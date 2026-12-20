@@ -60,9 +60,15 @@ func New(opts Options) *workflow.Package {
 	if opts.APIBase == "" {
 		opts.APIBase = DefaultAPIBase
 	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{}
+	httpClient := &http.Client{}
+	if opts.HTTPClient != nil {
+		copied := *opts.HTTPClient
+		httpClient = &copied
 	}
+	// The bearer token goes on every request, so the client never follows a redirect to a host
+	// it did not choose.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirect }
+	opts.HTTPClient = httpClient
 	w := &whatsapp{api: &client{base: opts.APIBase, http: opts.HTTPClient}, files: opts.Files, creds: opts.Credentials}
 	return workflow.NewPackage(PackageID,
 		workflow.NewFunction("send-text", sendMetadata(textParams), w.send(buildText)),
@@ -143,6 +149,9 @@ func accountFrom(input *workflow.FunctionInput) (account, error) {
 	a := account{token: input.GetStr("token"), phoneNumberID: input.GetStr("phoneNumberId"), version: input.GetStr("apiVersion")}
 	if a.token == "" || a.phoneNumberID == "" {
 		return a, errors.New("token and phoneNumberId are required: map them from the WhatsApp credential")
+	}
+	if err := checkID("phoneNumberId", a.phoneNumberID); err != nil {
+		return a, err
 	}
 	return a, checkVersion(a.version)
 }
@@ -401,6 +410,12 @@ func (w *whatsapp) downloadMedia(execInfo *workflow.ExecutionInfo) (workflow.Fun
 	}
 	if err := checkVersion(input.GetStr("apiVersion")); err != nil {
 		return workflow.NewFunctionResultError(err)
+	}
+	if err := checkID("mediaId", mediaID); err != nil {
+		return workflow.NewFunctionResultError(err)
+	}
+	if w.files == nil {
+		return workflow.NewFunctionResultError(files.ErrNoStore)
 	}
 	ctx, cancel := timeoutContext(input, 2*time.Minute)
 	defer cancel()

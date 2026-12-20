@@ -59,6 +59,14 @@ func (w *whatsapp) connect(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 	if err := checkVersion(c.version); err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
+	for name, id := range map[string]string{"wabaId": c.wabaID, "phoneNumberId": c.phoneID} {
+		if id == "" {
+			continue
+		}
+		if err := checkID(name, id); err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+	}
 	ctx, cancel := timeoutContext(input, time.Minute)
 	defer cancel()
 

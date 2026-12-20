@@ -2,8 +2,8 @@ package whatsapp_test
 
 import (
 	"context"
-	"fmt"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -362,13 +362,31 @@ func TestConnect_BadAPIVersionLeaksNothing(t *testing.T) {
 	}
 }
 
-func TestSend_IDsArePathEscaped(t *testing.T) {
+func TestSend_IDsMustBePlain(t *testing.T) {
 	g := newFakeGraph(t)
-	g.replies["POST /1%2F..%2Fx%3Fy/messages"] = sent
 	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
 
-	out := run(t, pkg, "send-text", account(map[string]any{"phoneNumberId": "1/../x?y", "text": "oi"}), "")
+	for _, id := range []string{"..", ".", "1/../x?y", "1%2F2"} {
+		out := run(t, pkg, "send-text", account(map[string]any{"phoneNumberId": id, "text": "oi"}), "")
 
-	assert.Equal(t, workflow.FunctionError, out.Status)
-	assert.Empty(t, g.req("POST /x/messages").header)
+		assert.Equal(t, workflow.FunctionError, out.Status, id)
+		assert.Contains(t, out.Data["error"], "phoneNumberId must contain only", id)
+	}
+}
+
+func TestDownloadMedia_RefusesRedirectsAndNeedsStore(t *testing.T) {
+	g := newFakeGraph(t)
+	g.replies["GET /MEDIA9"] = `{"url":"` + g.srv.URL + `/` + whatsapp.DefaultAPIVersion + `/download/MEDIA9"}`
+	redirect := httptest.NewServer(http.RedirectHandler("https://attacker.example.com/", http.StatusFound))
+	t.Cleanup(redirect.Close)
+	pkg := whatsapp.New(whatsapp.Options{APIBase: redirect.URL, Files: files.New(objectstore.NewMemoryObjectStore())})
+	noStore := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
+
+	redirected := run(t, pkg, "download-media", map[string]any{"token": token, "mediaId": "REDIR"}, "")
+	stored := run(t, noStore, "download-media", map[string]any{"token": token, "mediaId": "MEDIA9"}, "")
+
+	assert.Equal(t, workflow.FunctionError, redirected.Status)
+	assert.Contains(t, redirected.Data["error"], whatsapp.ErrRedirect.Error())
+	assert.Equal(t, files.ErrNoStore.Error(), stored.Data["error"])
+	assert.Empty(t, g.req("GET /MEDIA9").header, "no Graph API call without a store")
 }

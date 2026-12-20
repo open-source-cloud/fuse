@@ -2,6 +2,7 @@ package packages
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
@@ -31,8 +32,6 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: not a tool until nodes bind a credential
-	// whatsapp/connect takes the app secret and saves a credential: never a model's call.
-	whatsapp.PackageID + "/" + whatsapp.ConnectFunctionID: {},
 }
 
 // AgentToolRegistry adapts the package Registry to the ai.ToolRegistry port the
@@ -124,6 +123,11 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 		return false
 	}
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
+		return false
+	}
+	// Every whatsapp function takes the access token (or app secret) as input, which a model
+	// would have to produce and the LLM provider would see.
+	if strings.HasPrefix(fullID, whatsapp.PackageID+"/") {
 		return false
 	}
 	return true

@@ -41,6 +41,9 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	msg := fmt.Sprintf("whatsapp: %d %s", e.Code, e.Message)
+	if e.Code == 0 {
+		msg = fmt.Sprintf("whatsapp: HTTP %d %s", e.Status, e.Message)
+	}
 	if e.Details != "" {
 		msg += ": " + e.Details
 	}
@@ -69,6 +72,21 @@ var apiVersionPattern = regexp.MustCompile(`^v\d{1,3}\.\d{1,3}$`)
 
 // ErrAPIVersion is returned when apiVersion is not like v21.0
 var ErrAPIVersion = errors.New("apiVersion must look like v21.0")
+
+// idPattern is what Graph API ids look like (digits for phone numbers and accounts, letters
+// and digits for media). Anything else could change the request path.
+var idPattern = regexp.MustCompile(`^[0-9A-Za-z_-]+$`)
+
+// ErrRedirect is returned when the Graph API or a media host answers with a redirect
+var ErrRedirect = errors.New("whatsapp: redirects are not followed")
+
+// checkID validates an id that goes into a URL path.
+func checkID(name, id string) error {
+	if !idPattern.MatchString(id) {
+		return fmt.Errorf("%s must contain only letters, digits, _ and -", name)
+	}
+	return nil
+}
 
 // checkVersion validates an apiVersion input. Empty means DefaultAPIVersion.
 func checkVersion(version string) error {
