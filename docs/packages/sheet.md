@@ -53,8 +53,8 @@ separate files and combine them.
 
 CSV also takes `escapeFormulas` (default true): cells that start with `=`, `+`, `-`, `@`, tab
 or carriage return get a leading `'`, so a spreadsheet app opening the file does not run them as
-formulas. Set it to false only when the rows never come from user input and you need values such
-as `-2` written as they are.
+formulas. Plain numbers such as `-2` or `+1` are written as they are. Set it to false only when
+the rows never come from user input.
 
 Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
 
@@ -62,6 +62,14 @@ Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
 
 Files and inline content are read up to 100 MiB. An XLSX may unzip to at most 64 MiB in total
 and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
+
+Before an XLSX is opened, its raw XML is checked: per sheet, the cells up to each row's last used
+column may add up to at most 1,000,000 (this also bounds appends, which load the whole sheet), a
+sheet may have at most 10,000 merged ranges, one shared string may have at most 32,767 characters
+(Excel's own limit), and the shared strings a sheet's cells point to may add up to at most 64 MiB.
+A file past any of these fails the node before it is loaded. Parts are decoded in the encoding
+they declare (UTF-8, ISO-8859-1 and so on), and an XML part that cannot be parsed fails the node
+too, since it cannot be checked.
 
 A read keeps at most 1,000,000 cells and a row may have at most 1,000 columns (after empty cells
 at the end are dropped). A wider row fails the node, so a file with a cell far out to the right

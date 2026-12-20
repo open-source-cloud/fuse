@@ -3,9 +3,12 @@ package sheet_test
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
@@ -151,6 +154,9 @@ func zipBomb(t *testing.T, size int) []byte {
 	require.NoError(t, err)
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
+	w.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(out, flate.BestSpeed)
+	})
 	for _, f := range src.File {
 		r, err := f.Open()
 		require.NoError(t, err)
@@ -172,7 +178,7 @@ func zipBomb(t *testing.T, size int) []byte {
 }
 
 func TestXLSXRead_RefusesZipBomb(t *testing.T) {
-	bomb := zipBomb(t, 200<<20)
+	bomb := zipBomb(t, 65<<20) // just over the 64 MiB unzip limit
 	require.Less(t, len(bomb), 2<<20, "the bomb must be small on the wire")
 
 	out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{
@@ -222,13 +228,172 @@ func farColumnWorkbook(t *testing.T, rows int) []byte {
 }
 
 func TestXLSXRead_FarColumnFailsInsteadOfGrowing(t *testing.T) {
-	data := base64.StdEncoding.EncodeToString(farColumnWorkbook(t, 2000))
+	tests := []struct {
+		name string
+		rows int
+		want error
+	}{
+		{name: "few rows, too wide", rows: 10, want: sheet.ErrTooManyColumns},
+		{name: "many rows expand past the cell budget", rows: 2000, want: sheet.ErrXLSXTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := base64.StdEncoding.EncodeToString(farColumnWorkbook(t, tt.rows))
 
-	withHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data})
-	withoutHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data, "header": false})
+			withHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data})
+			withoutHeader := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data, "header": false})
+			ranged := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": data, "range": "A1:XFD100"})
 
-	assert.Equal(t, workflow.FunctionError, withHeader.Status)
-	assert.Contains(t, withHeader.Data["error"], sheet.ErrTooManyColumns.Error())
-	assert.Equal(t, workflow.FunctionError, withoutHeader.Status)
-	assert.Contains(t, withoutHeader.Data["error"], sheet.ErrTooManyColumns.Error())
+			for _, out := range []workflow.FunctionOutput{withHeader, withoutHeader, ranged} {
+				assert.Equal(t, workflow.FunctionError, out.Status)
+				assert.Contains(t, out.Data["error"], tt.want.Error())
+			}
+		})
+	}
+}
+
+// rawXLSX zips parts as given, enough for the preflight to read.
+func rawXLSX(t *testing.T, parts map[string]string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range parts {
+		w, err := zw.Create(name)
+		require.NoError(t, err)
+		_, err = io.WriteString(w, content)
+		require.NoError(t, err)
+	}
+	require.NoError(t, zw.Close())
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+// farRows returns n rows that each have one cell in column XFD.
+func farRows(n int) string {
+	var b strings.Builder
+	for r := 1; r <= n; r++ {
+		fmt.Fprintf(&b, `<row r="%d"><c r="XFD%d"><v>1</v></c></row>`, r, r)
+	}
+	return b.String()
+}
+
+func sheetXML(rows string) string {
+	return `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` + rows + `</sheetData></worksheet>`
+}
+
+func TestXLSXRead_PreflightRefusesExpandingFiles(t *testing.T) {
+	var refs strings.Builder
+	for r := 1; r <= 3000; r++ {
+		fmt.Fprintf(&refs, `<row r="%d"><c r="A%d" t="s"><v>0</v></c></row>`, r, r)
+	}
+	var merges strings.Builder
+	merges.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/><mergeCells>`)
+	for i := 1; i <= 10001; i++ {
+		fmt.Fprintf(&merges, `<mergeCell ref="A%d:B%d"/>`, i, i)
+	}
+	merges.WriteString(`</mergeCells></worksheet>`)
+
+	tests := []struct {
+		name  string
+		parts map[string]string
+	}{
+		{name: "shared string longer than Excel allows", parts: map[string]string{
+			"xl/sharedStrings.xml":     `<sst><si><t>` + strings.Repeat("a", 40000) + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`),
+		}},
+		{name: "one shared string referenced too often", parts: map[string]string{
+			"xl/sharedStrings.xml":     `<sst><si><r><t>` + strings.Repeat("a", 15000) + `</t></r><r><t>` + strings.Repeat("b", 15000) + `</t></r></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(refs.String()),
+		}},
+		{name: "too many merged ranges", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": merges.String(),
+		}},
+		{name: "sheet outside xl/worksheets with backslashes", parts: map[string]string{
+			"xl\\elsewhere\\data.xml": sheetXML(farRows(2000)),
+		}},
+		{name: "sheet under an upper case path", parts: map[string]string{
+			"XL/WORKSHEETS/Sheet1.XML": sheetXML(farRows(2000)),
+		}},
+		{name: "shared strings under another case", parts: map[string]string{
+			"xl/SharedStrings.xml":     `<sst><si><t>` + strings.Repeat("a", 40000) + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`),
+		}},
+		{name: "two parts whose names differ only by case", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": sheetXML(""),
+			"xl/Worksheets/sheet1.xml": sheetXML(""),
+		}},
+		{name: "sheet declared as ISO-8859-1", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": latin1Decl + sheetXML(farRows(2000)),
+		}},
+		{name: "shared strings declared as ISO-8859-1", parts: map[string]string{
+			"xl/sharedStrings.xml":     latin1Decl + `<sst><si><t>` + strings.Repeat("a", 40000) + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml": sheetXML(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`),
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": rawXLSX(t, tt.parts)})
+
+			assert.Equal(t, workflow.FunctionError, out.Status)
+			assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
+		})
+	}
+}
+
+const latin1Decl = `<?xml version="1.0" encoding="ISO-8859-1"?>`
+
+func TestXLSXRead_PreflightRefusesPartsItCannotParse(t *testing.T) {
+	tests := []struct {
+		name  string
+		parts map[string]string
+	}{
+		{name: "unknown encoding", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="x-made-up"?>` + sheetXML(farRows(10)),
+		}},
+		{name: "broken sheet after its root element", parts: map[string]string{
+			"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1"></row></sheetData></worksheet>`,
+		}},
+		{name: "broken shared strings", parts: map[string]string{
+			"xl/sharedStrings.xml": `<sst><si><t>a</si></sst>`,
+		}},
+		{name: "XML part under a name that is not .xml", parts: map[string]string{
+			"xl/worksheets/sheet1.bin": `<?xml version="1.0" encoding="x-made-up"?><worksheet/>`,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := run(t, newStore(), sheet.XLSXReadFunctionID, map[string]any{"contentBase64": rawXLSX(t, tt.parts)})
+
+			assert.Equal(t, workflow.FunctionError, out.Status)
+			assert.Contains(t, out.Data["error"], sheet.ErrXLSXUnreadable.Error())
+		})
+	}
+}
+
+func TestXLSXWrite_AppendRefusesLatin1Sheet(t *testing.T) {
+	store := newStore()
+	putFile(t, store, "wide.xlsx", string(mustDecode(t, rawXLSX(t, map[string]string{
+		"xl/worksheets/sheet1.xml": latin1Decl + sheetXML(farRows(2000)),
+	}))))
+
+	out := run(t, store, sheet.XLSXWriteFunctionID, map[string]any{"file": "wide.xlsx", "append": true, "rows": []any{[]any{"x"}}})
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
+}
+
+func mustDecode(t *testing.T, b64 string) []byte {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString(b64)
+	require.NoError(t, err)
+	return b
+}
+
+func TestXLSXWrite_AppendRefusesExpandingSheet(t *testing.T) {
+	store := newStore()
+	putFile(t, store, "wide.xlsx", string(farColumnWorkbook(t, 2000)))
+
+	out := run(t, store, sheet.XLSXWriteFunctionID, map[string]any{"file": "wide.xlsx", "append": true, "rows": []any{[]any{"x"}}})
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
 }
