@@ -12,9 +12,21 @@ import (
 // ErrURLNotAllowed is returned for URLs a run may not open.
 var ErrURLNotAllowed = errors.New("url not allowed")
 
-// sharedAddressSpace is 100.64.0.0/10 (RFC 6598), used by carrier-grade NAT and some cloud
-// internal networks; net.IP.IsPrivate does not cover it.
-var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+// nonPublicPrefixes are ranges the worker must never reach, beyond what the net.IP helpers
+// cover: shared address space (RFC 6598, carrier-grade NAT and some cloud networks), IETF
+// protocol assignments, benchmarking, reserved and multicast ranges, and NAT64 prefixes, which
+// can carry an internal IPv4 address inside an IPv6 one.
+var nonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("ff00::/8"),
+}
 
 // PublicURLCheck allows http and https URLs. With blockPrivate, it also rejects hosts that
 // resolve to loopback, private, link-local, shared or unspecified addresses, so a workflow cannot
@@ -42,7 +54,9 @@ func PublicURLCheck(blockPrivate bool) URLCheck {
 // PublicRequestCheck rejects network requests (http, https, ws, wss) to hosts that resolve to
 // non-public addresses. The engine runs it on every request of a page, so subresources,
 // scripted fetches, click navigation and websockets cannot reach the worker's network either.
-// Redirect hops are not seen by request routing. Other schemes (data, blob, about) do not touch
+// Redirect hops and DNS answers that change after the check are not covered here: the worker
+// also sends all browser traffic through an egress proxy (internal/browser/egress) that checks
+// the address it actually dials. Other schemes (data, blob, about) do not touch
 // the network and pass.
 func PublicRequestCheck() URLCheck {
 	return func(ctx context.Context, raw string) error {
@@ -73,13 +87,24 @@ func checkPublicHost(ctx context.Context, host string) error {
 }
 
 func isPublicIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() {
+	addr, ok := netip.AddrFromSlice(ip)
+	return ok && IsPublicAddr(addr)
+}
+
+// IsPublicAddr reports whether addr is a public unicast address: not loopback, private,
+// link-local, unspecified, shared, reserved, multicast or NAT64. IPv4-mapped IPv6 addresses are
+// checked as IPv4.
+func IsPublicAddr(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() || addr.IsUnspecified() ||
+		addr.IsMulticast() {
 		return false
 	}
-	if v4 := ip.To4(); v4 != nil {
-		addr := netip.AddrFrom4([4]byte(v4))
-		return !sharedAddressSpace.Contains(addr) && v4[0] != 0
+	for _, p := range nonPublicPrefixes {
+		if p.Contains(addr) {
+			return false
+		}
 	}
 	return true
 }

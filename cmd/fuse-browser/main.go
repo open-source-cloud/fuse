@@ -17,6 +17,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"github.com/open-source-cloud/fuse/internal/browser/egress"
 	"github.com/open-source-cloud/fuse/internal/browser/playwright"
 	"github.com/open-source-cloud/fuse/internal/browser/worker"
 	"github.com/open-source-cloud/fuse/pkg/browser"
@@ -27,8 +28,10 @@ type config struct {
 	Port string `env:"BROWSER_WORKER_PORT" envDefault:"9100"`
 	// PublicURL is the URL the engine uses to reach this worker.
 	PublicURL string `env:"BROWSER_WORKER_PUBLIC_URL" envDefault:"http://localhost:9100"`
-	// Token must match the engine's PACKAGE_WORKERS_TOKEN.
-	Token string `env:"BROWSER_WORKER_TOKEN"`
+	// Token must match the engine's PACKAGE_WORKERS_TOKEN. The worker refuses to start without
+	// one unless InsecureNoToken is set (local development only).
+	Token           string `env:"BROWSER_WORKER_TOKEN"`
+	InsecureNoToken bool   `env:"BROWSER_WORKER_INSECURE_NO_TOKEN"`
 	// FuseURL and FuseAPIKey are used to register the package. Empty FuseURL skips registration.
 	FuseURL    string `env:"FUSE_URL"`
 	FuseAPIKey string `env:"FUSE_API_KEY"`
@@ -54,12 +57,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.Token == "" && !cfg.InsecureNoToken {
+		return errors.New("BROWSER_WORKER_TOKEN is required; set BROWSER_WORKER_INSECURE_NO_TOKEN=true to run without one in local development")
+	}
+	if cfg.Token == "" {
+		log.Warn().Msg("browser worker running without a token: anyone who can reach it can drive the browser")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	engineOpts := playwright.Options{DriverDirectory: cfg.DriverDirectory, ExecutablePath: cfg.ExecutablePath, Headless: true}
 	if cfg.BlockPrivate {
+		// The request check gives clear errors early; the egress proxy is what enforces the rule,
+		// on the address each connection really dials (redirects and DNS rebinding included).
+		proxy, err := egress.Start(browser.IsPublicAddr)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = proxy.Close() }()
 		engineOpts.RequestCheck = browser.PublicRequestCheck()
+		engineOpts.Proxy = proxy.URL()
 	}
 	engine, err := playwright.New(engineOpts)
 	if err != nil {

@@ -34,13 +34,32 @@ PACKAGE_WORKERS_ALLOWED_HOSTS=browser-worker:9100
 | --- | --- | --- |
 | `BROWSER_WORKER_PORT` | `9100` | Listen port. |
 | `BROWSER_WORKER_PUBLIC_URL` | `http://localhost:9100` | URL the engine uses to reach the worker. |
-| `BROWSER_WORKER_TOKEN` | empty | Bearer token the engine must send. Set it in any shared network. |
+| `BROWSER_WORKER_TOKEN` | empty | Bearer token the engine must send. Required: the worker does not start without it. |
+| `BROWSER_WORKER_INSECURE_NO_TOKEN` | `false` | Start without a token anyway. Local development only. |
 | `FUSE_URL` | empty | Engine URL for registration. Empty skips registration. |
 | `FUSE_API_KEY` | empty | API key with the write scope, when the engine has API keys on. |
 | `BROWSER_POOL_SIZE` | `2` | Sessions at once. Each one is a Chromium context (about 50 to 150 MB). |
 | `BROWSER_RUN_TIMEOUT` | `2m` | Longest call, waiting for a free session included. Keep it below the engine's `PACKAGE_WORKERS_TIMEOUT`. |
 | `BROWSER_STEP_TIMEOUT` | `15s` | Longest wait for one step (navigation, an element). |
-| `BROWSER_BLOCK_PRIVATE_NETWORKS` | `true` | Refuse `goto`, and abort any request the page makes (subresources, fetches, click navigation, websockets), to hosts that resolve to private, loopback, link-local or shared (100.64.0.0/10) addresses. Redirect hops are not checked and the browser resolves names again, so also run the worker in a network that cannot reach internal services. |
+| `BROWSER_BLOCK_PRIVATE_NETWORKS` | `true` | Keep the browser off private networks (see below). |
+
+## Private networks
+
+With `BROWSER_BLOCK_PRIVATE_NETWORKS=true` (the default) the worker starts a small forward proxy
+on a random loopback port and launches Chromium with every connection going through it, loopback
+included. The proxy dials only public addresses, and it checks the address the socket really
+connects to, after name resolution. So redirect hops, DNS rebinding, websockets and requests
+started by scripts are all covered by the same rule.
+
+Blocked: loopback, private (RFC 1918 and `fc00::/7`), link-local (`169.254.0.0/16`, cloud
+metadata included), shared (`100.64.0.0/10`), `0.0.0.0/8`, `192.0.0.0/24`, `198.18.0.0/15`,
+reserved and multicast ranges, and the NAT64 prefixes `64:ff9b::/96` and `64:ff9b:1::/48`.
+`goto` steps and page requests are also checked before they start, to give a clear error.
+
+WebRTC is limited to proxied connections, downloads are refused and service workers are
+blocked. Error logs keep only scheme, host and path of URLs, since query strings can carry
+tokens. Running the worker in a network that cannot reach internal services is still a good
+second layer.
 
 ## Functions
 
@@ -83,5 +102,6 @@ Selectors in `click`, `fill`, `press`, `waitFor`, `text` and `html` are Playwrig
 
 Without Docker, install the driver and Chromium once with
 `go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps chromium`,
-then `make build-browser && ./bin/fuse-browser`. The Chromium tests run with
+then `make build-browser && BROWSER_WORKER_INSECURE_NO_TOKEN=true ./bin/fuse-browser` (or set a
+token). The Chromium tests run with
 `go test -tags browser ./internal/browser/playwright/`.

@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/secrets"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
@@ -76,11 +77,13 @@ func provideInternalPackages(
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
 	credentials services.CredentialService,
+	secretStore secrets.SecretStore,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
 		Credentials: credentials,
+		Secrets:     secretStore,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,

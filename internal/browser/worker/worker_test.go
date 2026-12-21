@@ -146,3 +146,15 @@ func TestWorker_OversizedResultIsAFunctionError(t *testing.T) {
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Contains(t, out.Data["error"], "byte limit")
 }
+
+func TestRedactURLs(t *testing.T) {
+	in := `page.goto: net::ERR_FAILED at https://user:pw@example.com/a/b?token=s3cret#frag; then "wss://x.io/s?k=v" and http://plain.io/p`
+	got := redactURLs(in)
+
+	assert.NotContains(t, got, "s3cret")
+	assert.NotContains(t, got, "user:pw")
+	assert.NotContains(t, got, "k=v")
+	assert.Contains(t, got, "https://example.com/a/b?[redacted]")
+	assert.Contains(t, got, "wss://x.io/s?[redacted]")
+	assert.Contains(t, got, "http://plain.io/p")
+}

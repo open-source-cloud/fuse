@@ -159,3 +159,36 @@ func TestCallFunction_ResponseOverLimitFails(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, workflow.FunctionError, result.Output.Status)
 }
+
+func TestListServerTools_ReturnsToolsWithSchemas(t *testing.T) {
+	srv := newTestServer(t, testToken)
+
+	tools, err := mcp.ListServerTools(context.Background(), mcp.Server{URL: srv.URL, Token: testToken})
+
+	require.NoError(t, err)
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+		if tool.Name == "add" {
+			assert.Equal(t, "Adds two numbers", tool.Description)
+			assert.Equal(t, "object", tool.InputSchema["type"])
+		}
+	}
+	assert.ElementsMatch(t, []string{"add", "big", "fail"}, names)
+}
+
+func TestCallServerTool_ReturnsOutputAndToolErrors(t *testing.T) {
+	srv := newTestServer(t, testToken)
+	server := mcp.Server{URL: srv.URL, Token: testToken}
+
+	out, err := mcp.CallServerTool(context.Background(), server, "add", map[string]any{"a": 2, "b": 3})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"sum": float64(5)}, out["structured"])
+
+	out, err = mcp.CallServerTool(context.Background(), server, "fail", nil)
+	require.ErrorIs(t, err, mcp.ErrToolFailed)
+	assert.Equal(t, true, out["isError"])
+
+	_, err = mcp.CallServerTool(context.Background(), mcp.Server{URL: srv.URL}, "add", nil)
+	require.Error(t, err, "the server refuses a call without the token")
+}
