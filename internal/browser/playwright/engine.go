@@ -25,6 +25,10 @@ type Options struct {
 	// rejects is aborted. It closes most gaps a goto check leaves (subresources, scripted
 	// fetches, navigation started by clicks), but Playwright does not route redirect hops.
 	RequestCheck browser.URLCheck
+	// Proxy, when set, is the proxy server every Chromium connection goes through, loopback
+	// included (issue #155). The worker points it at its egress proxy, which checks the address
+	// each connection really dials, so redirects and DNS rebinding cannot reach private networks.
+	Proxy string
 }
 
 // Engine runs one Chromium process and gives each session its own browser context.
@@ -46,6 +50,12 @@ func New(opts Options) (*Engine, error) {
 	if opts.ExecutablePath != "" {
 		launch.ExecutablePath = pw.String(opts.ExecutablePath)
 	}
+	if opts.Proxy != "" {
+		// <-loopback> removes Chromium's implicit bypass for localhost and 127.0.0.1.
+		launch.Proxy = &pw.Proxy{Server: opts.Proxy, Bypass: pw.String("<-loopback>")}
+		// WebRTC can open UDP sockets outside the proxy; keep it on proxied TCP only.
+		launch.Args = []string{"--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy"}
+	}
 	b, err := p.Chromium.Launch(launch)
 	if err != nil {
 		_ = p.Stop()
@@ -57,7 +67,12 @@ func New(opts Options) (*Engine, error) {
 // NewSession opens an isolated browser context (own cookies and storage) with one page.
 // The session closes itself when ctx ends, which aborts any step in progress.
 func (e *Engine) NewSession(ctx context.Context, opts browser.SessionOptions) (browser.Session, error) {
-	ctxOpts := pw.BrowserNewContextOptions{}
+	// Downloads and service workers are off: a run only reads pages, and a service worker can
+	// keep making requests outside the page's routes.
+	ctxOpts := pw.BrowserNewContextOptions{
+		AcceptDownloads: pw.Bool(false),
+		ServiceWorkers:  pw.ServiceWorkerPolicyBlock,
+	}
 	if opts.UserAgent != "" {
 		ctxOpts.UserAgent = pw.String(opts.UserAgent)
 	}
