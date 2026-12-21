@@ -14,7 +14,7 @@ COPY pkg /app/pkg
 # The playwright CLI version must match the playwright-go version in go.mod.
 RUN go mod download \
 	&& CGO_ENABLED=0 go build -o /out/fuse-browser ./cmd/fuse-browser \
-	&& CGO_ENABLED=0 GOBIN=/out go install github.com/playwright-community/playwright-go/cmd/playwright@v0.5700.1
+	&& CGO_ENABLED=0 GOBIN=/out go install github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0
 
 FROM ubuntu:24.04
 

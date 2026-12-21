@@ -101,7 +101,7 @@ Selectors in `click`, `fill`, `press`, `waitFor`, `text` and `html` are Playwrig
 ## Local development
 
 Without Docker, install the driver and Chromium once with
-`go run github.com/playwright-community/playwright-go/cmd/playwright@v0.5700.1 install --with-deps chromium`,
+`go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps chromium`,
 then `make build-browser && BROWSER_WORKER_INSECURE_NO_TOKEN=true ./bin/fuse-browser` (or set a
 token). The Chromium tests run with
 `go test -tags browser ./internal/browser/playwright/`.
