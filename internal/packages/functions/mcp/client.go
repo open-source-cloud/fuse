@@ -144,7 +144,12 @@ func (b *limitedBody) Close() error { return b.body.Close() }
 // withSession connects to the server, runs fn and closes the session. One session per call keeps
 // the function stateless, so it behaves the same on every replica.
 func withSession(c connection, fn func(ctx context.Context, cs *sdk.ClientSession) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	return withSessionCtx(context.Background(), c, fn)
+}
+
+// withSessionCtx is withSession under a parent context, so a cancelled run stops the call.
+func withSessionCtx(parent context.Context, c connection, fn func(ctx context.Context, cs *sdk.ClientSession) error) error {
+	ctx, cancel := context.WithTimeout(parent, c.timeout)
 	defer cancel()
 
 	httpClient := &http.Client{Transport: &headerTransport{

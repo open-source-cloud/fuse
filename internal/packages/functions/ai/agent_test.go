@@ -101,6 +101,11 @@ func registryWith(prov llm.Provider) llm.Registry {
 
 func runAgent(t *testing.T, providers llm.Registry, tools ToolRegistry, input map[string]any) (workflow.FunctionResult, workflow.FunctionOutput) {
 	t.Helper()
+	return runAgentWith(t, providers, tools, Options{}, input)
+}
+
+func runAgentWith(t *testing.T, providers llm.Registry, tools ToolRegistry, opts Options, input map[string]any) (workflow.FunctionResult, workflow.FunctionOutput) {
+	t.Helper()
 	fnInput, err := workflow.NewFunctionInputWith(input)
 	require.NoError(t, err)
 
@@ -108,7 +113,7 @@ func runAgent(t *testing.T, providers llm.Registry, tools ToolRegistry, input ma
 	execInfo := workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", fnInput)
 	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
 
-	res, err := makeAgentFunction(providers, tools, NopUsageRecorder{})(execInfo)
+	res, err := makeAgentFunction(providers, tools, NopUsageRecorder{}, opts)(execInfo)
 	require.NoError(t, err)
 	if !res.Async {
 		return res, workflow.FunctionOutput{}
