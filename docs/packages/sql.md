@@ -54,8 +54,14 @@ back as strings and dates as RFC 3339 strings.
   so run-time data can only reach the database as bound `args`, never as SQL text.
 - The engine's own database (`DB_POSTGRES_DSN`, `DB_MYSQL_DSN` or `DATABASE_URL`) is refused,
   whatever user the connection string names: same host and port, a loopback alias of it, an IP
-  of its host, or the same Neon endpoint (also when passed in `options`). Workflows can never
-  read or change the engine's schemas, runs, credentials or API keys.
+  of its host, or the same Neon endpoint (also when passed in `options`). `0.0.0.0` and `::`
+  count as loopback, and a connection string with the engine's own user and password is refused
+  on any host. Each connection is checked again when it dials: the engine resolves the host
+  itself and refuses an address that is its database's private or loopback address, so a host
+  name pointed at the engine's database, now or after a DNS change, is refused too. Public
+  addresses are matched by host name only, because managed databases such as Neon put many
+  customers behind the same proxy addresses. Workflows can never read or change the engine's
+  schemas, runs, credentials or API keys.
 - `exec` is never offered to `ai/agent` as a tool. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL

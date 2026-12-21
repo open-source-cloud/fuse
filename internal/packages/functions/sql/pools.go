@@ -142,7 +142,9 @@ func (p *Pools) get(driver, dsn string) (*sql.DB, error) {
 
 // openHardened opens a pool with the options that could break sql/query's read-only promise
 // forced off, whatever the dsn says: no multi statements and no local files on MySQL, and the
-// extended protocol on Postgres (one statement per call, never the simple protocol).
+// extended protocol on Postgres (one statement per call, never the simple protocol). While the
+// engine's database is blocked, every connection dials through guardedDialer, so DNS is checked
+// again on each new connection.
 func openHardened(name, dsn string) (*sql.DB, error) {
 	switch name {
 	case "mysql":
@@ -153,6 +155,9 @@ func openHardened(name, dsn string) (*sql.DB, error) {
 		}
 		cfg.MultiStatements = false
 		cfg.AllowAllFiles = false
+		if guarding() {
+			cfg.DialFunc = guardedDialer(cfg.Timeout)
+		}
 		connector, err := mysql.NewConnector(cfg)
 		if err != nil {
 			return nil, errors.New("open mysql connection: invalid dsn")
@@ -164,6 +169,10 @@ func openHardened(name, dsn string) (*sql.DB, error) {
 			return nil, errors.New("open postgres connection: invalid dsn")
 		}
 		cfg.DefaultQueryExecMode = pgx.QueryExecModeCacheStatement
+		if guarding() {
+			cfg.LookupFunc = guardedLookup
+			cfg.DialFunc = guardedDialer(cfg.ConnectTimeout)
+		}
 		return stdlib.OpenDB(*cfg), nil
 	}
 }
