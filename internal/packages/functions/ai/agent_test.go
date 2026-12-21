@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -46,11 +47,25 @@ func (s *scriptedProvider) Chat(_ context.Context, req llm.ChatRequest) (llm.Cha
 
 type fakeToolRegistry struct {
 	descriptors []ToolDescriptor
+	bindable    map[string]ToolDescriptor // function id -> descriptor offered when bound
+	boundNames  map[string][]string
 	invoke      func(string, *workflow.ExecutionInfo) (workflow.FunctionResult, error)
 	invoked     []string
 }
 
 func (f *fakeToolRegistry) ListTools() []ToolDescriptor { return f.descriptors }
+
+func (f *fakeToolRegistry) BoundTool(id string, bound []string) (ToolDescriptor, error) {
+	d, ok := f.bindable[id]
+	if !ok {
+		return ToolDescriptor{}, fmt.Errorf("function cannot be an agent tool: %s", id)
+	}
+	if f.boundNames == nil {
+		f.boundNames = map[string][]string{}
+	}
+	f.boundNames[id] = bound
+	return d, nil
+}
 
 func (f *fakeToolRegistry) InvokeTool(id string, e *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	f.invoked = append(f.invoked, id)

@@ -202,3 +202,57 @@ func TestListTools_NoWhatsAppFunctions(t *testing.T) {
 		assert.NotContains(t, id, whatsapp.PackageID)
 	}
 }
+
+func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(sqlpkg.New())
+	adapter := NewAgentToolRegistry(reg)
+	queryID := sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID
+
+	desc, err := adapter.BoundTool(queryID, []string{"driver", "dsn"})
+
+	require.NoError(t, err)
+	assert.Equal(t, ai.MangleToolName(queryID), desc.MangledName)
+	props, ok := desc.Parameters["properties"].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, props, "dsn", "bound inputs are hidden from the model")
+	assert.NotContains(t, props, "driver")
+	assert.Contains(t, props, "sql")
+}
+
+func TestBoundTool_Refusals(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(sqlpkg.New())
+	reg.Register(whatsapp.New(whatsapp.Options{}))
+	adapter := NewAgentToolRegistry(reg)
+
+	_, err := adapter.BoundTool(sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID, []string{"driver"})
+	require.ErrorIs(t, err, ErrNotBindable, "the dsn must be bound, the model may not write it")
+
+	_, err = adapter.BoundTool(sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID, []string{"dsn"})
+	require.ErrorIs(t, err, ErrNotBindable, "exec writes to the database and is never a tool")
+
+	for id := range reg.(*MemoryRegistry).packages[whatsapp.PackageID].Functions {
+		_, err = adapter.BoundTool(id, nil)
+		require.ErrorIs(t, err, ErrNotBindable, id)
+	}
+
+	_, err = adapter.BoundTool(sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID, []string{"dsn", "nope"})
+	require.ErrorContains(t, err, `no input "nope"`)
+
+	_, err = adapter.BoundTool("fuse/pkg/missing/fn", []string{"x"})
+	require.ErrorContains(t, err, "not found")
+}
+
+func TestBoundTool_OrdinaryToolCanBeBound(t *testing.T) {
+	t.Parallel()
+	adapter := NewAgentToolRegistry(newTestRegistry(t))
+
+	desc, err := adapter.BoundTool("fuse/pkg/logic/sum", []string{"values"})
+
+	require.NoError(t, err)
+	props, _ := desc.Parameters["properties"].(map[string]any)
+	assert.NotContains(t, props, "values")
+}
