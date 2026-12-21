@@ -26,6 +26,11 @@ type ToolRegistry interface {
 	// (FunctionResult.Async == false). No worker handle is involved: Phase B exposes
 	// only synchronous tools, so the actor system is never reached.
 	InvokeTool(functionID string, execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error)
+	// BoundTool returns the descriptor of a function the node offers with some inputs bound to
+	// values the schema author wrote (issue #159), with those inputs removed from the schema the
+	// model sees. It fails when the function cannot be a tool even with those bindings, for
+	// example when an input that carries a credential is left for the model to fill.
+	BoundTool(functionID string, bound []string) (ToolDescriptor, error)
 }
 
 // ToolDescriptor describes one function exposed to the model as a tool.

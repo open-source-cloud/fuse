@@ -114,6 +114,9 @@ func (p *Pools) get(driver, dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkNotInternal(name, dsn); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256([]byte(name + "\x00" + dsn))
 	key := hex.EncodeToString(sum[:])
 

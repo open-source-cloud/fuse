@@ -9,14 +9,17 @@ package playwright
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/browser/egress"
 	"github.com/open-source-cloud/fuse/pkg/browser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -132,4 +135,56 @@ func TestEngine_RequestCheckBlocksSubresourcesAndNavigation(t *testing.T) {
 	require.Error(t, err, "a goto the request check rejects fails")
 
 	assert.Zero(t, internalHits.Load(), "no blocked request reached the server")
+}
+
+func TestEngine_ProxyBlocksRedirectsToBlockedAddresses(t *testing.T) {
+	var internalHits atomic.Int32
+	internalLn, err := net.Listen("tcp", "127.0.0.2:0")
+	require.NoError(t, err)
+	internal := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		internalHits.Add(1)
+		_, _ = w.Write([]byte("metadata"))
+	}))
+	internal.Listener = internalLn
+	internal.Start()
+	defer internal.Close()
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, internal.URL+"/latest/meta-data", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><title>Public</title><p>ok</p>`))
+	}))
+	defer public.Close()
+
+	// 127.0.0.1 plays a public host, 127.0.0.2 an internal one.
+	proxy, err := egress.Start(func(a netip.Addr) bool { return a == netip.MustParseAddr("127.0.0.1") })
+	require.NoError(t, err)
+	defer func() { _ = proxy.Close() }()
+	engine, err := New(Options{
+		DriverDirectory: os.Getenv("PLAYWRIGHT_DRIVER_PATH"),
+		ExecutablePath:  os.Getenv("BROWSER_EXECUTABLE_PATH"),
+		Headless:        true,
+		Proxy:           proxy.URL(),
+	})
+	require.NoError(t, err)
+	defer func() { _ = engine.Close() }()
+	opts := browser.SessionOptions{StepTimeout: 5 * time.Second}
+
+	res, err := browser.Run(context.Background(), engine, opts, []browser.Step{
+		{Action: browser.ActionGoto, URL: public.URL},
+		{Action: browser.ActionText, Selector: "p"},
+	}, nil)
+	require.NoError(t, err, "allowed hosts load through the proxy")
+	assert.Equal(t, "ok", res.Results["text"])
+
+	res, err = browser.Run(context.Background(), engine, opts, []browser.Step{
+		{Action: browser.ActionGoto, URL: public.URL + "/redirect"},
+		{Action: browser.ActionText},
+	}, nil)
+	if err == nil {
+		assert.NotContains(t, res.Results["text"], "metadata")
+	}
+	assert.Zero(t, internalHits.Load(), "the redirect hop never reached the blocked address")
 }

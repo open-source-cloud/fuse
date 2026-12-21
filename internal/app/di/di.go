@@ -4,10 +4,12 @@ package di
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/secrets"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
@@ -55,6 +57,7 @@ var PackageModule = fx.Module(
 		providePackageRegistration,
 	),
 	fx.Invoke(closeSQLPoolsOnStop),
+	fx.Invoke(blockInternalDatabaseForSQL),
 	fx.Invoke(func(cfg *config.Config) error {
 		opts := transport.HTTPOptions{
 			Timeout:      cfg.Workers.Timeout,
@@ -76,17 +79,26 @@ func provideInternalPackages(
 	fuseMetrics *metrics.FuseMetrics,
 	objects objectstore.ObjectStore,
 	credentials services.CredentialService,
+	secretStore secrets.SecretStore,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
 		Credentials: credentials,
+		Secrets:     secretStore,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
 			Timeout:                 cfg.Cloud.Timeout,
 		},
 	})
+}
+
+// blockInternalDatabaseForSQL makes the sql package refuse the engine's own database, so a
+// workflow can never read or change schemas, runs, credentials or API keys through sql/query or
+// sql/exec.
+func blockInternalDatabaseForSQL(cfg *config.Config) {
+	sqlpkg.BlockInternalDatabases(cfg.Database.PostgresDSN, cfg.Database.MySQLDSN, os.Getenv("DATABASE_URL"))
 }
 
 // closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.

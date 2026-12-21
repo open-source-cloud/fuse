@@ -195,6 +195,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	if schema.ID == "" {
 		return nil, errors.New("graph schema id is required")
 	}
+	if err := schema.CheckStaticInputs(); err != nil {
+		return nil, err
+	}
 
 	graph, err := gs.graphRepo.FindByID(schema.ID)
 	if err != nil {

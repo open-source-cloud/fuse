@@ -49,11 +49,45 @@ back as strings and dates as RFC 3339 strings.
   no superuser, no `pg_read_server_files` role on Postgres and no `FILE` privilege on MySQL.
 - To make a whole connection read-only, give the credential a `readOnly` field set to `true` and
   map it into `exec`. Better still, use a database user that only has `SELECT`.
-- Neither `query` nor `exec` is offered to `ai/agent` as a tool. A model never picks the
-  connection string or writes the SQL that runs against your database.
+- The `sql` input must be written in the schema (`"source": "schema"`, a plain string). A schema
+  that maps it from the flow, a secret, a credential or a `{{...}}` reference is refused on save,
+  so run-time data can only reach the database as bound `args`, never as SQL text.
+- The engine's own database (`DB_POSTGRES_DSN`, `DB_MYSQL_DSN` or `DATABASE_URL`) is refused,
+  whatever user the connection string names: same host and port, a loopback alias of it, an IP
+  of its host, or the same Neon endpoint (also when passed in `options`). Workflows can never
+  read or change the engine's schemas, runs, credentials or API keys.
+- `exec` is never offered to `ai/agent` as a tool. `query` is offered only when the agent node
+  binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
   `multiStatements` and `allowAllFiles`, and the Postgres simple protocol (queries always use
   prepared statements). A query can never carry a second statement such as `; COMMIT`.
+
+## Agents
+
+An `ai/agent` node can offer `query` as a tool with the connection bound in `toolBindings`
+([ADR-0042](../adr/0042-agent-tool-credentials-bound-on-the-node.md)). The model writes only the
+SQL; the engine resolves the credential in the workflow's environment and fills in `dsn`.
+
+```json
+{
+  "source": "schema",
+  "mapTo": "toolBindings",
+  "value": [
+    {
+      "function": "fuse/pkg/sql/query",
+      "bind": { "driver": "postgres", "dsn": "{{credential:reporting.dsn}}" }
+    }
+  ]
+}
+```
+
+- Bound inputs are hidden from the model, and the model cannot override them.
+- `toolBindings` (and `mcpServers`) must be written in the schema; a schema that maps them from
+  the flow is refused, so a caller cannot pick the credential.
+- The connection string and its password are removed from errors and results before they go
+  back to the model.
+- The model still sees the rows the query returns. Connect with a read-only, least-privilege
+  user that can only `SELECT` the tables the agent needs, and keep `limit` low.
 
 ## Connections
 
