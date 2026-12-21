@@ -9,7 +9,7 @@ Updates (messages, button presses) start workflows through the webhook trigger.
 2. Save it once as a credential, for example `support-bot` with fields `token` and
    `webhookSecret` (any long random string).
 3. Create the workflow that receives updates, with a webhook trigger that checks Telegram's
-   secret header:
+   secret header and names the bot:
 
    ```json
    "triggerConfig": {
@@ -17,18 +17,33 @@ Updates (messages, button presses) start workflows through the webhook trigger.
      "webhook": {
        "path": "/telegram/support",
        "secret": "{{credential:support-bot.webhookSecret}}",
-       "verify": { "type": "token" }
+       "verify": { "type": "token" },
+       "telegram": {
+         "token": "{{credential:support-bot.token}}",
+         "allowedUpdates": ["message", "callback_query"]
+       }
      }
    }
    ```
 
-4. Run `set-webhook` once (for example from a small setup workflow) with
-   `url = https://<engine>/v1/hooks/telegram/support` and `secretToken` mapped from the same
-   credential field. Telegram then posts every update to that route, and the trigger rejects
+4. Set `PUBLIC_URL` on the engine to the URL Telegram can reach (base path included, for example
+   `https://api.example.com/fuse`). When the schema is saved, or a version is activated, the
+   engine calls `setWebhook` with `PUBLIC_URL/v1/hooks/telegram/support` and the trigger's secret
+   as `secret_token`. Telegram then posts every update to that route, and the trigger rejects
    anything without the right `X-Telegram-Bot-Api-Secret-Token`.
 
-If `secretToken` is empty, `set-webhook` generates one and returns it; save it as the trigger's
-secret.
+The save response has a `telegramWebhook` field: `{"action": "set", "url": "..."}`, or
+`{"action": "failed", "error": "..."}` when `PUBLIC_URL` is missing, a credential does not
+resolve or Telegram refuses (the schema is saved either way; save it again once fixed). Saving a
+version without the `telegram` block calls `deleteWebhook`, and moving the trigger to another bot
+deletes the old bot's webhook.
+
+The secret must be 1 to 256 characters of `A-Z`, `a-z`, `0-9`, `_` and `-` (a Bot API rule).
+
+Without the `telegram` block, run `set-webhook` once yourself (for example from a small setup
+workflow) with `url = https://<engine>/v1/hooks/telegram/support` and `secretToken` mapped from
+the same credential field. If `secretToken` is empty, `set-webhook` generates one and returns it;
+save it as the trigger's secret.
 
 The update is the trigger input: `trigger.message.chat.id`, `trigger.message.text`,
 `trigger.callback_query.data`, and so on.

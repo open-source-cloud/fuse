@@ -4,7 +4,10 @@ import (
 	"context"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"go.uber.org/fx"
 )
 
@@ -15,6 +18,11 @@ func bindSchemaReplicationPublisher(lc fx.Lifecycle, node gen.Node, pub *service
 			return nil
 		},
 	})
+}
+
+// provideTelegramWebhookSync sets Telegram webhooks when schemas are saved (issue #158).
+func provideTelegramWebhookSync(cfg *config.Config, store secrets.SecretStore) services.TelegramWebhookSync {
+	return services.NewTelegramWebhookSync(telegram.NewWebhookClient(""), store, cfg.Server.PublicURL, cfg.Environment)
 }
 
 // ServicesModule provides the services for the application
@@ -32,6 +40,7 @@ var ServicesModule = fx.Module(
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
+		provideTelegramWebhookSync,
 	),
 	fx.Invoke(bindSchemaReplicationPublisher),
 )

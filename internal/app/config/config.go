@@ -173,6 +173,10 @@ type (
 		// the Swagger UI redirect/spec URL so /docs works under the prefix. The proxy's
 		// X-Forwarded-Prefix header takes precedence when present. Empty = served at root.
 		BasePath string `env:"SERVER_BASE_PATH"`
+		// PublicURL is the engine's URL as callers on the internet see it, base path included
+		// (e.g. https://api.example.com/fuse). It cannot be guessed behind a proxy. Used to
+		// register webhooks with providers such as Telegram; empty turns that off.
+		PublicURL string `env:"PUBLIC_URL"`
 	}
 
 	// ClusterConfig configuration for ergo distributed clustering

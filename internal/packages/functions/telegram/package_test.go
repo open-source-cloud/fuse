@@ -289,3 +289,23 @@ func TestPackage_Validates(t *testing.T) {
 	require.NoError(t, pkg.Validate())
 	assert.Len(t, pkg.Functions, 11)
 }
+
+func TestWebhookClient_SetAndDelete(t *testing.T) {
+	var calls []string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer srv.Close()
+	c := telegram.NewWebhookClient(srv.URL)
+
+	require.NoError(t, c.SetWebhook(context.Background(), "123:ABC", "https://e.example/v1/hooks/tg", "sec_ret-1", []string{"message"}, true))
+	assert.Equal(t, map[string]any{"url": "https://e.example/v1/hooks/tg", "secret_token": "sec_ret-1", "allowed_updates": []any{"message"}, "drop_pending_updates": true}, body)
+	require.NoError(t, c.DeleteWebhook(context.Background(), "123:ABC"))
+	assert.Equal(t, []string{"/bot123:ABC/setWebhook", "/bot123:ABC/deleteWebhook"}, calls)
+
+	err := c.SetWebhook(context.Background(), "123:ABC", "https://e.example/x", "has space", nil, false)
+	require.ErrorIs(t, err, telegram.ErrInvalidSecretToken)
+}

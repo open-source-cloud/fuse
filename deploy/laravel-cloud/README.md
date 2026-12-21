@@ -51,6 +51,7 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials |
+| `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram |
 
 `PORT` and `DATABASE_URL` are provided by the platform; do not set them.
 

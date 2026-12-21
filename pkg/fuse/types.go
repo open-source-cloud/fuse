@@ -246,7 +246,16 @@ type SchemaList struct {
 
 // UpsertSchemaResponse is the result of UpsertSchema.
 type UpsertSchemaResponse struct {
-	SchemaID string `json:"schemaId"`
+	SchemaID        string                 `json:"schemaId"`
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
+}
+
+// TelegramWebhookResult says what the engine did with a Telegram bot's webhook after a save or
+// an activation: Action is set, deleted or failed (with Error). The schema is saved either way.
+type TelegramWebhookResult struct {
+	Action string `json:"action"`
+	URL    string `json:"url,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // SchemaVersionSummary is one row of SchemaVersionList.
@@ -279,9 +288,10 @@ type SchemaVersion struct {
 
 // ActivateVersionResponse is the result of ActivateSchemaVersion.
 type ActivateVersionResponse struct {
-	SchemaID        string `json:"schemaId"`
-	ActiveVersion   int    `json:"activeVersion"`
-	PreviousVersion int    `json:"previousVersion"`
+	SchemaID        string                 `json:"schemaId"`
+	ActiveVersion   int                    `json:"activeVersion"`
+	PreviousVersion int                    `json:"previousVersion"`
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
 }
 
 // RollbackSchemaRequest restores an earlier version as a new version.

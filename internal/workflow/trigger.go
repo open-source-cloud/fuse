@@ -57,6 +57,20 @@ type WebhookConfig struct {
 	Challenge *WebhookChallenge `json:"challenge,omitempty"`
 	// Response replaces the default JSON reply, for providers that expect a specific answer.
 	Response *WebhookResponse `json:"response,omitempty"`
+	// Telegram, when set, makes the engine point the bot at this route when the schema is saved
+	// or a version is activated, and remove it when the trigger goes away (issue #158).
+	Telegram *WebhookTelegram `json:"telegram,omitempty"`
+}
+
+// WebhookTelegram sets a Telegram bot's webhook to the trigger's route. The trigger's Secret is
+// sent as the bot's secret_token, so Verify should be {"type": "token"}.
+type WebhookTelegram struct {
+	// Token is the bot token, as a {{credential:ID.FIELD}} reference.
+	Token string `json:"token" validate:"required"`
+	// AllowedUpdates limits the update types Telegram sends (e.g. ["message", "callback_query"]).
+	AllowedUpdates []string `json:"allowedUpdates,omitempty"`
+	// DropPendingUpdates drops updates queued while no webhook was set.
+	DropPendingUpdates bool `json:"dropPendingUpdates,omitempty"`
 }
 
 // Webhook verification types

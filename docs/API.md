@@ -340,6 +340,13 @@ Routes are looked up on every request, so a schema saved on any replica is route
 - `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
   with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
 - `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
+- `telegram`: points a Telegram bot at this route when the schema is saved or a version is
+  activated, and deletes the bot's webhook when the trigger goes away. `token` is the bot token
+  (a credential reference), `allowedUpdates` and `dropPendingUpdates` are passed to `setWebhook`.
+  The trigger's `secret` is sent as Telegram's `secret_token`, so use `verify.type` `token`. The
+  engine builds the URL from `PUBLIC_URL`. The save response says what happened in
+  `telegramWebhook` (`action` is `set`, `deleted` or `failed`, with `error`); the schema is saved
+  either way. See [the Telegram package](packages/telegram.md).
 
 A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
 

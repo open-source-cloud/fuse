@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
@@ -20,6 +22,7 @@ type (
 	WorkflowSchemaHandler struct {
 		Handler
 		graphService services.GraphService
+		telegram     services.TelegramWebhookSync
 	}
 	// WorkflowSchemaHandlerFactory is a factory for creating WorkflowSchemaHandler actors
 	WorkflowSchemaHandlerFactory HandlerFactory[*WorkflowSchemaHandler]
@@ -36,11 +39,12 @@ const (
 type UpsertSchemaBody = workflow.GraphSchema
 
 // NewWorkflowSchemaHandlerFactory creates a new WorkflowSchemaHandlerFactory
-func NewWorkflowSchemaHandlerFactory(graphService services.GraphService) *WorkflowSchemaHandlerFactory {
+func NewWorkflowSchemaHandlerFactory(graphService services.GraphService, telegram services.TelegramWebhookSync) *WorkflowSchemaHandlerFactory {
 	return &WorkflowSchemaHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &WorkflowSchemaHandler{
 				graphService: graphService,
+				telegram:     telegram,
 			}
 		},
 	}
@@ -80,7 +84,8 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 		return h.SendBadRequest(w, err, EmptyFields)
 	}
 
-	_, err = h.graphService.Upsert(schemaID, schema)
+	before := activeTrigger(h.graphService, schemaID)
+	saved, err := h.graphService.Upsert(schemaID, schema)
 	if err != nil {
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
@@ -97,8 +102,32 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 	h.Log().Info("upserted workflow schema", "from", from, "schemaID", schemaID)
 
 	return h.SendJSON(w, http.StatusOK, dtos.UpsertSchemaResponse{
-		SchemaID: schemaID,
+		SchemaID:        schemaID,
+		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, saved.Schema().TriggerConfig),
 	})
+}
+
+// telegramSyncTimeout bounds the Bot API calls made while answering a schema save.
+const telegramSyncTimeout = 15 * time.Second
+
+// activeTrigger returns the trigger of the schema's active version, or nil when there is none.
+func activeTrigger(gs services.GraphService, schemaID string) *workflow.TriggerConfig {
+	g, err := gs.FindByID(schemaID)
+	if err != nil || g == nil {
+		return nil
+	}
+	return g.Schema().TriggerConfig
+}
+
+// syncTelegramWebhook sets or deletes a Telegram bot's webhook after the trigger changed
+// (issue #158). The result goes on the response; the save itself already succeeded.
+func syncTelegramWebhook(ctx context.Context, sync services.TelegramWebhookSync, before, after *workflow.TriggerConfig) *dtos.TelegramWebhookResult {
+	if sync == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, telegramSyncTimeout)
+	defer cancel()
+	return sync.Sync(ctx, before, after)
 }
 
 // HandleGet returns the graph schema to the client -- GET /schemas/:schemaId

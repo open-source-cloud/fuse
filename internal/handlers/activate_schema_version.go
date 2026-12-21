@@ -9,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 const (
@@ -25,15 +26,17 @@ type (
 	ActivateSchemaVersionHandler struct {
 		Handler
 		graphService services.GraphService
+		telegram     services.TelegramWebhookSync
 	}
 )
 
 // NewActivateSchemaVersionHandlerFactory builds a factory for ActivateSchemaVersionHandler.
-func NewActivateSchemaVersionHandlerFactory(graphService services.GraphService) *ActivateSchemaVersionHandlerFactory {
+func NewActivateSchemaVersionHandlerFactory(graphService services.GraphService, telegram services.TelegramWebhookSync) *ActivateSchemaVersionHandlerFactory {
 	return &ActivateSchemaVersionHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &ActivateSchemaVersionHandler{
 				graphService: graphService,
+				telegram:     telegram,
 			}
 		},
 	}
@@ -80,6 +83,7 @@ func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseW
 		return h.SendInternalError(w, err)
 	}
 	previousVersion := history.ActiveVersion
+	before := activeTrigger(h.graphService, schemaID)
 
 	if err := h.graphService.SetActiveVersion(schemaID, version); err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
@@ -90,9 +94,15 @@ func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseW
 
 	h.Log().Info("activated schema version", "schemaID", schemaID, "version", version, "previousVersion", previousVersion)
 
+	var after *internalworkflow.TriggerConfig
+	if g, findErr := h.graphService.FindByIDAndVersion(schemaID, version); findErr == nil && g != nil {
+		after = g.Schema().TriggerConfig
+	}
+
 	return h.SendJSON(w, http.StatusOK, dtos.ActivateVersionResponse{
 		SchemaID:        schemaID,
 		ActiveVersion:   version,
 		PreviousVersion: previousVersion,
+		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, after),
 	})
 }
