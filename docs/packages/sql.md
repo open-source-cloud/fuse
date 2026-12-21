@@ -49,6 +49,13 @@ back as strings and dates as RFC 3339 strings.
   no superuser, no `pg_read_server_files` role on Postgres and no `FILE` privilege on MySQL.
 - To make a whole connection read-only, give the credential a `readOnly` field set to `true` and
   map it into `exec`. Better still, use a database user that only has `SELECT`.
+- The `sql` input must be written in the schema (`"source": "schema"`, a plain string). A schema
+  that maps it from the flow, a secret, a credential or a `{{...}}` reference is refused on save,
+  so run-time data can only reach the database as bound `args`, never as SQL text.
+- The engine's own database (`DB_POSTGRES_DSN`, `DB_MYSQL_DSN` or `DATABASE_URL`) is refused,
+  whatever user the connection string names: same host and port, a loopback alias of it, an IP
+  of its host, or the same Neon endpoint (also when passed in `options`). Workflows can never
+  read or change the engine's schemas, runs, credentials or API keys.
 - `exec` is never offered to `ai/agent` as a tool. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
@@ -75,6 +82,8 @@ SQL; the engine resolves the credential in the workflow's environment and fills 
 ```
 
 - Bound inputs are hidden from the model, and the model cannot override them.
+- `toolBindings` (and `mcpServers`) must be written in the schema; a schema that maps them from
+  the flow is refused, so a caller cannot pick the credential.
 - The connection string and its password are removed from errors and results before they go
   back to the model.
 - The model still sees the rows the query returns. Connect with a read-only, least-privilege
