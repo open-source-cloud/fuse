@@ -3,6 +3,7 @@ package browser_test
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/open-source-cloud/fuse/pkg/browser"
@@ -143,4 +144,35 @@ func TestPublicRequestCheck(t *testing.T) {
 	assert.ErrorIs(t, check(ctx, "http://0.0.0.0:8080/"), browser.ErrURLNotAllowed)
 	assert.NoError(t, check(ctx, "data:text/plain,hello"), "non-network schemes pass")
 	assert.NoError(t, check(ctx, "https://93.184.215.14/"), "public addresses pass")
+}
+
+func TestIsPublicAddr(t *testing.T) {
+	tests := []struct {
+		addr   string
+		public bool
+	}{
+		{"93.184.215.14", true},
+		{"2606:2800:21f:cb07:6820:80da:af6b:8b2c", true},
+		{"127.0.0.1", false},
+		{"10.1.2.3", false},
+		{"169.254.169.254", false},
+		{"100.100.100.200", false},
+		{"192.0.0.170", false},
+		{"198.18.0.1", false},
+		{"224.0.0.1", false},
+		{"255.255.255.255", false},
+		{"0.1.2.3", false},
+		{"::1", false},
+		{"fd00::1", false},
+		{"fe80::1", false},
+		{"::ffff:127.0.0.1", false},
+		{"64:ff9b::a9fe:a9fe", false},
+		{"64:ff9b:1::1", false},
+		{"ff02::1", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.addr, func(t *testing.T) {
+			assert.Equal(t, tt.public, browser.IsPublicAddr(netip.MustParseAddr(tt.addr)))
+		})
+	}
 }
