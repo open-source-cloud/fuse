@@ -50,6 +50,7 @@ jobs:
     if: needs.release.outputs.released == 'true'
     environment: prod
     permissions:
+      contents: read
       security-events: write
 
     steps:
@@ -87,7 +88,9 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The cache token is read-only in this job ("token has no writable scopes"), and a failed
+          # cache export must not stop the image from being pushed and scanned.
+          cache-to: type=gha,mode=max,ignore-error=true
 
       - name: Scan Docker image for vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
