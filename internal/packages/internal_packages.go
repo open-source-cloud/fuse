@@ -4,6 +4,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
@@ -62,6 +63,10 @@ type InternalOptions struct {
 	Credentials whatsapp.CredentialSaver
 	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
 	Secrets secrets.SecretStore
+	// Approvals stores the requests of the approval package (ADR-0046)
+	Approvals approval.Store
+	// PublicURL is the engine's address on the internet, used in approval links
+	PublicURL string
 }
 
 // NewInternalWithOptions is NewInternal with the given engine services.
@@ -79,6 +84,8 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		credentials: opts.Credentials,
 		agent:       agentOptions(opts.Secrets),
+		approvals:   opts.Approvals,
+		publicURL:   opts.PublicURL,
 	}
 }
 
@@ -91,10 +98,14 @@ type DefaultInternalPackages struct {
 	cloud       cloud.Options
 	credentials whatsapp.CredentialSaver
 	agent       ai.Options
+	approvals   approval.Store
+	publicURL   string
 }
 
 // List returns the list of internal packages
 func (p *DefaultInternalPackages) List() []*workflow.Package {
+	emailPkg := email.New(email.Options{Files: p.files})
+	whatsappPkg := whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials})
 	return []*workflow.Package{
 		debug.New(),
 		logic.New(),
@@ -108,8 +119,25 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
-		email.New(email.Options{Files: p.files}),
+		emailPkg,
 		telegram.New(p.files),
-		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
+		whatsappPkg,
+		approval.New(approval.Options{
+			Store:                p.approvals,
+			PublicURL:            p.publicURL,
+			SendEmail:            functionOf(emailPkg, "send"),
+			SendWhatsAppText:     functionOf(whatsappPkg, "send-text"),
+			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
+		}),
 	}
+}
+
+// functionOf returns a function of a package, so another package can reuse it.
+func functionOf(pkg *workflow.Package, id string) workflow.Function {
+	for _, fn := range pkg.Functions {
+		if fn.ID == id {
+			return fn.Function
+		}
+	}
+	return nil
 }

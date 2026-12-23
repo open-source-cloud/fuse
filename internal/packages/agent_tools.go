@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -200,6 +201,10 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 		return false
 	}
 	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) {
+		return false
+	}
+	// An approval is async, takes credentials, and must not be asked by the model it controls.
+	if strings.HasPrefix(fullID, approval.PackageID+"/") {
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {

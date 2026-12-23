@@ -157,6 +157,16 @@ func (c *Client) ResolveAwakeable(ctx context.Context, awakeableID string, data 
 	return &out, nil
 }
 
+// ListApprovals returns the human approvals a workflow asked for, oldest first
+// (GET /v1/workflows/{workflowID}/approvals).
+func (c *Client) ListApprovals(ctx context.Context, workflowID string) (*ApprovalList, error) {
+	var out ApprovalList
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows", workflowID, "approvals"), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetWorkflowTrace returns the full trace of a workflow (GET /v1/workflows/{workflowID}/trace).
 func (c *Client) GetWorkflowTrace(ctx context.Context, workflowID string) (*ExecutionTrace, error) {
 	var out ExecutionTrace

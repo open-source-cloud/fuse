@@ -19,6 +19,7 @@ type API interface {
 	RetryNode(ctx context.Context, workflowID, execID string) (*RetryNodeResponse, error)
 	SendAsyncResult(ctx context.Context, workflowID, execID string, result FunctionOutput) (*AsyncResultResponse, error)
 	ResolveAwakeable(ctx context.Context, awakeableID string, data map[string]any) (*ResolveAwakeableResponse, error)
+	ListApprovals(ctx context.Context, workflowID string) (*ApprovalList, error)
 	GetWorkflowTrace(ctx context.Context, workflowID string) (*ExecutionTrace, error)
 	GetWorkflowSnapshot(ctx context.Context, workflowID string) (*ExecutionSnapshot, error)
 	ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error)

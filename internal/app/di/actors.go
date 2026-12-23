@@ -44,6 +44,8 @@ type workerHandlerRegistrationParams struct {
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
+	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
+	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -81,6 +83,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
+	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
 	return w
 }
 
@@ -118,6 +122,8 @@ var WorkerModule = fx.Module(
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
+		handlers.NewApprovalPageHandlerFactory,
+		handlers.NewWorkflowApprovalsHandlerFactory,
 		newWorkers,
 	),
 )
