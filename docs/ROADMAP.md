@@ -7,7 +7,7 @@ the HTTP API. It is meant to be operated through its API, by people, by other sy
 AI agents. Hosted products are built separately and drive the engine through that same public
 API; they are not part of this repository.
 
-The previous roadmap has shipped, except for one open bug (#89). The next step is running FUSE in production and
+The previous roadmap has shipped, except for one bug ([#89](https://github.com/open-source-cloud/fuse/issues/89)). The next step is running FUSE in production and
 fixing what that shows, before adding more to it.
 
 The phases below are in order. Each one ends with an exit criterion instead of a date, and
@@ -21,6 +21,9 @@ the next one starts when it is met. To help, see
 - [ ] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
       hides it in the end-to-end tests
       ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
+- [ ] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
+      never starts ([#171](https://github.com/open-source-cloud/fuse/issues/171), [#172](https://github.com/open-source-cloud/fuse/issues/172)).
+- [ ] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [ ] Delete finished executions after a configurable retention period.
 - [ ] Measure and publish how many workflows one and two replicas can run.
 
@@ -29,8 +32,8 @@ Exit criterion: 14 days on staging without a stuck execution.
 ## Phase 2: in real use
 
 - [ ] Run a real business process in production, from start to finish.
-- [ ] A ready-made approval step. Waiting for an answer already works through awakeables, but
-      each workflow has to build the rest.
+- [ ] A ready-made approval step. A workflow can already wait on an awakeable, but no endpoint
+      returns the ID needed to answer it ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
 - [ ] Notify someone when a workflow fails.
 - [ ] A spending limit for AI nodes
       ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
