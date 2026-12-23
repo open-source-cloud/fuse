@@ -51,6 +51,8 @@ x-fuse-env-common: &fuse-env-common
   HA_HEARTBEAT_INTERVAL: "${HA_HEARTBEAT_INTERVAL:-10s}"
   HA_CLAIM_SWEEP_INTERVAL: "${HA_CLAIM_SWEEP_INTERVAL:-5s}"
   HA_LEASE_TIMEOUT: "${HA_LEASE_TIMEOUT:-30s}"
+  IDLE_AFTER: "${IDLE_AFTER:-5m}"
+  IDLE_CHECK_INTERVAL: "${IDLE_CHECK_INTERVAL:-1h}"
 
 # E2E variant: separate PG schema, shorter HA intervals for faster tests.
 x-fuse-env-e2e: &fuse-env-e2e

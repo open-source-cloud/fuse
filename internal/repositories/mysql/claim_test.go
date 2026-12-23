@@ -60,6 +60,29 @@ func TestClaimRepository_HeartbeatsAndStaleNodes(t *testing.T) {
 	require.NoError(t, repo.ReleaseWorkflows("node-a"))
 }
 
+func TestClaimRepository_CanIdleNeedsASingleNodeAndNoOpenWorkflow(t *testing.T) {
+	db := openTestDB(t)
+	repo := mysql.NewClaimRepository(db, time.Hour)
+	canIdle := func() bool {
+		idle, err := repo.CanIdle("node-a")
+		require.NoError(t, err)
+		return idle
+	}
+
+	require.NoError(t, repo.Heartbeat("node-a", "10.0.0.1", 9090))
+	assert.True(t, canIdle())
+
+	require.NoError(t, repo.Heartbeat("node-b", "10.0.0.2", 9090))
+	assert.False(t, canIdle(), "another node is registered")
+	require.NoError(t, repo.RemoveNodes([]string{"node-b"}))
+	assert.True(t, canIdle())
+
+	saveWorkflow(t, db, objectstore.NewMemoryObjectStore(), "wf-open")
+	_, err := db.Exec("UPDATE workflows SET state = 'sleeping' WHERE workflow_id = 'wf-open'")
+	require.NoError(t, err)
+	assert.False(t, canIdle(), "a workflow is open")
+}
+
 func TestClaimRepository_LeavesAFreshUnclaimedUntriggeredWorkflowAlone(t *testing.T) {
 	db := openTestDB(t)
 	store := objectstore.NewMemoryObjectStore()

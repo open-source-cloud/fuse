@@ -1,0 +1,119 @@
+// Package activity tracks whether the engine has work, so the parts that poll the database can
+// stop while it has none (ADR-0044).
+package activity
+
+import (
+	"sync"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/app/config"
+)
+
+// Tracker knows how many workflows run on this node and when something last happened. The engine
+// turns idle only when SetIdle says so, and wakes on the next activity.
+type Tracker struct {
+	mu            sync.Mutex
+	idleAfter     time.Duration
+	checkInterval time.Duration
+	now           func() time.Time
+
+	running       int
+	lastActivity  time.Time
+	lastHeartbeat time.Time
+	idle          bool
+}
+
+// NewTracker creates a Tracker for an engine that has just started.
+func NewTracker(cfg *config.Config) *Tracker {
+	return newTracker(cfg.Idle, time.Now)
+}
+
+func newTracker(cfg config.IdleConfig, now func() time.Time) *Tracker {
+	return &Tracker{
+		idleAfter:     cfg.After,
+		checkInterval: cfg.CheckInterval,
+		now:           now,
+		lastActivity:  now(),
+	}
+}
+
+// Touch records activity and wakes an idle engine.
+func (t *Tracker) Touch() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.touch()
+}
+
+func (t *Tracker) touch() {
+	t.lastActivity = t.now()
+	t.idle = false
+}
+
+// WorkflowStarted counts a workflow that runs, sleeps or waits on this node.
+func (t *Tracker) WorkflowStarted() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.running++
+	t.touch()
+}
+
+// WorkflowStopped undoes one WorkflowStarted.
+func (t *Tracker) WorkflowStopped() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.running--
+	t.touch()
+}
+
+// Running returns how many workflows this node runs.
+func (t *Tracker) Running() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.running
+}
+
+// Quiet reports whether this node runs nothing and nothing happened for IDLE_AFTER, so it could
+// turn idle. It is always false when idling is off.
+func (t *Tracker) Quiet() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.quiet()
+}
+
+func (t *Tracker) quiet() bool {
+	return t.idleAfter > 0 && t.checkInterval > 0 &&
+		t.running == 0 && t.now().Sub(t.lastActivity) >= t.idleAfter
+}
+
+// SetIdle turns the engine idle or wakes it, and reports whether that changed anything. It stays
+// awake when something happened since the caller looked at Quiet.
+func (t *Tracker) SetIdle(idle bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	idle = idle && t.quiet()
+	changed := t.idle != idle
+	t.idle = idle
+	return changed
+}
+
+// Skip reports whether periodic work last done at the given time can wait: the engine is idle and
+// IDLE_CHECK_INTERVAL has not passed yet.
+func (t *Tracker) Skip(last time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.idle && t.now().Sub(last) < t.checkInterval
+}
+
+// HeartbeatSent records that this node just told the others it is alive.
+func (t *Tracker) HeartbeatSent() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lastHeartbeat = t.now()
+}
+
+// HeartbeatOlderThan reports whether the last heartbeat is at least that old, or was never sent.
+func (t *Tracker) HeartbeatOlderThan(age time.Duration) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.now().Sub(t.lastHeartbeat) >= age
+}
