@@ -1,4 +1,4 @@
-# 0046. Documents from Markdown, with our own Word and PowerPoint writers
+# 0052. Documents from Markdown, with our own Word and PowerPoint writers
 
 - Status: Accepted
 - Date: 2026-12-23
