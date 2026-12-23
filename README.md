@@ -39,6 +39,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
 - **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`, `ai/classify`, `ai/decide`)
+- **Fiscal notes**: NF-e, NFC-e and NFS-e XML read by code, with a model only to find fields in unknown layouts ([fiscal](docs/packages/fiscal.md))
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
 - **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 

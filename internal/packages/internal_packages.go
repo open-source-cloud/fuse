@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
@@ -105,6 +106,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		fiscal.New(p.files, p.providers, p.usage),
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
