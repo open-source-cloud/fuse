@@ -20,12 +20,12 @@ Built and maintained by [Uranus Technologies](https://uranus.com.br). It runs an
 
 ## Roadmap
 
-1. **Run on Laravel Cloud**: deploys today on one replica; multi-replica signal delivery next ([#103](https://github.com/open-source-cloud/fuse/issues/103)).
-2. **API keys, API and MCP**: authenticated API ([#104](https://github.com/open-source-cloud/fuse/issues/104)) and an MCP server for AI agents ([#105](https://github.com/open-source-cloud/fuse/issues/105)).
-3. **AI nodes in core**: `ai/classify`, `ai/extract`, `ai/transform` for data work ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
-4. **More modules**: browser automation with Playwright first ([#107](https://github.com/open-source-cloud/fuse/issues/107)).
+1. **Reliable**: a trustworthy end-to-end pipeline, data retention and published load numbers.
+2. **In real use**: a real process in production, with approvals, failure alerts and AI spending limits.
+3. **Version 1.0**: a stable API, guides and workflow templates.
+4. **Long-running agents**: only if a real use needs it.
 
-Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
+Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Features
 
@@ -40,7 +40,7 @@ Details and status in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
 - **AI nodes**: LLM chat, agents with tools, structured output, classification and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`)
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
-- **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud (single replica for now)
+- **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 
 ## Architecture
 
