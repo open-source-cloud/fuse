@@ -26,6 +26,9 @@ type (
 		id            uint16
 		currentExecID workflow.ExecID
 		state         State
+		// iterationOutputs is set on the thread of a ForEach iteration: the node outputs of that
+		// iteration by node ID, which other iterations running at the same time must not see.
+		iterationOutputs map[string]any
 	}
 )
 
@@ -122,4 +125,9 @@ func (t *thread) State() State {
 
 func (t *thread) SetState(state State) {
 	t.state = state
+}
+
+// isIteration reports whether the thread runs one iteration of a ForEach loop.
+func (t *thread) isIteration() bool {
+	return t.iterationOutputs != nil
 }
