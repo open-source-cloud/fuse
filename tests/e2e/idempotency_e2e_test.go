@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,7 @@ func TestE2E_TriggerWorkflow_Idempotency_Deduplication(t *testing.T) {
 	require.Equal(t, http.StatusOK, putCode)
 
 	// Act — trigger with idempotency key
-	idempotencyKey := "e2e-idemp-" + t.Name()
+	idempotencyKey := "e2e-idemp-" + uuid.New().String()
 	triggerBody, err := json.Marshal(map[string]string{
 		"schemaID":       schemaID,
 		"idempotencyKey": idempotencyKey,
