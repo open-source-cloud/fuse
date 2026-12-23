@@ -119,11 +119,19 @@ type (
 		Timeout time.Duration `env:"CLOUD_TIMEOUT" envDefault:"2m"`
 	}
 
-	// SSHConfig configures the connections of the sftp package (ADR-0043).
+	// SSHConfig configures the connections of the sftp and ssh packages (ADR-0043)
+	// and what the ssh package may do (ADR-0044).
 	SSHConfig struct {
 		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
 		// that nodes may connect to. Empty means public addresses only.
 		AllowedPrivateNetworks []netip.Prefix `env:"SSH_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
+		// ExecAllowedHosts is the comma separated list of servers ("host" or "host:port") that
+		// workflows may run commands on. "*" allows any. Empty turns remote commands off.
+		ExecAllowedHosts []string `env:"SSH_EXEC_ALLOWED_HOSTS" envSeparator:","`
+		// ExecMaxTimeout caps the time limit of one command.
+		ExecMaxTimeout time.Duration `env:"SSH_EXEC_MAX_TIMEOUT" envDefault:"10m"`
+		// ExecMaxOutputBytes caps what is kept of a command's stdout, and of its stderr.
+		ExecMaxOutputBytes int `env:"SSH_EXEC_MAX_OUTPUT_BYTES" envDefault:"262144"`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas
