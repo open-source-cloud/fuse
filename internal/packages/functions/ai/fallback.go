@@ -21,18 +21,20 @@ type modelChoice struct {
 func modelChoices(input *workflow.FunctionInput) ([]modelChoice, error) {
 	first := modelChoice{provider: input.GetStr("provider"), model: input.GetStr("model")}
 	choices := []modelChoice{first}
-	raw := input.Get("fallbackModels")
-	if raw == nil {
+	var list []any
+	switch raw := input.Get("fallbackModels").(type) {
+	case nil:
 		return choices, nil
-	}
-	list := input.GetAnySliceOrDefault("fallbackModels", nil)
-	if names, ok := raw.([]string); ok {
-		list = make([]any, 0, len(names))
-		for _, name := range names {
+	case []any:
+		list = raw
+	case []string:
+		for _, name := range raw {
 			list = append(list, name)
 		}
+	default:
+		list = []any{raw} // One model without the list around it.
 	}
-	if list == nil || len(list) > maxFallbackModels {
+	if len(list) > maxFallbackModels {
 		return nil, fmt.Errorf("fallbackModels must be a list of at most %d models", maxFallbackModels)
 	}
 	for i, item := range list {
