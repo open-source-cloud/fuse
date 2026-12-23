@@ -181,6 +181,37 @@ func TestE2E_PUT_v1_packages_roundTrip(t *testing.T) {
 	require.Equal(t, http.StatusOK, getCode)
 }
 
+func TestE2E_concurrencyLimit_freesTheSlotOfAFinishedWorkflow(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	schemaID := "e2e-concurrency-" + uuid.New().String()
+	schema := map[string]any{
+		"id":          schemaID,
+		"name":        "Concurrency limit",
+		"concurrency": map[string]any{"limit": 1},
+		"nodes": []map[string]any{
+			{"id": "start", "function": "fuse/pkg/debug/nil"},
+			{"id": "end", "function": "fuse/pkg/debug/nil"},
+		},
+		"edges": []map[string]any{{"id": "start-to-end", "from": "start", "to": "end"}},
+	}
+	payload, err := json.Marshal(schema)
+	require.NoError(t, err)
+	code, err := PUTJSON(client, base+"/v1/schemas/"+schemaID, payload)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+
+	// Act + Assert: more runs than slots, one after the other
+	for range 3 {
+		wfID := TriggerExampleWorkflow(t, client, base, schemaID)
+		resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+		require.NoError(t, err, "a finished run must free its slot for the next one")
+		assert.Equal(t, "finished", resp.Status)
+	}
+}
+
 func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
