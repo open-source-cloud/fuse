@@ -12,17 +12,17 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-var testOutputSchema = []workflow.ParameterSchema{
-	{Name: "answer", Type: "string", Required: true},
-	{Name: "score", Type: "int", Required: false},
+var testOutputSchema = []field{
+	{ParameterSchema: workflow.ParameterSchema{Name: "answer", Type: "string", Required: true}},
+	{ParameterSchema: workflow.ParameterSchema{Name: "score", Type: "int"}},
 }
 
-func TestValidateAgainstSchema(t *testing.T) {
+func TestValidateFields(t *testing.T) {
 	t.Parallel()
-	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi", "score": float64(5)}, testOutputSchema))
-	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi"}, testOutputSchema))    // optional omitted
-	assert.Error(t, validateAgainstSchema(map[string]any{"score": float64(5)}, testOutputSchema)) // required missing
-	assert.Error(t, validateAgainstSchema(map[string]any{"answer": 1}, testOutputSchema))         // wrong type
+	assert.NoError(t, validateFields(map[string]any{"answer": "hi", "score": float64(5)}, testOutputSchema, ""))
+	assert.NoError(t, validateFields(map[string]any{"answer": "hi"}, testOutputSchema, ""))    // optional omitted
+	assert.Error(t, validateFields(map[string]any{"score": float64(5)}, testOutputSchema, "")) // required missing
+	assert.Error(t, validateFields(map[string]any{"answer": 1}, testOutputSchema, ""))         // wrong type
 }
 
 func TestParseRespond(t *testing.T) {

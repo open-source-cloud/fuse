@@ -70,6 +70,7 @@ copying [`template.md`](template.md).
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 | 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
+| 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

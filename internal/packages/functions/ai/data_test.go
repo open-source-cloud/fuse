@@ -63,7 +63,7 @@ func TestRunStructured_CheckFailureIsRepaired(t *testing.T) {
 
 	obj, err := runStructured(context.Background(), model, structuredCall{
 		Contents: userTurn("x"),
-		Schema:   []workflow.ParameterSchema{{Name: "label", Type: "string", Required: true}},
+		Schema:   []field{{ParameterSchema: workflow.ParameterSchema{Name: "label", Type: "string", Required: true}}},
 		Check:    allowed,
 	})
 
@@ -80,7 +80,7 @@ func TestRunStructured_ForwardsTemperature(t *testing.T) {
 
 	_, err := runStructured(context.Background(), metered(m), structuredCall{
 		Contents:    userTurn("x"),
-		Schema:      []workflow.ParameterSchema{{Name: "a", Type: "string"}},
+		Schema:      []field{{ParameterSchema: workflow.ParameterSchema{Name: "a", Type: "string"}}},
 		Temperature: &temp,
 	})
 
@@ -89,12 +89,12 @@ func TestRunStructured_ForwardsTemperature(t *testing.T) {
 	assert.Zero(t, *m.requests[0].temperature)
 }
 
-func TestValidateAgainstSchema_NullOptionalFieldIsAccepted(t *testing.T) {
-	schema := []workflow.ParameterSchema{
-		{Name: "name", Type: "string", Required: true},
-		{Name: "phone", Type: "string"},
+func TestValidateFields_NullOptionalFieldIsAccepted(t *testing.T) {
+	schema := []field{
+		{ParameterSchema: workflow.ParameterSchema{Name: "name", Type: "string", Required: true}},
+		{ParameterSchema: workflow.ParameterSchema{Name: "phone", Type: "string"}},
 	}
 
-	assert.NoError(t, validateAgainstSchema(map[string]any{"name": "Ana", "phone": nil}, schema))
-	assert.Error(t, validateAgainstSchema(map[string]any{"name": nil}, schema), "a required field may not be null")
+	assert.NoError(t, validateFields(map[string]any{"name": "Ana", "phone": nil}, schema, ""))
+	assert.Error(t, validateFields(map[string]any{"name": nil}, schema, ""), "a required field may not be null")
 }

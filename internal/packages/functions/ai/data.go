@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,23 +11,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Data functions (ai/extract, ai/transform) turn text or records into typed objects on top of
+// Data functions (ai/extract, ai/transform, ai/classify) turn text or records into typed objects on top of
 // structured output (ADR-0030). They share input parsing, the async run and the output shape.
-
-// errSchemaInvalid is wrapped by parseFieldList when a field list is malformed.
-var errSchemaInvalid = errors.New("invalid field list")
 
 // dataTemperature is the default sampling temperature of data functions: data work wants the
 // same answer for the same input.
 const dataTemperature float32 = 0
-
-// defaultFieldType is the type of a field that does not name one.
-const defaultFieldType = "string"
-
-// fieldTypes are the field types a data function accepts.
-var fieldTypes = map[string]bool{
-	defaultFieldType: true, "int": true, "float": true, "bool": true, "array": true, "map": true, "object": true, "any": true,
-}
 
 // commonDataParameters are the provider, model and temperature inputs of every data function.
 func commonDataParameters() []workflow.ParameterSchema {
@@ -36,8 +24,14 @@ func commonDataParameters() []workflow.ParameterSchema {
 		{Name: "instructions", Type: "string", Required: false, Description: "Extra rules for the model, added to the system prompt"},
 		{Name: "provider", Type: "string", Required: false, Description: "Provider registry key. Defaults to the configured default provider"},
 		{Name: "model", Type: "string", Required: false, Description: "Model id. Defaults to the provider's configured default model"},
+		fallbackModelsParameter(),
 		{Name: "temperature", Type: "float", Required: false, Default: 0, Description: "Sampling temperature. Defaults to 0 so the same input gives the same output"},
 	}
+}
+
+// fallbackModelsParameter is the input that names the models to try next.
+func fallbackModelsParameter() workflow.ParameterSchema {
+	return workflow.ParameterSchema{Name: "fallbackModels", Type: "array", Required: false, Description: "Models to try, in order, when the model fails or its answer is not valid: a list of model ids, or of {provider, model} for another provider"}
 }
 
 // dataOutputMetadata is the output of every data function.
@@ -45,47 +39,11 @@ func dataOutputMetadata(description string) workflow.OutputMetadata {
 	return workflow.OutputMetadata{
 		Parameters: []workflow.ParameterSchema{
 			{Name: "output", Type: "map", Required: true, Description: description},
+			{Name: "model", Type: "string", Required: true, Description: "The model that answered"},
 			{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens"},
 		},
 		Edges: []workflow.OutputEdgeMetadata{},
 	}
-}
-
-// parseFieldList reads a list of ParameterSchema-shaped objects ({name, type, description,
-// required}) from input[key]. Unlike parseOutputSchema it reports what is wrong, because the
-// list is the whole point of the node.
-func parseFieldList(input *workflow.FunctionInput, key string) ([]workflow.ParameterSchema, error) {
-	raw := input.GetAnySliceOrDefault(key, nil)
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("%w: %s must be a non-empty list of fields", errSchemaInvalid, key)
-	}
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", errSchemaInvalid, key, err)
-	}
-	var fields []workflow.ParameterSchema
-	if err := json.Unmarshal(b, &fields); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", errSchemaInvalid, key, err)
-	}
-	seen := make(map[string]bool, len(fields))
-	for i := range fields {
-		f := &fields[i]
-		f.Name = strings.TrimSpace(f.Name)
-		if f.Name == "" {
-			return nil, fmt.Errorf("%w: %s[%d] has no name", errSchemaInvalid, key, i)
-		}
-		if seen[f.Name] {
-			return nil, fmt.Errorf("%w: %s has field %q twice", errSchemaInvalid, key, f.Name)
-		}
-		seen[f.Name] = true
-		if f.Type == "" {
-			f.Type = defaultFieldType
-		}
-		if !fieldTypes[f.Type] {
-			return nil, fmt.Errorf("%w: field %q has unknown type %q", errSchemaInvalid, f.Name, f.Type)
-		}
-	}
-	return fields, nil
 }
 
 // dataTemperatureFrom returns the temperature input, or dataTemperature when it is not set.
@@ -105,38 +63,63 @@ func systemPrompt(base string, input *workflow.FunctionInput) string {
 	return base
 }
 
-// runDataFunction opens the model for the workflow's environment (so per-environment keys from
-// secrets or credentials apply, ADR-0031) and runs the structured call off the worker pool,
-// finishing the node with {output, usage}.
+// runDataFunction runs the structured call off the worker pool and finishes the node with
+// {output, model, usage}. When a model fails or cannot produce a valid answer, the next one of the
+// node's fallbackModels gets the call. Models are opened for the workflow's environment, so
+// per-environment keys from secrets or credentials apply (ADR-0031).
 func runDataFunction(execInfo *workflow.ExecutionInfo, providers llm.Registry, usage UsageRecorder, call structuredCall) (workflow.FunctionResult, error) {
-	providerName := execInfo.Input.GetStr("provider")
+	choices, err := modelChoices(execInfo.Input)
+	if err != nil {
+		return workflow.NewFunctionResultError(fmt.Errorf("ai/%s: %w", call.Function, err))
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
-		defer cancel()
-
-		m, err := openModel(ctx, providers, usage, call.Function, execInfo.Environment, providerName, call.Model)
-		if err != nil {
-			execInfo.Finish(errorOutput(err.Error()))
-			return
+		ctx := execInfo.Context()
+		var total llm.Usage
+		var failures []error
+		for _, choice := range choices {
+			obj, m, err := runOnModel(ctx, providers, usage, execInfo.Environment, choice, call)
+			if m != nil {
+				total.Add(m.usage())
+			}
+			if err == nil {
+				execInfo.Finish(outputWithUsage(call.clean(obj), m.Name(), total))
+				return
+			}
+			log.Error().Err(err).Str("function", call.Function).Str("provider", choice.provider).Str("model", choice.model).Msg("ai structured call failed")
+			failures = append(failures, err)
+			if ctx.Err() != nil {
+				break
+			}
 		}
-
-		obj, err := runStructured(ctx, m, call)
-		if err != nil {
-			log.Error().Err(err).Str("function", call.Function).Str("provider", m.provider).Msg("ai structured call failed")
-			execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
-				"error": fmt.Sprintf("ai/%s: %s", call.Function, err),
-				"usage": usageMap(m.usage()),
-			}))
-			return
-		}
-		execInfo.Finish(outputWithUsage(dropNulls(obj), m.usage()))
+		execInfo.Finish(failedOutput(call.Function, errors.Join(failures...), total))
 	}()
 	return workflow.NewFunctionResultAsync(), nil
 }
 
-// outputWithUsage builds the {output, usage} result ai functions share.
-func outputWithUsage(output any, u llm.Usage) workflow.FunctionOutput {
-	return workflow.NewFunctionSuccessOutput(map[string]any{"output": output, "usage": usageMap(u)})
+// runOnModel runs the call on one model, with its own timeout. The model is nil when it could not be
+// opened.
+func runOnModel(ctx context.Context, providers llm.Registry, usage UsageRecorder, environment string, choice modelChoice, call structuredCall) (map[string]any, *meteredModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, chatTimeout)
+	defer cancel()
+	m, err := openModel(ctx, providers, usage, call.Function, environment, choice.provider, choice.model)
+	if err != nil {
+		return nil, nil, err
+	}
+	obj, err := runStructured(ctx, m, call)
+	return obj, m, err
+}
+
+// outputWithUsage builds the {output, model, usage} result ai functions share.
+func outputWithUsage(output any, model string, u llm.Usage) workflow.FunctionOutput {
+	return workflow.NewFunctionSuccessOutput(map[string]any{"output": output, "model": model, "usage": usageMap(u)})
+}
+
+// failedOutput builds a terminal error output that still reports the tokens spent.
+func failedOutput(function string, err error, u llm.Usage) workflow.FunctionOutput {
+	return workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
+		"error": fmt.Sprintf("ai/%s: %s", function, err),
+		"usage": usageMap(u),
+	})
 }
 
 // errorOutput builds a terminal error output.
@@ -150,14 +133,4 @@ func usageMap(u llm.Usage) map[string]any {
 		"completionTokens": u.CompletionTokens,
 		"totalTokens":      u.TotalTokens,
 	}
-}
-
-// dropNulls removes fields the model left null, so a missing value is simply absent downstream.
-func dropNulls(obj map[string]any) map[string]any {
-	for k, v := range obj {
-		if v == nil {
-			delete(obj, k)
-		}
-	}
-	return obj
 }

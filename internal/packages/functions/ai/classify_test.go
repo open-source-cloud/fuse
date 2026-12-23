@@ -26,7 +26,7 @@ func TestClassify(t *testing.T) {
 		{name: "trims and ignores case", input: map[string]any{"classes": []any{" Positive ", "negative"}}, answers: []string{`{"label":" POSITIVE","confidence":0.9}`}, wantLabel: "Positive", wantCalls: 1},
 		{name: "label with comma", input: map[string]any{"classes": []string{"question, complaint", "praise"}}, answers: []string{`{"label":"question, complaint","confidence":1}`}, wantLabel: "question, complaint", wantCalls: 1},
 		{name: "wrong label is repaired", answers: []string{`{"label":"neutral","confidence":0.8}`, good}, wantLabel: "positive", wantCalls: 2},
-		{name: "wrong label twice", answers: []string{`{"label":"neutral","confidence":0.8}`}, wantError: "outside the allowed classes", wantCalls: 2},
+		{name: "wrong label twice", answers: []string{`{"label":"neutral","confidence":0.8}`}, wantError: "must be one of positive, negative", wantCalls: 2},
 		{name: "confidence above range", answers: []string{`{"label":"positive","confidence":1.5}`}, wantError: "confidence outside", wantCalls: 2},
 		{name: "confidence below range", answers: []string{`{"label":"positive","confidence":-0.1}`}, wantError: "confidence outside", wantCalls: 2},
 		{name: "provider error", err: errors.New("boom"), wantError: "boom", wantCalls: 1},

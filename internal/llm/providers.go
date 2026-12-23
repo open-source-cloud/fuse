@@ -63,8 +63,13 @@ type provider struct {
 // NewProvider returns the provider cfg describes. Anthropic and Gemini use their own protocol; every
 // other name is an OpenAI-compatible Chat Completions endpoint.
 func NewProvider(cfg Config) Provider {
+	if cfg.Name == ProviderOpenRouter && cfg.BaseURL == "" {
+		cfg.BaseURL = defaultOpenRouterURL
+	}
 	p := &provider{cfg: cfg, client: fusehttp.NewTracingClient(), newModel: newChatCompletionsModel}
 	switch cfg.Name {
+	case ProviderOpenRouter:
+		return openRouter{p}
 	case ProviderAnthropic:
 		p.newModel = newAnthropicModel
 	case ProviderGemini:

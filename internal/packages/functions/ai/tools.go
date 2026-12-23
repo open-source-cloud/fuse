@@ -55,6 +55,7 @@ const toolNameSeparator = "__"
 // JSON Schema primitive type names reused by the converter below.
 const (
 	jsonTypeObject = "object"
+	jsonTypeMap    = "map"
 	jsonTypeArray  = "array"
 )
 
