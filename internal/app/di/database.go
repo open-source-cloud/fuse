@@ -116,8 +116,17 @@ func providePgxPool(lc fx.Lifecycle, cfg *config.Config) (pgxPoolResult, error) 
 		},
 	})
 
-	log.Info().Str("dsn", cfg.Database.PostgresDSN).Msg("PostgreSQL pool created")
+	logPgxPoolCreated(poolCfg)
 	return pgxPoolResult{Pool: pool}, nil
+}
+
+// logPgxPoolCreated names the database without the DSN, which carries the password.
+func logPgxPoolCreated(poolCfg *pgxpool.Config) {
+	log.Info().
+		Str("host", poolCfg.ConnConfig.Host).
+		Uint16("port", poolCfg.ConnConfig.Port).
+		Str("database", poolCfg.ConnConfig.Database).
+		Msg("PostgreSQL pool created")
 }
 
 // pgListenerResult wraps the PgListener so fx can provide nil when not needed.
