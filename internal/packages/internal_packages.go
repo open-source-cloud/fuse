@@ -14,11 +14,13 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sftp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
+	"github.com/open-source-cloud/fuse/internal/packages/sshconn"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -58,6 +60,8 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// Cloud configures the aws, gcp and azure packages
 	Cloud cloud.Options
+	// SSH configures the connections of the sftp package (ADR-0043)
+	SSH sshconn.Options
 	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
 	Credentials whatsapp.CredentialSaver
 	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
@@ -77,6 +81,7 @@ func NewInternalWithOptions(
 		usage:       newUsageRecorder(fuseMetrics),
 		files:       files.New(opts.ObjectStore),
 		cloud:       opts.Cloud,
+		ssh:         opts.SSH,
 		credentials: opts.Credentials,
 		agent:       agentOptions(opts.Secrets),
 	}
@@ -89,6 +94,7 @@ type DefaultInternalPackages struct {
 	usage       ai.UsageRecorder
 	files       *files.Store
 	cloud       cloud.Options
+	ssh         sshconn.Options
 	credentials whatsapp.CredentialSaver
 	agent       ai.Options
 }
@@ -108,6 +114,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
+		sftp.New(p.files, p.ssh),
 		email.New(email.Options{Files: p.files}),
 		telegram.New(p.files),
 		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),

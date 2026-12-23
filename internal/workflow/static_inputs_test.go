@@ -63,3 +63,38 @@ func TestGraphSchema_CheckStaticInputs_AgentToolConfig(t *testing.T) {
 	assert.ErrorIs(t, agent(InputMapping{Source: SourceFlow, Variable: "trigger.bindings", MapTo: "toolBindings"}).CheckStaticInputs(), ErrAgentToolConfigNotStatic)
 	assert.ErrorIs(t, agent(InputMapping{Source: SourceFlow, Variable: "trigger.servers", MapTo: "mcpServers"}).CheckStaticInputs(), ErrAgentToolConfigNotStatic)
 }
+
+func TestGraphSchema_CheckStaticInputs_SSHConnection(t *testing.T) {
+	node := func(m InputMapping) *GraphSchema {
+		return &GraphSchema{
+			Nodes: []*NodeSchema{{ID: "a", Function: "fuse/pkg/debug/nil"}, {ID: "s", Function: "fuse/pkg/sftp/get"}},
+			Edges: []*EdgeSchema{{ID: "e", From: "a", To: "s", Input: []InputMapping{m}}},
+		}
+	}
+	tests := []struct {
+		name string
+		m    InputMapping
+		want error
+	}{
+		{"host in the schema", InputMapping{Source: SourceSchema, Value: "sftp.example.com", MapTo: "host"}, nil},
+		{"host from a credential", InputMapping{Source: SourceCredential, Variable: "bank.host", MapTo: "host"}, nil},
+		{"path from the flow", InputMapping{Source: SourceFlow, Variable: "a.path", MapTo: "path"}, nil},
+		{"password from a credential", InputMapping{Source: SourceCredential, Variable: "bank.password", MapTo: "password"}, nil},
+		{"key from a secret", InputMapping{Source: SourceSecret, Variable: "KEY", MapTo: "privateKey"}, nil},
+		{"password reference", InputMapping{Source: SourceSchema, Value: "{{credential:bank.password}}", MapTo: "password"}, nil},
+		{"host from the flow", InputMapping{Source: SourceFlow, Variable: "a.host", MapTo: "host"}, ErrSSHServerFromFlow},
+		{"host key from the flow", InputMapping{Source: SourceFlow, Variable: "a.key", MapTo: "hostKey"}, ErrSSHServerFromFlow},
+		{"password in the schema", InputMapping{Source: SourceSchema, Value: "hunter2", MapTo: "password"}, ErrSSHCredentialNotFromStore},
+		{"key from the flow", InputMapping{Source: SourceFlow, Variable: "a.key", MapTo: "privateKey"}, ErrSSHCredentialNotFromStore},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := node(tt.m).CheckStaticInputs()
+			if tt.want == nil {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorIs(t, err, tt.want)
+		})
+	}
+}

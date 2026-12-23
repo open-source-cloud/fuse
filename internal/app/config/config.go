@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type (
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		Cloud       CloudConfig
+		SSH         SSHConfig
 		Email       EmailConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
@@ -115,6 +117,13 @@ type (
 		MaxObjectBytes int64 `env:"CLOUD_MAX_OBJECT_BYTES" envDefault:"104857600"`
 		// Timeout bounds one call to a provider.
 		Timeout time.Duration `env:"CLOUD_TIMEOUT" envDefault:"2m"`
+	}
+
+	// SSHConfig configures the connections of the sftp package (ADR-0043).
+	SSHConfig struct {
+		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
+		// that nodes may connect to. Empty means public addresses only.
+		AllowedPrivateNetworks []netip.Prefix `env:"SSH_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas
