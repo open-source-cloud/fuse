@@ -528,13 +528,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	a.rootSpan.SetAttributes(attribute.String("workflow.final_state", a.workflow.State().String()))
 	a.rootSpan.End()
 
-	// Persist the terminal state, execution snapshot, and trace
-	a.persistJournal()
-	if err := a.workflowRepository.Save(a.workflow); err != nil {
-		a.Log().Error("failed to persist terminal state for workflow %s: %s", a.workflow.ID(), err)
-	}
+	// The terminal state goes last: whoever polls the status and sees the workflow ended can read
+	// its snapshot and trace right away.
 	a.persistSnapshot()
 	a.persistTrace()
+	a.persistWorkflowState()
 	a.publishLifecycleEvent()
 
 	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), a.workflow.State().String())
@@ -621,13 +619,7 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 		}
 	}
 
-	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), internalworkflow.StateCancelled.String())
-	if err := a.Send(a.Parent(), completedMsg); err != nil {
-		a.Log().Error("failed to send cancellation completed message: %s", err)
-	}
-
-	// Notify parent if this is a child workflow
-	a.notifyParentIfSubWorkflow()
+	a.sendWorkflowCompleted()
 	return nil
 }
 
