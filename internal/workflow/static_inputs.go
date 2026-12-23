@@ -54,6 +54,7 @@ var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must 
 func IsStaticInputError(err error) bool {
 	for _, target := range []error{
 		ErrSQLTextNotStatic, ErrAgentToolConfigNotStatic, ErrSSHServerFromFlow, ErrSSHCredentialNotFromStore,
+		ErrSSHCommandNotStatic,
 	} {
 		if errors.Is(err, target) {
 			return true
