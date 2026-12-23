@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -54,10 +54,8 @@ func makeTransformFunction(providers llm.Registry, usage UsageRecorder) workflow
 			Model:       input.GetStr("model"),
 			Temperature: dataTemperatureFrom(input),
 			Schema:      target,
-			Messages: []llm.Message{
-				{Role: llm.RoleSystem, Content: systemPrompt(transformSystemPrompt, input)},
-				{Role: llm.RoleUser, Content: "Record:\n" + record},
-			},
+			System:      systemPrompt(transformSystemPrompt, input),
+			Contents:    userTurn("Record:\n" + record),
 		})
 	}
 }

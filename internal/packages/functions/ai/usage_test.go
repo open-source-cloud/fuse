@@ -1,14 +1,13 @@
 package ai
 
 import (
+	"errors"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/open-source-cloud/fuse/internal/llm"
 )
 
 // fakeUsageRecorder captures RecordUsage / RecordCall invocations.
@@ -37,39 +36,29 @@ func (f *fakeUsageRecorder) snapshot() ([]llm.Usage, []string) {
 }
 
 func TestChat_RecordsUsageMetrics(t *testing.T) {
-	prov := &stubProvider{
-		name: "stub",
-		resp: llm.ChatResponse{
-			Message: llm.Message{Role: llm.RoleAssistant, Content: "hi"},
-			Usage:   llm.Usage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7},
+	tests := []struct {
+		name       string
+		reply      reply
+		wantStatus string
+		wantUsage  []llm.Usage
+	}{
+		{
+			name:       "success",
+			reply:      reply{parts: finalAnswer("hi").parts, usage: llm.Usage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7}},
+			wantStatus: "success",
+			wantUsage:  []llm.Usage{{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7}},
 		},
+		{name: "error", reply: reply{err: errors.New("boom")}, wantStatus: "error"},
 	}
-	reg := llm.NewStaticRegistry(map[string]llm.Provider{"stub": prov}, "stub")
-	rec := &fakeUsageRecorder{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &fakeUsageRecorder{}
 
-	fnInput, err := workflow.NewFunctionInputWith(map[string]any{"input": "hello"})
-	require.NoError(t, err)
-	done := make(chan workflow.FunctionOutput, 1)
-	execInfo := workflow.NewExecutionInfo("wf-1", "exec-1", "", fnInput)
-	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
+			runFunction(t, makeChatFunction(registryWith(&fakeModel{replies: []reply{tt.reply}}), rec), "", map[string]any{"input": "hello"})
 
-	res, err := makeChatFunction(reg, rec)(execInfo)
-	require.NoError(t, err)
-	require.True(t, res.Async)
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out")
+			usage, status := rec.snapshot()
+			assert.Equal(t, tt.wantUsage, usage)
+			assert.Equal(t, []string{tt.wantStatus}, status)
+		})
 	}
-
-	usage, status := rec.snapshot()
-	require.Len(t, usage, 1)
-	assert.Equal(t, 3, usage[0].PromptTokens)
-	assert.Equal(t, 4, usage[0].CompletionTokens)
-	assert.Equal(t, []string{"success"}, status)
-
-	// The no-op recorder must satisfy the interface and not panic.
-	var nop UsageRecorder = NopUsageRecorder{}
-	nop.RecordUsage(ChatFunctionID, "stub", "m", llm.Usage{PromptTokens: 1})
-	nop.RecordCall(ChatFunctionID, "stub", "m", "success")
 }

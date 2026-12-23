@@ -1,19 +1,19 @@
 package ai
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
-	"github.com/rs/zerolog/log"
 )
 
 // ClassifyFunctionID is the id of the classification function.
 const ClassifyFunctionID = "classify"
+
+const classifySystemPrompt = "Classify the input into exactly one of the allowed labels. Return a confidence score from 0 to 1."
 
 // ErrClassifyInputRequired is returned when required classification input is missing.
 var ErrClassifyInputRequired = errors.New("ai/classify: input and classes are required")
@@ -60,47 +60,20 @@ func makeClassifyFunction(providers llm.Registry, usage UsageRecorder) workflow.
 			return workflow.NewFunctionResultError(err)
 		}
 
-		providerName := input.GetStr("provider")
-		messages := []llm.Message{
-			{Role: llm.RoleSystem, Content: "Classify the input into exactly one of the allowed labels. Return a confidence score from 0 to 1."},
-			{Role: llm.RoleUser, Content: fmt.Sprintf("Allowed labels, one per line:\n%s\n\nInput:\n%s", strings.Join(classes, "\n"), text)},
-		}
 		schema := []workflow.ParameterSchema{
 			{Name: "label", Type: "string", Required: true, Description: "One of the allowed class labels"},
 			{Name: "confidence", Type: "float", Required: true, Description: "Confidence from 0 to 1"},
 		}
-		call := structuredCall{
+		return runDataFunction(execInfo, providers, usage, structuredCall{
 			Function:    ClassifyFunctionID,
 			Model:       input.GetStr("model"),
 			Temperature: optionalTemperature(input),
-			Messages:    messages,
+			System:      classifySystemPrompt,
+			Contents:    userTurn(fmt.Sprintf("Allowed labels, one per line:\n%s\n\nInput:\n%s", strings.Join(classes, "\n"), text)),
 			Schema:      schema,
 			Enum:        map[string][]string{"label": classes},
 			Check:       checkClassification(classes),
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
-			defer cancel()
-
-			provider, err := resolveProvider(ctx, providers, execInfo.Environment, providerName)
-			if err != nil {
-				log.Error().Err(err).Str("provider", providerName).Msg("ai/classify provider resolution failed")
-				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
-				return
-			}
-
-			obj, u, err := runStructured(ctx, provider, usage, call)
-			if err != nil {
-				log.Error().Err(err).Str("provider", provider.Name()).Msg("ai/classify completion failed")
-				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
-				return
-			}
-			execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
-				"output": obj,
-				"usage":  map[string]any{"promptTokens": u.PromptTokens, "completionTokens": u.CompletionTokens, "totalTokens": u.TotalTokens},
-			}))
-		}()
-		return workflow.NewFunctionResultAsync(), nil
+		})
 	}
 }
 
@@ -156,10 +129,10 @@ func checkClassification(classes []string) func(map[string]any) error {
 		label, _ := obj["label"].(string)
 		class, found := matchClass(classes, label)
 		if !found {
-			return fmt.Errorf("ai/classify: model returned label %q outside the allowed classes", label)
+			return fmt.Errorf("model returned label %q outside the allowed classes", label)
 		}
 		if confidence, ok := obj["confidence"].(float64); !ok || confidence < 0 || confidence > 1 {
-			return errors.New("ai/classify: model returned confidence outside [0, 1]")
+			return errors.New("model returned confidence outside [0, 1]")
 		}
 		obj["label"] = class
 		return nil

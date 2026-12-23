@@ -71,7 +71,7 @@ pricing) is a prerequisite and is left to the follow-up.
   (`internal/packages/usage_recorder.go`). Usage is still also returned in each node's `usage`
   output. **Deferred**: Option B budget enforcement (needs a per-provider/per-model pricing table)
   and Option C external metering.
-- Current state: `pkg/llm/provider.go` (`Usage`), `internal/packages/functions/ai/agent.go`
+- Current state: `internal/llm/llm.go` (`Usage`), `internal/packages/functions/ai/agent.go`
   (per-run aggregation), `internal/packages/functions/ai/chat.go`.
 - Related: [ADR-0006](0006-llm-provider-abstraction-and-multi-provider-strategy.md),
   [ADR-0007](0007-agent-reasoning-loop-and-tools-from-functions.md),

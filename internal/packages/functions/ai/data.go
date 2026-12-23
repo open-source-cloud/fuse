@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
 )
@@ -105,37 +105,43 @@ func systemPrompt(base string, input *workflow.FunctionInput) string {
 	return base
 }
 
-// runDataFunction resolves the provider for the workflow's environment (so per-environment
-// keys from secrets or credentials apply, ADR-0031) and runs the structured call off the
-// worker pool, finishing the node with {output, usage}.
+// runDataFunction opens the model for the workflow's environment (so per-environment keys from
+// secrets or credentials apply, ADR-0031) and runs the structured call off the worker pool,
+// finishing the node with {output, usage}.
 func runDataFunction(execInfo *workflow.ExecutionInfo, providers llm.Registry, usage UsageRecorder, call structuredCall) (workflow.FunctionResult, error) {
 	providerName := execInfo.Input.GetStr("provider")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
+		ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
 		defer cancel()
 
-		provider, err := resolveProvider(ctx, providers, execInfo.Environment, providerName)
+		m, err := openModel(ctx, providers, usage, call.Function, execInfo.Environment, providerName, call.Model)
 		if err != nil {
-			log.Error().Err(err).Str("function", call.Function).Str("provider", providerName).Msg("ai provider resolution failed")
-			execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
+			execInfo.Finish(errorOutput(err.Error()))
 			return
 		}
 
-		obj, u, err := runStructured(ctx, provider, usage, call)
+		obj, err := runStructured(ctx, m, call)
 		if err != nil {
-			log.Error().Err(err).Str("function", call.Function).Str("provider", provider.Name()).Msg("ai structured call failed")
+			log.Error().Err(err).Str("function", call.Function).Str("provider", m.provider).Msg("ai structured call failed")
 			execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
 				"error": fmt.Sprintf("ai/%s: %s", call.Function, err),
-				"usage": usageMap(u),
+				"usage": usageMap(m.usage()),
 			}))
 			return
 		}
-		execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
-			"output": dropNulls(obj),
-			"usage":  usageMap(u),
-		}))
+		execInfo.Finish(outputWithUsage(dropNulls(obj), m.usage()))
 	}()
 	return workflow.NewFunctionResultAsync(), nil
+}
+
+// outputWithUsage builds the {output, usage} result ai functions share.
+func outputWithUsage(output any, u llm.Usage) workflow.FunctionOutput {
+	return workflow.NewFunctionSuccessOutput(map[string]any{"output": output, "usage": usageMap(u)})
+}
+
+// errorOutput builds a terminal error output.
+func errorOutput(msg string) workflow.FunctionOutput {
+	return workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": msg})
 }
 
 func usageMap(u llm.Usage) map[string]any {

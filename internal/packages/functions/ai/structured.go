@@ -3,16 +3,20 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"google.golang.org/adk/v2/model/openaimodel"
+	"google.golang.org/genai"
+
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 // respondToolName is the synthetic tool the model is forced to call to deliver structured output.
 const respondToolName = "respond"
 
-// structuredRepairAttempts bounds how many times structuredOutput re-asks on invalid output.
+// structuredRepairAttempts bounds how many times runStructured asks the model.
 const structuredRepairAttempts = 2
 
 // parseOutputSchema reads the optional `outputSchema` input (a list of ParameterSchema-shaped
@@ -35,12 +39,15 @@ func parseOutputSchema(input *workflow.FunctionInput) []workflow.ParameterSchema
 
 // structuredCall describes one structured-output request (ADR-0030).
 type structuredCall struct {
-	// Function is the function id used for usage metrics.
-	Function    string
+	// Function is the function id used for usage metrics and error messages.
+	Function string
+	// Model is the model id the node asked for; empty means the provider's default.
 	Model       string
 	Temperature *float32
-	Messages    []llm.Message
-	Schema      []workflow.ParameterSchema
+	// System is the system prompt.
+	System   string
+	Contents []*genai.Content
+	Schema   []workflow.ParameterSchema
 	// Check runs after the schema check. An error from it is treated like a schema error: the
 	// model is asked again with the reason, so domain rules (an allowed label, a value range)
 	// get the same repair attempt as a missing field.
@@ -49,95 +56,89 @@ type structuredCall struct {
 	Enum map[string][]string
 }
 
-// structuredOutput coerces a completion into a typed object matching schema (ADR-0030). It offers a
-// single forced "respond" tool whose parameters are the JSON Schema of the output, parses the tool
-// call's arguments, and validates them; on invalid/malformed output it re-asks once. Tokens are
-// recorded via usage. This tool-forced path works on every provider (all support tool calling);
-// provider-native response_format is a deferred optimization.
-func structuredOutput(ctx context.Context, provider llm.Provider, model string, messages []llm.Message, schema []workflow.ParameterSchema, usage UsageRecorder, function string) (map[string]any, llm.Usage, error) {
-	return runStructured(ctx, provider, usage, structuredCall{
-		Function: function,
-		Model:    model,
-		Messages: messages,
-		Schema:   schema,
-	})
-}
-
-// runStructured runs a structuredCall with up to structuredRepairAttempts attempts.
-func runStructured(ctx context.Context, provider llm.Provider, usage UsageRecorder, call structuredCall) (map[string]any, llm.Usage, error) {
-	respondTool := llm.Tool{
-		Name:        respondToolName,
-		Description: "Return the final answer as JSON arguments matching the required schema.",
-		Parameters:  ParameterSchemaToJSONSchema(call.Schema),
-	}
-
-	properties, _ := respondTool.Parameters["properties"].(map[string]any)
-	for field, values := range call.Enum {
+// respondConfig builds a request config that offers one tool, "respond", whose parameters are the
+// JSON Schema of the output, and forces the model to call it. This path works on every provider,
+// because all of them support tool calling.
+func (c structuredCall) respondConfig() *genai.GenerateContentConfig {
+	schema := ParameterSchemaToJSONSchema(c.Schema)
+	properties, _ := schema["properties"].(map[string]any)
+	for field, values := range c.Enum {
 		if property, ok := properties[field].(map[string]any); ok {
 			property["enum"] = values
 		}
 	}
-
-	convo := call.Messages
-	var total llm.Usage
-	var lastErr error
-	for attempt := 0; attempt < structuredRepairAttempts; attempt++ {
-		resp, err := provider.Chat(ctx, llm.ChatRequest{
-			Model:       call.Model,
-			Messages:    convo,
-			Tools:       []llm.Tool{respondTool},
-			ToolChoice:  "required",
-			Temperature: call.Temperature,
-		})
-		if err != nil {
-			usage.RecordCall(call.Function, provider.Name(), call.Model, "error")
-			return nil, total, fmt.Errorf("structured output call failed: %w", err)
-		}
-		usage.RecordCall(call.Function, provider.Name(), call.Model, "success")
-		usage.RecordUsage(call.Function, provider.Name(), call.Model, resp.Usage)
-		total.PromptTokens += resp.Usage.PromptTokens
-		total.CompletionTokens += resp.Usage.CompletionTokens
-		total.TotalTokens += resp.Usage.TotalTokens
-
-		obj, verr := parseRespond(resp.Message)
-		if verr == nil {
-			verr = validateAgainstSchema(obj, call.Schema)
-		}
-		if verr == nil && call.Check != nil {
-			verr = call.Check(obj)
-		}
-		if verr == nil {
-			return obj, total, nil
-		}
-		lastErr = verr
-		// Repair: re-ask from the ORIGINAL messages plus a note (avoids a dangling tool_call turn).
-		convo = append(append([]llm.Message{}, call.Messages...), llm.Message{
-			Role:    llm.RoleUser,
-			Content: fmt.Sprintf("The previous response was not valid (%v). Call the %q tool again with arguments that match the schema.", lastErr, respondToolName),
-		})
+	return &genai.GenerateContentConfig{
+		SystemInstruction: systemInstruction(c.System),
+		Temperature:       c.Temperature,
+		Tools: []*genai.Tool{{FunctionDeclarations: []*genai.FunctionDeclaration{{
+			Name:                 respondToolName,
+			Description:          "Return the final answer as JSON arguments matching the required schema.",
+			ParametersJsonSchema: schema,
+		}}}},
+		ToolConfig: &genai.ToolConfig{FunctionCallingConfig: &genai.FunctionCallingConfig{Mode: genai.FunctionCallingConfigModeAny}},
 	}
-	return nil, total, fmt.Errorf("structured output did not match the schema after %d attempts: %w", structuredRepairAttempts, lastErr)
 }
 
-// parseRespond extracts the structured object from a model turn: preferring the `respond` tool
-// call's arguments, falling back to parsing the message content as a JSON object.
-func parseRespond(msg llm.Message) (map[string]any, error) {
-	for _, tc := range msg.ToolCalls {
-		if tc.Name == respondToolName || len(msg.ToolCalls) == 1 {
+// parse reads and validates the object of a model turn.
+func (c structuredCall) parse(turn *genai.Content) (map[string]any, error) {
+	obj, err := parseRespond(turn)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateAgainstSchema(obj, c.Schema); err != nil {
+		return nil, err
+	}
+	if c.Check != nil {
+		if err := c.Check(obj); err != nil {
+			return nil, err
+		}
+	}
+	return obj, nil
+}
+
+// runStructured coerces a completion into a typed object (ADR-0030): it forces the respond tool,
+// validates the arguments and, when they do not fit, asks again up to structuredRepairAttempts times.
+func runStructured(ctx context.Context, m *meteredModel, call structuredCall) (map[string]any, error) {
+	contents := call.Contents
+	var lastErr error
+	for range structuredRepairAttempts {
+		turn, err := m.complete(ctx, contents, call.respondConfig())
+		// Arguments that are not JSON are the model's mistake, like a missing field.
+		if err != nil && !errors.Is(err, openaimodel.ErrFunctionCallArgs) {
+			return nil, fmt.Errorf("structured output call failed: %w", err)
+		}
+		if err == nil {
 			var obj map[string]any
-			if err := json.Unmarshal(tc.Arguments, &obj); err != nil {
-				return nil, fmt.Errorf("tool arguments are not a JSON object: %w", err)
+			if obj, err = call.parse(turn); err == nil {
+				return obj, nil
 			}
-			return obj, nil
+		}
+		lastErr = err
+		// Repair: ask again from the original turns plus a note, so no tool call is left unanswered.
+		contents = appendTurn(call.Contents, fmt.Sprintf("The previous response was not valid (%v). Call the %q tool again with arguments that match the schema.", lastErr, respondToolName))
+	}
+	return nil, fmt.Errorf("structured output did not match the schema after %d attempts: %w", structuredRepairAttempts, lastErr)
+}
+
+// appendTurn returns contents followed by a user message, leaving contents untouched.
+func appendTurn(contents []*genai.Content, text string) []*genai.Content {
+	return append(slices.Clone(contents), genai.NewContentFromText(text, genai.RoleUser))
+}
+
+// parseRespond extracts the structured object from a model turn: the arguments of the respond tool
+// call, or the text of the turn when it is a JSON object.
+func parseRespond(turn *genai.Content) (map[string]any, error) {
+	calls := functionCalls(turn)
+	for _, call := range calls {
+		if call.Name == respondToolName || len(calls) == 1 {
+			return call.Args, nil
 		}
 	}
-	if msg.Content != "" {
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(msg.Content), &obj); err == nil {
-			return obj, nil
-		}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(contentText(turn)), &obj); err == nil && obj != nil {
+		return obj, nil
 	}
-	return nil, fmt.Errorf("model did not return structured output")
+	return nil, errors.New("model did not return structured output")
 }
 
 // validateAgainstSchema checks required fields are present and that present fields are of a

@@ -1,61 +1,15 @@
 package ai
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genai"
+
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
-
-func runClassify(t *testing.T, provider llm.Provider, input map[string]any) workflow.FunctionOutput {
-	t.Helper()
-	fnInput, err := workflow.NewFunctionInputWith(input)
-	require.NoError(t, err)
-
-	done := make(chan workflow.FunctionOutput, 1)
-	execInfo := workflow.NewExecutionInfo("wf-1", "exec-1", "", fnInput)
-	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
-	registry := llm.NewStaticRegistry(map[string]llm.Provider{"stub": provider}, "stub")
-	result, err := makeClassifyFunction(registry, NopUsageRecorder{})(execInfo)
-	require.NoError(t, err)
-	if !result.Async {
-		return result.Output
-	}
-	select {
-	case out := <-done:
-		return out
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for async Finish")
-		return workflow.FunctionOutput{}
-	}
-}
-
-// classifyStub answers each call with the next of its answers, repeating the last one.
-type classifyStub struct {
-	answers  []string
-	err      error
-	requests []llm.ChatRequest
-}
-
-func (s *classifyStub) Name() string { return "stub" }
-
-func (s *classifyStub) Chat(_ context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
-	s.requests = append(s.requests, req)
-	if s.err != nil {
-		return llm.ChatResponse{}, s.err
-	}
-	answer := s.answers[min(len(s.requests), len(s.answers))-1]
-	return llm.ChatResponse{
-		Message: llm.Message{ToolCalls: []llm.ToolCall{{ID: "1", Name: respondToolName, Arguments: json.RawMessage(answer)}}},
-		Usage:   llm.Usage{PromptTokens: 5, CompletionTokens: 2, TotalTokens: 7},
-	}, nil
-}
 
 func TestClassify(t *testing.T) {
 	const good = `{"label":"positive","confidence":0.9}`
@@ -89,11 +43,14 @@ func TestClassify(t *testing.T) {
 			for key, value := range tt.input {
 				input[key] = value
 			}
-			provider := &classifyStub{answers: tt.answers, err: tt.err}
+			m := &fakeModel{replies: respond(tt.answers...), repeat: true}
+			if tt.err != nil {
+				m.replies = []reply{{err: tt.err}}
+			}
 
-			out := runClassify(t, provider, input)
+			_, out := runDataFn(t, makeClassifyFunction, m, input)
 
-			assert.Len(t, provider.requests, tt.wantCalls)
+			assert.Len(t, m.requests, tt.wantCalls)
 			if tt.wantError != "" {
 				assert.Equal(t, workflow.FunctionError, out.Status)
 				assert.Contains(t, out.Data["error"], tt.wantError)
@@ -101,22 +58,22 @@ func TestClassify(t *testing.T) {
 			}
 			require.Equal(t, workflow.FunctionSuccess, out.Status)
 			assert.Equal(t, tt.wantLabel, out.Data["output"].(map[string]any)["label"])
-			assert.Equal(t, 7*tt.wantCalls, out.Data["usage"].(map[string]any)["totalTokens"])
+			assert.Equal(t, 12*tt.wantCalls, out.Data["usage"].(map[string]any)["totalTokens"])
 		})
 	}
 }
 
 func TestClassify_Request(t *testing.T) {
-	provider := &classifyStub{answers: []string{`{"label":"positive","confidence":0.9}`}}
-	runClassify(t, provider, map[string]any{"input": "I love this", "classes": []any{"positive", "negative"}, "temperature": 0.0})
+	m := &fakeModel{replies: respond(`{"label":"positive","confidence":0.9}`)}
 
-	require.Len(t, provider.requests, 1)
-	req := provider.requests[0]
-	assert.Contains(t, req.Messages[1].Content, "positive\nnegative")
-	require.NotNil(t, req.Temperature)
-	assert.Zero(t, *req.Temperature)
-	require.Len(t, req.Tools, 1)
-	assert.Equal(t, "required", req.ToolChoice)
-	label := req.Tools[0].Parameters["properties"].(map[string]any)["label"].(map[string]any)
+	runDataFn(t, makeClassifyFunction, m, map[string]any{"input": "I love this", "classes": []any{"positive", "negative"}, "temperature": 0.0})
+
+	require.Len(t, m.requests, 1)
+	req := m.requests[0]
+	assert.Contains(t, req.lastText(), "positive\nnegative")
+	require.NotNil(t, req.temperature)
+	assert.Zero(t, *req.temperature)
+	assert.Equal(t, genai.FunctionCallingConfigModeAny, req.mode)
+	label := req.parameters(0)["properties"].(map[string]any)["label"].(map[string]any)
 	assert.Equal(t, []string{"positive", "negative"}, label["enum"])
 }

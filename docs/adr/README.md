@@ -32,7 +32,7 @@ copying [`template.md`](template.md).
 | 0003 | [In-memory repositories by default, Postgres optional](0003-in-memory-repositories-by-default.md) | Accepted | 2026-06-01 |
 | 0004 | [Multi-trigger workflow initiation](0004-multi-trigger-workflow-initiation.md)               | Accepted | 2026-06-01 |
 | 0005 | [AI agents as workflow nodes; phased roadmap](0005-ai-agents-as-workflow-nodes-phased-roadmap.md) | Accepted | 2026-06-01 |
-| 0006 | [LLM provider abstraction & multi-provider strategy](0006-llm-provider-abstraction-and-multi-provider-strategy.md) | Accepted | 2026-06-01 |
+| 0006 | [LLM provider abstraction & multi-provider strategy](0006-llm-provider-abstraction-and-multi-provider-strategy.md) | Superseded by [0043](0043-adk-go-for-models-and-agents.md) | 2026-06-01 |
 | 0007 | [Agent reasoning loop & tools-from-functions](0007-agent-reasoning-loop-and-tools-from-functions.md) | Accepted | 2026-06-01 |
 | 0008 | [Settings, environments & secrets management](0008-settings-environments-and-secrets-management.md) | Superseded by [0031](0031-settings-secrets-and-environments.md) | 2026-06-01 |
 | 0009 | [Portable AI agent guidance in `.agents/`](0009-portable-ai-agent-guidance.md)         | Accepted | 2026-06-01 |
@@ -69,6 +69,7 @@ copying [`template.md`](template.md).
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 | 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
+| 0043 | [adk-go for models and agents](0043-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

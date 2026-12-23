@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -52,10 +52,8 @@ func makeExtractFunction(providers llm.Registry, usage UsageRecorder) workflow.F
 			Model:       input.GetStr("model"),
 			Temperature: dataTemperatureFrom(input),
 			Schema:      fields,
-			Messages: []llm.Message{
-				{Role: llm.RoleSystem, Content: systemPrompt(extractSystemPrompt, input)},
-				{Role: llm.RoleUser, Content: "Text:\n" + text},
-			},
+			System:      systemPrompt(extractSystemPrompt, input),
+			Contents:    userTurn("Text:\n" + text),
 		})
 	}
 }
