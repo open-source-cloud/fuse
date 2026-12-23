@@ -42,7 +42,8 @@ func NewServer(api http.Handler) *mcp.Server {
 		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
 			"that call package functions. Use list_packages and get_package to see the functions " +
 			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
-			"get_workflow or get_workflow_trace to follow the run.",
+			"get_workflow or get_workflow_trace to follow the run. A sleeping workflow may wait for an " +
+			"answer: list_awakeables gives the id that resolve_awakeable needs.",
 	})
 	t := &tools{api: api}
 	t.register(server)
@@ -65,7 +66,7 @@ type (
 		PackageID string `json:"packageId" jsonschema:"the package id, for example fuse/pkg/logic"`
 	}
 	resolveAwakeableInput struct {
-		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on"`
+		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on, from list_awakeables"`
 		Data        map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
 	}
 )
@@ -140,6 +141,14 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in packageRef) (*mcp.CallToolResult, any, error) {
 		// Package ids contain slashes, which the route accepts as they are.
 		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_awakeables",
+		Description: "List what a workflow instance is waiting on: the awakeable id, node and deadline of each pending wait.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/awakeables", nil)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

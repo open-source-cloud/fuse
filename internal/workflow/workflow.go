@@ -28,6 +28,11 @@ func (s State) String() string {
 	return string(s)
 }
 
+// IsTerminal reports whether a workflow in this state has ended.
+func (s State) IsTerminal() bool {
+	return s == StateFinished || s == StateError || s == StateCancelled
+}
+
 //goland:noinspection GoUnusedConst
 const (
 	// StateUntriggered Workflow untriggered state (new)

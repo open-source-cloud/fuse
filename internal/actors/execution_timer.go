@@ -43,6 +43,16 @@ func (et *ExecutionTimer) Cancel(execID string) {
 	}
 }
 
+// Expire reports whether a fired timeout still counts, and forgets it. It is false when the
+// timeout was cancelled after its message was already in the mailbox.
+func (et *ExecutionTimer) Expire(execID string) bool {
+	et.mu.Lock()
+	defer et.mu.Unlock()
+	_, exists := et.timers[execID]
+	delete(et.timers, execID)
+	return exists
+}
+
 // CancelAll stops all pending timeouts (called on workflow cancellation)
 func (et *ExecutionTimer) CancelAll() {
 	et.mu.Lock()

@@ -109,6 +109,24 @@ func contractTestAwakeableRepository(t *testing.T, newRepo func() repositories.A
 		assert.Equal(t, true, found.Result["approved"])
 	})
 
+	t.Run("Close ends only a pending awakeable", func(t *testing.T) {
+		repo := newRepo()
+		wfID := workflow.NewID()
+		seedWf(t, wfID)
+		require.NoError(t, repo.Save(&internalworkflow.Awakeable{
+			ID: "awk-close-1", WorkflowID: wfID, ExecID: workflow.NewExecID(0),
+			Status: internalworkflow.AwakeablePending,
+		}))
+
+		require.NoError(t, repo.Close("awk-close-1", internalworkflow.AwakeableTimedOut))
+
+		found, err := repo.FindByID("awk-close-1")
+		require.NoError(t, err)
+		assert.Equal(t, internalworkflow.AwakeableTimedOut, found.Status)
+		assert.ErrorIs(t, repo.Close("awk-close-1", internalworkflow.AwakeableCancelled), repositories.ErrAwakeableNotFound)
+		assert.ErrorIs(t, repo.Resolve("awk-close-1", nil), repositories.ErrAwakeableNotFound)
+	})
+
 	t.Run("Resolve returns error for nonexistent awakeable", func(t *testing.T) {
 		repo := newRepo()
 		err := repo.Resolve("nonexistent-awk", map[string]any{})

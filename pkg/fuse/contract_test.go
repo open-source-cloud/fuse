@@ -100,6 +100,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.RetryNodeResponse{}, dtos.RetryNodeResponse{}},
 		{fuse.FunctionOutput{}, pkgworkflow.FunctionOutput{}},
 		{fuse.AsyncResultResponse{}, dtos.AsyncFunctionResultResponse{}},
+		{fuse.Awakeable{}, dtos.AwakeableDTO{}},
+		{fuse.AwakeableList{}, dtos.AwakeableListResponse{}},
 		{fuse.ResolveAwakeableResponse{}, dtos.ResolveAwakeableResponse{}},
 		{fuse.ExecutionList{}, repositories.ExecutionListResult{}},
 		{fuse.ExecutionSummary{}, repositories.ExecutionListItem{}},

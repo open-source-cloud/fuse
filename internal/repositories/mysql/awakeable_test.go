@@ -38,3 +38,21 @@ func TestAwakeableRepository_SaveFindAndResolve(t *testing.T) {
 	assert.Equal(t, map[string]any{"ok": true}, resolved.Result)
 	assert.ErrorIs(t, repo.Resolve("aw-1", nil), repositories.ErrAwakeableNotFound)
 }
+
+func TestAwakeableRepository_Close(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	repo := mysql.NewAwakeableRepository(db, store)
+	saveWorkflow(t, db, store, "wf-a")
+	require.NoError(t, repo.Save(&workflow.Awakeable{
+		ID: "aw-1", WorkflowID: "wf-a", ExecID: "exec-1", CreatedAt: time.Now().UTC(), Status: workflow.AwakeablePending,
+	}))
+
+	require.NoError(t, repo.Close("aw-1", workflow.AwakeableTimedOut))
+	closed, err := repo.FindByID("aw-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, workflow.AwakeableTimedOut, closed.Status)
+	assert.ErrorIs(t, repo.Close("aw-1", workflow.AwakeableCancelled), repositories.ErrAwakeableNotFound)
+	assert.ErrorIs(t, repo.Resolve("aw-1", nil), repositories.ErrAwakeableNotFound)
+}

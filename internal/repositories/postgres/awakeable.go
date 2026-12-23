@@ -112,6 +112,7 @@ func (r *AwakeableRepository) FindPending(workflowID string) ([]*workflow.Awakea
 		       timeout_ns, deadline_at, result_ref, created_at
 		FROM awakeables
 		WHERE workflow_id = $1 AND status = 'pending'
+		ORDER BY id
 	`, workflowID)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/awakeable: find pending: %w", err)
@@ -150,6 +151,21 @@ func (r *AwakeableRepository) Resolve(id string, result map[string]any) error {
 	`, key, id)
 	if err != nil {
 		return fmt.Errorf("postgres/awakeable: resolve: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return repositories.ErrAwakeableNotFound
+	}
+	return nil
+}
+
+// Close ends a pending awakeable without a result.
+func (r *AwakeableRepository) Close(id string, status workflow.AwakeableStatus) error {
+	tag, err := r.pool.Exec(context.Background(), `
+		UPDATE awakeables SET status = $1, updated_at = NOW()
+		WHERE awakeable_id = $2 AND status = 'pending'
+	`, string(status), id)
+	if err != nil {
+		return fmt.Errorf("postgres/awakeable: close: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return repositories.ErrAwakeableNotFound

@@ -110,6 +110,8 @@ make ha-down    # Tear down
 | `GET` | `/v1/packages/{packageID}` | Get a package |
 | `PUT` | `/v1/packages/{packageID}` | Register or update a package |
 | `POST` | `/v1/workflows/{workflowID}/execs/{execID}` | Submit async function result |
+| `GET` | `/v1/workflows/{workflowID}/awakeables` | List what a workflow is waiting on |
+| `POST` | `/v1/awakeables/{awakeableID}/resolve` | Answer a waiting workflow |
 
 Full API documentation: [docs/API.md](docs/API.md) | Swagger UI: `http://localhost:9090/docs`
 
