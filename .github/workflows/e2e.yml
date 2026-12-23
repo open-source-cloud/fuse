@@ -31,7 +31,9 @@ jobs:
           load: true
           tags: fuse-app:test
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The cache token is read-only in this workflow ("token has no writable scopes"), and a
+          # failed cache export must not stop the tests from running.
+          cache-to: type=gha,mode=max,ignore-error=true
 
       - name: Start infrastructure
         run: docker compose --profile e2e up -d --wait --wait-timeout 120
@@ -83,7 +85,9 @@ jobs:
           load: true
           tags: fuse-app:test
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The cache token is read-only in this workflow ("token has no writable scopes"), and a
+          # failed cache export must not stop the tests from running.
+          cache-to: type=gha,mode=max,ignore-error=true
 
       - name: Start infrastructure
         run: docker compose --profile e2e up -d --wait --wait-timeout 120
