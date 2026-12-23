@@ -18,7 +18,7 @@ on:
       - "internal/llm/**"
       - "internal/packages/functions/ai/**"
       - "examples/workflows/ai-*.json"
-      - ".github/workflows/ai-e2e.yml"
+      - ".github/workflows/e2e-ai.yml"
 
 permissions:
   contents: read
