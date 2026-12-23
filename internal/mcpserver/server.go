@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/workflow"
@@ -74,6 +76,23 @@ type tools struct {
 	api http.Handler
 }
 
+// upsertSchemaInputSchema is the inferred input schema with durations written the way the API
+// documents them. Inference sees FlexibleDuration as an integer and would refuse "30s".
+func upsertSchemaInputSchema() *jsonschema.Schema {
+	schema, err := jsonschema.For[upsertSchemaInput](&jsonschema.ForOptions{
+		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+			reflect.TypeFor[workflow.FlexibleDuration](): {
+				Types:       []string{"string", "integer"},
+				Description: `a duration such as "500ms", "30s" or "5m", or a number of nanoseconds`,
+			},
+		},
+	})
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: upsert_schema input schema: %v", err)) // fixed Go type: only a programming error gets here
+	}
+	return schema
+}
+
 func (t *tools) register(s *mcp.Server) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
 
@@ -96,6 +115,7 @@ func (t *tools) register(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "upsert_schema",
 		Description: "Create or replace a workflow schema. Each save creates a new schema version.",
+		InputSchema: upsertSchemaInputSchema(),
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertSchemaInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPut, "/v1/schemas/"+url.PathEscape(in.SchemaID), in.Schema)
