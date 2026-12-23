@@ -222,13 +222,7 @@ func tableFrom(input *workflow.FunctionInput, header bool, fallbackColumns []str
 		}
 		return nil, 0, ErrBadRow
 	}
-	columns := stringsInput(input, "columns")
-	if columns == nil {
-		columns = fallbackColumns
-	}
-	if columns == nil {
-		columns = objectKeys(rows)
-	}
+	columns := columnNames(input, rows, fallbackColumns)
 
 	table := make([][]any, 0, len(rows)+1)
 	if header && len(columns) > 0 {
@@ -259,6 +253,17 @@ func tableFrom(input *workflow.FunctionInput, header bool, fallbackColumns []str
 		}
 	}
 	return table, len(rows), nil
+}
+
+// columnNames returns the columns input, or fallback, or the keys of the object rows.
+func columnNames(input *workflow.FunctionInput, rows []any, fallback []string) []string {
+	if columns := stringsInput(input, "columns"); columns != nil {
+		return columns
+	}
+	if fallback != nil {
+		return fallback
+	}
+	return objectKeys(rows)
 }
 
 func objectKeys(rows []any) []string {

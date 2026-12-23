@@ -51,6 +51,12 @@ An append reads the file, adds the rows and writes it back, so two nodes appendi
 file at the same time can lose one of the writes. Append from one branch at a time, or write
 separate files and combine them.
 
+A new XLSX sheet gets columns as wide as their text and a bold header that stays in view and has
+filters. Set `style` to false for a plain sheet. `formats` sets the
+[format code](https://support.microsoft.com/office/5026bbd6-04bc-48cd-bf33-80f18b4eae68) of columns
+by name, for example `{"total": "\"R$\" #,##0.00", "due": "dd/mm/yyyy"}`. In those columns, text such
+as `1234.5` or `2026-12-23` becomes a number or a date, so it can be added up and sorted.
+
 CSV also takes `escapeFormulas` (default true): cells that start with `=`, `+`, `-`, `@`, tab
 or carriage return get a leading `'`, so a spreadsheet app opening the file does not run them as
 formulas. Plain numbers such as `-2` or `+1` are written as they are. Set it to false only when
