@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/gdrive"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -108,6 +109,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
+		gdrive.New(p.files, gdrive.Options{}),
 		email.New(email.Options{Files: p.files}),
 		telegram.New(p.files),
 		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),

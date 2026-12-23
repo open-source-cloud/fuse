@@ -208,7 +208,7 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
-	if isCloudFunction(fullID) {
+	if isCloudFunction(fullID) || isGoogleDriveFunction(fullID) {
 		return false
 	}
 	// Every whatsapp function takes the access token (or app secret) as input, which a model
