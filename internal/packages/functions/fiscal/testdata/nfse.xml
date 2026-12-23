@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NFSe versao="1.01" xmlns="http://www.sped.fazenda.gov.br/nfse">
+  <infNFSe Id="NFS41069022211222333000181000000000001526120000000019">
+    <xLocPrestacao>Curitiba</xLocPrestacao><nNFSe>15</nNFSe><cStat>100</cStat><dhProc>2026-12-11T10:00:05-03:00</dhProc>
+    <emit><CNPJ>11222333000181</CNPJ><IM>1234</IM><xNome>ESTUDIO INVENTADO LTDA</xNome><enderNac><xLgr>RUA DE EXEMPLO</xLgr><nro>20</nro><cMun>4106902</cMun><UF>PR</UF></enderNac></emit>
+    <valores><vBC>1000.00</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>50.00</vISSQN><vTotalRet>15.00</vTotalRet><vLiq>985.00</vLiq></valores>
+    <IBSCBS><valores><vBC>950.00</vBC></valores><totCIBS><vTotNF>1000.00</vTotNF><gIBS><vIBSTot>0.95</vIBSTot></gIBS><gCBS><vCBS>8.55</vCBS></gCBS></totCIBS></IBSCBS>
+    <DPS versao="1.01"><infDPS>
+      <tpAmb>1</tpAmb><dhEmi>2026-12-11T10:00:00-03:00</dhEmi><serie>1</serie><nDPS>9</nDPS><dCompet>2026-12-11</dCompet>
+      <toma><CNPJ>12ABC34501DE35</CNPJ><xNome>CLIENTE INVENTADO SA</xNome><end><endNac><cMun>3550308</cMun><CEP>01000000</CEP></endNac><xLgr>AVENIDA DE EXEMPLO</xLgr></end></toma>
+      <serv><locPrest><cLocPrestacao>4106902</cLocPrestacao></locPrest><cServ><cTribNac>010101</cTribNac><xDescServ>Desenvolvimento de sistema</xDescServ></cServ></serv>
+      <valores><vServPrest><vServ>1000.00</vServ></vServPrest><trib><tribMun><tpRetISSQN>1</tpRetISSQN></tribMun><tribFed><vRetIRRF>15.00</vRetIRRF></tribFed></trib></valores>
+    </infDPS></DPS>
+  </infNFSe>
+</NFSe>

@@ -1,0 +1,12 @@
+<ConsultarNfseResposta xmlns="http://www.abrasf.org.br/nfse.xsd"><ListaNfse>
+  <CompNfse><Nfse><InfNfse>
+    <Numero>202600000000007</Numero><CodigoVerificacao>AB12</CodigoVerificacao><DataEmissao>2026-12-01T08:00:00</DataEmissao><Competencia>2026-12-01</Competencia>
+    <Servico><Valores><ValorServicos>1234.50</ValorServicos><IssRetido>2</IssRetido><ValorIss>61.73</ValorIss><BaseCalculo>1234.50</BaseCalculo><Aliquota>0.05</Aliquota><ValorLiquidoNfse>1234.50</ValorLiquidoNfse></Valores><ItemListaServico>1.07</ItemListaServico><Discriminacao>Suporte mensal</Discriminacao></Servico>
+    <PrestadorServico><IdentificacaoPrestador><Cnpj>11222333000181</Cnpj></IdentificacaoPrestador><RazaoSocial>SUPORTE INVENTADO LTDA</RazaoSocial></PrestadorServico>
+    <TomadorServico><IdentificacaoTomador><CpfCnpj><Cpf>52998224725</Cpf></CpfCnpj></IdentificacaoTomador><RazaoSocial>PESSOA INVENTADA</RazaoSocial></TomadorServico>
+  </InfNfse></Nfse></CompNfse>
+  <CompNfse><Nfse><InfNfse>
+    <Numero>202600000000008</Numero><DataEmissao>2026-12-02T08:00:00</DataEmissao>
+    <Servico><Valores><ValorServicos>10.00</ValorServicos></Valores></Servico>
+  </InfNfse></Nfse><NfseCancelamento><Confirmacao/></NfseCancelamento></CompNfse>
+</ListaNfse></ConsultarNfseResposta>

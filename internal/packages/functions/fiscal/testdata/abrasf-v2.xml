@@ -1,0 +1,11 @@
+<CompNfse xmlns="http://www.abrasf.org.br/nfse.xsd"><Nfse versao="2.04"><InfNfse>
+  <Numero>31</Numero><CodigoVerificacao>ZX99</CodigoVerificacao><DataEmissao>2026-12-03T14:00:00</DataEmissao>
+  <ValoresNfse><BaseCalculo>500.00</BaseCalculo><Aliquota>2.00</Aliquota><ValorIss>10.00</ValorIss><ValorLiquidoNfse>500.00</ValorLiquidoNfse></ValoresNfse>
+  <PrestadorServico><RazaoSocial>OFICINA INVENTADA LTDA</RazaoSocial></PrestadorServico>
+  <DeclaracaoPrestacaoServico><InfDeclaracaoPrestacaoServico>
+    <Competencia>2026-12-01</Competencia>
+    <Servico><Valores><ValorServicos>500.00</ValorServicos></Valores><IssRetido>2</IssRetido><Discriminacao>Revisao</Discriminacao></Servico>
+    <Prestador><CpfCnpj><Cnpj>11222333000181</Cnpj></CpfCnpj></Prestador>
+    <Tomador><IdentificacaoTomador><CpfCnpj><Cnpj>12ABC34501DE35</Cnpj></CpfCnpj></IdentificacaoTomador><RazaoSocial>CLIENTE INVENTADO SA</RazaoSocial></Tomador>
+  </InfDeclaracaoPrestacaoServico></DeclaracaoPrestacaoServico>
+</InfNfse></Nfse></CompNfse>
