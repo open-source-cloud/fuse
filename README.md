@@ -40,7 +40,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
 - **AI nodes**: LLM chat, agents with tools, structured output, classification and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`)
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
-- **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
+- **Runs anywhere**: static binary and a slim Debian image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 
 ## Architecture
 
@@ -215,7 +215,7 @@ FUSE also runs on [Laravel Cloud](https://cloud.laravel.com) as a Go application
 | API docs | [swag](https://github.com/swaggo/swag) (Swagger 2.0) |
 | Testing | [testify](https://github.com/stretchr/testify), [gotestsum](https://github.com/gotestyourself/gotestsum) |
 | Linting | [golangci-lint v2](https://golangci-lint.run/) |
-| Container | Distroless (gcr.io/distroless/static-debian12) |
+| Container | Debian 12 slim, with Tesseract for OCR |
 
 ## Project structure
 

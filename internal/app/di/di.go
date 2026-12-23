@@ -18,7 +18,9 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
@@ -90,6 +92,16 @@ func provideInternalPackages(
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
 			Timeout:                 cfg.Cloud.Timeout,
+		},
+		PDF: pdf.Options{
+			Timeout:       cfg.PDF.Timeout,
+			MaxMemoryMB:   cfg.PDF.MaxMemoryMB,
+			MaxConcurrent: cfg.PDF.MaxConcurrent,
+		},
+		OCR: ocr.Options{
+			TesseractPath: cfg.OCR.TesseractPath,
+			Timeout:       cfg.OCR.Timeout,
+			MaxConcurrent: cfg.OCR.MaxConcurrent,
 		},
 	})
 }

@@ -16,11 +16,21 @@ RUN go mod download \
 
 ## Runnable container
 
-FROM gcr.io/distroless/static-debian12 AS runnable
+# Debian instead of distroless: ocr/tesseract runs the tesseract program, which needs shared
+# libraries and language data (ADR-0044). --list-langs fails the build if it cannot start.
+FROM debian:12-slim AS runnable
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates tzdata tesseract-ocr tesseract-ocr-eng tesseract-ocr-por \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& groupadd --gid 65532 nonroot \
+	&& useradd --uid 65532 --gid 65532 --home-dir /home/nonroot --create-home --shell /usr/sbin/nologin nonroot \
+	&& tesseract --list-langs
 
 COPY --from=build /app/bin/fuse /
 
-USER nonroot:nonroot
+# The same user id as the distroless image, in numbers so Kubernetes can check runAsNonRoot.
+USER 65532:65532
 
 EXPOSE 9090
 
