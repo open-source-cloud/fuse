@@ -88,7 +88,7 @@ func providePgxPool(lc fx.Lifecycle, cfg *config.Config) (pgxPoolResult, error) 
 	}
 	poolCfg.MaxConns = cfg.Database.MaxOpenConns
 	// No MinConns: the pool would reopen connections every ConnMaxLifetime, which wakes a database
-	// that scales to zero (ADR-0044). Used connections stay in the pool for MaxConnIdleTime.
+	// that scales to zero (ADR-0051). Used connections stay in the pool for MaxConnIdleTime.
 	poolCfg.MaxConnLifetime = cfg.Database.ConnMaxLifetime
 
 	pool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)

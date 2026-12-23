@@ -12,7 +12,7 @@ import (
 )
 
 // NewActivityMiddleware wakes an idle engine on every request that can change something. Reads,
-// such as health probes, leave it idle (ADR-0044).
+// such as health probes, leave it idle (ADR-0051).
 func NewActivityMiddleware(tracker *activity.Tracker) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

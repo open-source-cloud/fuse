@@ -1,5 +1,5 @@
 // Package activity tracks whether the engine has work, so the parts that poll the database can
-// stop while it has none (ADR-0044).
+// stop while it has none (ADR-0051).
 package activity
 
 import (

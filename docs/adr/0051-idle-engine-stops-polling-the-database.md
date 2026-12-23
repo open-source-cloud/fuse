@@ -1,4 +1,4 @@
-# 0044. An idle engine stops polling the database
+# 0051. An idle engine stops polling the database
 
 - Status: Accepted
 - Date: 2026-12-23
@@ -58,4 +58,4 @@ Two rules keep other nodes safe:
 
 ## More Information
 
-`internal/activity` holds the state. ADR number 0043 is reserved by another open change.
+`internal/activity` holds the state. ADR numbers 0043 to 0050 belong to other open changes.

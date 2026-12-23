@@ -429,7 +429,7 @@ func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
 }
 
 // refreshHeartbeat sends a heartbeat before the claim when the last one is old, as on a node that
-// was idle (ADR-0044). Other nodes would take it for dead and release the workflow otherwise.
+// was idle (ADR-0051). Other nodes would take it for dead and release the workflow otherwise.
 func (a *WorkflowHandler) refreshHeartbeat() {
 	if !a.config.HA.Enabled || !a.tracker.HeartbeatOlderThan(a.config.HA.LeaseTimeout/2) {
 		return

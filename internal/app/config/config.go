@@ -236,7 +236,7 @@ type (
 	}
 
 	// IdleConfig configures how the engine stops polling the database while it has no work, so a
-	// database that scales to zero can sleep (ADR-0044). It needs HA_ENABLED and a single node.
+	// database that scales to zero can sleep (ADR-0051). It needs HA_ENABLED and a single node.
 	IdleConfig struct {
 		// After is how long nothing must happen before the engine turns idle (0 = never).
 		After time.Duration `env:"IDLE_AFTER" envDefault:"5m"`

@@ -47,7 +47,7 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | --- | --- | --- |
 | `DB_DRIVER` | `postgres` | Durable repositories instead of in-memory |
 | `HA_ENABLED` | `true` | Workflow claims, heartbeats and failover through Postgres ([ADR-0018](../../docs/adr/0018-high-availability-and-clustering.md)) |
-| `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0044](../../docs/adr/0044-idle-engine-stops-polling-the-database.md)) |
+| `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0051](../../docs/adr/0051-idle-engine-stops-polling-the-database.md)) |
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
