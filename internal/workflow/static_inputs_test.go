@@ -95,6 +95,7 @@ func TestGraphSchema_CheckStaticInputs_SSHConnection(t *testing.T) {
 				return
 			}
 			assert.ErrorIs(t, err, tt.want)
+			assert.True(t, IsStaticInputError(err), "the API must answer 400 with the reason")
 		})
 	}
 }

@@ -93,7 +93,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 		if errors.Is(err, repositories.ErrGraphNotFound) {
 			return h.SendNotFound(w, fmt.Sprintf("schema %s not found", schemaID), EmptyFields)
 		}
-		if errors.Is(err, workflow.ErrSQLTextNotStatic) || errors.Is(err, workflow.ErrAgentToolConfigNotStatic) {
+		if workflow.IsStaticInputError(err) {
 			return h.SendBadRequest(w, err, EmptyFields)
 		}
 		return h.SendInternalError(w, err)

@@ -49,6 +49,19 @@ var ErrAgentToolConfigNotStatic = errors.New("toolBindings and mcpServers of an 
 // that is not written in the schema. Values must go in args, bound as parameters.
 var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must be written in the schema; pass values in args, which are bound as parameters")
 
+// IsStaticInputError reports whether err comes from CheckStaticInputs. It is the author's mistake,
+// and its text says how to fix it.
+func IsStaticInputError(err error) bool {
+	for _, target := range []error{
+		ErrSQLTextNotStatic, ErrAgentToolConfigNotStatic, ErrSSHServerFromFlow, ErrSSHCredentialNotFromStore,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckStaticInputs refuses mappings that let run-time data reach inputs that must be fixed by
 // the schema author:
 //   - the sql input of a sql node must be a literal schema string: flow data, secrets,
