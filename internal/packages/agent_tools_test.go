@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -191,6 +192,17 @@ func TestListTools_NoSQLFunctions(t *testing.T) {
 
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
+}
+
+func TestListTools_NoHTTPDownload(t *testing.T) {
+	t.Parallel()
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(http.New(nil))
+
+	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.Contains(t, tools, http.PackageID+"/"+http.HTTPFunctionID)
+	assert.NotContains(t, tools, http.PackageID+"/"+http.DownloadFunctionID)
 }
 
 func TestListTools_NoWhatsAppFunctions(t *testing.T) {

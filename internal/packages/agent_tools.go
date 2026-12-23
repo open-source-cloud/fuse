@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -29,8 +30,10 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which
 	// server the engine connects to or send a credential to it.
-	mcp.PackageID + "/" + mcp.CallFunctionID:        {},
-	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
+	mcp.PackageID + "/" + mcp.CallFunctionID:      {},
+	mcp.PackageID + "/" + mcp.ListToolsFunctionID: {},
+	// writes a file key from a URL: a model could replace files other nodes rely on
+	http.PackageID + "/" + http.DownloadFunctionID:  {},
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }

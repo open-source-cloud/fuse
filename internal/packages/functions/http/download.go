@@ -1,0 +1,167 @@
+package http
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+)
+
+// DownloadFunctionID is the id of the download function
+const DownloadFunctionID = "download"
+
+const (
+	defaultDownloadTimeout = 60 * time.Second
+	maxDownloadTimeout     = 10 * time.Minute
+	maxDownloadRedirects   = 10
+)
+
+var (
+	// ErrInvalidDownloadURL is returned when url is not an absolute http or https URL
+	ErrInvalidDownloadURL = errors.New("url must be an absolute http or https URL")
+	// ErrTooManyRedirects is returned when a download is redirected over and over
+	ErrTooManyRedirects = errors.New("too many redirects")
+)
+
+// DownloadFunctionMetadata returns the metadata for the download function
+func DownloadFunctionMetadata() workflow.FunctionMetadata {
+	return workflow.FunctionMetadata{
+		Transport: transport.Internal,
+		Input: workflow.InputMetadata{
+			Parameters: []workflow.ParameterSchema{
+				{Name: "url", Type: "string", Required: true, Description: "The http or https URL to download"},
+				{Name: "file", Type: "string", Required: true, Description: "File key to save to, for example imports/report.pdf. An existing file is replaced"},
+				{Name: "headers", Type: "map", Description: "Request headers. After a redirect to another host only Accept, Accept-Language and User-Agent are sent"},
+				{Name: "timeout", Type: "int", Description: "Seconds for the whole download, up to 600", Default: int(defaultDownloadTimeout / time.Second)},
+				{Name: "maxBytes", Type: "int", Description: "Fail when the file is larger than this. Cannot go over the limit of file keys", Default: files.DefaultMaxSize},
+			},
+		},
+		Output: workflow.OutputMetadata{
+			Parameters: []workflow.ParameterSchema{
+				{Name: "file", Type: "string", Description: "The file key"},
+				{Name: "size", Type: "int", Description: "Size in bytes"},
+				{Name: "contentType", Type: "string", Description: "Content-Type sent by the server"},
+				{Name: "status", Type: "int", Description: "The HTTP status"},
+			},
+		},
+	}
+}
+
+func makeDownloadFunction(store *files.Store) workflow.Function {
+	return func(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+		input := execInfo.Input
+		key, err := files.CleanKey(input.GetStr("file"))
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+		target, err := url.Parse(input.GetStr("url"))
+		if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+			return workflow.NewFunctionResultError(ErrInvalidDownloadURL)
+		}
+
+		ctx, cancel := context.WithTimeout(execInfo.Context(), downloadTimeout(input))
+		defer cancel()
+		got, err := fetch(ctx, target.String(), input.GetMapStr("headers"), downloadLimit(input))
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+		if _, err := store.Put(ctx, key, got.body); err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+		return workflow.NewFunctionResult(workflow.FunctionSuccess, map[string]any{
+			"file":        key,
+			"size":        len(got.body),
+			"contentType": got.contentType,
+			"status":      got.status,
+		}), nil
+	}
+}
+
+func downloadTimeout(input *workflow.FunctionInput) time.Duration {
+	timeout := time.Duration(input.GetInt("timeout")) * time.Second
+	if timeout <= 0 {
+		return defaultDownloadTimeout
+	}
+	return min(timeout, maxDownloadTimeout)
+}
+
+func downloadLimit(input *workflow.FunctionInput) int64 {
+	limit := int64(input.GetInt("maxBytes"))
+	if limit <= 0 {
+		return files.DefaultMaxSize
+	}
+	return min(limit, files.DefaultMaxSize)
+}
+
+type downloaded struct {
+	body        []byte
+	contentType string
+	status      int
+}
+
+func fetch(ctx context.Context, target string, headers map[string]string, limit int64) (*downloaded, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
+	if err != nil {
+		return nil, ErrInvalidDownloadURL
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	client := &http.Client{CheckRedirect: dropHeadersForOtherHosts}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download: %w", withoutURL(err))
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("download: the server answered %s", resp.Status)
+	}
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("%w: %d bytes, limit %d", files.ErrTooLarge, resp.ContentLength, limit)
+	}
+	// One byte over the limit is enough to tell a file that does not fit from one that does.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("download: %w", err)
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: over %d bytes", files.ErrTooLarge, limit)
+	}
+	return &downloaded{body: body, contentType: resp.Header.Get("Content-Type"), status: resp.StatusCode}, nil
+}
+
+// dropHeadersForOtherHosts keeps the caller's headers away from a host it did not name. net/http
+// already drops Authorization and Cookie, but not keys sent in headers such as X-Api-Key.
+func dropHeadersForOtherHosts(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxDownloadRedirects {
+		return ErrTooManyRedirects
+	}
+	if req.URL.Host == via[0].URL.Host && req.URL.Scheme == via[0].URL.Scheme {
+		return nil
+	}
+	kept := http.Header{}
+	for _, name := range []string{"Accept", "Accept-Language", "User-Agent"} {
+		if values := req.Header.Values(name); len(values) > 0 {
+			kept[name] = values
+		}
+	}
+	req.Header = kept
+	return nil
+}
+
+// withoutURL removes the URL from a client error, since a signed URL carries its credential.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
+}

@@ -98,7 +98,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 	return []*workflow.Package{
 		debug.New(),
 		logic.New(),
-		http.New(),
+		http.New(p.files),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
