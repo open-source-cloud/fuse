@@ -87,5 +87,7 @@ jobs:
           set -x
           # Reliable baseline: a plain chat completion (no tools).
           ./bin/fuse workflow -c examples/workflows/ai-chat-example.json -l info
-          # Agent reasoning loop with an in-process tool call (sum).
-          ./bin/fuse workflow -c examples/workflows/ai-agent-example.json -l info
+          # Agent reasoning loop with an in-process tool call (sum). A model can answer without the
+          # tool and the workflow still finishes, so check that the call is in the result.
+          ./bin/fuse workflow -c examples/workflows/ai-agent-example.json -l info | tee agent.log
+          grep -q '"tool": "fuse/pkg/logic/sum"' agent.log
