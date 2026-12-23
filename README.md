@@ -128,7 +128,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID": "my-workflow"}'
 ```
 
-See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, and awakeables.
+See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, awakeables, and human approvals.
 
 ### Go SDK
 
