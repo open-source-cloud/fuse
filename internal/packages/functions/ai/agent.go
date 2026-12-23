@@ -384,9 +384,7 @@ func allowedToolSet(input *workflow.FunctionInput) map[string]struct{} {
 			set[s] = struct{}{}
 		}
 	}
-	if len(set) == 0 {
-		return nil
-	}
+	// A list without a valid id allows no tool. It must not fall back to every tool.
 	return set
 }
 

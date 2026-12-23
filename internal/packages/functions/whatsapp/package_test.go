@@ -390,3 +390,41 @@ func TestDownloadMedia_RefusesRedirectsAndNeedsStore(t *testing.T) {
 	assert.Equal(t, files.ErrNoStore.Error(), stored.Data["error"])
 	assert.Empty(t, g.req("GET /MEDIA9").header, "no Graph API call without a store")
 }
+
+func TestSendTemplate_VariablesAsText(t *testing.T) {
+	tests := []struct {
+		name      string
+		variables any
+		want      []any
+	}{
+		{name: "string slice", variables: []string{"Ana", "42"}, want: []any{"Ana", "42"}},
+		{name: "JSON text", variables: `["Ana", 42]`, want: []any{"Ana", "42"}},
+		{name: "one plain text", variables: "Ana", want: []any{"Ana"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newFakeGraph(t)
+			g.replies["POST /"+phoneID+"/messages"] = sent
+			pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
+
+			out := run(t, pkg, "send-template", account(map[string]any{"template": "t", "language": "pt_BR", "variables": tt.variables}), "")
+
+			require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+			tpl := g.json(t, "POST /"+phoneID+"/messages")["template"].(map[string]any)
+			params := make([]any, len(tt.want))
+			for i, text := range tt.want {
+				params[i] = map[string]any{"type": "text", "text": text}
+			}
+			assert.Equal(t, []any{map[string]any{"type": "body", "parameters": params}}, tpl["components"])
+		})
+	}
+}
+
+func TestSendInteractive_ButtonThatIsNotAnObject(t *testing.T) {
+	g := newFakeGraph(t)
+	pkg := whatsapp.New(whatsapp.Options{APIBase: g.srv.URL})
+
+	out := run(t, pkg, "send-interactive", account(map[string]any{"body": "x", "buttons": "Sim"}), "")
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+}

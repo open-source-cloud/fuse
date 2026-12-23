@@ -85,17 +85,18 @@ func limitInput(input *workflow.FunctionInput) int {
 }
 
 func stringsInput(input *workflow.FunctionInput, key string) []string {
-	switch v := input.Get(key).(type) {
-	case []string:
+	if v, ok := input.Get(key).([]string); ok {
 		return v
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			out = append(out, fmt.Sprint(item))
-		}
-		return out
 	}
-	return nil
+	items := input.GetAnySliceOrDefault(key, nil)
+	if items == nil {
+		return nil
+	}
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = fmt.Sprint(item)
+	}
+	return out
 }
 
 // headerNames turns a header row into unique, non empty column names.

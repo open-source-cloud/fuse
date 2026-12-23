@@ -344,11 +344,15 @@ func TestAgent_OptInToolsNeedAllowedTools(t *testing.T) {
 	restTool := ToolDescriptor{FunctionID: "petstore/listPets", MangledName: MangleToolName("petstore/listPets"), OptIn: true}
 	tests := []struct {
 		name      string
-		allowed   []any
+		allowed   any
 		wantTools []string
 	}{
 		{name: "no allowlist offers built-in tools only", wantTools: []string{"fuse__pkg__logic__sum"}},
 		{name: "allowlisted opt-in tool is offered", allowed: []any{"petstore/listPets"}, wantTools: []string{"petstore__listPets"}},
+		{name: "allowlist as a string slice", allowed: []string{"petstore/listPets"}, wantTools: []string{"petstore__listPets"}},
+		{name: "allowlist as JSON text", allowed: `["petstore/listPets"]`, wantTools: []string{"petstore__listPets"}},
+		{name: "allowlist as plain text", allowed: "petstore/listPets", wantTools: []string{"petstore__listPets"}},
+		{name: "allowlist without a valid id offers no tool", allowed: []any{42}, wantTools: []string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

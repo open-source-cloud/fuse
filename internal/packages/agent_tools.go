@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -105,11 +106,38 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 		return workflow.FunctionResult{}, err
 	}
 	for _, pkg := range pkgs {
-		if _, ok := pkg.Functions[functionID]; ok {
+		if fn, ok := pkg.Functions[functionID]; ok {
+			if fn != nil && fn.Metadata != nil {
+				parseTextArguments(fn.Metadata.Input.Parameters, execInfo.Input)
+			}
 			return pkg.ExecuteFunctionSync(functionID, execInfo)
 		}
 	}
 	return workflow.FunctionResult{}, fmt.Errorf("tool function %q not found", functionID)
+}
+
+// parseTextArguments replaces a list or an object that the model wrote as JSON text, such as
+// "[2, 3]", with the value itself. Small models do this often. Other text stays as it is, for the
+// function to judge.
+func parseTextArguments(params map[string]workflow.ParameterSchema, input *workflow.FunctionInput) {
+	for name, param := range params {
+		text, ok := input.Get(name).(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case param.Type == "array" || (strings.HasPrefix(param.Type, "[]") && param.Type != "[]byte"):
+			var list []any
+			if json.Unmarshal([]byte(text), &list) == nil && list != nil {
+				input.Set(name, list)
+			}
+		case param.Type == "map" || param.Type == "object" || param.Type == "map[string]any":
+			var object map[string]any
+			if json.Unmarshal([]byte(text), &object) == nil && object != nil {
+				input.Set(name, object)
+			}
+		}
+	}
 }
 
 // BoundTool returns the descriptor of fullID with the bound inputs removed from its schema. The
