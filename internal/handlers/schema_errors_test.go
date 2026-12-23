@@ -1,0 +1,156 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ergo.services/ergo/gen"
+	"github.com/gorilla/mux"
+	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/idempotency"
+	"github.com/open-source-cloud/fuse/internal/mocks"
+	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// silentLog drops every log line. Levels the handlers do not use panic on the nil interface.
+type silentLog struct{ gen.Log }
+
+func (silentLog) Info(string, ...any)    {}
+func (silentLog) Warning(string, ...any) {}
+func (silentLog) Error(string, ...any)   {}
+
+// recordingProcess stands in for the actor process and keeps the messages a handler sends.
+type recordingProcess struct {
+	gen.Process
+	sent []any
+}
+
+func (p *recordingProcess) Log() gen.Log { return silentLog{} }
+
+func (p *recordingProcess) Send(_ any, message any) error {
+	p.sent = append(p.sent, message)
+	return nil
+}
+
+func newTestGraphService(t *testing.T) services.GraphService {
+	t.Helper()
+	pkgRegistry := packages.NewPackageRegistry()
+	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
+		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
+	require.NoError(t, pkgSvc.RegisterInternalPackages())
+	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry, nil)
+}
+
+func decodeError(t *testing.T, w *httptest.ResponseRecorder) dtos.ErrorResponse {
+	t.Helper()
+	var resp dtos.ErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	return resp
+}
+
+func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
+	graphService := newTestGraphService(t)
+	schema := mocks.SmallTestGraphSchema()
+	_, err := graphService.Upsert(schema.ID, schema)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		schemaID string
+		wantCode int
+		wantSent int
+	}{
+		{name: "a saved schema starts a workflow", schemaID: schema.ID, wantCode: http.StatusOK, wantSent: 1},
+		{name: "an unknown schema starts nothing", schemaID: "does-not-exist", wantCode: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			process := &recordingProcess{}
+			store := idempotency.NewMemoryStore(t.Context())
+			h := &TriggerWorkflowHandler{
+				idempotencyStore:   store,
+				idempotencyTTL:     config.IdempotencyConfig{TTL: time.Hour},
+				defaultEnvironment: "default",
+				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
+				graphService:       graphService,
+			}
+			h.Process = process
+			body := `{"schemaID":"` + tt.schemaID + `","idempotencyKey":"key-1"}`
+			w := httptest.NewRecorder()
+
+			// Act
+			err := h.HandlePost(gen.PID{}, w, httptest.NewRequest(http.MethodPost, "/v1/workflows/trigger", strings.NewReader(body)))
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, w.Code)
+			assert.Len(t, process.sent, tt.wantSent)
+			_, keyUsed := store.Check("key-1")
+			assert.Equal(t, tt.wantSent == 1, keyUsed, "a failed trigger must not use up its idempotency key")
+			if tt.wantCode == http.StatusNotFound {
+				assert.Equal(t, EntityNotFound, decodeError(t, w).Code)
+			}
+		})
+	}
+}
+
+func TestWorkflowSchemaHandler_HandleGet_MissingSchema(t *testing.T) {
+	// Arrange
+	h := &WorkflowSchemaHandler{graphService: newTestGraphService(t)}
+	h.Process = &recordingProcess{}
+	r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/v1/schemas/does-not-exist", nil),
+		map[string]string{"schemaID": "does-not-exist"})
+	w := httptest.NewRecorder()
+
+	// Act
+	err := h.HandleGet(gen.PID{}, w, r)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, EntityNotFound, decodeError(t, w).Code)
+}
+
+func TestWorkflowSchemaHandler_HandlePut_UnknownFunction(t *testing.T) {
+	tests := []struct {
+		name     string
+		function string
+	}{
+		{name: "unknown package", function: "fuse/pkg/system/wait"},
+		{name: "unknown function of a known package", function: "system/nope"},
+		{name: "no package", function: "wait"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			h := &WorkflowSchemaHandler{graphService: newTestGraphService(t)}
+			h.Process = &recordingProcess{}
+			body := `{"id":"s1","name":"s1",` +
+				`"nodes":[{"id":"start","function":"fuse/pkg/debug/nil"},{"id":"approval","function":"` + tt.function + `"}],` +
+				`"edges":[{"id":"e1","from":"start","to":"approval"}]}`
+			r := mux.SetURLVars(httptest.NewRequest(http.MethodPut, "/v1/schemas/s1", strings.NewReader(body)),
+				map[string]string{"schemaID": "s1"})
+			w := httptest.NewRecorder()
+
+			// Act
+			err := h.HandlePut(gen.PID{}, w, r)
+
+			// Assert
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, decodeError(t, w).Message, `node "approval"`)
+			assert.Contains(t, decodeError(t, w).Message, tt.function)
+		})
+	}
+}

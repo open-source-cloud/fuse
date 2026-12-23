@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"errors"
 	"time"
 
 	"ergo.services/ergo/act"
@@ -241,8 +242,16 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool)
 		return
 	}
 
+	graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID)
+	if errors.Is(gErr, repositories.ErrGraphNotFound) {
+		// Spawning would only fail in the handler's Init and restart the instance.
+		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
+		delete(a.queuedTriggers, id)
+		return
+	}
+
 	// Check workflow-level concurrency limit
-	if graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID); gErr == nil && graph.Schema().Concurrency != nil {
+	if gErr == nil && graph.Schema().Concurrency != nil {
 		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
 		if !ok {
 			a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, id)

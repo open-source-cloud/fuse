@@ -104,7 +104,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `BAD_REQUEST` | 400 | Invalid request |
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
-| `ENTITY_NOT_FOUND` | 404 | Resource not found |
+| `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
