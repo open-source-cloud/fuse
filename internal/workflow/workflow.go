@@ -864,6 +864,9 @@ func (w *Workflow) applyFlowMapping(args *store.KV, edge *Edge, mapping InputMap
 		}
 	}
 
+	if isArray && value == nil {
+		return // the upstream node did not set this output
+	}
 	if isArray {
 		currentArray := args.Get(mapping.MapTo)
 		if currentArray != nil {
