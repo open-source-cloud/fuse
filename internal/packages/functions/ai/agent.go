@@ -161,7 +161,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 }
 
 // agentExecutor holds the parameters and the state of one agent run. adk-go runs the reasoning loop
-// (ADR-0043); the executor supplies the tools, the context policy and the shape of the output.
+// (ADR-0047); the executor supplies the tools, the context policy and the shape of the output.
 type agentExecutor struct {
 	model        *meteredModel
 	tools        ToolRegistry

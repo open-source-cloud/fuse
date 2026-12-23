@@ -1,6 +1,6 @@
 # 0006. LLM provider abstraction & multi-provider strategy
 
-- Status: Superseded by [ADR-0043](0043-adk-go-for-models-and-agents.md)
+- Status: Superseded by [ADR-0047](0047-adk-go-for-models-and-agents.md)
 - Date: 2026-06-01
 - Deciders: FUSE maintainers
 

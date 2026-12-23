@@ -1,5 +1,5 @@
 // Package llm builds the model connections Fuse nodes use. The model interface, its request and
-// response types and the clients of each backend come from adk-go (ADR-0043); this package only adds
+// response types and the clients of each backend come from adk-go (ADR-0047); this package only adds
 // what is specific to Fuse: named providers, built per workflow environment.
 package llm
 

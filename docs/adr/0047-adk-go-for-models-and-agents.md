@@ -1,4 +1,4 @@
-# 0043. adk-go for models and agents
+# 0047. adk-go for models and agents
 
 - Status: Accepted
 - Date: 2026-12-23
