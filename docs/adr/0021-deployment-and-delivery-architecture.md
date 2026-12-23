@@ -47,7 +47,7 @@ OCI Helm chart, with a profile-based docker-compose mirror for local dev and E2E
   distinct repositories.
 - **Image** (`Dockerfile`): multi-stage — `golang:1.26` builds a static `CGO_ENABLED=0` binary
   (with swagger gen); runtime is `gcr.io/distroless/static-debian12` (`debian:12-slim` since
-  [ADR-0044](0044-pdf-and-ocr.md)), non-root, `EXPOSE 9090`.
+  [ADR-0045](0045-pdf-and-ocr.md)), non-root, `EXPOSE 9090`.
 - **Helm chart** (`deploy/helm/fuse/`): `mode: standalone` → Deployment, `mode: cluster` →
   StatefulSet (headless service, `POD_NAME`/`POD_IP`/`CLUSTER_NODE_NAME` injected, acceptor port
   for ergo). Values cover image, cluster (static or etcd discovery, cookie, acceptor), database,

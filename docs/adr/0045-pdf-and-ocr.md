@@ -1,4 +1,4 @@
-# 0044. PDF in a WebAssembly sandbox, OCR by command line and API
+# 0045. PDF in a WebAssembly sandbox, OCR by command line and API
 
 - Status: Accepted
 - Date: 2026-12-23

@@ -1,7 +1,7 @@
 // Package pdf reads, renders and assembles PDF files with PDFium compiled to WebAssembly.
 //
 // PDFium parses untrusted input, so each document gets its own WebAssembly instance with a memory
-// limit, no file system, no network and a deadline that stops it mid-instruction (ADR-0044). It
+// limit, no file system, no network and a deadline that stops it mid-instruction (ADR-0045). It
 // needs no cgo and no system library, so it works in every build of the engine.
 package pdf
 

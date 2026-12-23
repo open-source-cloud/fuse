@@ -17,7 +17,7 @@ RUN go mod download \
 ## Runnable container
 
 # Debian instead of distroless: ocr/tesseract runs the tesseract program, which needs shared
-# libraries and language data (ADR-0044). --list-langs fails the build if it cannot start.
+# libraries and language data (ADR-0045). --list-langs fails the build if it cannot start.
 FROM debian:12-slim AS runnable
 
 RUN apt-get update \

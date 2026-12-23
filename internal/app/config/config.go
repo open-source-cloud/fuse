@@ -53,7 +53,7 @@ type (
 		MCP         MCPConfig
 	}
 
-	// PDFConfig limits the pdf package (ADR-0044).
+	// PDFConfig limits the pdf package (ADR-0045).
 	PDFConfig struct {
 		// Timeout bounds the work on one file.
 		Timeout time.Duration `env:"PDF_TIMEOUT" envDefault:"5m"`
@@ -63,7 +63,7 @@ type (
 		MaxConcurrent int `env:"PDF_MAX_CONCURRENT" envDefault:"2"`
 	}
 
-	// OCRConfig configures the ocr package (ADR-0044).
+	// OCRConfig configures the ocr package (ADR-0045).
 	OCRConfig struct {
 		// TesseractPath is the program ocr/tesseract runs, looked up in PATH.
 		TesseractPath string `env:"OCR_TESSERACT_PATH" envDefault:"tesseract"`

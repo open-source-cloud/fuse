@@ -69,7 +69,7 @@ copying [`template.md`](template.md).
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 | 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
-| 0044 | [PDF in a WebAssembly sandbox, OCR by command line and API](0044-pdf-and-ocr.md) | Accepted | 2026-12-23 |
+| 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

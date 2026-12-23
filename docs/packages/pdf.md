@@ -4,7 +4,7 @@ Reads PDF files as text or Markdown, draws pages as images, and splits and joins
 [PDFium](https://pdfium.googlesource.com/pdfium/) (Apache-2.0) through
 [go-pdfium](https://github.com/klippa-app/go-pdfium) (MIT), compiled to WebAssembly and built into
 the engine. There is nothing to install, so it works in the container image, on Laravel Cloud and
-in a local build. See [ADR-0044](../adr/0044-pdf-and-ocr.md).
+in a local build. See [ADR-0045](../adr/0045-pdf-and-ocr.md).
 
 For scanned pages, which hold no text, use the [OCR package](ocr.md).
 

@@ -65,7 +65,7 @@ type InternalOptions struct {
 	Credentials whatsapp.CredentialSaver
 	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
 	Secrets secrets.SecretStore
-	// PDF holds the limits for reading PDFs (ADR-0044)
+	// PDF holds the limits for reading PDFs (ADR-0045)
 	PDF pdf.Options
 	// OCR configures the ocr package. Its Files and Engine are filled in here.
 	OCR ocr.Options
