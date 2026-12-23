@@ -4,53 +4,80 @@ Last updated: December 2026.
 
 FUSE is the open-source (Apache-2.0) engine: graph execution, durable journal, AI nodes and
 the HTTP API. It is meant to be operated through its API, by people, by other systems and by
-AI agents. Hosted products (for example Uranus Cloud, from Uranus Technologies) are built
-separately and drive the engine through that same public API; they are not part of this
-repository.
+AI agents. Hosted products are built separately and drive the engine through that same public
+API; they are not part of this repository.
 
-FUSE runs anywhere: on any machine, in any container runtime and on any Kubernetes cluster
-(Helm chart included). Laravel Cloud is the first managed platform we target.
+The previous roadmap has shipped, except for one open bug (#89). The next step is running FUSE in production and
+fixing what that shows, before adding more to it.
 
-Stages are listed in the order we plan to work on them. Each one links to its tracking
-issues; everything labelled `help wanted` is open for contributors (see #111).
+The phases below are in order. Each one ends with an exit criterion instead of a date, and
+the next one starts when it is met. To help, see
+[#111](https://github.com/open-source-cloud/fuse/issues/111).
 
-## 1. Run on Laravel Cloud
+## Phase 1: reliable
 
-The engine deploys on [Laravel Cloud](https://cloud.laravel.com) as a Go app with Postgres
-(#102, runbook in [`deploy/laravel-cloud/README.md`](../deploy/laravel-cloud/README.md)).
+- [ ] Make the end-to-end pipeline on `main` fail only when a test fails. Most red runs come
+      from the Docker cache export, before any test starts.
+- [ ] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
+      hides it in the end-to-end tests
+      ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
+- [ ] Delete finished executions after a configurable retention period.
+- [ ] Measure and publish how many workflows one and two replicas can run.
 
-- [x] Listen on IPv6, honor `PORT` and `DATABASE_URL`, build script for Swagger + binary.
-- [ ] Deliver async results and awakeable signals to the owning replica, so the app can run
-      more than one replica (#103).
-- [ ] Root-cause the flaky "untriggered" HA e2e failures (#89).
+Exit criterion: 14 days on staging without a stuck execution.
 
-## 2. API keys, API and MCP
+## Phase 2: in real use
 
-- [ ] API keys to authenticate every `/v1` route (#104).
-- [x] MCP server so AI agents can list, upsert, trigger and inspect workflows (#105).
+- [ ] Run a real business process in production, from start to finish.
+- [ ] A ready-made approval step. Waiting for an answer already works through awakeables, but
+      each workflow has to build the rest.
+- [ ] Notify someone when a workflow fails.
+- [ ] A spending limit for AI nodes
+      ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
+- [ ] Validate a workflow schema without saving it.
 
-## 3. AI nodes in core
+Exit criterion: 30 days in production without a lost execution.
 
-AI stays in the open-source core and grows toward data work, on top of `ai/structured`.
+## Phase 3: version 1.0
 
-- [x] `ai/classify` (#115).
-- [x] `ai/extract`, `ai/transform`, batch processing via `foreach`, and
-      per-customer LLM keys through credentials (#106).
+- [ ] A written compatibility policy for the `/v1` API and the workflow schema.
+- [ ] Guides and ready-made workflow templates, based on what ran in phase 2.
+- [ ] A changelog for each release.
+- [ ] More issues that a new contributor can pick up.
 
-## 4. More modules and tools for AI
+Exit criterion: someone outside the project runs FUSE using only the documentation.
 
-- [x] Browser automation with Playwright as a separate worker ([ADR-0025](adr/0025-browser-automation-and-web-scraping-package.md), [ADR-0037](adr/0037-package-workers-over-http.md), #107).
-- [ ] Other modules proposed by the community.
+## Phase 4: long-running agents
 
-## Engine correctness
+This phase starts only if a real use needs it.
 
-Ongoing, alongside the stages above:
+- [ ] Agents that call slow tools without blocking
+      ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
+- [ ] Agents that choose the next step, within limits
+      ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
+- [ ] Memory across executions
+      ([ADR-0028](adr/0028-agent-prompt-context-and-memory-model.md)).
 
-- [x] Memory graph repository no longer lets a schema edit rewrite an in-flight run.
-- [ ] Propagate the node span context to function code (#108).
-- [ ] Resume a pending synchronous sub-workflow without spawning a second child (#109).
+## Not planned for now
 
-## Parked
+- **Visual editor, accounts and billing.** These belong to products built on top of the engine.
+- **More packages.** We add one when a real workflow needs it. Contributions are welcome.
+- **Remote node protocol** ([#110](https://github.com/open-source-cloud/fuse/issues/110)). A
+  package can already run in its own service over HTTP
+  ([ADR-0037](adr/0037-package-workers-over-http.md)).
+- **gRPC.** The HTTP API and the Go SDK cover current needs
+  ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)).
 
-- Remote node protocol for external workers in any language (#110). The draft spec is kept on
-  the `feat/b-01-remote-node-protocol-spec` branch.
+## Shipped in 2026
+
+- Deployment on Laravel Cloud, on any container runtime and on Kubernetes with the Helm chart.
+- More than one replica, with signals delivered to the replica that runs the workflow
+  ([#103](https://github.com/open-source-cloud/fuse/issues/103)).
+- API keys ([#104](https://github.com/open-source-cloud/fuse/issues/104)), an MCP server
+  ([#105](https://github.com/open-source-cloud/fuse/issues/105)) and a Go SDK (`pkg/fuse`).
+- `ai/classify`, `ai/extract` and `ai/transform`
+  ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
+- MySQL as a second database, next to PostgreSQL.
+- Packages for browser automation, spreadsheets, SQL, e-mail, WhatsApp, Telegram, MCP,
+  BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
+- Queue, e-mail and webhook triggers.
