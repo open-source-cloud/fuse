@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -169,6 +170,16 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 	require.Contains(t, byID, "petstore/listPets")
 	assert.True(t, byID["petstore/listPets"].OptIn)
 	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
+}
+
+func TestListTools_DataFunctionsAreOptIn(t *testing.T) {
+	reg := newTestRegistry(t)
+	reg.Register(data.New())
+
+	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	require.Contains(t, byID, "fuse/pkg/data/join")
+	assert.True(t, byID["fuse/pkg/data/join"].OptIn)
 }
 
 func TestListTools_NoMCPFunctions(t *testing.T) {

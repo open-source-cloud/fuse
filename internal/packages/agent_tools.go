@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -88,11 +89,18 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
-				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
+				OptIn:       isOptInTool(fullID, fn),
 			})
 		}
 	}
 	return tools
+}
+
+// isOptInTool reports whether an agent gets the tool only when its node names it. Imported
+// packages can add many functions, and the data package is 13 tools that every agent without an
+// allowlist would otherwise pay for in each prompt.
+func isOptInTool(fullID string, fn *LoadedFunction) bool {
+	return fn.Metadata.Transport == pkgtransport.REST || strings.HasPrefix(fullID, data.PackageID+"/")
 }
 
 // InvokeTool runs the function with the given full id synchronously in-process and
