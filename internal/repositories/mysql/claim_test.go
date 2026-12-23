@@ -103,3 +103,29 @@ func TestClaimRepository_ReclaimsItsOwnUntriggeredWorkflowAfterTheLease(t *testi
 	assert.Equal(t, "wf-lost", stale[0].WorkflowID)
 	assert.Equal(t, "untriggered", stale[0].State)
 }
+
+func TestClaimRepository_ALiveNodeKeepsAWorkflowThatOutlivesTheLease(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-long")
+	repo := mysql.NewClaimRepository(db, time.Minute)
+	require.NoError(t, repo.Heartbeat("node-a", "10.0.0.1", 9090))
+	owned, err := repo.ClaimWorkflow("node-a", "wf-long")
+	require.NoError(t, err)
+	require.True(t, owned)
+	_, err = db.Exec("UPDATE workflows SET claimed_at = NOW(6) - INTERVAL 1 HOUR WHERE workflow_id = 'wf-long'")
+	require.NoError(t, err)
+
+	sweptAlive, err := repo.ClaimWorkflows("node-b", 10)
+	require.NoError(t, err)
+	stolen, err := repo.ClaimWorkflow("node-b", "wf-long")
+	require.NoError(t, err)
+	_, err = db.Exec("UPDATE node_heartbeats SET last_seen = NOW(6) - INTERVAL 1 HOUR")
+	require.NoError(t, err)
+	sweptDead, err := repo.ClaimWorkflows("node-b", 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, sweptAlive, "the owner still sends heartbeats")
+	assert.False(t, stolen, "the owner still sends heartbeats")
+	assert.Len(t, sweptDead, 1, "the owner is dead")
+}

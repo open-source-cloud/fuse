@@ -168,6 +168,30 @@ func contractTestClaimRepository(
 		assert.False(t, owned)
 	})
 
+	t.Run("a live node keeps a workflow that outlives the lease, a dead one loses it", func(t *testing.T) {
+		reset()
+		repo := newClaimRepo()
+		ids := seedWorkflows(t, 1, internalworkflow.StateSleeping)
+		require.NoError(t, repo.Heartbeat("node-A", "10.0.0.1", 9090))
+		owned, err := repo.ClaimWorkflow("node-A", ids[0])
+		require.NoError(t, err)
+		require.True(t, owned)
+		backdate(t, ids)
+
+		swept, err := repo.ClaimWorkflows("node-B", 10)
+		require.NoError(t, err)
+		assert.Empty(t, swept, "the owner still sends heartbeats")
+		owned, err = repo.ClaimWorkflow("node-B", ids[0])
+		require.NoError(t, err)
+		assert.False(t, owned, "the owner still sends heartbeats")
+
+		_, err = pool.Exec(context.Background(), `UPDATE node_heartbeats SET last_seen = NOW() - INTERVAL '1 hour'`)
+		require.NoError(t, err)
+		swept, err = repo.ClaimWorkflows("node-B", 10)
+		require.NoError(t, err)
+		assert.Len(t, swept, 1, "the owner is dead")
+	})
+
 	t.Run("ReleaseWorkflows releases all claims for a node", func(t *testing.T) {
 		reset()
 		repo := newClaimRepo()
