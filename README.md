@@ -21,7 +21,7 @@ Built and maintained by [Uranus Technologies](https://uranus.com.br). It runs an
 ## Roadmap
 
 1. **Reliable**: a trustworthy end-to-end pipeline, data retention and published load numbers.
-2. **In real use**: a real process in production, with approvals, failure alerts and AI spending limits.
+2. **In real use**: a real process in production, with approvals, AI on adk-go, and packages for documents, data, files and SSH.
 3. **Version 1.0**: a stable API, guides and workflow templates.
 4. **Long-running agents**: only if a real use needs it.
 
