@@ -41,6 +41,9 @@ type structuredCall struct {
 	Temperature *float32
 	Messages    []llm.Message
 	Schema      []workflow.ParameterSchema
+	// JSONSchema describes the output instead of Schema when it needs nested objects, typed lists
+	// or enums that a flat field list cannot express.
+	JSONSchema *outputJSONSchema
 	// Check runs after the schema check. An error from it is treated like a schema error: the
 	// model is asked again with the reason, so domain rules (an allowed label, a value range)
 	// get the same repair attempt as a missing field.
@@ -63,12 +66,28 @@ func structuredOutput(ctx context.Context, provider llm.Provider, model string, 
 	})
 }
 
+// parameters returns the JSON Schema of the respond tool's arguments.
+func (c structuredCall) parameters() map[string]any {
+	if c.JSONSchema != nil {
+		return c.JSONSchema.raw
+	}
+	return ParameterSchemaToJSONSchema(c.Schema)
+}
+
+// validate checks a parsed answer against the schema the model was given.
+func (c structuredCall) validate(obj map[string]any) error {
+	if c.JSONSchema != nil {
+		return c.JSONSchema.validate(obj)
+	}
+	return validateAgainstSchema(obj, c.Schema)
+}
+
 // runStructured runs a structuredCall with up to structuredRepairAttempts attempts.
 func runStructured(ctx context.Context, provider llm.Provider, usage UsageRecorder, call structuredCall) (map[string]any, llm.Usage, error) {
 	respondTool := llm.Tool{
 		Name:        respondToolName,
 		Description: "Return the final answer as JSON arguments matching the required schema.",
-		Parameters:  ParameterSchemaToJSONSchema(call.Schema),
+		Parameters:  call.parameters(),
 	}
 
 	properties, _ := respondTool.Parameters["properties"].(map[string]any)
@@ -101,7 +120,7 @@ func runStructured(ctx context.Context, provider llm.Provider, usage UsageRecord
 
 		obj, verr := parseRespond(resp.Message)
 		if verr == nil {
-			verr = validateAgainstSchema(obj, call.Schema)
+			verr = call.validate(obj)
 		}
 		if verr == nil && call.Check != nil {
 			verr = call.Check(obj)

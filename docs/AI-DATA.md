@@ -19,6 +19,7 @@ more with the reason; if that also fails, the node fails with the error and the 
 | --- | --- | --- |
 | `input` | both | Text for `ai/extract`; any record for `ai/transform` (objects are sent as JSON). |
 | `fields` | `ai/extract` | List of `{name, type, description, required}`. |
+| `schema` | `ai/extract` | A JSON Schema object, instead of `fields`, for nested output. |
 | `outputSchema` | `ai/transform` | Same shape as `fields`. |
 | `instructions` | both | Extra rules added to the system prompt, for example "amounts are in USD". |
 | `provider`, `model` | both | Default to `LLM_DEFAULT_PROVIDER` and the provider's model. |
@@ -26,6 +27,40 @@ more with the reason; if that also fails, the node fails with the error and the 
 
 Field types: `string`, `int`, `float`, `bool`, `array`, `map`, `any` (default `string`). Write a
 `description` for any field whose format matters (dates, codes, units): it is sent to the model.
+
+## Nested output
+
+A field list is flat. When the output has lists of objects, nested objects or enums, give
+`ai/extract` a JSON Schema in `schema` instead of `fields`:
+
+```json
+{
+  "source": "schema",
+  "mapTo": "schema",
+  "value": {
+    "type": "object",
+    "required": ["orders"],
+    "properties": {
+      "orders": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "status"],
+          "properties": {
+            "id": { "type": "integer" },
+            "status": { "type": "string", "enum": ["OPEN", "PAID"] }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The root must be an object. The model receives the schema as written, and its answer is checked
+against it, nested values included; a wrong answer gets the same single repair attempt. `$ref` works
+inside the document (`#/$defs/...`); remote references are refused. Give every list its `items`,
+because some providers reject a list without it.
 
 ## Batches with foreach
 

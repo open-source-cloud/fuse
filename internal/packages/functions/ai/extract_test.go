@@ -112,3 +112,74 @@ func TestExtract_UsesTheProviderOfTheExecutionEnvironment(t *testing.T) {
 	assert.Len(t, customerA.requests, 1, "the customer's provider (and key) is used")
 	assert.Empty(t, other.requests)
 }
+
+// ordersSchema has what a field list cannot say: a list of objects, an enum and a $ref.
+var ordersSchema = map[string]any{
+	"type":     "object",
+	"required": []any{"orders"},
+	"properties": map[string]any{
+		"orders": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/order"}},
+	},
+	"$defs": map[string]any{
+		"order": map[string]any{
+			"type":     "object",
+			"required": []any{"id", "status"},
+			"properties": map[string]any{
+				"id":     map[string]any{"type": "integer"},
+				"status": map[string]any{"type": "string", "enum": []any{"OPEN", "PAID"}},
+				"note":   map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}}},
+			},
+		},
+	},
+}
+
+func TestExtract_JSONSchemaDeliversNestedOutput(t *testing.T) {
+	prov := &respondingProvider{replies: []string{`{"orders":[{"id":7,"status":"PAID","note":null}]}`}}
+
+	_, out := runDataFn(t, makeExtractFunction, prov, map[string]any{"input": "Order 7 is paid", "schema": ordersSchema})
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
+	orders := out.Data["output"].(map[string]any)["orders"].([]any)
+	assert.Equal(t, "PAID", orders[0].(map[string]any)["status"])
+	assert.Equal(t, ordersSchema, prov.requests[0].Tools[0].Parameters, "the model gets the schema as written")
+}
+
+func TestExtract_JSONSchemaRepairsAnInvalidNestedValue(t *testing.T) {
+	prov := &respondingProvider{replies: []string{
+		`{"orders":[{"id":7,"status":"SETTLED"}]}`,
+		`{"orders":[{"id":7,"status":"PAID"}]}`,
+	}}
+
+	_, out := runDataFn(t, makeExtractFunction, prov, map[string]any{"input": "Order 7 is settled", "schema": ordersSchema})
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
+	require.Len(t, prov.requests, 2)
+	repair := prov.requests[1].Messages
+	assert.Contains(t, repair[len(repair)-1].Content, "SETTLED", "the model is told what was wrong")
+}
+
+func TestExtract_InvalidJSONSchemaIsASyncError(t *testing.T) {
+	tests := []struct {
+		name  string
+		input map[string]any
+	}{
+		{name: "not an object", input: map[string]any{"schema": "string"}},
+		{name: "root is a list", input: map[string]any{"schema": map[string]any{"type": "array"}}},
+		{name: "unknown ref", input: map[string]any{"schema": map[string]any{
+			"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/$defs/missing"}},
+		}}},
+		{name: "fields and schema", input: map[string]any{"schema": ordersSchema, "fields": invoiceFields}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prov := &respondingProvider{}
+			tt.input["input"] = "text"
+
+			res, _ := runDataFn(t, makeExtractFunction, prov, tt.input)
+
+			assert.False(t, res.Async)
+			assert.Equal(t, workflow.FunctionError, res.Output.Status)
+			assert.Empty(t, prov.requests, "no model call on invalid input")
+		})
+	}
+}
