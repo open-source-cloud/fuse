@@ -4,8 +4,8 @@ name: AI E2E
 # Fuse CLI runner (`fuse workflow -c <spec>`), which boots the engine in-memory, triggers the
 # workflow, waits for completion, prints the result snapshot, and exits non-zero on failure.
 #
-# Deliberately OFF the per-PR critical path (pulling a model is minutes, cached by ollama-action):
-# runs nightly, on demand, on pushes to main, and on PRs carrying the "ai-e2e" label.
+# Pulling a model takes minutes (cached by ollama-action), so on PRs it only runs when the AI code
+# changes. It also runs nightly, on demand and on pushes to main.
 
 on:
   schedule:
@@ -14,7 +14,11 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "internal/llm/**"
+      - "internal/packages/functions/ai/**"
+      - "examples/workflows/ai-*.json"
+      - ".github/workflows/e2e-ai.yml"
 
 permissions:
   contents: read
@@ -26,10 +30,6 @@ concurrency:
 jobs:
   ai-e2e:
     name: "AI workflows vs Ollama (Fuse CLI)"
-    # On PRs, only when labeled "ai-e2e"; always for main pushes, nightly, and manual runs.
-    if: >-
-      github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'ai-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
