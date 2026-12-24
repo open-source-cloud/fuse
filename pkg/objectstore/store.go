@@ -5,11 +5,16 @@ package objectstore
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path"
+	"strings"
 )
 
 var (
 	// ErrObjectNotFound is returned when a requested object does not exist.
 	ErrObjectNotFound = errors.New("object not found")
+	// ErrInvalidPrefix is returned by DeletePrefix when the prefix does not name one folder.
+	ErrInvalidPrefix = errors.New("invalid object prefix")
 )
 
 // Sizer is implemented by stores that can report an object's size without reading it, so
@@ -38,6 +43,22 @@ type ObjectStore interface {
 	// Returns nil if the key does not exist (idempotent).
 	Delete(ctx context.Context, key string) error
 
+	// DeletePrefix removes every object whose key starts with prefix, which must name a folder:
+	// it ends in "/", so "workflows/1/" does not match "workflows/10/".
+	// Returns nil if there is none (idempotent).
+	DeletePrefix(ctx context.Context, prefix string) error
+
 	// Exists checks whether an object exists at the given key.
 	Exists(ctx context.Context, key string) (bool, error)
+}
+
+// checkPrefix refuses a prefix that could reach more than the folder it names, such as "/" or
+// one with an empty or ".." segment.
+func checkPrefix(prefix string) error {
+	folder, ok := strings.CutSuffix(prefix, "/")
+	if !ok || folder == "" || folder == "." || strings.HasPrefix(folder, "/") ||
+		folder == ".." || strings.HasPrefix(folder, "../") || path.Clean(folder) != folder {
+		return fmt.Errorf("%w: %q", ErrInvalidPrefix, prefix)
+	}
+	return nil
 }

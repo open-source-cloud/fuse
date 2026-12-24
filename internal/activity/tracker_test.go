@@ -76,3 +76,17 @@ func TestTracker_HeartbeatOlderThan(t *testing.T) {
 	pass(time.Second)
 	assert.True(t, tracker.HeartbeatOlderThan(time.Second))
 }
+
+func TestTracker_DatabaseAwake(t *testing.T) {
+	tracker, pass := newTestTracker(testIdle)
+	assert.True(t, tracker.DatabaseAwake(time.Minute), "the engine is awake")
+
+	pass(5 * time.Minute)
+	tracker.SetIdle(true)
+	assert.False(t, tracker.DatabaseAwake(time.Minute))
+
+	tracker.HeartbeatSent()
+	assert.True(t, tracker.DatabaseAwake(time.Minute), "an idle check just happened")
+	pass(time.Minute)
+	assert.False(t, tracker.DatabaseAwake(time.Minute))
+}
