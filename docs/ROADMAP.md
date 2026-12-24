@@ -7,7 +7,7 @@ the HTTP API. It is meant to be operated through its API, by people, by other sy
 AI agents. Hosted products are built separately and drive the engine through that same public
 API; they are not part of this repository.
 
-The previous roadmap has shipped, except for one bug ([#89](https://github.com/open-source-cloud/fuse/issues/89)). The next step is running FUSE in production and
+The previous roadmap has shipped. The next step is running FUSE in production and
 fixing what that shows. New packages are the ones that real processes need first.
 
 The phases below are in order. Each one ends with an exit criterion instead of a date, and
@@ -20,10 +20,10 @@ the next one starts when it is met. To help, see
       ([#175](https://github.com/open-source-cloud/fuse/pull/175)).
 - [ ] Run the end-to-end tests on MySQL too. Today they run on PostgreSQL only, and MySQL is
       covered by the repository tests.
-- [ ] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
+- [x] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
       hides it in the end-to-end tests
       ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
-- [ ] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
+- [x] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
       never starts ([#171](https://github.com/open-source-cloud/fuse/issues/171), [#172](https://github.com/open-source-cloud/fuse/issues/172)).
 - [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [ ] Delete finished executions after a configurable retention period.
@@ -36,16 +36,14 @@ Exit criterion: 14 days on staging without a stuck execution.
 - [ ] Run a real business process in production, from start to finish.
 - [x] A ready-made approval step: [`fuse/pkg/approval/request`](packages/approval.md) asks people by
       e-mail or WhatsApp and waits for the answer.
-- [ ] An endpoint that returns the ID of the awakeable a workflow waits on
+- [x] An endpoint that returns the ID of the awakeable a workflow waits on
       ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
-- [ ] A ready-made approval step. A workflow can already wait on an awakeable, but no endpoint
-      returns the ID needed to answer it ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
-- [ ] Move the AI package to [adk-go](https://github.com/google/adk-go), in place of our own
+- [x] Move the AI package to [adk-go](https://github.com/google/adk-go), in place of our own
       provider layer and agent loop. This replaces the choice made in
       [ADR-0006](adr/0006-llm-provider-abstraction-and-multi-provider-strategy.md).
-- [ ] Better classification and extraction, and a decision step that can use models made for
+- [x] Better classification and extraction, and a decision step that can use models made for
       deciding.
-- [ ] Packages for the work that real processes do:
+- [x] Packages for the work that real processes do:
   - read PDF files and scanned pages (OCR);
   - generate PDF, Word, Excel, CSV and PowerPoint files;
   - work on lists and objects: merge, map, filter, transform;
@@ -101,7 +99,6 @@ sub-agents, so we will review the decisions below once the AI package runs on it
 - `ai/classify`, `ai/extract` and `ai/transform`
   ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
 - MySQL as a second database, next to PostgreSQL.
-- Packages for browser automation, spreadsheets, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
-- Packages for browser automation, spreadsheets, documents, SQL, e-mail, WhatsApp, Telegram, MCP,
+- Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Queue, e-mail and webhook triggers.

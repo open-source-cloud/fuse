@@ -69,16 +69,16 @@ copying [`template.md`](template.md).
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
 | 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
-| 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
-| 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
 | 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Proposed | 2026-12-23 |
 | 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Proposed | 2026-12-23 |
 | 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
+| 0046 | [Human approval by secret link](0046-human-approval.md) | Accepted | 2026-12-23 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
 | 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
 | 0049 | [Fiscal notes are read by code, and a model only points at fields](0049-fiscal-notes-read-by-code.md) | Accepted | 2026-12-23 |
+| 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
+| 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
-| 0046 | [Human approval by secret link](0046-human-approval.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 
