@@ -29,9 +29,10 @@ deadlocking the actor pipeline.
 ## Decision Outcome
 
 Chosen option: **in-process semaphores plus token buckets, declared in config.**
-`internal/concurrency/Manager` holds three semaphore maps — `functions`, `workflows`, `keyed`
-(`"scope:keyValue"`). Limits are declared as `ConcurrencyConfig{Limit (1–1000), Key}`
-(`pkg/workflow/concurrency.go`); a non-empty `Key` scopes the semaphore per key value.
+`internal/concurrency/Manager` holds two semaphore maps: `functions` and `workflows`. Limits are
+declared as `ConcurrencyConfig{Limit (1–1000), Key}` (`pkg/workflow/concurrency.go`). On a
+workflow, a non-empty `Key` is an expression over the trigger input (`input.customerId`) and each
+value gets its own limit; executions without a value share one.
 Semaphores are FIFO (`internal/concurrency/semaphore.go`): `Acquire` blocks for a slot (used for
 function concurrency in `internal/actors/workflow_func.go`), `TryAcquire` is non-blocking (used
 to admit workflows without blocking the supervisor — requeue if full).
@@ -50,7 +51,8 @@ immediately (surfaced as a `FunctionError` result). `WorkflowFunc` acquires the 
   the supervisor (requeue instead) to avoid deadlock.
 - Bad: limits are **per process**, not cluster-wide — under HA each node enforces its own caps,
   so global limits are approximate across nodes.
-- Neutral: keyed limits parse a key expression at runtime; bad keys degrade to unscoped.
+- Neutral: keyed limits parse a key expression at runtime. A key that fails or is not a text,
+  number or boolean is logged, and the execution shares the limit of those without a value.
 
 ## Pros and Cons of the Options
 

@@ -50,7 +50,8 @@ Exit criterion: 14 days on staging without a stuck execution.
   - move and store files;
   - run commands on a remote machine over SSH;
   - read Brazilian electronic invoices (NF-e) from XML.
-- [ ] Notify someone when a workflow fails.
+- [x] [Notify someone when a workflow fails](FAILURE-NOTICES.md), by e-mail, Telegram, WhatsApp or
+      webhook.
 - [ ] A spending limit for AI nodes
       ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
 - [ ] Validate a workflow schema without saving it.
@@ -101,4 +102,6 @@ sub-agents, so we will review the decisions below once the AI package runs on it
 - MySQL as a second database, next to PostgreSQL.
 - Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
+- Agent2Agent (A2A): workflows call outside agents, and can be published as agents
+  ([ADR-0063](adr/0063-agent2agent-protocol.md)).
 - Queue, e-mail and webhook triggers.

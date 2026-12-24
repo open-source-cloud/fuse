@@ -3,9 +3,11 @@ package packages
 import (
 	"slices"
 
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/archive"
@@ -87,6 +89,10 @@ type InternalOptions struct {
 	OCR ocr.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
+	// DataModels finds the saved data models (ADR-0060)
+	DataModels *datamodel.Registry
+	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
+	A2A a2a.Options
 	// PublicURL is the engine's address on the internet, used in approval links
 	PublicURL string
 }
@@ -112,6 +118,8 @@ func NewInternalWithOptions(
 		credentials: opts.Credentials,
 		agent:       agentOptions(opts.Secrets),
 		approvals:   opts.Approvals,
+		dataModels:  opts.DataModels,
+		a2a:         opts.A2A,
 		publicURL:   opts.PublicURL,
 	}
 }
@@ -129,6 +137,8 @@ type DefaultInternalPackages struct {
 	credentials whatsapp.CredentialSaver
 	agent       ai.Options
 	approvals   approval.Store
+	dataModels  *datamodel.Registry
+	a2a         a2a.Options
 	publicURL   string
 }
 
@@ -143,11 +153,12 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
-		sqlpkg.New(),
+		sqlpkg.New(p.dataModels),
+		a2a.New(p.a2a),
 		brasilapi.New(),
 		sheet.New(p.files),
 		archive.New(p.files),
-		data.New(),
+		data.New(p.dataModels),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),
