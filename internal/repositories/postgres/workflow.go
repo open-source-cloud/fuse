@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +18,14 @@ import (
 // WorkflowRepository implements WorkflowRepository backed by PostgreSQL + ObjectStore.
 type WorkflowRepository struct {
 	repositories.WorkflowRepository
-	pool  *pgxpool.Pool
-	store objectstore.ObjectStore
+	pool        *pgxpool.Pool
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewWorkflowRepository creates a new PostgreSQL-backed WorkflowRepository.
 func NewWorkflowRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{pool: pool, store: store}
+	return &WorkflowRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func workflowOutputKey(id string) string {
@@ -301,9 +303,10 @@ func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflo
 // loadGraph fetches the graph schema definition from the object store and constructs a Graph.
 func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string) (*workflow.Graph, error) {
 	var defRef string
+	var updatedAt time.Time
 	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, schemaID,
-	).Scan(&defRef)
+		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = $1`, schemaID,
+	).Scan(&defRef, &updatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("graph schema %q not found", schemaID)
@@ -311,7 +314,7 @@ func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string) (*w
 		return nil, fmt.Errorf("query graph schema: %w", err)
 	}
 
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, defRef, updatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get object %q: %w", defRef, err)
 	}
