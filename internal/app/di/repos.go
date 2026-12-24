@@ -30,6 +30,7 @@ var RepoModule = fx.Module(
 		provideSignalRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
+		provideAgentRepository,
 	),
 )
 
@@ -204,4 +205,17 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	}
 	log.Debug().Msg("using memory approval repository")
 	return repositories.NewMemoryApprovalRepository()
+}
+
+func provideAgentRepository(p repoParams) repositories.AgentRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres agent repository")
+		return postgres.NewAgentRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql agent repository")
+		return mysql.NewAgentRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory agent repository")
+	return repositories.NewMemoryAgentRepository()
 }
