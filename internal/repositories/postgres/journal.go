@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
@@ -33,16 +34,9 @@ func journalObjectKey(workflowID string, sequence uint64, suffix string) string 
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
 	ctx := context.Background()
 
-	refs := make([]journalRefs, len(entries))
-	batch := repositories.NewPayloadBatch(r.store)
-	for i, entry := range entries {
-		var err error
-		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
-			return fmt.Errorf("postgres/journal: entry seq=%d: %w", entry.Sequence, err)
-		}
-	}
-	if err := batch.Store(ctx); err != nil {
-		return fmt.Errorf("postgres/journal: store payloads: %w", err)
+	refs, err := storeJournalPayloads(ctx, r.store, workflowID, entries)
+	if err != nil {
+		return err
 	}
 
 	tx, err := r.pool.Begin(ctx)
@@ -51,6 +45,29 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := insertJournalEntries(ctx, tx, workflowID, entries, refs); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// storeJournalPayloads writes the payloads of the entries to the object store.
+func storeJournalPayloads(ctx context.Context, store objectstore.ObjectStore, workflowID string, entries []workflow.JournalEntry) ([]journalRefs, error) {
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return nil, fmt.Errorf("postgres/journal: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return nil, fmt.Errorf("postgres/journal: store payloads: %w", err)
+	}
+	return refs, nil
+}
+
+func insertJournalEntries(ctx context.Context, tx pgx.Tx, workflowID string, entries []workflow.JournalEntry, refs []journalRefs) error {
 	for i, entry := range entries {
 		// Nullable state column
 		var state *string
@@ -59,7 +76,7 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 			state = &s
 		}
 
-		_, err = tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 			INSERT INTO journal_entries (
 				workflow_id, sequence, entry_type, thread_id,
 				function_node_id, exec_id, state, parent_threads,
@@ -75,8 +92,7 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 			return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
 		}
 	}
-
-	return tx.Commit(ctx)
+	return nil
 }
 
 // journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
