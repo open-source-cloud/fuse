@@ -60,9 +60,10 @@ func (a *PgListenerActor) Init(_ ...any) error {
 				if !ok {
 					return
 				}
-				// Only trigger immediate sweep for unclaimed workflows
-				if wn.ClaimedBy == "" && (wn.State == "untriggered" || wn.State == "running" || wn.State == "sleeping") {
-					if err := a.Send(gen.Atom(actornames.WorkflowClaimActorName), ClaimSweepNowMsg{}); err != nil {
+				// A new workflow is left to the node that created it, so only a released one counts.
+				if wn.ClaimedBy == "" && (wn.State == "running" || wn.State == "sleeping") {
+					// Process.Send is not allowed outside the actor's own callbacks.
+					if err := a.Node().Send(gen.Atom(actornames.WorkflowClaimActorName), ClaimSweepNowMsg{}); err != nil {
 						a.Log().Warning("failed to send sweep-now to claim actor: %s", err)
 					}
 				}

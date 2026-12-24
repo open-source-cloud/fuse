@@ -1,8 +1,10 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -23,6 +25,8 @@ type (
 		FindByID(id string, opts PackageOptions) (*workflow.Package, error)
 		Save(pkg *workflow.Package) (*workflow.Package, error)
 		RegisterInternalPackages() error
+		// LoadChanged registers the packages saved since the last call, by any replica.
+		LoadChanged() error
 	}
 	// DefaultPackageService is the default implementation of the PackageService interface
 	DefaultPackageService struct {
@@ -30,12 +34,17 @@ type (
 		packageRepo      repositories.PackageRepository
 		packageRegistry  packages.Registry
 		internalPackages packages.InternalPackages
+
+		loadMu sync.Mutex
+		loaded map[string]time.Time // package ID to the save that is registered here
 	}
 )
 
 // NewPackageService returns a new PackageService
 func NewPackageService(packageRepo repositories.PackageRepository, packageRegistry packages.Registry, internalPackages packages.InternalPackages) PackageService {
+	packageRegistry.SetLoader(packageRepo.FindByID)
 	return &DefaultPackageService{
+		loaded:           make(map[string]time.Time),
 		packageRepo:      packageRepo,
 		packageRegistry:  packageRegistry,
 		internalPackages: internalPackages,
@@ -99,6 +108,32 @@ func (s *DefaultPackageService) Save(pkg *workflow.Package) (*workflow.Package, 
 	s.packageRegistry.Register(pkg)
 
 	return pkg, nil
+}
+
+// LoadChanged registers the packages saved since the last call, by any replica. Built-in packages
+// are left out: their functions are in code.
+func (s *DefaultPackageService) LoadChanged() error {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+
+	updated, err := s.packageRepo.UpdatedAt()
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for id, at := range updated {
+		if packages.IsReservedID(id) || s.loaded[id].Equal(at) {
+			continue
+		}
+		pkg, err := s.packageRepo.FindByID(id)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("package %s: %w", id, err))
+			continue
+		}
+		s.packageRegistry.Register(pkg)
+		s.loaded[id] = at
+	}
+	return errors.Join(failed...)
 }
 
 // RegisterInternalPackages registers the internal packages to the registry (always) and the

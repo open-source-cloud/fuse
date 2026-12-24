@@ -90,6 +90,7 @@ copying [`template.md`](template.md).
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
+| 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

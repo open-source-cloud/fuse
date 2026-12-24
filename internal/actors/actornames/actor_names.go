@@ -40,6 +40,9 @@ const EmailReceiverName = "email_receiver"
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"
 
+// PackageSyncName is the actor that registers the packages other replicas saved.
+const PackageSyncName = "package_sync"
+
 // ExecutionCleanerName is the actor that deletes ended executions after their retention period.
 const ExecutionCleanerName = "execution_cleaner"
 
