@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 
@@ -123,8 +124,12 @@ func (h *Handler) SendInternalError(w http.ResponseWriter, err error) error {
 // SendBadRequest sends 400 status code to client
 func (h *Handler) SendBadRequest(w http.ResponseWriter, err error, fields []string) error {
 	h.Log().Error("sending bad request to client", "error", err)
+	message := strings.Join(fields, "; ")
+	if err != nil {
+		message = fmt.Sprintf("failed to read request: %s", err)
+	}
 	return h.SendJSON(w, http.StatusBadRequest, dtos.BadRequestError{
-		Message: fmt.Sprintf("failed to read request: %s", err),
+		Message: message,
 		Code:    BadRequest,
 		Fields:  fields,
 	})

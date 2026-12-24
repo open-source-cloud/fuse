@@ -211,20 +211,36 @@ func (c *Client) GetWorkflowSnapshot(ctx context.Context, workflowID string) (*E
 	return &out, nil
 }
 
+// ListWorkflows lists the workflow executions of every schema, newest first (GET /v1/workflows).
+func (c *Client) ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (*ExecutionList, error) {
+	q := executionsQuery(opts.ListExecutionsOptions)
+	setString(q, "schemaId", opts.SchemaID)
+	var out ExecutionList
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows"), q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListExecutions lists the workflow executions of a schema
 // (GET /v1/schemas/{schemaID}/executions).
 func (c *Client) ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error) {
+	var out ExecutionList
+	path := pathEscape("v1", "schemas", schemaID, "executions")
+	if err := c.do(ctx, http.MethodGet, path, executionsQuery(opts), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func executionsQuery(opts ListExecutionsOptions) url.Values {
 	q := url.Values{}
 	setInt(q, "page", opts.Page)
 	setInt(q, "size", opts.Size)
 	setString(q, "status", opts.Status)
 	setTime(q, "from", opts.From)
 	setTime(q, "to", opts.To)
-	var out ExecutionList
-	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "schemas", schemaID, "executions"), q, nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return q
 }
 
 // ListSchemaTraces lists execution traces of a schema (GET /v1/schemas/{schemaID}/traces).

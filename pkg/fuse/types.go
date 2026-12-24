@@ -162,7 +162,13 @@ type ListExecutionsOptions struct {
 	To     time.Time
 }
 
-// ExecutionList is one page of workflow executions of a schema.
+// ListWorkflowsOptions filters ListWorkflows. Zero values are left out.
+type ListWorkflowsOptions struct {
+	SchemaID string
+	ListExecutionsOptions
+}
+
+// ExecutionList is one page of workflow executions, newest first.
 type ExecutionList struct {
 	Items    []ExecutionSummary `json:"items"`
 	Total    int                `json:"total"`
