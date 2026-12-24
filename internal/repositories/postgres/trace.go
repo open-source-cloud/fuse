@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -10,9 +11,9 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
-	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
 
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/rs/zerolog/log"
 )
 
 // TraceRepository implements TraceRepository backed by PostgreSQL + ObjectStore.
@@ -273,18 +274,16 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 		// Fetch payloads from object store
 		if inputRef != nil {
 			var m map[string]any
-			if getErr := r.getJSON(ctx, *inputRef, &m); getErr != nil {
+			if getErr := r.stepPayload(ctx, *inputRef, &m); getErr != nil {
 				return nil, fmt.Errorf("postgres/trace: fetch step input: %w", getErr)
 			}
 			s.Input = m
 		}
 
 		if outputRef != nil {
-			var out pkgwf.FunctionOutput
-			if getErr := r.getJSON(ctx, *outputRef, &out); getErr != nil {
+			if getErr := r.stepPayload(ctx, *outputRef, &s.Output); getErr != nil {
 				return nil, fmt.Errorf("postgres/trace: fetch step output: %w", getErr)
 			}
-			s.Output = &out
 		}
 
 		steps = append(steps, s)
@@ -316,4 +315,15 @@ func (r *TraceRepository) getJSON(ctx context.Context, key string, dst any) erro
 		return fmt.Errorf("get %q: %w", key, err)
 	}
 	return json.Unmarshal(data, dst)
+}
+
+// stepPayload reads the input or output of a step. One that is gone from the object store stays
+// empty, so the rest of the trace can still be read.
+func (r *TraceRepository) stepPayload(ctx context.Context, key string, dst any) error {
+	err := r.getJSON(ctx, key, dst)
+	if errors.Is(err, objectstore.ErrObjectNotFound) {
+		log.Warn().Err(err).Msg("trace step shown without a payload that is missing")
+		return nil
+	}
+	return err
 }

@@ -58,3 +58,25 @@ func TestGraphRepository_SaveFindAndVersions(t *testing.T) {
 	_, err = repo.FindByIDAndVersion(graph.ID(), 9)
 	assert.ErrorIs(t, err, repositories.ErrSchemaVersionNotFound)
 }
+
+func TestGraphRepository_ListVersions_LeavesOutAVersionWithoutDefinition(t *testing.T) {
+	db := openTestDB(t)
+	graph, err := workflow.NewGraph(mocks.SmallTestGraphSchema())
+	require.NoError(t, err)
+	version := func(n int) *workflow.SchemaVersion {
+		return &workflow.SchemaVersion{SchemaID: graph.ID(), Version: n, Schema: graph.Schema(), CreatedAt: time.Now(), IsActive: true}
+	}
+	before := mysql.NewGraphRepository(db, objectstore.NewMemoryObjectStore())
+	require.NoError(t, before.Save(graph))
+	require.NoError(t, before.SaveVersion(version(1)))
+
+	afterRestart := mysql.NewGraphRepository(db, objectstore.NewMemoryObjectStore())
+	_, err = afterRestart.FindByID(graph.ID())
+	require.ErrorIs(t, err, objectstore.ErrObjectNotFound)
+	require.NoError(t, afterRestart.SaveVersion(version(2)))
+	versions, err := afterRestart.ListVersions(graph.ID())
+
+	require.NoError(t, err)
+	require.Len(t, versions, 1)
+	assert.Equal(t, 2, versions[0].Version)
+}
