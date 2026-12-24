@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -42,6 +43,7 @@ type (
 		ObjectStore ObjectStoreConfig
 		HA          HAConfig
 		Idle        IdleConfig
+		Retention   RetentionConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -58,6 +60,7 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		A2A         A2AConfig
 	}
 
 	// SQLConfig configures the sql package.
@@ -128,6 +131,19 @@ type (
 	MCPConfig struct {
 		// Enabled serves the MCP endpoint. It uses the same API keys as the HTTP API.
 		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
+	}
+
+	// A2AConfig configures the Agent2Agent protocol (ADR-0063).
+	A2AConfig struct {
+		// Enabled serves the workflows whose schema publishes them as an agent, at
+		// /a2a/{schemaID}. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"A2A_ENABLED" envDefault:"true"`
+		// MaxWait is how long a message waits for the workflow to end before the caller gets the
+		// task as it is. Keep it under the time after which a proxy in front cuts requests.
+		MaxWait time.Duration `env:"A2A_MAX_WAIT" envDefault:"15s"`
+		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
+		// where a2a nodes may call an agent. Empty means public addresses only.
+		AllowedPrivateNetworks []netip.Prefix `env:"A2A_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
 	}
 
 	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).
@@ -341,9 +357,18 @@ type (
 		SecretKey string `env:"AWS_SECRET_ACCESS_KEY"`
 	}
 
-	// IdempotencyConfig configuration for idempotency key tracking
+	// IdempotencyConfig sets how long each kind of trigger remembers what it already started
+	// (ADR-0017). 0 turns deduplication off for that kind.
 	IdempotencyConfig struct {
+		// TTL keeps the idempotencyKey of an HTTP trigger request.
 		TTL time.Duration `env:"IDEMPOTENCY_TTL" envDefault:"24h"`
+		// CronTTL keeps each minute a cron schedule fired in. It must outlast the clock difference
+		// between replicas.
+		CronTTL time.Duration `env:"IDEMPOTENCY_CRON_TTL" envDefault:"1h"`
+		// EventTTL is how long an equal event from the same source starts nothing.
+		EventTTL time.Duration `env:"IDEMPOTENCY_EVENT_TTL" envDefault:"10m"`
+		// EmailTTL is how long a message that is sent again starts nothing.
+		EmailTTL time.Duration `env:"IDEMPOTENCY_EMAIL_TTL" envDefault:"24h"`
 	}
 
 	// IdleConfig configures how the engine stops polling the database while it has no work, so a
@@ -353,6 +378,14 @@ type (
 		After time.Duration `env:"IDLE_AFTER" envDefault:"5m"`
 		// CheckInterval is how often an idle engine still looks at the database (0 = never idle).
 		CheckInterval time.Duration `env:"IDLE_CHECK_INTERVAL" envDefault:"1h"`
+	}
+
+	// RetentionConfig configures the deletion of ended executions (ADR-0056). It needs a database.
+	RetentionConfig struct {
+		// Period is how long a finished, failed or cancelled execution is kept (0 = forever).
+		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
+		// CleanupInterval is how often expired executions are looked for.
+		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
 	}
 
 	// HAConfig configuration for high availability mode
@@ -409,6 +442,23 @@ func (c *Config) Validate() error {
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
+	}
+	return c.Retention.validate()
+}
+
+// MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
+// still being written, and a queue may deliver its message again.
+const MinExecutionRetention = time.Hour
+
+func (r RetentionConfig) validate() error {
+	if r.Period == 0 {
+		return nil
+	}
+	if r.Period < MinExecutionRetention {
+		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.CleanupInterval < time.Minute {
+		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")
 	}
 	return nil
 }

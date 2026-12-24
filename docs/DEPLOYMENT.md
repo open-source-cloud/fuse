@@ -126,6 +126,10 @@ that time. When the service cannot be reached and the value is not in memory, th
 A name that the external service does not have is looked up in the `FUSE_SECRET_<NAME>` variables, so you
 can move secrets one by one. When both have it, the external service wins.
 
+With an external service, the names of environments, secrets and credentials may only have letters,
+digits and `_ . @ + = -`. Any other name is refused before the service is asked, so a workflow cannot
+use a name such as `../staging/API_KEY` to read another environment.
+
 ### Vault
 
 A secret is at `<mount>/<prefix>/<environment>/<NAME>` under the key `value`. A credential is one
@@ -198,7 +202,9 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
-3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions.
+3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
+   each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
+   `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
 4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ## Sending traces and metrics

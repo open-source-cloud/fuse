@@ -33,7 +33,10 @@ type cloudStore struct {
 func (s *cloudStore) Resolve(ctx context.Context, scope secrets.Scope, name string) (secrets.SecretValue, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	at := locate(name)
+	at, err := locate(scope, name)
+	if err != nil {
+		return secrets.SecretValue{}, err
+	}
 	isObject := at.folder != "" && !s.fieldEntries
 	own := name
 	if isObject {

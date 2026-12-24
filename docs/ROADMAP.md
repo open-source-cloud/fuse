@@ -26,7 +26,7 @@ the next one starts when it is met. To help, see
 - [x] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
       never starts ([#171](https://github.com/open-source-cloud/fuse/issues/171), [#172](https://github.com/open-source-cloud/fuse/issues/172)).
 - [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
-- [ ] Delete finished executions after a configurable retention period.
+- [x] Delete finished executions after a configurable retention period ([ADR-0056](adr/0056-execution-retention.md)).
 - [ ] Measure and publish how many workflows one and two replicas can run.
 
 Exit criterion: 14 days on staging without a stuck execution.
@@ -101,4 +101,6 @@ sub-agents, so we will review the decisions below once the AI package runs on it
 - MySQL as a second database, next to PostgreSQL.
 - Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
+- Agent2Agent (A2A): workflows call outside agents, and can be published as agents
+  ([ADR-0063](adr/0063-agent2agent-protocol.md)).
 - Queue, e-mail and webhook triggers.
