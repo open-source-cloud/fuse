@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,7 +39,7 @@ func (r *fakeOrphanRepo) KnownAwakeables(ids []string) ([]string, error) {
 }
 
 // sweep runs one whole search over the store with objects written just now.
-func sweep(t *testing.T, repo *fakeOrphanRepo, objects *objectstore.MemoryObjectStore, age time.Duration) int {
+func sweep(t *testing.T, repo repositories.OrphanRepository, objects orphanObjects, age time.Duration) int {
 	t.Helper()
 	process := &cleanerProcess{claimProcess: claimProcess{log: &claimLog{}}}
 	actor := &OrphanCleaner{age: age, store: repo, objects: objects, tracker: activity.NewTracker(&config.Config{})}
