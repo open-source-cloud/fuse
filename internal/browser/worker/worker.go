@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/browser"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -86,11 +88,11 @@ func (w *Worker) handleExecute(rw http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), w.cfg.RunTimeout)
 	defer cancel()
 
-	data, err := w.execute(ctx, req)
-	out := workflow.NewFunctionSuccessOutput(data)
+	data, saved, err := w.execute(ctx, req)
+	out := transport.ExecuteResponse{FunctionOutput: workflow.NewFunctionSuccessOutput(data), Files: saved}
 	if err != nil {
 		log.Warn().Str("error", redactURLs(err.Error())).Str("function", req.FunctionID).Str("workflowID", req.WorkflowID).Msg("browser run failed")
-		out = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
+		out = transport.ExecuteResponse{FunctionOutput: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})}
 	}
 	body, err := json.Marshal(out)
 	if err == nil && len(body) > maxResponseBytes {
@@ -111,21 +113,52 @@ func (w *Worker) authorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(w.cfg.Token)) == 1
 }
 
-func (w *Worker) execute(ctx context.Context, req transport.ExecuteRequest) (map[string]any, error) {
+// execute runs the function and returns its output data and the files for the engine to save.
+func (w *Worker) execute(ctx context.Context, req transport.ExecuteRequest) (map[string]any, []transport.OutputFile, error) {
 	switch req.FunctionID {
 	case FunctionRun:
 		steps, opts, err := parseRun(req.Input)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return w.run(ctx, steps, opts, func(res *browser.Result) map[string]any {
-			return map[string]any{"url": res.URL, "title": res.Title, "results": res.Results}
-		})
+		if !req.AcceptsFiles && slices.ContainsFunc(steps, func(s browser.Step) bool { return s.File != "" }) {
+			return nil, nil, errFilesNotAccepted
+		}
+		res, err := w.run(ctx, steps, opts)
+		if err != nil {
+			return nil, nil, err
+		}
+		saved := make([]transport.OutputFile, 0, len(res.Files))
+		for _, f := range res.Files {
+			saved = append(saved, transport.OutputFile{File: f.Key, Content: f.Data})
+		}
+		return map[string]any{"url": res.URL, "title": res.Title, "results": res.Results}, saved, nil
 	case FunctionPageText:
-		return w.pageText(ctx, req.Input)
+		data, err := w.pageText(ctx, req.Input)
+		return data, nil, err
 	default:
-		return nil, fmt.Errorf("unknown function %q", req.FunctionID)
+		return nil, nil, fmt.Errorf("unknown function %q", req.FunctionID)
 	}
+}
+
+// errFilesNotAccepted keeps a workflow from going on with the key of a file nobody saved.
+var errFilesNotAccepted = errors.New("this call cannot save a screenshot to a file: agent tools cannot, and neither can a Fuse older than v0.35.0")
+
+// run waits for a free session slot, and runs the steps.
+func (w *Worker) run(ctx context.Context, steps []browser.Step, opts browser.SessionOptions) (*browser.Result, error) {
+	if err := browser.Validate(steps); err != nil {
+		return nil, err
+	}
+	select {
+	case w.slots <- struct{}{}:
+		defer func() { <-w.slots }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("no free browser session before the timeout: %w", ctx.Err())
+	}
+	if opts.StepTimeout == 0 {
+		opts.StepTimeout = w.cfg.StepTimeout
+	}
+	return browser.Run(ctx, w.engine, opts, steps, w.cfg.CheckURL)
 }
 
 func (w *Worker) pageText(ctx context.Context, input map[string]any) (map[string]any, error) {
@@ -139,32 +172,13 @@ func (w *Worker) pageText(ctx context.Context, input map[string]any) (map[string
 		maxChars = int(n)
 	}
 	steps := []browser.Step{{Action: browser.ActionGoto, URL: url}, {Action: browser.ActionText, Selector: selector}}
-	return w.run(ctx, steps, browser.SessionOptions{}, func(res *browser.Result) map[string]any {
-		text, _ := res.Results[browser.ActionText].(string)
-		cut, truncated := truncate(text, maxChars)
-		return map[string]any{"url": res.URL, "title": res.Title, "text": cut, "truncated": truncated}
-	})
-}
-
-// run waits for a free session slot, runs the steps and shapes the result.
-func (w *Worker) run(ctx context.Context, steps []browser.Step, opts browser.SessionOptions, shape func(*browser.Result) map[string]any) (map[string]any, error) {
-	if err := browser.Validate(steps); err != nil {
-		return nil, err
-	}
-	select {
-	case w.slots <- struct{}{}:
-		defer func() { <-w.slots }()
-	case <-ctx.Done():
-		return nil, fmt.Errorf("no free browser session before the timeout: %w", ctx.Err())
-	}
-	if opts.StepTimeout == 0 {
-		opts.StepTimeout = w.cfg.StepTimeout
-	}
-	res, err := browser.Run(ctx, w.engine, opts, steps, w.cfg.CheckURL)
+	res, err := w.run(ctx, steps, browser.SessionOptions{})
 	if err != nil {
 		return nil, err
 	}
-	return shape(res), nil
+	text, _ := res.Results[browser.ActionText].(string)
+	cut, truncated := truncate(text, maxChars)
+	return map[string]any{"url": res.URL, "title": res.Title, "text": cut, "truncated": truncated}, nil
 }
 
 func parseRun(input map[string]any) ([]browser.Step, browser.SessionOptions, error) {
@@ -176,6 +190,14 @@ func parseRun(input map[string]any) ([]browser.Step, browser.SessionOptions, err
 	var steps []browser.Step
 	if err := json.Unmarshal(raw, &steps); err != nil {
 		return nil, opts, fmt.Errorf("steps must be a list of {action, ...}: %w", err)
+	}
+	for i := range steps {
+		if steps[i].File == "" {
+			continue
+		}
+		if steps[i].File, err = files.CleanKey(steps[i].File); err != nil {
+			return nil, opts, fmt.Errorf("step %d: %w", i, err)
+		}
 	}
 	opts.UserAgent, _ = input["userAgent"].(string)
 	if vp, ok := input["viewport"].(map[string]any); ok {

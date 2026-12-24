@@ -141,7 +141,7 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	worker := &LoadedFunction{
 		ID:        "browser/playwright/run",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
-		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run"),
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run", nil),
 	}
 	assert.True(t, isExposableTool("browser/playwright/run", worker))
 

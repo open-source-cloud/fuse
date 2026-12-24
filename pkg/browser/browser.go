@@ -87,6 +87,8 @@ type (
 		Key      string            `json:"key,omitempty"`
 		Fields   map[string]string `json:"fields,omitempty"`
 		FullPage bool              `json:"fullPage,omitempty"`
+		// File is the key to save a screenshot under. Without it the result is the image as base64.
+		File string `json:"file,omitempty"`
 		// Name is the key of the step's result in Result.Results. Defaults to the action name.
 		Name string `json:"name,omitempty"`
 	}
@@ -96,6 +98,14 @@ type (
 		URL     string         `json:"url"`
 		Title   string         `json:"title"`
 		Results map[string]any `json:"results"`
+		// Files are the screenshots of the steps with a File, for the caller to save.
+		Files []File `json:"-"`
+	}
+
+	// File is a screenshot to save.
+	File struct {
+		Key  string
+		Data []byte
 	}
 
 	// URLCheck validates a URL before the browser opens it.
@@ -130,6 +140,9 @@ func Validate(steps []Step) error {
 }
 
 func validateStep(s Step) error {
+	if s.File != "" && s.Action != ActionScreenshot {
+		return errors.New("only a screenshot can have a file")
+	}
 	switch s.Action {
 	case ActionGoto:
 		if s.URL == "" {
@@ -170,10 +183,19 @@ func Run(ctx context.Context, engine Engine, opts SessionOptions, steps []Step, 
 	defer func() { _ = session.Close() }()
 
 	results := map[string]any{}
+	var files []File
 	for i, step := range steps {
 		value, err := runStep(ctx, session, step, checkURL)
 		if err != nil {
 			return nil, fmt.Errorf("step %d (%s): %w", i, step.Action, err)
+		}
+		if png, ok := value.([]byte); ok {
+			if step.File == "" {
+				value = base64.StdEncoding.EncodeToString(png)
+			} else {
+				files = append(files, File{Key: step.File, Data: png})
+				value = map[string]any{"file": step.File, "contentType": "image/png", "size": len(png)}
+			}
 		}
 		if value != nil {
 			name := step.Name
@@ -188,7 +210,7 @@ func Run(ctx context.Context, engine Engine, opts SessionOptions, steps []Step, 
 	if err != nil {
 		return nil, fmt.Errorf("read title: %w", err)
 	}
-	return &Result{URL: session.URL(), Title: title, Results: results}, nil
+	return &Result{URL: session.URL(), Title: title, Results: results, Files: files}, nil
 }
 
 // runStep runs one step. It returns a value only for steps that read the page.
@@ -227,11 +249,7 @@ func runStep(ctx context.Context, s Session, step Step, checkURL URLCheck) (any,
 		}
 		return rows, nil
 	case ActionScreenshot:
-		png, err := s.Screenshot(ctx, step.FullPage)
-		if err != nil {
-			return nil, err
-		}
-		return base64.StdEncoding.EncodeToString(png), nil
+		return s.Screenshot(ctx, step.FullPage)
 	default:
 		return nil, fmt.Errorf("%w: unknown action %q", ErrInvalidStep, step.Action)
 	}
