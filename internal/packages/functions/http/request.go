@@ -130,7 +130,7 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 
 	request, err := makeRequestSchema(input)
 	if err != nil {
-		log.Err(err).Msgf("Error making request schema: %+v", request)
+		log.Err(err).Msg("invalid HTTP request")
 		return workflow.NewFunctionResult(workflow.FunctionError, map[string]any{"error": err.Error()}), nil
 	}
 
@@ -141,7 +141,8 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 
 	response, err := client.SendRequest(request)
 	if err != nil {
-		log.Err(err).Msgf("Error making request: %+v", request)
+		err = withoutURL(err)
+		log.Err(err).Str("method", request.Method).Msg("HTTP request failed")
 		return workflow.NewFunctionResult(workflow.FunctionError, map[string]any{"error": err.Error()}), nil
 	}
 
@@ -150,7 +151,7 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 	if response.IsJSON() && len(response.Body) > 0 {
 		err := json.Unmarshal(response.Body, &jsonBody)
 		if err != nil {
-			log.Err(err).Msgf("Error unmarshalling JSON body: %+v", response.Body)
+			log.Warn().Msg("the HTTP response is not the JSON it says it is")
 		}
 	}
 
@@ -184,7 +185,6 @@ func makeRequestSchema(input *workflow.FunctionInput) (*http.Request, error) {
 	}
 
 	headers := input.GetMapStr("headers")
-	log.Debug().Msgf("Headers: %+v", headers)
 
 	// if headers is not empty, we need to add it to the request
 	if len(headers) > 0 {
