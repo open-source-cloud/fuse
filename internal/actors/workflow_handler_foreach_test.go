@@ -18,7 +18,7 @@ import (
 func foreachGraph(t *testing.T, last string, input map[string]any) *internalworkflow.Graph {
 	t.Helper()
 	params := map[string]workflow.ParameterSchema{}
-	var mappings []internalworkflow.InputMapping
+	mappings := make([]internalworkflow.InputMapping, 0, len(input))
 	for name, value := range input {
 		params[name] = workflow.ParameterSchema{Name: name, Type: "any"}
 		mappings = append(mappings, internalworkflow.InputMapping{Source: internalworkflow.SourceSchema, Value: value, MapTo: name})
