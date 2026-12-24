@@ -29,7 +29,7 @@ func TestCronSignature_ChangesWithConfig(t *testing.T) {
 }
 
 func TestCronSpec_AppliesTimezone(t *testing.T) {
-	assert.Equal(t, "0 9 * * *", cronSpec(&internalworkflow.CronConfig{Expression: "0 9 * * *"}))
+	assert.Equal(t, "0 9 * * *", (&internalworkflow.CronConfig{Expression: "0 9 * * *"}).Spec())
 	assert.Equal(t, "CRON_TZ=America/Sao_Paulo 0 9 * * *",
-		cronSpec(&internalworkflow.CronConfig{Expression: "0 9 * * *", Timezone: "America/Sao_Paulo"}))
+		(&internalworkflow.CronConfig{Expression: "0 9 * * *", Timezone: "America/Sao_Paulo"}).Spec())
 }

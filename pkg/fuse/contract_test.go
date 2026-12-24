@@ -70,6 +70,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.Merge{}, engine.MergeConfig{}},
 		{fuse.Concurrency{}, pkgworkflow.ConcurrencyConfig{}},
 		{fuse.TriggerConfig{}, engine.TriggerConfig{}},
+		{fuse.OnFailure{}, engine.OnFailureConfig{}},
+		{fuse.FailureNotify{}, engine.FailureNotify{}},
 		{fuse.A2AConfig{}, engine.A2AConfig{}},
 		{fuse.A2AQuestion{}, engine.A2AQuestion{}},
 		{fuse.CronTrigger{}, engine.CronConfig{}},
@@ -85,6 +87,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.SchemaSummary{}, dtos.GraphSchemaSummaryDTO{}},
 		{fuse.SchemaList{}, dtos.SchemaListResponse{}},
 		{fuse.UpsertSchemaResponse{}, dtos.UpsertSchemaResponse{}},
+		{fuse.ValidateSchemaResponse{}, dtos.ValidateSchemaResponse{}},
+		{fuse.SchemaProblem{}, engine.SchemaProblem{}},
 		{fuse.SchemaVersionSummary{}, dtos.SchemaVersionSummary{}},
 		{fuse.SchemaVersionList{}, dtos.SchemaVersionListResponse{}},
 		{fuse.SchemaVersion{}, dtos.SchemaVersionResponse{}},
@@ -96,6 +100,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.TriggerWorkflowRequest{}, dtos.TriggerWorkflowRequest{}},
 		{fuse.TriggerWorkflowResponse{}, dtos.TriggerWorkflowResponse{}},
 		{fuse.WorkflowStatus{}, dtos.GetWorkflowResponse{}},
+		{fuse.FailureNotice{}, dtos.FailureNoticeDTO{}},
 		{fuse.CancelWorkflowResponse{}, dtos.CancelWorkflowResponse{}},
 		{fuse.RetryWorkflowRequest{}, dtos.RetryWorkflowRequest{}},
 		{fuse.RetryWorkflowResponse{}, dtos.RetryWorkflowResponse{}},
@@ -163,6 +168,11 @@ func TestContract_ScopesMatchEngine(t *testing.T) {
 	assert.Equal(t, string(auth.ScopeRead), fuse.ScopeRead)
 	assert.Equal(t, string(auth.ScopeWrite), fuse.ScopeWrite)
 	assert.Equal(t, string(auth.ScopeAdmin), fuse.ScopeAdmin)
+}
+
+func TestContract_SeveritiesMatchEngine(t *testing.T) {
+	assert.Equal(t, string(engine.SeverityError), fuse.SeverityError)
+	assert.Equal(t, string(engine.SeverityWarning), fuse.SeverityWarning)
 }
 
 func TestContract_ErrorCodesMatchEngine(t *testing.T) {

@@ -40,6 +40,32 @@ func (c *Client) upsertSchema(ctx context.Context, schemaID string, body any) (*
 	return &out, nil
 }
 
+// ValidateSchema checks a workflow schema without saving it
+// (POST /v1/schemas/{schemaID}/validate) and returns every problem.
+func (c *Client) ValidateSchema(ctx context.Context, schemaID string, schema Schema) (*ValidateSchemaResponse, error) {
+	return c.validateSchema(ctx, schemaID, schema)
+}
+
+// ValidateSchemaJSON is ValidateSchema with the raw JSON of the schema. It also reports unknown
+// fields and values of the wrong type.
+func (c *Client) ValidateSchemaJSON(ctx context.Context, schemaID string, schema json.RawMessage) (*ValidateSchemaResponse, error) {
+	if !json.Valid(schema) {
+		return nil, errors.New("fuse: schema is not valid JSON")
+	}
+	return c.validateSchema(ctx, schemaID, schema)
+}
+
+func (c *Client) validateSchema(ctx context.Context, schemaID string, body any) (*ValidateSchemaResponse, error) {
+	if schemaID == "" {
+		return nil, errors.New("fuse: schemaID is required")
+	}
+	var out ValidateSchemaResponse
+	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "schemas", schemaID, "validate"), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSchema returns the active version of a schema (GET /v1/schemas/{schemaID}).
 func (c *Client) GetSchema(ctx context.Context, schemaID string) (*Schema, error) {
 	var out Schema
