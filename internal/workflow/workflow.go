@@ -375,11 +375,16 @@ func (w *Workflow) replayPendingThread(pt pendingThread) workflowactions.Action 
 	if err != nil {
 		return &workflowactions.NoopAction{}
 	}
+	execID := workflow.ExecID(pt.execID)
+	args, err := w.restoreSecrets(execID, node, pt.input)
+	if err != nil && w.InputError(execID) == "" {
+		w.setInputError(execID, err.Error())
+	}
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       pt.threadID,
 		FunctionID:     node.FunctionID(),
-		FunctionExecID: workflow.ExecID(pt.execID),
-		Args:           pt.input,
+		FunctionExecID: execID,
+		Args:           args,
 	}
 }
 
@@ -641,21 +646,24 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		Data:           map[string]any{"previousExecId": failedExecID.String()},
 	})
 
-	// The retry has the same input, so an input error stays.
+	// The retry has the same input, so an input error stays. Only the secrets are read again.
+	args, secretErr := w.restoreSecrets(failedExecID, node, entry.Input)
 	var inputErr error
-	if message := w.InputError(failedExecID); message != "" {
+	if message := w.InputError(failedExecID); message != "" && !isSecretUnavailable(message) {
 		inputErr = errors.New(message)
 		w.setInputError(newExecID, message)
+	} else if secretErr != nil {
+		w.setInputError(newExecID, secretErr.Error())
 	}
 
 	// Create new audit log entry and step:started for the retry
-	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), entry.Input)
+	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,
 		ThreadID:       entry.ThreadID,
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         newExecID.String(),
-		Input:          entry.Input,
+		Input:          args,
 		Data:           journalDataFor(inputErr),
 	})
 
@@ -676,7 +684,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		ThreadID:       entry.ThreadID,
 		FunctionID:     node.FunctionID(),
 		FunctionExecID: newExecID,
-		Args:           entry.Input,
+		Args:           args,
 	}, nil
 }
 
@@ -1115,23 +1123,26 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 	if retryPolicy != nil && w.InputError(execID) == "" {
 		attempts := w.retryTracker.Increment(execID.String())
 		if attempts <= retryPolicy.MaxAttempts {
-			delay := retryPolicy.DelayFor(attempts - 1)
-			w.journal.Append(JournalEntry{
-				Type:           JournalStepRetrying,
-				ThreadID:       threadID,
-				FunctionNodeID: entry.FunctionNodeID,
-				ExecID:         execID.String(),
-			})
-			return &workflowactions.RetryFunctionAction{
-				RunFunctionAction: workflowactions.RunFunctionAction{
+			args, secretErr := w.restoreSecrets(execID, node, entry.Input)
+			if secretErr == nil {
+				w.journal.Append(JournalEntry{
+					Type:           JournalStepRetrying,
 					ThreadID:       threadID,
-					FunctionID:     node.FunctionID(),
-					FunctionExecID: execID,
-					Args:           entry.Input,
-				},
-				Delay:   delay,
-				Attempt: attempts,
+					FunctionNodeID: entry.FunctionNodeID,
+					ExecID:         execID.String(),
+				})
+				return &workflowactions.RetryFunctionAction{
+					RunFunctionAction: workflowactions.RunFunctionAction{
+						ThreadID:       threadID,
+						FunctionID:     node.FunctionID(),
+						FunctionExecID: execID,
+						Args:           args,
+					},
+					Delay:   retryPolicy.DelayFor(attempts - 1),
+					Attempt: attempts,
+				}
 			}
+			log.Error().Err(secretErr).Str("exec", execID.String()).Msg("the step is not retried")
 		}
 	}
 
