@@ -121,6 +121,15 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}, names)
 }
 
+func TestNewHandler_ClientsDoNotWaitForToolChanges(t *testing.T) {
+	session := connect(t, (&fakeAPI{}).handler())
+
+	tools := session.InitializeResult().Capabilities.Tools
+
+	require.NotNil(t, tools)
+	assert.False(t, tools.ListChanged, "clients would keep a request open")
+}
+
 func TestNewHandler_TriggerWorkflowCallsTheAPIWithTheCallersKey(t *testing.T) {
 	api := &fakeAPI{}
 	session := connect(t, api.handler())
