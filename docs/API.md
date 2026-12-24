@@ -271,6 +271,23 @@ Minimal example:
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
 
+#### Limit simultaneous runs
+
+`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+
+```json
+"concurrency": { "limit": 2, "key": "input.customerId" }
+```
+
+`key` is optional. It is an [expression](https://expr-lang.org/docs/language-definition) over the
+trigger input, read once when the execution arrives, and each value gets its own limit. The example
+runs up to two executions per customer. It can combine fields
+(`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
+
+Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
+happens, with a warning in the log, when the expression fails. Limits count per replica, not across
+replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+
 ### Get schema
 
 **`GET /v1/schemas/{schemaID}`**
