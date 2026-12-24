@@ -2,7 +2,6 @@ package sql
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"net"
 	"net/netip"
@@ -31,14 +30,14 @@ type target struct {
 
 // internalTargets is the engine's own database, set once at startup by BlockInternalDatabases.
 // internalAddrs holds its private addresses and internalLoopbackPorts the ports it listens on when
-// it is on loopback, both checked again when a connection dials. internalCreds holds a hash of
-// each user and password the engine logs in with.
+// it is on loopback, both checked again when a connection dials. internalCreds holds
+// each user and password the engine logs in with, which its configuration already keeps in memory.
 var (
 	internalMu            sync.RWMutex
 	internalTargets       []target
 	internalAddrs         map[netip.AddrPort]struct{}
 	internalLoopbackPorts map[uint16]struct{}
-	internalCreds         map[[32]byte]struct{}
+	internalCreds         map[credential]struct{}
 )
 
 // schemeMariaDB is the URL scheme MariaDB connection strings use.
@@ -54,7 +53,7 @@ const internalLookupTimeout = 5 * time.Second
 // entries are ignored.
 func BlockInternalDatabases(dsns ...string) {
 	targets := make([]target, 0, len(dsns))
-	creds := map[[32]byte]struct{}{}
+	creds := map[credential]struct{}{}
 	for _, dsn := range dsns {
 		if strings.TrimSpace(dsn) == "" {
 			continue
@@ -62,7 +61,7 @@ func BlockInternalDatabases(dsns ...string) {
 		for _, driver := range []string{"pgx", DriverMySQL} {
 			targets = append(targets, parseTargets(driver, dsn)...)
 			if user, password := dsnCredentials(driver, dsn); password != "" {
-				creds[credKey(user, password)] = struct{}{}
+				creds[credential{user, password}] = struct{}{}
 			}
 		}
 	}
@@ -205,9 +204,7 @@ func dsnCredentials(driver, dsn string) (string, string) {
 	return "", ""
 }
 
-func credKey(user, password string) [32]byte {
-	return sha256.Sum256([]byte(user + "\x00" + password))
-}
+type credential struct{ user, password string }
 
 // checkNotInternal refuses a dsn that reaches one of the blocked databases. It compares parsed
 // hosts, so spelling, parameter order or a different user do not get around it.
@@ -220,7 +217,7 @@ func checkNotInternal(driver, dsn string) error {
 	}
 	if user, password := dsnCredentials(driver, dsn); password != "" {
 		internalMu.RLock()
-		_, reused := internalCreds[credKey(user, password)]
+		_, reused := internalCreds[credential{user, password}]
 		internalMu.RUnlock()
 		if reused {
 			return ErrInternalDatabase

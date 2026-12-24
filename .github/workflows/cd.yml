@@ -18,7 +18,9 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # E2E also runs on pull requests, and a fork can name its branch main. Only the run after CI on
+    # main may release.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run'
     permissions:
       contents: write
     outputs:
@@ -122,6 +124,8 @@ jobs:
     needs: [release, deploy]
     if: needs.release.outputs.released == 'true'
     environment: prod
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
