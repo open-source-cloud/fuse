@@ -16,7 +16,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27"
           check-latest: true
           cache: true
           cache-dependency-path: |
@@ -25,7 +25,7 @@ jobs:
 
       - name: Install golangci-lint
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
 
       - name: Install gotestsum
@@ -110,7 +110,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27"
           check-latest: true
           cache: true
           cache-dependency-path: |
@@ -135,9 +135,12 @@ jobs:
   # Stage 3: Build and push PR preview image (PRs only)
   pr-image:
     needs: functional
-    # Pull requests from forks get no secrets, so DockerHub login would fail. Only build PR
-    # images for branches in this repository.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Pull requests from forks and from Dependabot get no secrets, so DockerHub login would fail.
+    # Only build PR images for people's branches in this repository.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: prod
 

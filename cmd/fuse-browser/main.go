@@ -43,6 +43,11 @@ type config struct {
 
 	DriverDirectory string `env:"PLAYWRIGHT_DRIVER_PATH"`
 	ExecutablePath  string `env:"BROWSER_EXECUTABLE_PATH"`
+
+	// CDPURL and CDPToken point the worker at a browser that runs elsewhere, such as Cloudflare
+	// Browser Run, instead of a local Chromium.
+	CDPURL   string `env:"BROWSER_CDP_URL"`
+	CDPToken string `env:"BROWSER_CDP_TOKEN"`
 }
 
 func main() {
@@ -66,8 +71,12 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	engineOpts := playwright.Options{DriverDirectory: cfg.DriverDirectory, ExecutablePath: cfg.ExecutablePath, Headless: true}
+	engineOpts := playwright.Options{DriverDirectory: cfg.DriverDirectory, ExecutablePath: cfg.ExecutablePath, Headless: true, CDPURL: cfg.CDPURL, CDPToken: cfg.CDPToken}
 	if cfg.BlockPrivate {
+		engineOpts.RequestCheck = browser.PublicRequestCheck()
+	}
+	// A remote browser does not dial from here, so the proxy only serves the local one.
+	if cfg.BlockPrivate && cfg.CDPURL == "" {
 		// The request check gives clear errors early; the egress proxy is what enforces the rule,
 		// on the address each connection really dials (redirects and DNS rebinding included).
 		proxy, err := egress.Start(browser.IsPublicAddr)
@@ -75,7 +84,6 @@ func run() error {
 			return err
 		}
 		defer func() { _ = proxy.Close() }()
-		engineOpts.RequestCheck = browser.PublicRequestCheck()
 		engineOpts.Proxy = proxy.URL()
 	}
 	engine, err := playwright.New(engineOpts)
@@ -105,7 +113,7 @@ func run() error {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
-	log.Info().Str("addr", srv.Addr).Int("poolSize", cfg.PoolSize).Msg("browser worker listening")
+	log.Info().Str("addr", srv.Addr).Int("poolSize", cfg.PoolSize).Bool("remoteBrowser", cfg.CDPURL != "").Msg("browser worker listening")
 
 	if cfg.FuseURL != "" {
 		go func() {

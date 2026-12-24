@@ -1,0 +1,73 @@
+# Weekly dependency updates, grouped so each ecosystem opens one or two pull requests.
+#
+# "chore" keeps these merges from making a release on their own: the next release carries them.
+# An ignore with update-types covers version updates only. Security fixes still open a pull request.
+#
+# Not covered, update by hand: golangci-lint (Makefile and ci.yml, it must support the Go version
+# of go.mod) and the playwright CLI in deploy/browser-worker/Dockerfile.
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go-modules:
+        update-types: [minor, patch]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      # Must match the CLI version in deploy/browser-worker/Dockerfile, which this does not update.
+      - dependency-name: github.com/mxschmitt/playwright-go
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Held at v1.21.1. A new PDFium can change the text and layout we read, so check it by hand.
+      - dependency-name: github.com/klippa-app/go-pdfium
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /deploy/browser-worker
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      docker-images:
+        patterns: ["*"]
+    ignore:
+      # The Go version moves together with go.mod, the workflows and golangci-lint.
+      - dependency-name: golang
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Playwright supports each Ubuntu release only some time after it comes out.
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

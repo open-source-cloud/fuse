@@ -10,6 +10,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -17,11 +18,6 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/robfig/cron/v3"
 )
-
-// cronIdempotencyTTL is the TTL for cron idempotency keys.
-// Set to 1 hour — long enough to prevent duplicate triggers from multiple
-// HA nodes, but short enough to not accumulate stale keys.
-const cronIdempotencyTTL = 1 * time.Hour
 
 // cronResyncInterval is how often the scheduler re-reads the schemas, so a cron trigger added,
 // changed or removed on any replica takes effect without a restart.
@@ -34,12 +30,13 @@ type cronResync struct{}
 type CronSchedulerFactory ActorFactory[*CronScheduler]
 
 // NewCronSchedulerFactory creates a new CronSchedulerFactory
-func NewCronSchedulerFactory(graphService services.GraphService, idempotencyStore idempotency.Store, tracker *activity.Tracker) *CronSchedulerFactory {
+func NewCronSchedulerFactory(cfg *config.Config, graphService services.GraphService, idempotencyStore idempotency.Store, tracker *activity.Tracker) *CronSchedulerFactory {
 	return &CronSchedulerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &CronScheduler{
 				graphService:     graphService,
 				idempotencyStore: idempotencyStore,
+				idempotencyTTL:   cfg.Idempotency.CronTTL,
 				tracker:          tracker,
 				entries:          make(map[string]cronEntry),
 				resyncInterval:   cronResyncInterval,
@@ -57,6 +54,7 @@ type CronScheduler struct {
 
 	graphService     services.GraphService
 	idempotencyStore idempotency.Store
+	idempotencyTTL   time.Duration
 	cronEngine       *cron.Cron
 	entries          map[string]cronEntry // schemaID -> registered cron entry
 	resyncInterval   time.Duration
@@ -181,7 +179,7 @@ func (a *CronScheduler) registerCronTrigger(schemaID string, cfg *internalworkfl
 		workflowID := workflow.NewID()
 
 		// Atomic check-and-set: only one node wins for each time bucket
-		if existingID, existed := a.idempotencyStore.CheckAndSet(idempotencyKey, workflowID.String(), cronIdempotencyTTL); existed {
+		if existingID, existed := a.idempotencyStore.CheckAndSet(idempotencyKey, workflowID.String(), a.idempotencyTTL); existed {
 			a.Log().Debug("cron trigger for schema %s at %s already claimed by workflow %s, skipping", schemaID, timeBucket, existingID)
 			return
 		}
