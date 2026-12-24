@@ -25,8 +25,9 @@ func slowToolsRegistry(t *testing.T) *AgentToolRegistry {
 }
 
 func offeredInputs(params map[string]any) []string {
-	names := []string{}
-	for name := range params["properties"].(map[string]any) {
+	properties := params["properties"].(map[string]any)
+	names := make([]string, 0, len(properties))
+	for name := range properties {
 		names = append(names, name)
 	}
 	slices.Sort(names)

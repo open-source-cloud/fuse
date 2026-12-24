@@ -80,6 +80,14 @@ copying [`template.md`](template.md).
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
+| 0054 | [Cloudflare packages over its REST API](0054-cloudflare-over-its-rest-api.md) | Accepted | 2026-12-24 |
+| 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
+| 0056 | [Ended executions are deleted after a retention period](0056-execution-retention.md) | Accepted | 2026-12-24 |
+| 0057 | [Failure notices sent by the engine](0057-failure-notices.md) | Accepted | 2026-12-24 |
+| 0059 | [Schema validation with errors and warnings, without saving](0059-schema-validation-without-saving.md) | Accepted | 2026-12-24 |
+| 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
+| 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
+| 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0070 | [Agent runs survive a restart](0070-agent-runs-survive-a-restart.md) | Accepted | 2026-12-24 |
 | 0071 | [The engine runs the slow tools of an agent](0071-the-engine-runs-the-slow-tools-of-an-agent.md) | Accepted | 2026-12-24 |
 

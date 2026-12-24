@@ -4,11 +4,14 @@ import (
 	"database/sql"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/services"
 	"go.uber.org/fx"
 )
 
@@ -21,6 +24,7 @@ type workerHandlerRegistrationParams struct {
 	AsyncFunctionResultHandlerFactory   *handlers.AsyncFunctionResultHandlerFactory
 	WorkflowSchemaHandlerFactory        *handlers.WorkflowSchemaHandlerFactory
 	ListSchemasHandlerFactory           *handlers.ListSchemasHandlerFactory
+	ValidateSchemaHandlerFactory        *handlers.ValidateSchemaHandlerFactory
 	TriggerWorkflowHandlerFactory       *handlers.TriggerWorkflowHandlerFactory
 	PackagesHandlerFactory              *handlers.PackagesHandlerFactory
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
@@ -61,6 +65,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.AsyncFunctionResultHandlerName, p.AsyncFunctionResultHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowSchemaHandlerName, p.WorkflowSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.ListSchemasHandlerName, p.ListSchemasHandlerFactory.Factory)
+	w.AddFactory(handlers.ValidateSchemaHandlerName, p.ValidateSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.TriggerWorkflowHandlerName, p.TriggerWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.PackagesHandlerName, p.PackagesHandlerFactory.Factory)
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
@@ -98,6 +103,7 @@ var WorkerModule = fx.Module(
 		handlers.NewAsyncFunctionResultHandlerFactory,
 		handlers.NewWorkflowSchemaHandlerFactory,
 		handlers.NewListSchemasHandlerFactory,
+		handlers.NewValidateSchemaHandlerFactory,
 		handlers.NewTriggerWorkflowHandlerFactory,
 		handlers.NewHealthCheckHandler,
 		handlers.NewLivenessHandler,
@@ -137,6 +143,7 @@ var ActorModule = fx.Module(
 	"actor",
 	fx.Provide(
 		activity.NewTracker,
+		provideA2AOptions,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -152,8 +159,19 @@ var ActorModule = fx.Module(
 		actors.NewEmailReceiverFactory,
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
+		actors.NewExecutionCleanerFactory,
 	),
 )
+
+// provideA2AOptions gives the published agents what they read from. The HTTP server fills in the rest.
+func provideA2AOptions(
+	graphs services.GraphService,
+	workflows repositories.WorkflowRepository,
+	journals repositories.JournalRepository,
+	awakeables repositories.AwakeableRepository,
+) a2aserver.Options {
+	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables}
+}
 
 type pgListenerFactoryParams struct {
 	fx.In

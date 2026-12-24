@@ -6,7 +6,7 @@ Thank you for your interest in contributing to FUSE (Utility for Stateful Events
 
 ### Prerequisites
 
-- Go 1.26 or later
+- Go 1.27 or later
 - Make
 - Git
 
@@ -28,7 +28,7 @@ When you add or change HTTP behavior:
 
 1. Update Swagger annotations on handlers and regenerate OpenAPI: `make swagger`.
 2. Update [docs/API.md](API.md) for human-readable REST docs.
-3. Update the root [README.md](../README.md) route summary only if the public surface changes.
+3. Keep the root [README.md](../README.md) short. Details go in `docs/`.
 
 Follow the project’s quality workflow: **Lint → Build → Test** (`make lint && make build && make test`) before every commit.
 
@@ -37,14 +37,25 @@ Follow the project’s quality workflow: **Lint → Build → Test** (`make lint
 ### Building the Project
 
 ```bash
+make swagger    # once after cloning, and again when the API changes
 make build
 ```
+
+[SETUP.md](SETUP.md) shows how to run the engine from source, with or without a database.
 
 ### Running Tests
 
 ```bash
-make test
+make test               # unit tests
+make test-functional    # repositories and migrations on a real PostgreSQL (needs DB_POSTGRES_DSN)
+make test-mysql         # repositories on MySQL (start it with make mysql-up)
+make test-benchmark     # benchmarks
+make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 and etcd, and tests them
 ```
+
+The [CI/CD diagram](images/ci-cd-pipeline.svg) shows when each of these runs. Every release publishes
+the image to Docker Hub as [`uranustechnologies/fuse`](https://hub.docker.com/r/uranustechnologies/fuse)
+and the Helm chart as [`uranustechnologies/fuse-chart`](https://hub.docker.com/r/uranustechnologies/fuse-chart).
 
 ### Linting
 
@@ -64,14 +75,42 @@ make lint-fix
 
 ### Project Structure
 
-- `cmd/`: Application entry points
-- `pkg/`: Public libraries that can be imported by external projects
+- `cmd/fuse/`: Command line entry point (server, workflow, mermaid, migrate, seed)
+- `pkg/`: Public libraries that can be imported by external projects, such as the Go SDK in `pkg/fuse`
 - `internal/`: Private application code
+  - `app/config/`: Settings read from environment variables
+  - `app/di/`: Dependency injection modules
+  - `actors/`: Actors that run the workflows
+  - `handlers/`: HTTP handlers
+  - `services/`: Business logic
+  - `repositories/`: Data access, with memory, PostgreSQL and MySQL implementations
+  - `workflow/`: The engine: graph, nodes, edges and execution
+  - `packages/`: The functions that nodes can use
+  - `messaging/`: Messages between actors
+  - `dtos/`: Request and response types
 - `deploy/helm/fuse/`: Kubernetes Helm chart
-- `tests/`: E2E tests (`go test -tags=e2e ./tests/e2e` against a live API; env `E2E_API_URL`, default `http://localhost:9090`; optional `-args -workflows=dir` or `E2E_WORKFLOWS_DIR`). One `workflow_*_e2e_test.go` per `examples/workflows/*.json`, REST smoke tests in `apis_e2e_test.go`. Helper tests: `go test ./tests/e2e`
+- `tests/`: E2E tests (`go test -tags=e2e ./tests/e2e` against a live API; env `E2E_API_URL`, default `http://localhost:9090`; optional `-args -workflows=dir` or `E2E_WORKFLOWS_DIR`). One `workflow_*_e2e_test.go` per `examples/workflows/*.json`, REST smoke tests in `apis_e2e_test.go`. Helper tests: `go test ./tests/e2e`. `tests/cloud` runs the cloud packages against emulators (`make cloud-up && make test-cloud`)
 - `bin/`: Build artifacts (not committed to git)
 - `docs/`: Documentation
+- `deploy/laravel-cloud/`: Laravel Cloud runbook
 - `examples/`: Example usage and configurations
+
+### Architecture and Main Libraries
+
+Read [Architecture](https://docs.uranus.com.br/fuse/architecture/) for how the engine works, and the
+[ADRs](adr/README.md) for why. Two diagrams help: [the parts of the engine](images/architecture.svg)
+and [the life of a run](images/workflow-execution.svg).
+
+| Part | Library |
+| ---- | ------- |
+| Actor model | [ergo.services](https://docs.ergo.services/) |
+| Dependency injection | [uber-go/fx](https://github.com/uber-go/fx) |
+| Command line | [cobra](https://github.com/spf13/cobra) |
+| HTTP routing | [gorilla/mux](https://github.com/gorilla/mux) |
+| Logging | [zerolog](https://github.com/rs/zerolog) |
+| API docs | [swag](https://github.com/swaggo/swag) |
+| Tests | [testify](https://github.com/stretchr/testify) and [gotestsum](https://github.com/gotestyourself/gotestsum) |
+| Lint | [golangci-lint v2](https://golangci-lint.run/) |
 
 ### Coding Style
 
@@ -125,7 +164,7 @@ Maintainers may close PRs that ignore these rules without a detailed review.
 
 ## Pull Request Process
 
-1. Update the README.md or relevant documentation with details of your changes
+1. Update the relevant documentation in `docs/` with details of your changes
 2. Add or update tests for any new functionality
 3. Ensure your PR passes all CI checks
 4. Wait for review and address any feedback

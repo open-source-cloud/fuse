@@ -114,6 +114,12 @@ idle:
   # -- How often an idle engine still looks at the database
   checkInterval: 1h
 
+executions:
+  # -- Delete ended executions, with their history and payloads, after this long (0 = keep them; at least 1h, 720h is 30 days)
+  retention: "0"
+  # -- How often expired executions are looked for
+  cleanupInterval: 1h
+
 # -- Environment variables injected into the FUSE container via ConfigMap
 env:
   LOG_LEVEL: info

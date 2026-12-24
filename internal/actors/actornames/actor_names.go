@@ -37,5 +37,8 @@ const EmailReceiverName = "email_receiver"
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"
 
+// ExecutionCleanerName is the actor that deletes ended executions after their retention period.
+const ExecutionCleanerName = "execution_cleaner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
