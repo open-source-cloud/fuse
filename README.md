@@ -176,7 +176,8 @@ FUSE has a comprehensive 4-layer test strategy:
 make test               # Unit tests
 make test-functional    # Functional tests (requires PostgreSQL)
 make test-benchmark     # Benchmark tests
-make e2e-local          # Full E2E suite (builds Docker, starts infra)
+make e2e-local          # Full E2E suite (builds Docker, starts infra; E2E_DB_DRIVER=mysql for MySQL)
+make test-cloud         # Cloud packages against emulators (after make cloud-up)
 ```
 
 ## CI/CD Pipeline

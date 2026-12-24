@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -39,16 +39,45 @@ test-mysql-sql: install-gotestsum
 test-benchmark:
 	go test -bench=. -benchmem ./...
 
-# Run E2E locally: build image, start stack, run tests, tear down.
+# E2E on the 3-node compose stack, with PostgreSQL or with E2E_DB_DRIVER=mysql.
+E2E_DB_DRIVER ?= postgres
+E2E_PROFILE = $(if $(filter mysql,$(E2E_DB_DRIVER)),e2e-mysql,e2e)
+
+# Start the stack from the fuse-app:test image.
+e2e-up:
+	E2E_DB_DRIVER=$(E2E_DB_DRIVER) docker compose --profile $(E2E_PROFILE) up -d --wait --wait-timeout 120
+
+e2e-down:
+	docker compose --profile $(E2E_PROFILE) down -v
+
+# The suite against a running stack, with the AWS emulator that comes with it.
+e2e-test:
+	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 \
+		go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
+
+# Build the image, start the stack, run every E2E test, tear down.
 e2e-local:
 	docker build -t fuse-app:test .
-	docker compose --profile e2e up -d --wait --wait-timeout 120
-	E2E_API_URL=http://localhost:9091 go test -tags=e2e ./tests/e2e -v -count=1 -timeout 15m; \
-		rc=$$?; docker compose --profile e2e down -v; exit $$rc
+	$(MAKE) e2e-up && $(MAKE) e2e-test && $(MAKE) e2e-multinode && $(MAKE) e2e-restart; \
+		rc=$$?; $(MAKE) e2e-down; exit $$rc
 
 # Multi-node signal delivery E2E against the running e2e stack (nodes on :9091-9093).
 e2e-multinode:
 	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1 -timeout 5m
+
+# Kills a node of the running e2e stack in the middle of a workflow and starts it again.
+e2e-restart:
+	go test -tags="e2e e2e_restart" ./tests/e2e -run TestRestart -v -count=1 -timeout 8m
+
+# The cloud packages and queue triggers against emulators of AWS, GCP and Azure (ADR-0062).
+cloud-up:
+	docker compose --profile cloud up -d --wait --wait-timeout 120
+
+cloud-down:
+	docker compose --profile cloud down -v
+
+test-cloud:
+	go test -tags=cloud ./tests/cloud -v -count=1 -timeout 5m
 
 # E2E against a Kubernetes cluster with PG (requires: Kind/k3d cluster, kubectl, helm).
 # Pipeline order: CI → Functional → E2E → Load Testing → Release
