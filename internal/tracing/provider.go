@@ -5,19 +5,20 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rs/zerolog/log"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.30.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/otlp"
 )
 
 const instrumentationName = "github.com/open-source-cloud/fuse"
@@ -36,32 +37,18 @@ func NewProvider(cfg *config.Config) (*Provider, error) {
 		return noopProvider(), nil
 	}
 
-	opts := []grpc.DialOption{}
-	if cfg.Otel.Insecure {
-		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	}
-
-	exporter, err := otlptracegrpc.New(
-		context.Background(),
-		otlptracegrpc.WithEndpoint(cfg.Otel.Endpoint),
-		otlptracegrpc.WithDialOption(opts...),
-	)
+	exporter, err := newSpanExporter(context.Background(), cfg.Otel)
 	if err != nil {
 		return nil, fmt.Errorf("tracing: create OTLP exporter: %w", err)
 	}
 
-	res, err := resource.New(context.Background(),
-		resource.WithAttributes(
-			semconv.ServiceName(cfg.Otel.ServiceName),
-			semconv.ServiceVersion(cfg.Otel.ServiceVersion),
-		),
-	)
+	res, err := otlp.NewResource(context.Background(), cfg.Otel)
 	if err != nil {
 		return nil, fmt.Errorf("tracing: create resource: %w", err)
 	}
 
 	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
+		sdktrace.WithBatcher(redactingExporter{next: exporter}),
 		sdktrace.WithResource(res),
 	)
 
@@ -71,12 +58,31 @@ func NewProvider(cfg *config.Config) (*Provider, error) {
 	)
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(prop)
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		log.Warn().Err(err).Msg("telemetry could not be sent")
+	}))
 
 	return &Provider{
 		tracer: tp.Tracer(instrumentationName),
 		tp:     tp,
 		prop:   prop,
 	}, nil
+}
+
+func newSpanExporter(ctx context.Context, cfg config.OtelConfig) (sdktrace.SpanExporter, error) {
+	useHTTP, err := otlp.UseHTTP(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if useHTTP {
+		// Headers come from OTEL_EXPORTER_OTLP_HEADERS, read by the exporter itself.
+		return otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(otlp.SignalURL(cfg, "traces")))
+	}
+	opts := []grpc.DialOption{}
+	if cfg.Insecure {
+		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	}
+	return otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint(cfg.Endpoint), otlptracegrpc.WithDialOption(opts...))
 }
 
 func noopProvider() *Provider {

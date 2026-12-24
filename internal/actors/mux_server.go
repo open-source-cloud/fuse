@@ -11,7 +11,6 @@ import (
 	"ergo.services/ergo/meta"
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 	"github.com/swaggo/swag/v2"
@@ -62,15 +61,6 @@ func (m *muxServer) Init(_ ...any) error {
 	m.ergoCollector = metrics.NewErgoNodeCollector(m.Node())
 	m.ergoCollector.RegisterWith(m.fuseMetrics.Registry())
 
-	// Build a combined registry that includes default Go runtime metrics.
-	combinedRegistry := prometheus.NewRegistry()
-	combinedRegistry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-
-	metricsHandler := promhttp.HandlerFor(
-		prometheus.Gatherers{m.fuseMetrics.Registry(), combinedRegistry},
-		promhttp.HandlerOpts{EnableOpenMetrics: true},
-	)
-
 	muxRouter := mux.NewRouter()
 	muxRouter.Use(handlers.NewActivityMiddleware(m.tracker))
 	if m.config.APIAuth.Enabled {
@@ -81,7 +71,12 @@ func (m *muxServer) Init(_ ...any) error {
 	}
 
 	// /metrics — Prometheus scrape endpoint
-	muxRouter.Handle("/metrics", metricsHandler).Methods(http.MethodGet)
+	if m.config.Metrics.EndpointEnabled {
+		muxRouter.Handle("/metrics", promhttp.HandlerFor(
+			prometheus.Gatherers{m.fuseMetrics.Registry(), metrics.NewRuntimeRegistry()},
+			promhttp.HandlerOpts{EnableOpenMetrics: true},
+		)).Methods(http.MethodGet)
+	}
 
 	// create routes
 	for _, worker := range m.workers.GetAll() {

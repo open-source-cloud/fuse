@@ -61,6 +61,7 @@ var PackageModule = fx.Module(
 		providePackageRegistration,
 	),
 	fx.Invoke(closeSQLPoolsOnStop),
+	fx.Invoke(pushMetrics),
 	fx.Invoke(blockInternalDatabaseForSQL),
 	fx.Invoke(func(cfg *config.Config) error {
 		opts := transport.HTTPOptions{
@@ -124,6 +125,16 @@ func provideInternalPackages(
 func blockInternalDatabaseForSQL(cfg *config.Config) {
 	sqlpkg.BlockInternalDatabases(cfg.Database.PostgresDSN, cfg.Database.MySQLDSN, os.Getenv("DATABASE_URL"))
 	sqlpkg.AllowDatabases(cfg.SQL.AllowedDatabases...)
+}
+
+// pushMetrics sends the metrics over OTLP when that is configured.
+func pushMetrics(lc fx.Lifecycle, cfg *config.Config, fuseMetrics *metrics.FuseMetrics) error {
+	pusher, err := metrics.NewPusher(cfg, fuseMetrics)
+	if err != nil {
+		return err
+	}
+	lc.Append(fx.Hook{OnStop: pusher.Shutdown})
+	return nil
 }
 
 // closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.

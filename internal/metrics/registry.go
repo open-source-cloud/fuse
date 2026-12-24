@@ -2,8 +2,14 @@
 package metrics
 
 import (
+	"slices"
+
 	"github.com/prometheus/client_golang/prometheus"
 )
+
+// nodeExecBuckets are the Prometheus defaults plus the minutes that a download, a long PDF or a
+// model can take.
+var nodeExecBuckets = append(slices.Clone(prometheus.DefBuckets), 30, 60, 120, 300)
 
 // FuseMetrics holds all Fuse-specific prometheus metrics.
 type FuseMetrics struct {
@@ -61,7 +67,7 @@ func NewFuseMetrics() *FuseMetrics {
 			Namespace: "fuse",
 			Name:      "node_exec_duration_seconds",
 			Help:      "Duration of individual node (function) executions in seconds.",
-			Buckets:   prometheus.DefBuckets,
+			Buckets:   nodeExecBuckets,
 		}, []string{"function_id", "status"}),
 
 		LLMTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
