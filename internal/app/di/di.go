@@ -18,6 +18,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ssh"
 	"github.com/open-source-cloud/fuse/internal/packages/sshconn"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -91,7 +92,12 @@ func provideInternalPackages(
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
 			Timeout:                 cfg.Cloud.Timeout,
 		},
-		SSH: sshconn.Options{AllowedPrivateNetworks: cfg.SSH.AllowedPrivateNetworks},
+		SSH: ssh.Options{
+			Conn:           sshconn.Options{AllowedPrivateNetworks: cfg.SSH.AllowedPrivateNetworks},
+			AllowedHosts:   cfg.SSH.ExecAllowedHosts,
+			MaxTimeout:     cfg.SSH.ExecMaxTimeout,
+			MaxOutputBytes: cfg.SSH.ExecMaxOutputBytes,
+		},
 	})
 }
 

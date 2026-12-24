@@ -99,3 +99,19 @@ func TestGraphSchema_CheckStaticInputs_SSHConnection(t *testing.T) {
 		})
 	}
 }
+
+func TestGraphSchema_CheckStaticInputs_SSHCommand(t *testing.T) {
+	node := func(m InputMapping) *GraphSchema {
+		return &GraphSchema{
+			Nodes: []*NodeSchema{{ID: "a", Function: "fuse/pkg/debug/nil"}, {ID: "s", Function: "fuse/pkg/ssh/exec"}},
+			Edges: []*EdgeSchema{{ID: "e", From: "a", To: "s", Input: []InputMapping{m}}},
+		}
+	}
+	assert.NoError(t, node(InputMapping{Source: SourceSchema, Value: "systemctl restart", MapTo: "command"}).CheckStaticInputs())
+	assert.NoError(t, node(InputMapping{Source: SourceFlow, Variable: "a.args", MapTo: "args"}).CheckStaticInputs())
+	assert.ErrorIs(t, node(InputMapping{Source: SourceFlow, Variable: "a.command", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
+	assert.True(t, IsStaticInputError(ErrSSHCommandNotStatic))
+	assert.ErrorIs(t, node(InputMapping{Source: SourceCredential, Variable: "x.command", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
+	assert.ErrorIs(t, node(InputMapping{Source: SourceSchema, Value: "echo {{secret:TOKEN}}", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
+	assert.ErrorIs(t, node(InputMapping{Source: SourceFlow, Variable: "a.host", MapTo: "host"}).CheckStaticInputs(), ErrSSHServerFromFlow)
+}
