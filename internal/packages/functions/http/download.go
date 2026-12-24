@@ -1,7 +1,10 @@
 package http
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -40,13 +43,14 @@ func DownloadFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "file", Type: "string", Required: true, Description: "File key to save to, for example imports/report.pdf. An existing file is replaced"},
 				{Name: "headers", Type: "map", Description: "Request headers. After a redirect to another host only Accept, Accept-Language and User-Agent are sent"},
 				{Name: "timeout", Type: "int", Description: "Seconds for the whole download, up to 600", Default: int(defaultDownloadTimeout / time.Second)},
-				{Name: "maxBytes", Type: "int", Description: "Fail when the file is larger than this. Cannot go over the limit of file keys", Default: files.DefaultMaxSize},
+				{Name: "maxBytes", Type: "int", Description: "Fail when the file is larger than this. Default and maximum: the limit of file keys (FILES_MAX_SIZE_MB)"},
 			},
 		},
 		Output: workflow.OutputMetadata{
 			Parameters: []workflow.ParameterSchema{
 				{Name: "file", Type: "string", Description: "The file key"},
 				{Name: "size", Type: "int", Description: "Size in bytes"},
+				{Name: "sha256", Type: "string", Description: "SHA-256 of the file in hexadecimal, to tell if it was already downloaded"},
 				{Name: "contentType", Type: "string", Description: "Content-Type sent by the server"},
 				{Name: "status", Type: "int", Description: "The HTTP status"},
 			},
@@ -68,16 +72,18 @@ func makeDownloadFunction(store *files.Store) workflow.Function {
 
 		ctx, cancel := context.WithTimeout(execInfo.Context(), downloadTimeout(input))
 		defer cancel()
-		got, err := fetch(ctx, target.String(), input.GetMapStr("headers"), downloadLimit(input))
+		got, err := fetch(ctx, target.String(), input.GetMapStr("headers"), downloadLimit(input, store.MaxSize()))
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
 		if _, err := store.Put(ctx, key, got.body); err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
+		sum := sha256.Sum256(got.body)
 		return workflow.NewFunctionResult(workflow.FunctionSuccess, map[string]any{
 			"file":        key,
 			"size":        len(got.body),
+			"sha256":      hex.EncodeToString(sum[:]),
 			"contentType": got.contentType,
 			"status":      got.status,
 		}), nil
@@ -92,12 +98,12 @@ func downloadTimeout(input *workflow.FunctionInput) time.Duration {
 	return min(timeout, maxDownloadTimeout)
 }
 
-func downloadLimit(input *workflow.FunctionInput) int64 {
+func downloadLimit(input *workflow.FunctionInput, maxSize int64) int64 {
 	limit := int64(input.GetInt("maxBytes"))
 	if limit <= 0 {
-		return files.DefaultMaxSize
+		return maxSize
 	}
-	return min(limit, files.DefaultMaxSize)
+	return min(limit, maxSize)
 }
 
 type downloaded struct {
@@ -127,15 +133,19 @@ func fetch(ctx context.Context, target string, headers map[string]string, limit 
 	if resp.ContentLength > limit {
 		return nil, fmt.Errorf("%w: %d bytes, limit %d", files.ErrTooLarge, resp.ContentLength, limit)
 	}
+	// A large body is read into a buffer of its size: growing one takes several times the memory.
+	var body bytes.Buffer
+	if resp.ContentLength > 0 {
+		body.Grow(int(resp.ContentLength) + bytes.MinRead)
+	}
 	// One byte over the limit is enough to tell a file that does not fit from one that does.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
+	if _, err := body.ReadFrom(io.LimitReader(resp.Body, limit+1)); err != nil {
 		return nil, fmt.Errorf("download: %w", err)
 	}
-	if int64(len(body)) > limit {
+	if int64(body.Len()) > limit {
 		return nil, fmt.Errorf("%w: over %d bytes", files.ErrTooLarge, limit)
 	}
-	return &downloaded{body: body, contentType: resp.Header.Get("Content-Type"), status: resp.StatusCode}, nil
+	return &downloaded{body: body.Bytes(), contentType: resp.Header.Get("Content-Type"), status: resp.StatusCode}, nil
 }
 
 // dropHeadersForOtherHosts keeps the caller's headers away from a host it did not name. net/http

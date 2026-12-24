@@ -33,7 +33,8 @@ Chosen option: **a pluggable object store.** `pkg/objectstore` defines a minimal
 by `OBJECT_STORE_DRIVER` (`internal/app/di/objectstore.go`): `memory` (default, dev/test),
 `filesystem` (disk/NFS/PVC), and `s3` (S3-compatible via `minio-go`, works with AWS S3, MinIO,
 rustfs, LocalStack; auto-creates the bucket). Config is `ObjectStoreConfig` (bucket, endpoint,
-region, keys, SSL, key prefix).
+region, keys, SSL, key prefix). S3 values left unset come from the `AWS_*` variables that managed
+platforms such as Laravel Cloud inject for an attached bucket.
 
 Postgres repositories store **metadata in tables and the payload in the object store**, keyed by a
 hierarchical path — e.g. traces at `workflows/{workflowID}/trace/{execID}/{input|output}.json`,

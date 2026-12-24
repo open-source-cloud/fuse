@@ -1,6 +1,7 @@
 package mysql_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,4 +34,20 @@ func TestPackageRepository_SaveFindDelete(t *testing.T) {
 	require.NoError(t, repo.Delete("acme/tools"))
 	_, err = repo.FindByID("acme/tools")
 	assert.ErrorIs(t, err, repositories.ErrPackageNotFound)
+}
+
+func TestPackageRepository_FindAll_LeavesOutAPackageWithoutDefinition(t *testing.T) {
+	store := objectstore.NewMemoryObjectStore()
+	repo := mysql.NewPackageRepository(openTestDB(t), store)
+	for _, id := range []string{"acme/lost", "acme/tools"} {
+		require.NoError(t, repo.Save(pkgwf.NewPackage(id,
+			pkgwf.NewFunction("fetch", pkgwf.FunctionMetadata{Transport: transport.HTTP}, nil))))
+	}
+	require.NoError(t, store.Delete(context.Background(), "packages/acme/lost/definition.json"))
+
+	all, err := repo.FindAll()
+
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, "acme/tools", all[0].ID)
 }

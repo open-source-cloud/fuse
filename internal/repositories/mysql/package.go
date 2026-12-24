@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -65,7 +67,8 @@ func (r *PackageRepository) loadPackage(ctx context.Context, id, defRef string) 
 	return pkg, nil
 }
 
-// FindAll retrieves all packages.
+// FindAll retrieves all packages. One whose definition is gone from the object store is left out, so
+// it does not hide the others.
 func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 	ctx := context.Background()
 
@@ -93,6 +96,10 @@ func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 	pkgs := make([]*workflow.Package, 0, len(refs))
 	for _, rr := range refs {
 		pkg, err := r.loadPackage(ctx, rr.id, rr.defRef)
+		if errors.Is(err, objectstore.ErrObjectNotFound) {
+			log.Error().Err(err).Str("package", rr.id).Msg("package left out of the list: its definition is missing")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

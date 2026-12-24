@@ -20,6 +20,9 @@ const (
 // HasLargeImage reports whether images cover a good part of a page (0 based). Text inside them is
 // not in the text of the page.
 func (d *Document) HasLargeImage(index int) (bool, error) {
+	if err := d.turnTo(index); err != nil {
+		return false, err
+	}
 	size, err := d.session.instance.GetPageSize(&requests.GetPageSize{Page: d.page(index)})
 	if err != nil {
 		return false, fmt.Errorf("read page %d: %w", index+1, err)

@@ -66,6 +66,9 @@ func (s segment) bold() bool {
 
 // spans reads the text of a page with its position and font.
 func (d *Document) spans(index int) ([]span, error) {
+	if err := d.turnTo(index); err != nil {
+		return nil, err
+	}
 	res, err := d.session.instance.GetPageTextStructured(&requests.GetPageTextStructured{
 		Page: d.page(index), Mode: requests.GetPageTextStructuredModeBoth, CollectFontInformation: true,
 	})
