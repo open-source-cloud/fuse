@@ -8,14 +8,35 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-type s3Storage struct {
+// S3Storage is object storage over the S3 API
+type S3Storage struct {
 	client *s3.Client
+}
+
+// S3Compatible is where and how to reach a service with an S3 API that is not AWS
+type S3Compatible struct {
+	Endpoint, Region             string
+	AccessKeyID, SecretAccessKey string
+	HTTPClient                   *http.Client
+}
+
+// OpenS3Compatible opens storage on another provider. It never uses the server's AWS identity.
+func OpenS3Compatible(to S3Compatible) *S3Storage {
+	return &S3Storage{client: s3.New(s3.Options{
+		BaseEndpoint: aws.String(to.Endpoint), Region: to.Region, HTTPClient: to.HTTPClient,
+		Credentials:  credentials.NewStaticCredentialsProvider(to.AccessKeyID, to.SecretAccessKey, ""),
+		UsePathStyle: true,
+		// Only AWS is sure to know the checksums the SDK adds by default.
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})}
 }
 
 func openS3(ctx context.Context, input *workflow.FunctionInput) (cloud.Storage, error) {
@@ -28,7 +49,7 @@ func openS3(ctx context.Context, input *workflow.FunctionInput) (cloud.Storage, 
 	if v, ok := input.Get("forcePathStyle").(bool); ok {
 		pathStyle = v
 	}
-	return &s3Storage{client: s3.NewFromConfig(cfg, func(o *s3.Options) {
+	return &S3Storage{client: s3.NewFromConfig(cfg, func(o *s3.Options) {
 		if endpoint != "" {
 			o.BaseEndpoint = aws.String(endpoint)
 		}
@@ -36,7 +57,8 @@ func openS3(ctx context.Context, input *workflow.FunctionInput) (cloud.Storage, 
 	})}, nil
 }
 
-func (s *s3Storage) Get(ctx context.Context, bucket, key string, limit int64) ([]byte, string, error) {
+// Get reads an object of at most limit bytes
+func (s *S3Storage) Get(ctx context.Context, bucket, key string, limit int64) ([]byte, string, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, "", fmt.Errorf("s3 get %s/%s: %w", bucket, key, err)
@@ -53,7 +75,8 @@ func (s *s3Storage) Get(ctx context.Context, bucket, key string, limit int64) ([
 	return data, aws.ToString(out.ContentType), nil
 }
 
-func (s *s3Storage) Put(ctx context.Context, bucket, key string, data []byte, contentType string) error {
+// Put writes an object
+func (s *S3Storage) Put(ctx context.Context, bucket, key string, data []byte, contentType string) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key), Body: bytesReader(data), ContentType: aws.String(contentType),
 		ContentLength: aws.Int64(int64(len(data))),
@@ -64,7 +87,8 @@ func (s *s3Storage) Put(ctx context.Context, bucket, key string, data []byte, co
 	return nil
 }
 
-func (s *s3Storage) List(ctx context.Context, bucket, prefix string, limit int) ([]cloud.Object, bool, error) {
+// List returns up to limit objects, and whether there are more
+func (s *S3Storage) List(ctx context.Context, bucket, prefix string, limit int) ([]cloud.Object, bool, error) {
 	in := &s3.ListObjectsV2Input{Bucket: aws.String(bucket)}
 	if prefix != "" {
 		in.Prefix = aws.String(prefix)
@@ -94,7 +118,16 @@ func s3Object(o types.Object) cloud.Object {
 	return obj
 }
 
-func (s *s3Storage) SignURL(ctx context.Context, bucket, key, method string, expires time.Duration) (string, error) {
+// Delete removes an object. Deleting one that does not exist is not an error.
+func (s *S3Storage) Delete(ctx context.Context, bucket, key string) error {
+	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		return fmt.Errorf("s3 delete %s/%s: %w", bucket, key, err)
+	}
+	return nil
+}
+
+// SignURL returns a URL that allows one GET or PUT until it expires
+func (s *S3Storage) SignURL(ctx context.Context, bucket, key, method string, expires time.Duration) (string, error) {
 	presigner := s3.NewPresignClient(s.client, s3.WithPresignExpires(expires))
 	switch method {
 	case http.MethodGet:
