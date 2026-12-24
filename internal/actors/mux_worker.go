@@ -242,6 +242,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.GraphQLHandlerName,
+				Pattern: "/v1/graphql",
+				Methods: []string{"POST", handlers.MethodQuery},
+				Timeout: 40 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.GraphQLHandlerPoolName,
+					PoolSize: 10,
+				},
+			},
+			{
 				Name:    handlers.CredentialsHandlerName,
 				Pattern: "/v1/credentials",
 				Methods: []string{"GET"},
