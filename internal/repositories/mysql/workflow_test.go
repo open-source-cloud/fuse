@@ -26,6 +26,11 @@ func TestWorkflowRepository_SaveGetAndQuery(t *testing.T) {
 	page, err := repo.FindExecutions(repositories.ExecutionListFilter{SchemaID: wf.Schema().ID, Status: "running"})
 	require.NoError(t, err)
 
+	everySchema, err := repo.FindExecutions(repositories.ExecutionListFilter{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, everySchema.Total)
+	assert.Len(t, everySchema.Items, 1)
+
 	assert.True(t, repo.Exists("wf-1"))
 	assert.False(t, repo.Exists("wf-missing"))
 	assert.Equal(t, workflow.StateRunning, got.State())

@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 type (
@@ -59,46 +62,56 @@ func (h *ListExecutionsHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *h
 		return h.SendBadRequest(w, err, EmptyFields)
 	}
 
-	q := r.URL.Query()
+	return sendExecutions(&h.Handler, w, r, h.workflowRepo, schemaID)
+}
 
-	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 {
-		page = 1
-	}
-	size, _ := strconv.Atoi(q.Get("size"))
-	if size < 1 {
-		size = 20
-	}
-	if size > 100 {
-		size = 100
-	}
+// sendExecutions answers a list request with one page of executions. An empty schemaID lists the
+// executions of every schema.
+func sendExecutions(h *Handler, w http.ResponseWriter, r *http.Request, repo repositories.WorkflowRepository, schemaID string) error {
+	q := r.URL.Query()
 
 	filter := repositories.ExecutionListFilter{
 		SchemaID: schemaID,
 		Status:   q.Get("status"),
-		Page:     page,
-		Size:     size,
+	}
+	filter.Page, filter.Size = executionPage(q)
+
+	if filter.Status != "" && !internalworkflow.State(filter.Status).IsValid() {
+		return h.SendBadRequest(w, fmt.Errorf("unknown status %q", filter.Status),
+			[]string{"status must be untriggered, running, sleeping, finished, error or cancelled"})
 	}
 
-	if fromStr := q.Get("from"); fromStr != "" {
-		t, parseErr := time.Parse(time.RFC3339, fromStr)
-		if parseErr != nil {
-			return h.SendBadRequest(w, parseErr, []string{"from must be in RFC3339 format"})
-		}
-		filter.From = t
+	var err error
+	if filter.From, err = queryTime(q, "from"); err != nil {
+		return h.SendBadRequest(w, err, []string{"from must be in RFC3339 format"})
 	}
-	if toStr := q.Get("to"); toStr != "" {
-		t, parseErr := time.Parse(time.RFC3339, toStr)
-		if parseErr != nil {
-			return h.SendBadRequest(w, parseErr, []string{"to must be in RFC3339 format"})
-		}
-		filter.To = t
+	if filter.To, err = queryTime(q, "to"); err != nil {
+		return h.SendBadRequest(w, err, []string{"to must be in RFC3339 format"})
 	}
 
-	result, findErr := h.workflowRepo.FindExecutions(filter)
-	if findErr != nil {
-		return h.SendInternalError(w, findErr)
+	result, err := repo.FindExecutions(filter)
+	if err != nil {
+		return h.SendInternalError(w, err)
 	}
 
 	return h.SendJSON(w, http.StatusOK, result)
+}
+
+// executionPage reads page and size, with defaults for what is missing or out of range.
+func executionPage(q url.Values) (page, size int) {
+	page, _ = strconv.Atoi(q.Get("page"))
+	size, _ = strconv.Atoi(q.Get("size"))
+	if size < 1 {
+		size = 20
+	}
+	return max(page, 1), min(size, 100)
+}
+
+// queryTime reads an RFC3339 query parameter. A missing one is the zero time.
+func queryTime(q url.Values, key string) (time.Time, error) {
+	value := q.Get(key)
+	if value == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, value)
 }

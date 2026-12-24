@@ -391,10 +391,15 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 	offset := (page - 1) * size
 
 	// Build WHERE clause dynamically
-	where := "WHERE schema_id = $1"
-	args := []any{filter.SchemaID}
-	argIdx := 2
+	where := "WHERE TRUE"
+	var args []any
+	argIdx := 1
 
+	if filter.SchemaID != "" {
+		where += fmt.Sprintf(" AND schema_id = $%d", argIdx)
+		args = append(args, filter.SchemaID)
+		argIdx++
+	}
 	if filter.Status != "" {
 		where += fmt.Sprintf(" AND state = $%d::workflow_state", argIdx)
 		args = append(args, filter.Status)
