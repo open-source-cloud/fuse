@@ -34,16 +34,9 @@ func journalObjectKey(workflowID string, sequence uint64, suffix string) string 
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
 	ctx := context.Background()
 
-	refs := make([]journalRefs, len(entries))
-	batch := repositories.NewPayloadBatch(r.store)
-	for i, entry := range entries {
-		var err error
-		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
-			return fmt.Errorf("postgres/journal: entry seq=%d: %w", entry.Sequence, err)
-		}
-	}
-	if err := batch.Store(ctx); err != nil {
-		return fmt.Errorf("postgres/journal: store payloads: %w", err)
+	refs, err := storeJournalPayloads(ctx, r.store, workflowID, entries)
+	if err != nil {
+		return err
 	}
 
 	tx, err := r.pool.Begin(ctx)
@@ -52,12 +45,54 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	for i, entry := range entries {
-		if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
-			return err
-		}
+	if err := insertJournalEntries(ctx, tx, workflowID, entries, refs); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// storeJournalPayloads writes the payloads of the entries to the object store.
+func storeJournalPayloads(ctx context.Context, store objectstore.ObjectStore, workflowID string, entries []workflow.JournalEntry) ([]journalRefs, error) {
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return nil, fmt.Errorf("postgres/journal: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return nil, fmt.Errorf("postgres/journal: store payloads: %w", err)
+	}
+	return refs, nil
+}
+
+func insertJournalEntries(ctx context.Context, tx pgx.Tx, workflowID string, entries []workflow.JournalEntry, refs []journalRefs) error {
+	for i, entry := range entries {
+		// Nullable state column
+		var state *string
+		if entry.State != "" {
+			s := entry.State.String()
+			state = &s
+		}
+
+		_, err := tx.Exec(ctx, `
+			INSERT INTO journal_entries (
+				workflow_id, sequence, entry_type, thread_id,
+				function_node_id, exec_id, state, parent_threads,
+				input_ref, result_ref, data_ref, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		`,
+			workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
+			nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID),
+			state, int16Slice(entry.ParentThreads),
+			refs[i].input, refs[i].result, refs[i].data, entry.Timestamp,
+		)
+		if err != nil {
+			return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	return nil
 }
 
 // journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
@@ -82,32 +117,6 @@ func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, ent
 		}
 	}
 	return refs, nil
-}
-
-func appendEntry(ctx context.Context, tx pgx.Tx, workflowID string, entry workflow.JournalEntry, refs journalRefs) error {
-	// Nullable state column
-	var state *string
-	if entry.State != "" {
-		s := entry.State.String()
-		state = &s
-	}
-
-	_, err := tx.Exec(ctx, `
-		INSERT INTO journal_entries (
-			workflow_id, sequence, entry_type, thread_id,
-			function_node_id, exec_id, state, parent_threads,
-			input_ref, result_ref, data_ref, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-	`,
-		workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
-		nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID),
-		state, int16Slice(entry.ParentThreads),
-		refs.input, refs.result, refs.data, entry.Timestamp,
-	)
-	if err != nil {
-		return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
-	}
-	return nil
 }
 
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.

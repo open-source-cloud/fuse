@@ -31,6 +31,8 @@ type meteredModel struct {
 	function string
 	provider string
 	recorder UsageRecorder
+	// jsonSchema is the provider's JSONSchemaOutput.
+	jsonSchema bool
 
 	mu    sync.Mutex
 	total llm.Usage
@@ -49,7 +51,7 @@ func openModel(ctx context.Context, providers llm.Registry, recorder UsageRecord
 		log.Error().Err(err).Str("function", function).Str("provider", provider.Name()).Msg("ai model could not be built")
 		return nil, err
 	}
-	return &meteredModel{LLM: m, function: function, provider: provider.Name(), recorder: recorder}, nil
+	return &meteredModel{LLM: m, function: function, provider: provider.Name(), recorder: recorder, jsonSchema: provider.JSONSchemaOutput()}, nil
 }
 
 // GenerateContent runs one model turn. A turn the backend reports as failed (refused, blocked or cut

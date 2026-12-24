@@ -146,6 +146,17 @@ func (j *Journal) MarkPersisted() {
 	j.lastPersisted = j.seq
 }
 
+// AcceptedInput returns the data that Accept wrote to the journal of a workflow. It returns false
+// for a workflow that was saved without it.
+func AcceptedInput(entries []JournalEntry) (map[string]any, bool) {
+	for _, entry := range entries {
+		if entry.Type == JournalStateChanged && entry.State == StateUntriggered {
+			return entry.Input, true
+		}
+	}
+	return nil, false
+}
+
 // TriggerInput returns the data the trigger delivered to a workflow, read from its journal. It
 // returns false when the trigger step never started. The trigger is the first step of a journal.
 func TriggerInput(entries []JournalEntry) (map[string]any, bool) {

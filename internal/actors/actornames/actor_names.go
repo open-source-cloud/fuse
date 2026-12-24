@@ -46,6 +46,9 @@ const PackageSyncName = "package_sync"
 // ExecutionCleanerName is the actor that deletes ended executions after their retention period.
 const ExecutionCleanerName = "execution_cleaner"
 
+// OrphanCleanerName is the actor that deletes stored payloads no execution points at.
+const OrphanCleanerName = "orphan_cleaner"
+
 // ReplayRunnerName is the actor that starts the replays of batches.
 const ReplayRunnerName = "replay_runner"
 

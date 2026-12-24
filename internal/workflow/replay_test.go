@@ -394,3 +394,22 @@ func TestReplay_InputOfTheWrongType(t *testing.T) {
 	wf, sum = next(source.Journal().Entries(), ReplayOptions{FromNode: "rescue"})
 	assert.Empty(t, wf.InputError(sum.FunctionExecID), "a step that does not run needs no input")
 }
+
+// An accepted execution has its input in the journal before its first step.
+func TestReplay_OfAnAcceptedExecution(t *testing.T) {
+	graph := replayGraph(t, []string{"start", "rule"}, "start>rule")
+	accepted := New(workflow.NewID(), graph, "default")
+	accepted.Accept(map[string]any{"day": "1", "kind": "a"})
+	replayInput := func() []ran {
+		plan, err := PlanReplay(graph, accepted.Journal().Entries(), ReplayOptions{Input: map[string]any{"day": "2"}})
+		require.NoError(t, err)
+		wf := newReplay(graph, plan)
+		return drive(t, wf, wf.Start(), nil)
+	}
+	want := []ran{{"start", map[string]any{"day": "2", "kind": "a"}}}
+
+	assert.Equal(t, want, replayInput(), "it was cancelled before it started")
+
+	drive(t, accepted, accepted.Start(), answers(map[string]any{"start": 1, "rule": 1}))
+	assert.Equal(t, want, replayInput(), "it finished")
+}

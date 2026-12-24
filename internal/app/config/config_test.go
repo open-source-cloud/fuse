@@ -179,6 +179,30 @@ func TestConfigValidate_Retention(t *testing.T) {
 	}
 }
 
+func TestConfigValidate_OrphanAge(t *testing.T) {
+	for age, valid := range map[time.Duration]bool{
+		0: true, config.MinOrphanAge: true, time.Hour: false, -time.Hour: false,
+	} {
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), age)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "OBJECT_STORE_ORPHAN_AGE", age)
+		}
+	}
+}
+
+func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
+	for ttl, valid := range map[string]bool{"": true, "5m": true, "1h": true, "10m": false} {
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), ttl)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "LLM_ANTHROPIC_PROMPT_CACHE", ttl)
+		}
+	}
+}
+
 func TestConfigValidate_ReplayConcurrency(t *testing.T) {
 	assert.NoError(t, (&config.Config{Replay: config.ReplayConfig{Concurrency: 1}}).Validate())
 	assert.ErrorContains(t, (&config.Config{}).Validate(), "REPLAY_CONCURRENCY")

@@ -438,20 +438,26 @@ type HTTPRequestBody struct {
 	ContentType string          `json:"contentType"`
 	Input       string          `json:"input,omitempty"`
 	Fields      []HTTPBodyField `json:"fields,omitempty"`
+	// File is true when Input is a file: a file key, or an object with file, content or contentBase64.
+	File bool `json:"file,omitempty"`
 }
 
-// HTTPBodyField maps the input Input to the body property Name.
+// HTTPBodyField maps the input Input to the body property Name. File is true for a file part.
 type HTTPBodyField struct {
 	Input string `json:"input"`
 	Name  string `json:"name"`
+	File  bool   `json:"file,omitempty"`
 }
 
-// HTTPAuth sends the input Input as a credential: bearer, basic or apiKey (placed by In and Name).
+// HTTPAuth sends the input Input as a credential: bearer, basic, apiKey (placed by In and Name) or
+// oauth2ClientCredentials (traded for an access token at TokenURL).
 type HTTPAuth struct {
-	Input  string `json:"input"`
-	Scheme string `json:"scheme"`
-	In     string `json:"in,omitempty"`
-	Name   string `json:"name,omitempty"`
+	Input    string   `json:"input"`
+	Scheme   string   `json:"scheme"`
+	In       string   `json:"in,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	TokenURL string   `json:"tokenUrl,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
 }
 
 // ImportOpenAPIRequest asks the engine to turn an OpenAPI 3.x document into a package. Set Spec

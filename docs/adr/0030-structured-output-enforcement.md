@@ -1,6 +1,6 @@
 # 0030. Structured / JSON output enforcement for `ai/chat` & `ai/agent`
 
-- Status: Accepted (tool-forced "respond" path shipped; provider-native `response_format` deferred)
+- Status: Accepted (tool-forced "respond" path by default; the provider's JSON output is opt-in)
 - Date: 2026-06-02
 - Deciders: FUSE maintainers
 
@@ -76,12 +76,29 @@ provider supports native structured output, use it (B); otherwise fall back to t
   `FunctionError`. The validated object becomes the node's `output` (instead of free-form text); the
   agent runs its normal loop, then coerces the final answer. Absent `outputSchema` = unchanged.
   Works on every provider (all support tool calling). Logic in
-  `internal/packages/functions/ai/structured.go`. **Deferred (Option B optimization)**:
-  provider-native `response_format` / `json_schema` with a per-provider capability map for providers
-  that support it natively.
+  `internal/packages/functions/ai/structured.go`. The provider's own
+  JSON output (Option B) shipped on 2026-12-24, see the update below.
 - Reuse: `internal/packages/functions/ai/tools.go` (`ParameterSchemaToJSONSchema`),
   `pkg/workflow/metadata.go` (`ParameterSchema`).
 - Related: [ADR-0006](0006-llm-provider-abstraction-and-multi-provider-strategy.md),
   [ADR-0007](0007-agent-reasoning-loop-and-tools-from-functions.md),
   [ADR-0013](0013-workflow-schema-model-and-input-mapping.md),
   [ADR-0015](0015-conditional-routing-with-expr-lang.md).
+
+## Update 2026-12-24
+
+Option B is available per provider with `LLM_<PROVIDER>_JSON_SCHEMA_OUTPUT=true`. adk-go
+([ADR-0047](0047-adk-go-for-models-and-agents.md)) takes one schema in the request and translates it for
+each backend, so Fuse has no mapping of its own. Validation and the repair turn are shared with the tool.
+
+- **The forced tool stays the default.** adk-go sends the schema to OpenAI-compatible backends in strict
+  mode and marks every field as required. An optional field that the text does not mention would then get
+  a value anyway, while the tool leaves it out.
+- **No capability map.** Support depends on the model, not only on the provider, and changes often. The
+  operator who picks the model turns it on. A model without support answers with an error, which is not
+  hidden behind a second, paid call.
+- **Prompt caching** is on for Anthropic with `LLM_ANTHROPIC_PROMPT_CACHE`, also through adk-go. OpenAI and
+  Gemini cache by themselves. For Claude behind OpenRouter, adk-go's OpenAI model has no way to ask for it.
+- **Streaming is left out.** adk-go can stream, but a node returns one result, the journal stores it whole,
+  and nothing in the engine or the API reads a partial one. It becomes useful with an API to talk to an
+  agent, and should be decided there.

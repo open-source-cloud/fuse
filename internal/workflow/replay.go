@@ -253,6 +253,10 @@ func (s *replaySource) read(entry *JournalEntry, fromNode string) {
 	switch entry.Type {
 	case JournalReplayInput:
 		s.input, s.hasInput = entry.Input, true
+	case JournalStateChanged:
+		if entry.State == StateUntriggered { // it was accepted, and may have ended before it started
+			s.input, s.hasInput = entry.Input, true
+		}
 	case JournalStepStarted:
 		if len(s.started) == 0 {
 			s.input, s.hasInput = entry.Input, true // the first step is the trigger
@@ -428,22 +432,6 @@ func (w *Workflow) nodeOf(execID workflow.ExecID) string {
 		return ""
 	}
 	return entry.FunctionNodeID
-}
-
-// Start starts a workflow that was saved but is not running yet. The journal of a replay already
-// has what it takes from the execution it replays, and a node that stopped at the wrong moment may
-// have left started steps behind.
-func (w *Workflow) Start() workflowactions.Action {
-	entries := w.journal.Entries()
-	for _, entry := range entries {
-		if !entry.Type.isReplay() {
-			return w.Resume()
-		}
-	}
-	for _, entry := range entries {
-		w.loadReplayEntry(entry)
-	}
-	return w.Trigger()
 }
 
 func (w *Workflow) loadReplayEntry(entry JournalEntry) {

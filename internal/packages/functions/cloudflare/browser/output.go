@@ -36,7 +36,7 @@ func (c *call) saveOr(data []byte, out map[string]any, inline func()) error {
 
 // putValue returns value as the output name, or saves it: text as it is, anything else as JSON.
 func (c *call) putValue(name string, value any, out map[string]any) error {
-	data := []byte(nil)
+	var data []byte
 	if text, ok := value.(string); ok {
 		data = []byte(text)
 	} else {
