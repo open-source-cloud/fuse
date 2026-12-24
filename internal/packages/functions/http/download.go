@@ -182,7 +182,7 @@ func dropHeadersForOtherHosts(req *http.Request, via []*http.Request) error {
 			kept[name] = values
 		}
 	}
-	req.Header = kept
+	req.Header = kept //nolint:gosec // only the three harmless headers above are kept
 	return nil
 }
 
