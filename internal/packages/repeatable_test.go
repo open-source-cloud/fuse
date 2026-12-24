@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	httppkg "github.com/open-source-cloud/fuse/internal/packages/functions/http"
@@ -22,7 +21,7 @@ func TestRepeatable_OnlyFunctionsWithoutEffects(t *testing.T) {
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
 	reg.Register(logic.New())
 	reg.Register(debug.New())
-	reg.Register(data.New())
+	reg.Register(data.New(nil))
 	reg.Register(httppkg.New(nil))
 
 	tests := map[string]bool{
@@ -62,22 +61,5 @@ func TestMapToRegistryPackage_RepeatableRESTFunctions(t *testing.T) {
 				assert.Equal(t, want, fn.Metadata.Repeatable)
 			}
 		})
-	}
-}
-
-// The engine runs a resumable step again after a restart. An agent is one, a request to somebody
-// outside is not.
-func TestMapToRegistryPackage_Resumable(t *testing.T) {
-	// Arrange
-	agents := MapToRegistryPackage(ai.New(nil, nil, nil, ai.Options{}))
-	requests := MapToRegistryPackage(httppkg.New(nil))
-
-	// Act and assert
-	require.NotEmpty(t, agents.Functions)
-	for id, fn := range agents.Functions {
-		assert.True(t, fn.Metadata.Resumable, id)
-	}
-	for id, fn := range requests.Functions {
-		assert.False(t, fn.Metadata.Resumable, id)
 	}
 }

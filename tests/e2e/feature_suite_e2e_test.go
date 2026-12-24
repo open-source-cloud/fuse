@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -254,6 +255,36 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+func TestE2E_feature_dataModel_shapesRows(t *testing.T) {
+	t.Parallel()
+	hc, base := RequireE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	schema := `{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"active":{"type":"boolean"},` +
+		`"address":{"type":["object","null"],"properties":{"city":{"type":"string"}}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/v1/data-models/e2e-customer", strings.NewReader(schema))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	trace := run(t, chain("data-model",
+		step{"check", "fuse/pkg/data/validate", inputs{
+			"dataModel": "e2e-customer", "shape": true, "onError": "skip",
+			"items": []any{
+				map[string]any{"id": "7", "active": 1, "address.city": "Curitiba"},
+				map[string]any{"id": "seven"},
+			},
+		}},
+	))
+
+	out := output(t, trace, "check")
+	assert.Equal(t, []any{map[string]any{"id": 7.0, "active": true, "address": map[string]any{"city": "Curitiba"}}}, out["items"])
+	assert.EqualValues(t, 1, out["errorCount"])
+}
+
 func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	t.Parallel()
 	hc, base := RequireE2E(t)
@@ -336,9 +367,10 @@ func TestE2E_feature_network_downloadsAFileAndCallsBrasilAPI(t *testing.T) {
 	requireEnv(t, "E2E_NETWORK")
 
 	trace := run(t, chain("network",
+		// A plain text file: some object stores refuse HTML, and the README starts with it.
 		step{"file", "fuse/pkg/http/download", inputs{
-			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/README.md",
-			"file": "e2e/feature/readme.md",
+			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/LICENSE",
+			"file": "e2e/feature/license.txt",
 		}},
 		step{"cep", "fuse/pkg/brasilapi/cep-v1", inputs{"cep": "01001000"}},
 	))

@@ -107,7 +107,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 }
 
 // isOptInTool reports whether an agent gets the tool only when its node names it. Imported
-// packages can add many functions, and the data package is 13 tools that every agent without an
+// packages can add many functions, and the data package is 15 tools that every agent without an
 // allowlist would otherwise pay for in each prompt.
 func isOptInTool(fullID string, fn *LoadedFunction) bool {
 	return fn.Metadata.Transport == pkgtransport.REST || strings.HasPrefix(fullID, data.PackageID+"/")
