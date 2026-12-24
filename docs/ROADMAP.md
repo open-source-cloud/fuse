@@ -52,8 +52,8 @@ Exit criterion: 14 days on staging without a stuck execution.
   - read Brazilian electronic invoices (NF-e) from XML.
 - [x] [Notify someone when a workflow fails](FAILURE-NOTICES.md), by e-mail, Telegram, WhatsApp or
       webhook.
-- [ ] A spending limit for AI nodes
-      ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
+- [x] A spending limit for AI nodes
+      ([ADR-0058](adr/0058-ai-spending-limits.md)).
 - [ ] Validate a workflow schema without saving it.
 
 Exit criterion: 30 days in production without a lost execution.

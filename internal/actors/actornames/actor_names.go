@@ -28,6 +28,9 @@ const PgListenerActorName = "pg_listener"
 // CronSchedulerName is the cron scheduler actor name.
 const CronSchedulerName = "cron_scheduler"
 
+// IdempotencyCleanerName is the actor that deletes expired idempotency keys.
+const IdempotencyCleanerName = "idempotency_cleaner"
+
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
 

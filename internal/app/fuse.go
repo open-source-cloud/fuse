@@ -46,6 +46,7 @@ func NewApp(
 	queueTrigger *actors.QueueTriggerFactory,
 	emailReceiver *actors.EmailReceiverFactory,
 	packageSync *actors.PackageSyncFactory,
+	idempotencyCleaner *actors.IdempotencyCleanerFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
 	readinessFlag *readiness.Flag,
@@ -59,21 +60,22 @@ func NewApp(
 
 	apps := make([]gen.ApplicationBehavior, 0, 2)
 	apps = append(apps, &Fuse{
-		config:           cfg,
-		workflowSup:      workflowSup,
-		serverSup:        serverSup,
-		peerNotices:      peerNotices,
-		claimActor:       claimActor,
-		pgListenerActor:  pgListenerActor,
-		signalDispatcher: signalDispatcher,
-		cronScheduler:    cronScheduler,
-		eventTrigger:     eventTrigger,
-		queueTrigger:     queueTrigger,
-		emailReceiver:    emailReceiver,
-		packageSync:      packageSync,
-		tracingProvider:  tracingProvider,
-		readinessFlag:    readinessFlag,
-		executionCleaner: executionCleaner,
+		config:             cfg,
+		workflowSup:        workflowSup,
+		serverSup:          serverSup,
+		peerNotices:        peerNotices,
+		claimActor:         claimActor,
+		pgListenerActor:    pgListenerActor,
+		signalDispatcher:   signalDispatcher,
+		executionCleaner:   executionCleaner,
+		cronScheduler:      cronScheduler,
+		eventTrigger:       eventTrigger,
+		queueTrigger:       queueTrigger,
+		emailReceiver:      emailReceiver,
+		packageSync:        packageSync,
+		idempotencyCleaner: idempotencyCleaner,
+		tracingProvider:    tracingProvider,
+		readinessFlag:      readinessFlag,
 	})
 	if cfg.Params.ActorObserver {
 		apps = append(apps, observer.CreateApp(observer.Options{}))
@@ -175,22 +177,23 @@ func newEtcdRegistrar(cfg *config.Config) (gen.Registrar, error) {
 
 // Fuse the FUSE application
 type Fuse struct {
-	config           *config.Config
-	workflowSup      *actors.WorkflowSupervisorFactory
-	serverSup        *actors.MuxServerSupFactory
-	peerNotices      *actors.PeerNoticesFactory
-	claimActor       *actors.WorkflowClaimActorFactory
-	pgListenerActor  *actors.PgListenerActorFactory
-	signalDispatcher *actors.SignalDispatcherActorFactory
-	cronScheduler    *actors.CronSchedulerFactory
-	eventTrigger     *actors.EventTriggerFactory
-	queueTrigger     *actors.QueueTriggerFactory
-	emailReceiver    *actors.EmailReceiverFactory
-	packageSync      *actors.PackageSyncFactory
-	tracingProvider  *tracing.Provider
-	readinessFlag    *readiness.Flag
-	node             gen.Node
-	executionCleaner *actors.ExecutionCleanerFactory
+	config             *config.Config
+	workflowSup        *actors.WorkflowSupervisorFactory
+	serverSup          *actors.MuxServerSupFactory
+	peerNotices        *actors.PeerNoticesFactory
+	claimActor         *actors.WorkflowClaimActorFactory
+	pgListenerActor    *actors.PgListenerActorFactory
+	signalDispatcher   *actors.SignalDispatcherActorFactory
+	executionCleaner   *actors.ExecutionCleanerFactory
+	cronScheduler      *actors.CronSchedulerFactory
+	eventTrigger       *actors.EventTriggerFactory
+	queueTrigger       *actors.QueueTriggerFactory
+	emailReceiver      *actors.EmailReceiverFactory
+	packageSync        *actors.PackageSyncFactory
+	idempotencyCleaner *actors.IdempotencyCleanerFactory
+	tracingProvider    *tracing.Provider
+	readinessFlag      *readiness.Flag
+	node               gen.Node
 }
 
 // Load invoked on loading application using the method ApplicationLoad of gen.Node interface.
@@ -233,6 +236,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Factory: app.emailReceiver.Factory,
 			Options: opts,
 		},
+	}
+	if app.idempotencyCleaner.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.IdempotencyCleanerName,
+			Factory: app.idempotencyCleaner.Factory,
+			Options: opts,
+		})
 	}
 	if app.signalDispatcher.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
