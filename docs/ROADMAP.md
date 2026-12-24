@@ -101,4 +101,6 @@ sub-agents, so we will review the decisions below once the AI package runs on it
 - MySQL as a second database, next to PostgreSQL.
 - Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
+- Agent2Agent (A2A): workflows call outside agents, and can be published as agents
+  ([ADR-0063](adr/0063-agent2agent-protocol.md)).
 - Queue, e-mail and webhook triggers.
