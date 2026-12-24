@@ -17,13 +17,14 @@ import (
 // PackageRepository implements PackageRepository backed by PostgreSQL + ObjectStore.
 type PackageRepository struct {
 	repositories.PackageRepository
-	pool  *pgxpool.Pool
-	store objectstore.ObjectStore
+	pool        *pgxpool.Pool
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewPackageRepository creates a new PostgreSQL-backed PackageRepository.
 func NewPackageRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.PackageRepository {
-	return &PackageRepository{pool: pool, store: store}
+	return &PackageRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 const fusePkgPrefix = "fuse/pkg/"
@@ -44,27 +45,25 @@ func packageObjectKey(id string) string {
 func (r *PackageRepository) FindByID(id string) (*workflow.Package, error) {
 	ctx := context.Background()
 
-	var defRef string
+	var def repositories.DefinitionRef
 	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref FROM packages WHERE package_id = $1`, id,
-	).Scan(&defRef)
+		`SELECT definition_ref, updated_at FROM packages WHERE package_id = $1`, id,
+	).Scan(&def.Key, &def.UpdatedAt)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, repositories.ErrPackageNotFound
 		}
 		return nil, fmt.Errorf("postgres/package: find by id: %w", err)
 	}
 
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, def.Key, def.UpdatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("postgres/package: get object %q: %w", defRef, err)
+		return nil, fmt.Errorf("postgres/package: get object %q: %w", def.Key, err)
 	}
-
 	pkg, err := workflow.DecodePackage(data)
 	if err != nil {
-		return nil, fmt.Errorf("postgres/package: decode package: %w", err)
+		return nil, fmt.Errorf("postgres/package: decode package %q: %w", id, err)
 	}
-
 	return pkg, nil
 }
 
@@ -73,35 +72,48 @@ func (r *PackageRepository) FindByID(id string) (*workflow.Package, error) {
 func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 	ctx := context.Background()
 
-	rows, err := r.pool.Query(ctx, `SELECT package_id, definition_ref FROM packages ORDER BY id`)
+	ids, defs, err := r.definitionRefs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("postgres/package: find all: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
+	definitions, err := r.definitions.GetAll(ctx, defs)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/package: %w", err)
+	}
 
-	var pkgs []*workflow.Package
-	for rows.Next() {
-		var pkgID, defRef string
-		if err := rows.Scan(&pkgID, &defRef); err != nil {
-			return nil, fmt.Errorf("postgres/package: scan row: %w", err)
-		}
-
-		data, err := r.store.Get(ctx, defRef)
-		if errors.Is(err, objectstore.ErrObjectNotFound) {
-			log.Error().Err(err).Str("package", pkgID).Msg("package left out of the list: its definition is missing")
+	pkgs := make([]*workflow.Package, 0, len(ids))
+	for i, data := range definitions {
+		if data == nil {
+			log.Error().Str("package", ids[i]).Str("key", defs[i].Key).Msg("package left out of the list: its definition is missing")
 			continue
 		}
-		if err != nil {
-			return nil, fmt.Errorf("postgres/package: get object %q: %w", defRef, err)
-		}
-
 		pkg, err := workflow.DecodePackage(data)
 		if err != nil {
-			return nil, fmt.Errorf("postgres/package: decode package %q: %w", pkgID, err)
+			return nil, fmt.Errorf("postgres/package: decode package %q: %w", ids[i], err)
 		}
 		pkgs = append(pkgs, pkg)
 	}
-	return pkgs, rows.Err()
+	return pkgs, nil
+}
+
+// definitionRefs returns the id of every package and where its definition is.
+func (r *PackageRepository) definitionRefs(ctx context.Context) (ids []string, defs []repositories.DefinitionRef, err error) {
+	rows, err := r.pool.Query(ctx, `SELECT package_id, definition_ref, updated_at FROM packages ORDER BY id`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("postgres/package: find all: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id string
+		var def repositories.DefinitionRef
+		if err := rows.Scan(&id, &def.Key, &def.UpdatedAt); err != nil {
+			return nil, nil, fmt.Errorf("postgres/package: scan row: %w", err)
+		}
+		ids = append(ids, id)
+		defs = append(defs, def)
+	}
+	return ids, defs, rows.Err()
 }
 
 // Save persists a package definition to the object store and metadata to PostgreSQL.
