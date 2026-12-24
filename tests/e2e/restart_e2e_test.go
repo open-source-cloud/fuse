@@ -5,8 +5,10 @@ package e2e
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,12 @@ func startAgain(t *testing.T, container, url string) {
 // ends, so the moment to kill comes from the pauses in the schema.
 func runAndKill(t *testing.T, schema fuse.Schema, after time.Duration) *fuse.ExecutionTrace {
 	t.Helper()
+	return runAndKillThen(t, schema, after, func(string) {})
+}
+
+// runAndKillThen calls then with the id of the workflow while its node is dead.
+func runAndKillThen(t *testing.T, schema fuse.Schema, after time.Duration, then func(workflowID string)) *fuse.ExecutionTrace {
+	t.Helper()
 	container := os.Getenv("E2E_NODE_CONTAINER")
 	if container == "" {
 		container = "fuse-e2e-1"
@@ -76,6 +84,7 @@ func runAndKill(t *testing.T, schema fuse.Schema, after time.Duration) *fuse.Exe
 	status, err := GetWorkflowStatus(hc, other, started.WorkflowID)
 	require.NoError(t, err)
 	require.False(t, isTerminalStatus(status.Status), "the workflow ended before the node was killed: %s", status.Status)
+	then(started.WorkflowID)
 
 	final, err := WaitForWorkflowTerminal(hc, other, started.WorkflowID, restartBudget)
 	require.NoError(t, err)
@@ -130,6 +139,54 @@ func TestRestart_nodeKilledAfterALoop_theLoopIsNotRepeated(t *testing.T) {
 
 	assert.ElementsMatch(t, []any{2.0, 4.0, 6.0, 8.0}, sums(trace))
 	assert.Len(t, outputs(trace, "last"), 1)
+}
+
+func TestRestart_nodeKilledDuringASleep_theRestRunsOnce(t *testing.T) {
+	schema := chain("restart-sleep",
+		step{"before", fnSum, inputs{"values": []any{1, 2}}},
+		step{"sleep", fnSleep, inputs{"duration": "6s"}},
+		step{"after", fnSum, inputs{"values": []any{3, 4}}},
+	)
+
+	trace := runAndKill(t, schema, 2*time.Second)
+
+	assert.Len(t, outputs(trace, "before"), 1, "a finished step does not run again")
+	assert.Len(t, outputs(trace, "after"), 1)
+}
+
+// The person answers on another node while the one that asked is dead.
+func TestRestart_nodeKilledWhileAPersonDecides_theAnswerCounts(t *testing.T) {
+	mail, to := requireMail(t), newAddress("restart")
+
+	trace := runAndKillThen(t, askSchema("restart-approval", to, "fail", mail), 3*time.Second, func(string) {
+		link := approvalLink.FindString(mail.only(t, to).Text)
+		require.NotEmpty(t, link)
+		link = strings.Replace(link, "localhost:9091", "localhost:9092", 1)
+		res, err := http.PostForm(link, url.Values{"decision": {"approve"}}) //nolint:gosec,noctx // the engine under test wrote the link
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+	})
+
+	assert.Len(t, outputs(trace, "yes"), 1)
+	assert.Empty(t, outputs(trace, "no"))
+	assert.Len(t, mail.ids(t, to), 1, "the person is asked once")
+}
+
+// Nobody knows if a call that was cut off did its work, so it is made again.
+func TestRestart_nodeKilledDuringAQuery_theQueryRunsAgain(t *testing.T) {
+	dsn := requireEnv(t, "E2E_SQL_DSN")
+	schema := chain("restart-query",
+		step{"before", fnSum, inputs{"values": []any{1, 2}}},
+		step{"slow", "fuse/pkg/sql/query", inputs{"driver": "mysql", "dsn": dsn, "sql": "SELECT SLEEP(6) AS slept"}},
+		step{"after", fnSum, inputs{"values": []any{3, 4}}},
+	)
+
+	trace := runAndKill(t, schema, 2*time.Second)
+
+	assert.Len(t, outputs(trace, "before"), 1, "a finished step does not run again")
+	assert.InDelta(t, 1, output(t, trace, "slow")["count"], 0)
+	assert.Len(t, outputs(trace, "after"), 1)
 }
 
 // A node that joins while another one does not answer must still start what it accepts.
