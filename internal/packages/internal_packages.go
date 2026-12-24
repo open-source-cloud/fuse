@@ -6,6 +6,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/archive"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
@@ -141,6 +142,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		archive.New(p.files),
 		data.New(),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
