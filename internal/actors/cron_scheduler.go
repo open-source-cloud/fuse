@@ -8,6 +8,7 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -33,12 +34,13 @@ type cronResync struct{}
 type CronSchedulerFactory ActorFactory[*CronScheduler]
 
 // NewCronSchedulerFactory creates a new CronSchedulerFactory
-func NewCronSchedulerFactory(graphService services.GraphService, idempotencyStore idempotency.Store) *CronSchedulerFactory {
+func NewCronSchedulerFactory(graphService services.GraphService, idempotencyStore idempotency.Store, tracker *activity.Tracker) *CronSchedulerFactory {
 	return &CronSchedulerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &CronScheduler{
 				graphService:     graphService,
 				idempotencyStore: idempotencyStore,
+				tracker:          tracker,
 				entries:          make(map[string]cronEntry),
 				resyncInterval:   cronResyncInterval,
 			}
@@ -58,6 +60,8 @@ type CronScheduler struct {
 	cronEngine       *cron.Cron
 	entries          map[string]cronEntry // schemaID -> registered cron entry
 	resyncInterval   time.Duration
+	tracker          *activity.Tracker
+	lastSync         time.Time
 }
 
 // cronEntry is a registered schedule and the signature of the config it was built from
@@ -86,6 +90,7 @@ func (a *CronScheduler) scheduleResync() {
 // sync brings the registered schedules in line with the stored schemas: new cron triggers are
 // added, changed ones replaced and removed ones dropped.
 func (a *CronScheduler) sync() {
+	a.lastSync = time.Now()
 	desired, err := a.desiredSchedules()
 	if err != nil {
 		a.Log().Error("failed to list schemas for cron scheduler: %s", err)
@@ -200,7 +205,9 @@ func (a *CronScheduler) registerCronTrigger(schemaID string, cfg *internalworkfl
 // HandleMessage re-reads the schemas on each resync tick
 func (a *CronScheduler) HandleMessage(_ gen.PID, message any) error {
 	if _, ok := message.(cronResync); ok {
-		a.sync()
+		if !a.tracker.Skip(a.lastSync) {
+			a.sync()
+		}
 		a.scheduleResync()
 	}
 	return nil

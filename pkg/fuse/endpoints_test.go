@@ -83,12 +83,22 @@ func TestClient_Endpoints(t *testing.T) {
 			wantBody: `{"result":{"status":"success","data":{"ok":true}}}`,
 		},
 		{
+			name:   "ListAwakeables",
+			call:   func(c *fuse.Client) error { _, err := c.ListAwakeables(context.Background(), "wf-1"); return err },
+			method: http.MethodGet, path: "/v1/workflows/wf-1/awakeables",
+		},
+		{
 			name: "ResolveAwakeable",
 			call: func(c *fuse.Client) error {
 				_, err := c.ResolveAwakeable(context.Background(), "awk-1", map[string]any{"approved": true})
 				return err
 			},
 			method: http.MethodPost, path: "/v1/awakeables/awk-1/resolve", wantBody: `{"data":{"approved":true}}`,
+		},
+		{
+			name:   "ListApprovals",
+			call:   func(c *fuse.Client) error { _, err := c.ListApprovals(context.Background(), "wf-1"); return err },
+			method: http.MethodGet, path: "/v1/workflows/wf-1/approvals",
 		},
 		{
 			name:   "GetWorkflowTrace",

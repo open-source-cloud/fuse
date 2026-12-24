@@ -5,10 +5,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
+	"google.golang.org/genai"
 )
 
 // ChatFunctionID is the id of the chat function.
@@ -61,7 +62,7 @@ func ChatFunctionMetadata() workflow.FunctionMetadata {
 					Name:        "outputSchema",
 					Type:        "array",
 					Required:    false,
-					Description: "Optional list of {name,type,required,description} fields; when set the output is a validated object matching this schema (ADR-0030)",
+					Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the output is a validated object matching this schema (ADR-0030)",
 				},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -76,6 +77,12 @@ func ChatFunctionMetadata() workflow.FunctionMetadata {
 					Type:        "string",
 					Required:    true,
 					Description: "The model's text response",
+				},
+				{
+					Name:        "model",
+					Type:        "string",
+					Required:    false,
+					Description: "The model that answered",
 				},
 				{
 					Name:        "usage",
@@ -101,19 +108,14 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 		}
 
 		providerName := input.GetStr("provider")
-
-		messages := make([]llm.Message, 0, 2)
-		if systemPrompt := input.GetStr("systemPrompt"); systemPrompt != "" {
-			messages = append(messages, llm.Message{Role: llm.RoleSystem, Content: systemPrompt})
-		}
-		messages = append(messages, llm.Message{Role: llm.RoleUser, Content: userInput})
-
-		req := llm.ChatRequest{
-			Model:       input.GetStr("model"),
-			Messages:    messages,
+		modelName := input.GetStr("model")
+		call := structuredCall{
+			Function:    ChatFunctionID,
+			System:      input.GetStr("systemPrompt"),
+			Contents:    userTurn(userInput),
+			Schema:      parseOutputSchema(input),
 			Temperature: optionalTemperature(input),
 		}
-		outputSchema := parseOutputSchema(input)
 
 		// Provider resolution and the completion run in their own goroutine and report back via
 		// Finish so the WorkflowFunc pool worker is freed immediately (mirrors logic/timer).
@@ -123,54 +125,37 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 			ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
 			defer cancel()
 
-			provider, err := resolveProvider(ctx, providers, execInfo.Environment, providerName)
+			m, err := openModel(ctx, providers, usage, ChatFunctionID, execInfo.Environment, providerName, modelName)
 			if err != nil {
-				log.Error().Err(err).Str("provider", providerName).Msg("ai/chat provider resolution failed")
-				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
+				execInfo.Finish(errorOutput(err.Error()))
 				return
 			}
-
-			// Structured output (ADR-0030): coerce the answer into the requested schema.
-			if len(outputSchema) > 0 {
-				obj, u, serr := structuredOutput(ctx, provider, req.Model, messages, outputSchema, usage, ChatFunctionID)
-				if serr != nil {
-					log.Error().Err(serr).Str("provider", provider.Name()).Msg("ai/chat structured output failed")
-					execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": serr.Error()}))
-					return
-				}
-				execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
-					"output": obj,
-					"usage": map[string]any{
-						"promptTokens":     u.PromptTokens,
-						"completionTokens": u.CompletionTokens,
-						"totalTokens":      u.TotalTokens,
-					},
-				}))
-				return
-			}
-
-			resp, err := provider.Chat(ctx, req)
+			output, err := chat(ctx, m, call)
 			if err != nil {
-				usage.RecordCall(ChatFunctionID, provider.Name(), req.Model, "error")
-				log.Error().Err(err).Str("provider", provider.Name()).Msg("ai/chat completion failed")
-				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
+				log.Error().Err(err).Str("provider", m.provider).Msg("ai/chat completion failed")
+				execInfo.Finish(errorOutput(err.Error()))
 				return
 			}
-			usage.RecordCall(ChatFunctionID, provider.Name(), req.Model, "success")
-			usage.RecordUsage(ChatFunctionID, provider.Name(), req.Model, resp.Usage)
-
-			execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
-				"output": resp.Message.Content,
-				"usage": map[string]any{
-					"promptTokens":     resp.Usage.PromptTokens,
-					"completionTokens": resp.Usage.CompletionTokens,
-					"totalTokens":      resp.Usage.TotalTokens,
-				},
-			}))
+			execInfo.Finish(outputWithUsage(output, m.Name(), m.usage()))
 		}()
 
 		return workflow.NewFunctionResultAsync(), nil
 	}
+}
+
+// chat returns the model's text or, when the call has a schema, the validated object (ADR-0030).
+func chat(ctx context.Context, m *meteredModel, call structuredCall) (any, error) {
+	if len(call.Schema) > 0 {
+		return runStructured(ctx, m, call)
+	}
+	turn, err := m.complete(ctx, call.Contents, &genai.GenerateContentConfig{
+		SystemInstruction: systemInstruction(call.System),
+		Temperature:       call.Temperature,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return contentText(turn), nil
 }
 
 // resolveProvider returns the named provider, or the registry default when name is empty, built

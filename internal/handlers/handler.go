@@ -32,6 +32,8 @@ const (
 	InternalServerError string = "INTERNAL_SERVER_ERROR"
 	// EntityNotFound is the error code for a resource not found
 	EntityNotFound string = "ENTITY_NOT_FOUND"
+	// ApprovalRequired is the error code for a step that only a person can answer
+	ApprovalRequired string = "APPROVAL_REQUIRED"
 )
 
 // EmptyFields use it when you want to send empty fields to the client

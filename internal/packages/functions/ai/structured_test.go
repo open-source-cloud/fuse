@@ -2,103 +2,89 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
-	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/adk/v2/model/openaimodel"
+	"google.golang.org/genai"
+
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-var testOutputSchema = []workflow.ParameterSchema{
-	{Name: "answer", Type: "string", Required: true},
-	{Name: "score", Type: "int", Required: false},
+var testOutputSchema = []field{
+	{ParameterSchema: workflow.ParameterSchema{Name: "answer", Type: "string", Required: true}},
+	{ParameterSchema: workflow.ParameterSchema{Name: "score", Type: "int"}},
 }
 
-func TestValidateAgainstSchema(t *testing.T) {
+func TestValidateFields(t *testing.T) {
 	t.Parallel()
-	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi", "score": float64(5)}, testOutputSchema))
-	assert.NoError(t, validateAgainstSchema(map[string]any{"answer": "hi"}, testOutputSchema))    // optional omitted
-	assert.Error(t, validateAgainstSchema(map[string]any{"score": float64(5)}, testOutputSchema)) // required missing
-	assert.Error(t, validateAgainstSchema(map[string]any{"answer": 1}, testOutputSchema))         // wrong type
+	assert.NoError(t, validateFields(map[string]any{"answer": "hi", "score": float64(5)}, testOutputSchema, ""))
+	assert.NoError(t, validateFields(map[string]any{"answer": "hi"}, testOutputSchema, ""))    // optional omitted
+	assert.Error(t, validateFields(map[string]any{"score": float64(5)}, testOutputSchema, "")) // required missing
+	assert.Error(t, validateFields(map[string]any{"answer": 1}, testOutputSchema, ""))         // wrong type
 }
 
 func TestParseRespond(t *testing.T) {
 	t.Parallel()
+	tests := []struct {
+		name  string
+		parts []*genai.Part
+		want  string
+	}{
+		{name: "respond call", parts: []*genai.Part{toolCallPart("1", respondToolName, `{"answer":"hi"}`)}, want: "hi"},
+		{name: "only call under another name", parts: []*genai.Part{toolCallPart("1", "answer", `{"answer":"hi"}`)}, want: "hi"},
+		{name: "JSON text", parts: []*genai.Part{{Text: `{"answer":"yo"}`}}, want: "yo"},
+		{name: "plain text", parts: []*genai.Part{{Text: "not json"}}},
+		{name: "nothing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj, err := parseRespond(&genai.Content{Role: genai.RoleModel, Parts: tt.parts})
 
-	obj, err := parseRespond(llm.Message{ToolCalls: []llm.ToolCall{
-		{Name: respondToolName, Arguments: json.RawMessage(`{"answer":"hi"}`)},
-	}})
-	require.NoError(t, err)
-	assert.Equal(t, "hi", obj["answer"])
-
-	obj, err = parseRespond(llm.Message{Content: `{"answer":"yo"}`})
-	require.NoError(t, err)
-	assert.Equal(t, "yo", obj["answer"])
-
-	_, err = parseRespond(llm.Message{Content: "not json"})
-	assert.Error(t, err)
+			if tt.want == "" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, obj["answer"])
+		})
+	}
 }
 
-func TestStructuredOutput_ToolForced(t *testing.T) {
+func TestRunStructured_ForcesTheRespondTool(t *testing.T) {
 	t.Parallel()
-	prov := &stubProvider{
-		name: "stub",
-		resp: llm.ChatResponse{
-			Message: llm.Message{
-				Role:      llm.RoleAssistant,
-				ToolCalls: []llm.ToolCall{{ID: "1", Name: respondToolName, Arguments: json.RawMessage(`{"answer":"42","score":7}`)}},
-			},
-			Usage: llm.Usage{PromptTokens: 5, CompletionTokens: 2, TotalTokens: 7},
-		},
-	}
-	obj, u, err := structuredOutput(context.Background(), prov, "m",
-		[]llm.Message{{Role: llm.RoleUser, Content: "q"}}, testOutputSchema, NopUsageRecorder{}, ChatFunctionID)
+	m := &fakeModel{replies: respond(`{"answer":"42","score":7}`)}
+	model := metered(m)
+
+	obj, err := runStructured(context.Background(), model, structuredCall{Contents: userTurn("q"), Schema: testOutputSchema})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"answer": "42", "score": float64(7)}, obj)
+	assert.Equal(t, 12, model.usage().TotalTokens)
+	assert.Equal(t, []string{respondToolName}, m.requests[0].toolNames())
+	assert.Equal(t, genai.FunctionCallingConfigModeAny, m.requests[0].mode)
+}
+
+func TestRunStructured_UnreadableArgumentsAreRepaired(t *testing.T) {
+	t.Parallel()
+	m := &fakeModel{replies: append([]reply{{err: openaimodel.ErrFunctionCallArgs}}, respond(`{"answer":"42"}`)...)}
+
+	obj, err := runStructured(context.Background(), metered(m), structuredCall{Contents: userTurn("q"), Schema: testOutputSchema})
+
 	require.NoError(t, err)
 	assert.Equal(t, "42", obj["answer"])
-	assert.Equal(t, float64(7), obj["score"])
-	assert.Equal(t, 7, u.TotalTokens)
-	// The forced request offered exactly the respond tool.
-	require.Len(t, prov.last.Tools, 1)
-	assert.Equal(t, respondToolName, prov.last.Tools[0].Name)
-	assert.Equal(t, "required", prov.last.ToolChoice)
+	assert.Contains(t, m.requests[1].lastText(), "was not valid")
 }
 
 func TestChat_StructuredOutputDeliversObject(t *testing.T) {
-	prov := &stubProvider{
-		name: "stub",
-		resp: llm.ChatResponse{
-			Message: llm.Message{
-				Role:      llm.RoleAssistant,
-				ToolCalls: []llm.ToolCall{{ID: "1", Name: respondToolName, Arguments: json.RawMessage(`{"answer":"structured"}`)}},
-			},
-		},
-	}
-	reg := llm.NewStaticRegistry(map[string]llm.Provider{"stub": prov}, "stub")
+	m := &fakeModel{replies: respond(`{"answer":"structured"}`)}
 
-	fnInput, err := workflow.NewFunctionInputWith(map[string]any{
-		"input": "hello",
-		"outputSchema": []any{
-			map[string]any{"name": "answer", "type": "string", "required": true},
-		},
+	_, out := runChat(t, registryWith(m), map[string]any{
+		"input":        "hello",
+		"outputSchema": []any{map[string]any{"name": "answer", "type": "string", "required": true}},
 	})
-	require.NoError(t, err)
-	done := make(chan workflow.FunctionOutput, 1)
-	execInfo := workflow.NewExecutionInfo("wf-1", "exec-1", "", fnInput)
-	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
 
-	res, err := makeChatFunction(reg, NopUsageRecorder{})(execInfo)
-	require.NoError(t, err)
-	require.True(t, res.Async)
-	select {
-	case out := <-done:
-		require.Equal(t, workflow.FunctionSuccess, out.Status)
-		obj, ok := out.Data["output"].(map[string]any)
-		require.True(t, ok, "output should be a structured object")
-		assert.Equal(t, "structured", obj["answer"])
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out")
-	}
+	require.Equal(t, workflow.FunctionSuccess, out.Status)
+	assert.Equal(t, map[string]any{"answer": "structured"}, out.Data["output"])
 }

@@ -27,7 +27,7 @@ type LoadedPackage struct {
 func (p *LoadedPackage) GetFunctionMetadata(functionID string) (*FunctionMetadata, error) {
 	function, exists := p.Functions[functionID]
 	if !exists {
-		return nil, fmt.Errorf("function %s not found", functionID)
+		return nil, ErrLoadedFunctionNotFound
 	}
 	return function.Metadata, nil
 }

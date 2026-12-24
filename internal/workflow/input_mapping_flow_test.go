@@ -124,3 +124,81 @@ func TestResolveJoinInputs_parallelRandToSum_mergesFloat64Slice(t *testing.T) {
 	require.InEpsilon(t, 10.0, val[0], 0.001)
 	require.InEpsilon(t, 32.0, val[1], 0.001)
 }
+
+// rowsEdge links a node with a "rows" output of type []any to one with an "items" input of the
+// same type, and maps each variable to items.
+func rowsEdge(variables ...string) *Edge {
+	node := func(id string, meta *packages.FunctionMetadata) *Node {
+		return &Node{schema: &NodeSchema{ID: id, Function: id}, functionMetadata: meta}
+	}
+	edge := &Edge{
+		id: "e1",
+		from: node("read", &packages.FunctionMetadata{Output: packages.FunctionOutputMetadata{
+			Parameters: map[string]pkgworkflow.ParameterSchema{
+				"rows": {Name: "rows", Type: "[]any"},
+				"more": {Name: "more", Type: "[]any"},
+			},
+		}}),
+		to: node("loop", &packages.FunctionMetadata{Input: packages.FunctionInputMetadata{
+			Parameters: map[string]pkgworkflow.ParameterSchema{
+				"items": {Name: "items", Type: "[]any", Required: true},
+			},
+		}}),
+		schema: &EdgeSchema{ID: "e1"},
+	}
+	for _, v := range variables {
+		edge.schema.Input = append(edge.schema.Input, InputMapping{Source: SourceFlow, Variable: v, MapTo: "items"})
+	}
+	return edge
+}
+
+func TestInputMapping_SourceFlow_listOfAny(t *testing.T) {
+	rows := make([]any, 0, 4) // spare capacity: a careless append would write into it
+	rows = append(rows, map[string]any{"name": "Ana"}, "text", 3)
+	out := store.New()
+	out.Set("read.rows", rows)
+	out.Set("read.more", []any{"last"})
+	wf := &Workflow{aggregatedOutput: out}
+
+	edge := rowsEdge("read.rows", "read.more")
+	args := wf.inputMapping(edge, edge.Input())
+
+	require.Equal(t, []any{map[string]any{"name": "Ana"}, "text", 3, "last"}, args["items"])
+	require.Nil(t, rows[:4][3], "the upstream output must not change")
+}
+
+func TestInputMapping_SourceFlow_missingListStaysMissing(t *testing.T) {
+	out := store.New()
+	out.Set("read.more", []any{1})
+	wf := &Workflow{aggregatedOutput: out}
+
+	edge := rowsEdge("read.rows")
+	require.NotContains(t, wf.inputMapping(edge, edge.Input()), "items")
+
+	edge = rowsEdge("read.more", "read.rows")
+	require.Equal(t, []any{1}, wf.inputMapping(edge, edge.Input())["items"])
+}
+
+func TestInputMapping_SourceFlow_readsANodeBeforeThePreviousOne(t *testing.T) {
+	graph, err := NewGraph(&GraphSchema{
+		ID: "older-node", Name: "older node",
+		Nodes: []*NodeSchema{{ID: "write", Function: "fn/write"}, {ID: "check", Function: "fn/check"}, {ID: "send", Function: "fn/send"}},
+		Edges: []*EdgeSchema{
+			{ID: "e1", From: "write", To: "check"},
+			{ID: "e2", From: "check", To: "send", Input: []InputMapping{{Source: SourceFlow, Variable: "write.file", MapTo: "file"}}},
+		},
+	})
+	require.NoError(t, err)
+	file := map[string]pkgworkflow.ParameterSchema{"file": {Name: "file", Type: "string"}}
+	require.NoError(t, graph.UpdateNodeMetadata("write", &packages.FunctionMetadata{Output: packages.FunctionOutputMetadata{Parameters: file}}))
+	require.NoError(t, graph.UpdateNodeMetadata("check", &packages.FunctionMetadata{}))
+	require.NoError(t, graph.UpdateNodeMetadata("send", &packages.FunctionMetadata{Input: packages.FunctionInputMetadata{Parameters: file}}))
+	send, err := graph.FindNode("send")
+	require.NoError(t, err)
+	edge := send.InputEdges()[0]
+
+	w := New(pkgworkflow.NewID(), graph, "default")
+	w.aggregatedOutput.Set("write.file", "report.pdf")
+
+	require.Equal(t, map[string]any{"file": "report.pdf"}, w.inputMapping(edge, edge.Input()))
+}

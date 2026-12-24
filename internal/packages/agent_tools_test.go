@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -171,6 +173,16 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 	assert.False(t, byID["fuse/pkg/logic/sum"].OptIn)
 }
 
+func TestListTools_DataFunctionsAreOptIn(t *testing.T) {
+	reg := newTestRegistry(t)
+	reg.Register(data.New())
+
+	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	require.Contains(t, byID, "fuse/pkg/data/join")
+	assert.True(t, byID["fuse/pkg/data/join"].OptIn)
+}
+
 func TestListTools_NoMCPFunctions(t *testing.T) {
 	t.Parallel()
 	reg := newTestRegistry(t)
@@ -191,6 +203,17 @@ func TestListTools_NoSQLFunctions(t *testing.T) {
 
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.QueryFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
+}
+
+func TestListTools_NoHTTPDownload(t *testing.T) {
+	t.Parallel()
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(http.New(nil))
+
+	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
+
+	assert.Contains(t, tools, http.PackageID+"/"+http.HTTPFunctionID)
+	assert.NotContains(t, tools, http.PackageID+"/"+http.DownloadFunctionID)
 }
 
 func TestListTools_NoWhatsAppFunctions(t *testing.T) {
@@ -255,4 +278,69 @@ func TestBoundTool_OrdinaryToolCanBeBound(t *testing.T) {
 	require.NoError(t, err)
 	props, _ := desc.Parameters["properties"].(map[string]any)
 	assert.NotContains(t, props, "values")
+}
+
+func TestInvokeTool_SumReadsTheListTheModelSends(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		values  any
+		wantErr bool
+	}{
+		{name: "list", values: []any{float64(2), float64(3)}},
+		{name: "list as text", values: "[2, 3]"},
+		{name: "text that is not a list", values: "two and three", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			adapter := NewAgentToolRegistry(newTestRegistry(t))
+			input, err := workflow.NewFunctionInputWith(map[string]any{"values": tt.values})
+			require.NoError(t, err)
+
+			res, err := adapter.InvokeTool("fuse/pkg/logic/sum", workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", input))
+
+			require.NoError(t, err)
+			if tt.wantErr {
+				assert.Equal(t, workflow.FunctionError, res.Output.Status)
+				assert.Contains(t, res.Output.Data["error"], "not a number")
+				return
+			}
+			assert.InDelta(t, 5.0, res.Output.Data["sum"], 0.0001)
+		})
+	}
+}
+
+func TestParseTextArguments(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		declared string
+		value    any
+		want     any
+	}{
+		{name: "list", declared: "[]any", value: "[1]", want: []any{float64(1)}},
+		{name: "array", declared: "array", value: `["a"]`, want: []any{"a"}},
+		{name: "object", declared: "map", value: `{"a":1}`, want: map[string]any{"a": float64(1)}},
+		{name: "text parameter keeps its text", declared: "string", value: "[1]", want: "[1]"},
+		{name: "bytes keep their text", declared: "[]byte", value: "[1]", want: "[1]"},
+		{name: "any keeps its text", declared: "any", value: "[1]", want: "[1]"},
+		{name: "wrong kind stays", declared: "map", value: "[1]", want: "[1]"},
+		{name: "null stays", declared: "[]any", value: "null", want: "null"},
+		{name: "a real list stays", declared: "[]any", value: []any{1}, want: []any{1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			input, err := workflow.NewFunctionInputWith(map[string]any{"p": tt.value})
+			require.NoError(t, err)
+
+			parseTextArguments(map[string]workflow.ParameterSchema{"p": {Name: "p", Type: tt.declared}, "unset": {Name: "unset", Type: "[]any"}}, input)
+
+			assert.Equal(t, tt.want, input.Get("p"))
+			assert.Nil(t, input.Get("unset"))
+		})
+	}
 }

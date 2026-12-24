@@ -108,6 +108,12 @@ ha:
   # -- Lease timeout for stale node detection
   leaseTimeout: 30s
 
+idle:
+  # -- Stop polling the database after this long without work (0 = keep polling; needs HA and a single node)
+  after: 5m
+  # -- How often an idle engine still looks at the database
+  checkInterval: 1h
+
 # -- Environment variables injected into the FUSE container via ConfigMap
 env:
   LOG_LEVEL: info

@@ -54,6 +54,8 @@ func xlsxWriteMetadata() workflow.FunctionMetadata {
 		param("sheet", "string", "Sheet to write to, created when missing (default Sheet1)", defaultSheet),
 		param("file", "string", "Object store key to write to. When empty the workbook is returned inline in contentBase64", nil),
 		param("append", "bool", "Append the rows after the last used row of an existing file (no header is written)", false),
+		param("formats", "map[string]any", "Excel format code of columns by name, e.g. {\"total\": \"#,##0.00\", \"due\": \"dd/mm/yyyy\"}. Text such as 12.5 or 2026-12-23 becomes a number or a date", nil),
+		param("style", "bool", "On a new sheet, fit the column widths, and make the header bold, always in view and with filters", true),
 	}, []workflow.ParameterSchema{
 		param("file", "string", "Key the workbook was written to", nil),
 		param("contentBase64", "string", "The workbook as base64, when no file was given", nil),
@@ -245,6 +247,9 @@ func (s *sheets) xlsxWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 			return workflow.NewFunctionResultError(err)
 		}
 	}
+	if err := decorate(f, sheet, input, table, startRow, header, fallback); err != nil {
+		return workflow.NewFunctionResultError(err)
+	}
 
 	buf, err := f.WriteToBuffer()
 	if err != nil {
@@ -259,6 +264,28 @@ func (s *sheets) xlsxWrite(execInfo *workflow.ExecutionInfo) (workflow.FunctionR
 		return workflow.NewFunctionResultError(err)
 	}
 	return workflow.NewFunctionResultSuccessWith(output), nil
+}
+
+// decorate applies the formats and style inputs to the table just written at startRow
+func decorate(
+	f *excelize.File, sheet string, input *workflow.FunctionInput, table [][]any, startRow int, header bool, fallback []string,
+) error {
+	rows, _ := input.Get("rows").([]any)
+	formats, err := formatsInput(input, columnNames(input, rows, fallback))
+	if err != nil {
+		return err
+	}
+	body, bodyRow := table, startRow
+	if header && len(table) > len(rows) { // the header row was written
+		body, bodyRow = table[1:], startRow+1
+	}
+	if err := applyFormats(f, sheet, body, bodyRow, formats); err != nil {
+		return err
+	}
+	if startRow > 1 || len(table) == 0 || !boolInput(input, "style", true) {
+		return nil
+	}
+	return styleSheet(f, sheet, table, len(table) > len(rows))
 }
 
 // workbookForWrite opens the existing workbook when appending (or creates a new one) and returns

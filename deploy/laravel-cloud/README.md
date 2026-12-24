@@ -41,17 +41,22 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | Object storage bucket | Later | For externalized payloads ([ADR-0019](../../docs/adr/0019-object-store-payload-externalization.md)). Map the injected `AWS_*` variables to `OBJECT_STORE_S3_*`. |
 | Valkey | No | Not used by the engine yet. |
 
+`ocr/tesseract` is not available on Laravel Cloud, since the program it runs is only in the container
+image. The PDF functions work, and `ocr/datalab` covers scans
+([OCR package](../../docs/packages/ocr.md)).
+
 ## Environment variables
 
 | Variable | Value | Why |
 | --- | --- | --- |
 | `DB_DRIVER` | `postgres` | Durable repositories instead of in-memory |
 | `HA_ENABLED` | `true` | Workflow claims, heartbeats and failover through Postgres ([ADR-0018](../../docs/adr/0018-high-availability-and-clustering.md)) |
+| `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0051](../../docs/adr/0051-idle-engine-stops-polling-the-database.md)) |
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials |
-| `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram |
+| `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram, and build the links of [human approvals](../../docs/packages/approval.md) |
 
 `PORT` and `DATABASE_URL` are provided by the platform; do not set them.
 
@@ -68,7 +73,8 @@ environment that is reachable from the internet:
 Then create a key per caller with `POST /v1/api-keys` (admin key) or with
 `fuse api-keys create <name> --scopes read,write` from a machine that can reach the
 database, and remove `API_AUTH_ADMIN_KEY` once those keys exist. Platform basic auth is no
-longer needed for the API; keep it only if you also want to hide `/docs`.
+longer needed for the API; keep it only if you also want to hide `/docs`. It also asks for a
+password on `/approvals/`, so the people asked to approve something cannot open their link.
 
 AI agents connect to `/mcp` with the same keys; see the MCP section of [docs/API.md](../../docs/API.md).
 

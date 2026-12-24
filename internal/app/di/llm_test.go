@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,7 @@ func TestProvideLLMRegistry_ResolvesKeyPerEnvironment(t *testing.T) {
 	cfg := &config.Config{
 		Environment: "default",
 		LLM: config.LLMConfig{
-			DefaultProvider: providerOpenAI,
+			DefaultProvider: llm.ProviderOpenAI,
 			OpenAI: config.LLMProviderConfig{
 				Enabled: true,
 				APIKey:  "{{secret:openai_key}}",
@@ -30,12 +31,12 @@ func TestProvideLLMRegistry_ResolvesKeyPerEnvironment(t *testing.T) {
 	reg := provideLLMRegistry(cfg, store)
 
 	// The secret resolves in the staging environment -> provider builds.
-	prov, err := reg.Get(ctx, "staging", providerOpenAI)
+	prov, err := reg.Get(ctx, "staging", llm.ProviderOpenAI)
 	require.NoError(t, err)
-	assert.Equal(t, providerOpenAI, prov.Name())
+	assert.Equal(t, llm.ProviderOpenAI, prov.Name())
 
 	// An environment without the secret surfaces a resolution error (not a panic).
-	_, err = reg.Get(ctx, "prod", providerOpenAI)
+	_, err = reg.Get(ctx, "prod", llm.ProviderOpenAI)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, secrets.ErrSecretNotFound)
 }
@@ -50,7 +51,7 @@ func TestProvideLLMRegistry_ResolvesCredential(t *testing.T) {
 	cfg := &config.Config{
 		Environment: "default",
 		LLM: config.LLMConfig{
-			DefaultProvider: providerOpenAI,
+			DefaultProvider: llm.ProviderOpenAI,
 			OpenAI: config.LLMProviderConfig{
 				Enabled:    true,
 				Credential: "openai-prod",
@@ -62,12 +63,12 @@ func TestProvideLLMRegistry_ResolvesCredential(t *testing.T) {
 	reg := provideLLMRegistry(cfg, store)
 
 	// The credential's apiKey resolves in staging -> provider builds.
-	prov, err := reg.Get(ctx, "staging", providerOpenAI)
+	prov, err := reg.Get(ctx, "staging", llm.ProviderOpenAI)
 	require.NoError(t, err)
-	assert.Equal(t, providerOpenAI, prov.Name())
+	assert.Equal(t, llm.ProviderOpenAI, prov.Name())
 
 	// An environment lacking the credential value surfaces a resolution error, not a panic.
-	_, err = reg.Get(ctx, "prod", providerOpenAI)
+	_, err = reg.Get(ctx, "prod", llm.ProviderOpenAI)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, secrets.ErrSecretNotFound)
 }
@@ -77,7 +78,7 @@ func TestProvideLLMRegistry_StaticProviderIsSingleton(t *testing.T) {
 	cfg := &config.Config{
 		Environment: "default",
 		LLM: config.LLMConfig{
-			DefaultProvider: providerOllama,
+			DefaultProvider: llm.ProviderOllama,
 			Ollama: config.LLMProviderConfig{
 				Enabled: true,
 				BaseURL: "http://localhost:11434/v1",
@@ -89,9 +90,9 @@ func TestProvideLLMRegistry_StaticProviderIsSingleton(t *testing.T) {
 	reg := provideLLMRegistry(cfg, secrets.NewMemorySecretStore())
 
 	// No secret refs -> the provider is built once and reused (fast path), regardless of env.
-	p1, err := reg.Get(ctx, "staging", providerOllama)
+	p1, err := reg.Get(ctx, "staging", llm.ProviderOllama)
 	require.NoError(t, err)
-	p2, err := reg.Get(ctx, "prod", providerOllama)
+	p2, err := reg.Get(ctx, "prod", llm.ProviderOllama)
 	require.NoError(t, err)
 	assert.Same(t, p1, p2)
 }

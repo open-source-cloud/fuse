@@ -12,6 +12,7 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
@@ -40,12 +41,14 @@ func NewEmailReceiverFactory(
 	graphService services.GraphService,
 	objects objectstore.ObjectStore,
 	idempotencyStore idempotency.Store,
+	tracker *activity.Tracker,
 ) *EmailReceiverFactory {
 	return &EmailReceiverFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &EmailReceiver{
-				cfg:    cfg.Email,
-				router: newEmailRouter(graphService, files.New(objects), idempotencyStore),
+				cfg:     cfg.Email,
+				router:  newEmailRouter(graphService, files.New(objects), idempotencyStore),
+				tracker: tracker,
 			}
 		},
 	}
@@ -59,6 +62,8 @@ type EmailReceiver struct {
 	cfg      config.EmailConfig
 	router   *emailRouter
 	receiver *email.Receiver
+	tracker  *activity.Tracker
+	lastSync time.Time
 }
 
 // Init loads the e-mail routes and starts listening
@@ -70,6 +75,7 @@ func (a *EmailReceiver) Init(_ ...any) error {
 		return a.Node().Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
 	}
 	a.router.logf = func(format string, args ...any) { a.Log().Warning(format, args...) }
+	a.lastSync = time.Now()
 	if err := a.router.reload(); err != nil {
 		a.Log().Error("email receiver: failed to load routes: %s", err)
 	}
@@ -118,8 +124,11 @@ func (a *EmailReceiver) scheduleResync() {
 // HandleMessage reloads the routes so schemas saved after startup are picked up
 func (a *EmailReceiver) HandleMessage(_ gen.PID, message any) error {
 	if _, ok := message.(emailResync); ok {
-		if err := a.router.reload(); err != nil {
-			a.Log().Warning("email receiver: failed to reload routes: %s", err)
+		if !a.tracker.Skip(a.lastSync) {
+			a.lastSync = time.Now()
+			if err := a.router.reload(); err != nil {
+				a.Log().Warning("email receiver: failed to reload routes: %s", err)
+			}
 		}
 		a.scheduleResync()
 	}

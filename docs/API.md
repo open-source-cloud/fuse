@@ -67,6 +67,7 @@ same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
 Example client config (Claude Code, Cursor and others use the same shape):
@@ -104,7 +105,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `BAD_REQUEST` | 400 | Invalid request |
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
-| `ENTITY_NOT_FOUND` | 404 | Resource not found |
+| `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -374,6 +375,81 @@ Response (200): `workflowID`, `execID`, `code`.
 curl -X POST "http://localhost:9090/v1/workflows/$WF_ID/execs/$EXEC_ID" \
   -H "Content-Type: application/json" \
   -d '{"result":{"status":"success","data":{}}}'
+```
+
+A step that waits for a person ([approvals](#approvals)) refuses this call with 409
+`APPROVAL_REQUIRED`: only the link sent to the person answers it.
+
+---
+
+## Approvals
+
+**`GET /v1/workflows/{workflowID}/approvals`**
+
+Lists what a workflow asked people with [`fuse/pkg/approval/request`](packages/approval.md), oldest
+first. The links are never returned.
+
+```json
+{
+  "approvals": [
+    {
+      "id": "0b0e5c0a-6f0f-4f0e-9d3f-5a7a3f1f2c11",
+      "execId": "000001a2-a4e4-8001-afe7-df4c0537c475",
+      "title": "Pay invoice 1234",
+      "status": "approved",
+      "createdAt": "2026-12-23T12:00:00Z",
+      "expiresAt": "2026-12-25T12:00:00Z",
+      "decidedAt": "2026-12-23T12:30:00Z",
+      "decidedBy": "approver@example.com",
+      "comment": "ok",
+      "recipients": [
+        { "channel": "email", "address": "approver@example.com", "notifiedAt": "2026-12-23T12:00:01Z" }
+      ]
+    }
+  ]
+}
+```
+
+`status` is `pending`, `approved`, `rejected` or `expired`.
+
+**`GET` and `POST /approvals/{token}`** is the page a person answers on. It is outside `/v1` and needs
+no API key: the token in the address is the credential. Opening it changes nothing; only the form does.
+
+---
+
+## Awakeables (`system/wait`)
+
+A `system/wait` node puts the workflow to sleep until someone resolves its awakeable, or until its
+timeout passes.
+
+**`GET /v1/workflows/{workflowID}/awakeables`** lists what the workflow is waiting on now, oldest
+first. The list is empty when it waits on nothing. An unknown workflow answers `404`.
+
+```json
+{
+  "items": [
+    {
+      "awakeableId": "0b0f3c1e-7f55-4f0a-9d8c-2f9a7c1d6e11",
+      "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+      "nodeId": "wait-approval",
+      "execId": "0-0193c1d2",
+      "createdAt": "2026-12-23T12:00:00Z",
+      "deadlineAt": "2026-12-24T12:00:00Z"
+    }
+  ]
+}
+```
+
+`deadlineAt` is left out when the wait has no timeout. The awakeable keeps its ID and its deadline
+when the engine restarts.
+
+**`POST /v1/awakeables/{awakeableID}/resolve`** continues the workflow. The node outputs `data`.
+An awakeable that was already resolved, timed out or cancelled answers `400`.
+
+```bash
+curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{"data":{"approved":true}}'
 ```
 
 ---

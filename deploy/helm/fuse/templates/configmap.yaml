@@ -46,6 +46,8 @@ data:
   HA_HEARTBEAT_INTERVAL: {{ .Values.ha.heartbeatInterval | quote }}
   HA_CLAIM_SWEEP_INTERVAL: {{ .Values.ha.claimSweepInterval | quote }}
   HA_LEASE_TIMEOUT: {{ .Values.ha.leaseTimeout | quote }}
+  IDLE_AFTER: {{ .Values.idle.after | quote }}
+  IDLE_CHECK_INTERVAL: {{ .Values.idle.checkInterval | quote }}
   {{- if eq .Values.mode "cluster" }}
   CLUSTER_ENABLED: "true"
   CLUSTER_ACCEPTOR_PORT: {{ .Values.cluster.acceptorPort | quote }}

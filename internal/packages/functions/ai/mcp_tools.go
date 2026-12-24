@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -82,13 +81,6 @@ type mcpServerConfig struct {
 	Credential string
 	Tools      []string
 	Timeout    time.Duration
-}
-
-// mcpToolTarget is what a mangled MCP tool name calls.
-type mcpToolTarget struct {
-	server string
-	tool   string
-	conn   MCPServerConnection
 }
 
 // parseMCPServers reads and validates the mcpServers input.
@@ -188,7 +180,6 @@ func (e *agentExecutor) loadMCPTools(ctx context.Context) error {
 	if e.mcp == nil || e.refs == nil {
 		return ErrMCPNotConfigured
 	}
-	e.mcpTargets = make(map[string]mcpToolTarget)
 	for _, srv := range e.mcpServers {
 		conn, err := e.mcpConnection(ctx, srv)
 		if err != nil {
@@ -247,17 +238,16 @@ func (e *agentExecutor) addMCPTools(srv mcpServerConfig, conn MCPServerConnectio
 		if name == "" {
 			return fmt.Errorf("MCP server %q: tool %q makes a name longer than %d characters; use a shorter server name", srv.Name, t.Name, maxToolNameLen)
 		}
-		if _, taken := e.byMangled[name]; taken {
+		if e.hasTool(name) {
 			return fmt.Errorf("MCP server %q: tool name %q is already used", srv.Name, name)
 		}
-		if _, taken := e.mcpTargets[name]; taken {
-			return fmt.Errorf("MCP server %q: tools %q collide once made safe for the model", srv.Name, name)
-		}
-		e.mcpTargets[name] = mcpToolTarget{server: srv.Name, tool: t.Name, conn: conn}
-		e.llmTools = append(e.llmTools, llm.Tool{
-			Name:        name,
-			Description: mcpToolDescription(srv.Name, t),
-			Parameters:  objectSchema(t.InputSchema),
+		e.offered = append(e.offered, &agentTool{
+			name:        name,
+			id:          "mcp:" + srv.Name + "/" + t.Name,
+			description: mcpToolDescription(srv.Name, t),
+			parameters:  objectSchema(t.InputSchema),
+			call:        e.mcpCall(conn, t.Name),
+			trace:       e.trace,
 		})
 	}
 	return nil
@@ -290,24 +280,21 @@ func objectSchema(schema map[string]any) map[string]any {
 	return schema
 }
 
-// executeMCPToolCall calls a server tool for the model. Errors go back to the model as the tool
-// result, with the server url and token removed.
-func (e *agentExecutor) executeMCPToolCall(ctx context.Context, tc llm.ToolCall, target mcpToolTarget, args map[string]any) (llm.Message, map[string]any) {
-	id := "mcp:" + target.server + "/" + target.tool
-	callCtx, cancel := context.WithTimeout(ctx, target.conn.Timeout)
-	defer cancel()
-	out, err := e.mcp.CallTool(callCtx, target.conn, target.tool, args)
-	if err != nil {
-		msg := scrub(err.Error(), target.conn)
-		if out != nil {
-			if text, _ := out["text"].(string); text != "" {
-				msg = "tool returned an error: " + scrub(text, target.conn)
-			}
+// mcpCall returns the call of a server tool. Errors go back to the model as the tool result, with the
+// server url and token removed.
+func (e *agentExecutor) mcpCall(conn MCPServerConnection, tool string) func(context.Context, map[string]any) toolOutcome {
+	return func(ctx context.Context, args map[string]any) toolOutcome {
+		callCtx, cancel := context.WithTimeout(ctx, conn.Timeout)
+		defer cancel()
+		out, err := e.mcp.CallTool(callCtx, conn, tool, args)
+		if err == nil {
+			return toolOutcome{data: out}
 		}
-		return e.toolError(tc, id, args, msg)
+		if text, _ := out["text"].(string); text != "" {
+			return toolOutcome{err: "tool returned an error: " + scrub(text, conn)}
+		}
+		return toolOutcome{err: scrub(err.Error(), conn)}
 	}
-	step := map[string]any{"tool": id, "arguments": args, "result": out}
-	return toolMessage(tc, out), step
 }
 
 // scrub removes the server url and token from text that may reach the model or the logs.

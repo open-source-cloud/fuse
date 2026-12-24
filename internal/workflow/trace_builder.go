@@ -70,7 +70,7 @@ func BuildTrace(workflowID, schemaID string, entries []JournalEntry) *ExecutionT
 			if entry.State == StateRunning && trace.TriggeredAt.IsZero() {
 				trace.TriggeredAt = entry.Timestamp
 			}
-			if isTerminal(entry.State) {
+			if entry.State.IsTerminal() {
 				ts := entry.Timestamp
 				trace.CompletedAt = &ts
 				if !trace.TriggeredAt.IsZero() {

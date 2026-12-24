@@ -46,6 +46,10 @@ func (f *fakeAPI) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"schemaId":"s1","workflowId":"wf-1","code":"OK"}`))
 	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/schemas/{schemaID}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"schemaId":"` + mux.Vars(req)["schemaID"] + `"}`))
+	}).Methods(http.MethodPut)
 	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
@@ -111,8 +115,8 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_packages",
-		"list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
+		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"list_packages", "list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
 	}, names)
 }
 
@@ -176,4 +180,38 @@ func TestNewHandler_MissingRequiredArgumentIsRejected(t *testing.T) {
 		assert.True(t, res.IsError)
 	}
 	assert.Empty(t, api.calls, "an invalid call must not reach the API")
+}
+
+func TestNewHandler_UpsertSchemaAcceptsDurationStrings(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "upsert_schema",
+		Arguments: map[string]any{
+			"schemaId": "s1",
+			"schema": map[string]any{
+				"id":      "s1",
+				"name":    "s1",
+				"timeout": map[string]any{"total": "5m"},
+				"nodes": []any{map[string]any{
+					"id":       "n1",
+					"function": "fuse/pkg/debug/nil",
+					"retry": map[string]any{
+						"maxAttempts": 3,
+						"backoff":     map[string]any{"type": "exponential", "initialInterval": "2s", "maxInterval": "30s"},
+					},
+				}},
+				"edges": []any{},
+			},
+		},
+	})
+
+	require.NoError(t, err)
+	require.False(t, res.IsError, textOf(t, res))
+	schema := api.lastCall(t).body
+	assert.Equal(t, "5m0s", schema["timeout"].(map[string]any)["total"])
+	node := schema["nodes"].([]any)[0].(map[string]any)
+	backoff := node["retry"].(map[string]any)["backoff"].(map[string]any)
+	assert.Equal(t, "2s", backoff["initialInterval"])
 }

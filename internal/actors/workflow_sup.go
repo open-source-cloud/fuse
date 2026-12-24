@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"errors"
 	"time"
 
 	"ergo.services/ergo/act"
@@ -241,8 +242,16 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool)
 		return
 	}
 
+	graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID)
+	if errors.Is(gErr, repositories.ErrGraphNotFound) {
+		// Spawning would only fail in the handler's Init and restart the instance.
+		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
+		delete(a.queuedTriggers, id)
+		return
+	}
+
 	// Check workflow-level concurrency limit
-	if graph, gErr := a.graphService.FindByID(triggerMsg.SchemaID); gErr == nil && graph.Schema().Concurrency != nil {
+	if gErr == nil && graph.Schema().Concurrency != nil {
 		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
 		if !ok {
 			a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, id)
@@ -285,20 +294,28 @@ func (a *WorkflowSupervisor) duplicateReason(workflowID workflow.ID, requeued bo
 }
 
 func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any) error {
+	before := childPIDs(a.Children())
 	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input)
 	if err != nil {
 		a.Log().Error("failed to spawn child for schema id %s : %s", schemaID, err)
 		return err
 	}
 
-	// Find the PID of the newly started child to track it for cleanup
-	expectedName := gen.Atom(actornames.WorkflowInstanceSupervisorName(workflowID))
-	for _, child := range a.Children() {
-		if child.Name == expectedName {
-			a.workflowActors[workflowID] = child.PID
-			a.Log().Debug("tracking workflow %s with pid %s", workflowID, child.PID)
+	// Every child of this supervisor has the same name, so the new one is told by its PID.
+	for pid := range childPIDs(a.Children()) {
+		if _, old := before[pid]; !old {
+			a.workflowActors[workflowID] = pid
+			a.Log().Debug("tracking workflow %s with pid %s", workflowID, pid)
 			break
 		}
 	}
 	return nil
+}
+
+func childPIDs(children []act.SupervisorChild) map[gen.PID]struct{} {
+	pids := make(map[gen.PID]struct{}, len(children))
+	for _, child := range children {
+		pids[child.PID] = struct{}{}
+	}
+	return pids
 }

@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"sort"
 	"sync"
 
 	workflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -35,7 +36,8 @@ func (r *MemoryAwakeableRepository) FindByID(id string) (*workflow.Awakeable, er
 	if !exists {
 		return nil, ErrAwakeableNotFound
 	}
-	return awakeable, nil
+	found := *awakeable
+	return &found, nil
 }
 
 // FindPending retrieves all pending awakeables for a given workflow
@@ -45,9 +47,16 @@ func (r *MemoryAwakeableRepository) FindPending(workflowID string) ([]*workflow.
 	var result []*workflow.Awakeable
 	for _, a := range r.awakeables {
 		if a.WorkflowID.String() == workflowID && a.Status == workflow.AwakeablePending {
-			result = append(result, a)
+			found := *a
+			result = append(result, &found)
 		}
 	}
+	sort.Slice(result, func(i, j int) bool {
+		if !result[i].CreatedAt.Equal(result[j].CreatedAt) {
+			return result[i].CreatedAt.Before(result[j].CreatedAt)
+		}
+		return result[i].ID < result[j].ID
+	})
 	return result, nil
 }
 
@@ -56,10 +65,22 @@ func (r *MemoryAwakeableRepository) Resolve(id string, result map[string]any) er
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	awakeable, exists := r.awakeables[id]
-	if !exists {
+	if !exists || awakeable.Status != workflow.AwakeablePending {
 		return ErrAwakeableNotFound
 	}
 	awakeable.Status = workflow.AwakeableResolved
 	awakeable.Result = result
+	return nil
+}
+
+// Close ends a pending awakeable without a result
+func (r *MemoryAwakeableRepository) Close(id string, status workflow.AwakeableStatus) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	awakeable, exists := r.awakeables[id]
+	if !exists || awakeable.Status != workflow.AwakeablePending {
+		return ErrAwakeableNotFound
+	}
+	awakeable.Status = status
 	return nil
 }

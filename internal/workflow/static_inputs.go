@@ -11,6 +11,29 @@ import (
 // sqlPackagePrefix is the function id prefix of the sql package (fuse/pkg/sql).
 const sqlPackagePrefix = "fuse/pkg/sql/"
 
+// sftpPackagePrefix and sshPackagePrefix are the function id prefixes of the packages that open
+// SSH connections.
+const (
+	sftpPackagePrefix = "fuse/pkg/sftp/"
+	sshPackagePrefix  = "fuse/pkg/ssh/"
+)
+
+// ErrSSHCommandNotStatic is returned when a schema builds the command of an ssh node from data
+// that is not written in the schema. Values must go in args, which are quoted.
+var ErrSSHCommandNotStatic = errors.New("the command input of a fuse/pkg/ssh node must be written in the schema; pass values in args, which are quoted")
+
+// sshServerInputs say which server a node connects to, sshCredentialInputs what it signs in with.
+var (
+	sshServerInputs     = map[string]struct{}{"host": {}, "port": {}, "username": {}, "hostKey": {}}
+	sshCredentialInputs = map[string]struct{}{"password": {}, "privateKey": {}, "passphrase": {}}
+)
+
+// ErrSSHServerFromFlow is returned when run-time data picks the server of an SSH connection.
+var ErrSSHServerFromFlow = errors.New("host, port, username and hostKey of an SSH connection must be written in the schema or come from a credential, because the node's credentials are sent there")
+
+// ErrSSHCredentialNotFromStore is returned when a password or key is not a credential or secret.
+var ErrSSHCredentialNotFromStore = errors.New("password, privateKey and passphrase of an SSH connection must come from a credential or a secret")
+
 // agentFunctionID is the ai/agent function, whose tool config names credentials.
 const agentFunctionID = "fuse/pkg/ai/agent"
 
@@ -26,10 +49,27 @@ var ErrAgentToolConfigNotStatic = errors.New("toolBindings and mcpServers of an 
 // that is not written in the schema. Values must go in args, bound as parameters.
 var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must be written in the schema; pass values in args, which are bound as parameters")
 
+// IsStaticInputError reports whether err comes from CheckStaticInputs. It is the author's mistake,
+// and its text says how to fix it.
+func IsStaticInputError(err error) bool {
+	for _, target := range []error{
+		ErrSQLTextNotStatic, ErrAgentToolConfigNotStatic, ErrSSHServerFromFlow, ErrSSHCredentialNotFromStore,
+		ErrSSHCommandNotStatic,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckStaticInputs refuses mappings that let run-time data reach inputs that must be fixed by
 // the schema author:
 //   - the sql input of a sql node must be a literal schema string: flow data, secrets,
 //     credentials and {{...}} references would be pasted into the statement (SQL injection);
+//   - the command input of an ssh node must be a literal schema string, for the same reason;
+//   - host, port, username and hostKey of an sftp or ssh node must not be flow data, which could send
+//     its credentials to another server; and those credentials must come from the secret store;
 //   - toolBindings and mcpServers of an ai/agent node must come from the schema, since they
 //     choose which credentials the engine resolves.
 func (f *GraphSchema) CheckStaticInputs() error {
@@ -56,14 +96,44 @@ func (f *GraphSchema) CheckStaticInputs() error {
 func checkStaticMapping(function string, m InputMapping) error {
 	switch {
 	case strings.HasPrefix(function, sqlPackagePrefix) && m.MapTo == "sql":
-		text, isString := m.Value.(string)
-		if m.Source != SourceSchema || !isString || secrets.HasSecretRef(text) || secrets.HasCredentialRef(text) {
+		if !isPlainSchemaText(m) {
 			return ErrSQLTextNotStatic
 		}
+	case strings.HasPrefix(function, sshPackagePrefix) && m.MapTo == "command":
+		if !isPlainSchemaText(m) {
+			return ErrSSHCommandNotStatic
+		}
+	case strings.HasPrefix(function, sftpPackagePrefix), strings.HasPrefix(function, sshPackagePrefix):
+		return checkSSHConnectionMapping(m)
 	case function == agentFunctionID:
 		if _, ok := agentSchemaOnlyInputs[m.MapTo]; ok && m.Source != SourceSchema {
 			return ErrAgentToolConfigNotStatic
 		}
 	}
 	return nil
+}
+
+// isPlainSchemaText reports whether a mapping is text written in the schema, with no references.
+func isPlainSchemaText(m InputMapping) bool {
+	text, isString := m.Value.(string)
+	return m.Source == SourceSchema && isString && !secrets.HasSecretRef(text) && !secrets.HasCredentialRef(text)
+}
+
+// checkSSHConnectionMapping checks the inputs that open an SSH connection (ADR-0043).
+func checkSSHConnectionMapping(m InputMapping) error {
+	if _, ok := sshServerInputs[m.MapTo]; ok && m.Source == SourceFlow {
+		return ErrSSHServerFromFlow
+	}
+	if _, ok := sshCredentialInputs[m.MapTo]; !ok {
+		return nil
+	}
+	switch m.Source {
+	case SourceCredential, SourceSecret:
+		return nil
+	case SourceSchema:
+		if text, _ := m.Value.(string); secrets.HasSecretRef(text) || secrets.HasCredentialRef(text) {
+			return nil
+		}
+	}
+	return ErrSSHCredentialNotFromStore
 }

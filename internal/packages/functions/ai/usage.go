@@ -1,6 +1,6 @@
 package ai
 
-import "github.com/open-source-cloud/fuse/pkg/llm"
+import "github.com/open-source-cloud/fuse/internal/llm"
 
 // UsageRecorder records LLM token usage and call outcomes for observability (ADR-0029). It is a
 // narrow port so this package stays free of the metrics/prometheus dependency; the engine injects

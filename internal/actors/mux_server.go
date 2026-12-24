@@ -17,6 +17,7 @@ import (
 	"github.com/swaggo/swag/v2"
 
 	_ "github.com/open-source-cloud/fuse/docs" // Import generated docs
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/mcpserver"
@@ -35,10 +36,11 @@ type muxServer struct {
 	fuseMetrics   *metrics.FuseMetrics
 	ergoCollector *metrics.ErgoNodeCollector
 	apiKeys       services.APIKeyService
+	tracker       *activity.Tracker
 }
 
 // NewMuxServerFactory creates a new MuxServerFactory
-func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService) *MuxServerFactory {
+func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker) *MuxServerFactory {
 	return &MuxServerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &muxServer{
@@ -46,6 +48,7 @@ func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *m
 				config:      config,
 				fuseMetrics: fuseMetrics,
 				apiKeys:     apiKeys,
+				tracker:     tracker,
 			}
 		},
 	}
@@ -69,6 +72,7 @@ func (m *muxServer) Init(_ ...any) error {
 	)
 
 	muxRouter := mux.NewRouter()
+	muxRouter.Use(handlers.NewActivityMiddleware(m.tracker))
 	if m.config.APIAuth.Enabled {
 		muxRouter.Use(handlers.NewAPIKeyMiddleware(m.apiKeys))
 		m.Log().Info("API key authentication enabled for /v1 routes")

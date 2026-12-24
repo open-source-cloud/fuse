@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 
@@ -93,7 +94,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 		if errors.Is(err, repositories.ErrGraphNotFound) {
 			return h.SendNotFound(w, fmt.Sprintf("schema %s not found", schemaID), EmptyFields)
 		}
-		if errors.Is(err, workflow.ErrSQLTextNotStatic) || errors.Is(err, workflow.ErrAgentToolConfigNotStatic) {
+		if isInvalidSchema(err) {
 			return h.SendBadRequest(w, err, EmptyFields)
 		}
 		return h.SendInternalError(w, err)
@@ -105,6 +106,15 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 		SchemaID:        schemaID,
 		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, saved.Schema().TriggerConfig),
 	})
+}
+
+// isInvalidSchema reports whether a save failed because of what the schema says, so the caller
+// can fix it, and not because of the engine.
+func isInvalidSchema(err error) bool {
+	return workflow.IsStaticInputError(err) ||
+		errors.Is(err, workflow.ErrInvalidFunctionFormat) ||
+		errors.Is(err, packages.ErrLoadedPackageNotFound) ||
+		errors.Is(err, packages.ErrLoadedFunctionNotFound)
 }
 
 // telegramSyncTimeout bounds the Bot API calls made while answering a schema save.
@@ -155,6 +165,9 @@ func (h *WorkflowSchemaHandler) HandleGet(from gen.PID, w http.ResponseWriter, r
 
 	graph, err := h.graphService.FindByID(schemaID)
 	if err != nil {
+		if errors.Is(err, repositories.ErrGraphNotFound) {
+			return h.SendNotFound(w, fmt.Sprintf("schema %s not found", schemaID), EmptyFields)
+		}
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
 		}

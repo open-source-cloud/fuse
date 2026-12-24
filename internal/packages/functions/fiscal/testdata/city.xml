@@ -1,0 +1,8 @@
+<nota>
+  <cabecalho><num_rps>4</num_rps><num_nota>88</num_nota><dt_emissao>05/12/2026</dt_emissao></cabecalho>
+  <prestador doc="11.222.333/0001-81"><nome>FOTO INVENTADA ME</nome></prestador>
+  <cliente><doc>529.982.247-25</doc><nome>PESSOA INVENTADA</nome></cliente>
+  <discriminacao>Ensaio de fotos</discriminacao>
+  <valor_total>R$ 1.250,00</valor_total>
+  <valor_iss>62,50</valor_iss>
+</nota>

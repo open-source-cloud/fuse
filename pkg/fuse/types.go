@@ -99,6 +99,22 @@ type AsyncResultResponse struct {
 	Code       string `json:"code"`
 }
 
+// Awakeable is something a workflow waits on until ResolveAwakeable is called with its ID.
+type Awakeable struct {
+	AwakeableID string    `json:"awakeableId"`
+	WorkflowID  string    `json:"workflowId"`
+	NodeID      string    `json:"nodeId,omitempty"`
+	ExecID      string    `json:"execId"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// DeadlineAt is nil when the wait has no timeout.
+	DeadlineAt *time.Time `json:"deadlineAt,omitempty"`
+}
+
+// AwakeableList is the result of ListAwakeables.
+type AwakeableList struct {
+	Items []Awakeable `json:"items"`
+}
+
 // ResolveAwakeableResponse is the result of ResolveAwakeable.
 type ResolveAwakeableResponse struct {
 	WorkflowID  string `json:"workflowId"`
@@ -131,6 +147,34 @@ type ExecutionSummary struct {
 	State      string    `json:"state"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// ApprovalList holds the human approvals of a workflow, oldest first.
+type ApprovalList struct {
+	Approvals []Approval `json:"approvals"`
+}
+
+// Approval is one request a workflow made to people. The first answer decides it.
+type Approval struct {
+	ID         string              `json:"id"`
+	ExecID     string              `json:"execId"`
+	Title      string              `json:"title"`
+	Status     string              `json:"status"` // pending, approved, rejected or expired
+	CreatedAt  time.Time           `json:"createdAt"`
+	ExpiresAt  time.Time           `json:"expiresAt"`
+	DecidedAt  *time.Time          `json:"decidedAt,omitempty"`
+	DecidedBy  string              `json:"decidedBy,omitempty"`
+	Comment    string              `json:"comment,omitempty"`
+	Recipients []ApprovalRecipient `json:"recipients"`
+}
+
+// ApprovalRecipient is a person asked and whether the message to them was sent.
+type ApprovalRecipient struct {
+	Channel    string     `json:"channel"` // email or whatsapp
+	Address    string     `json:"address"`
+	Name       string     `json:"name,omitempty"`
+	NotifiedAt *time.Time `json:"notifiedAt,omitempty"`
+	Error      string     `json:"error,omitempty"`
 }
 
 // ExecutionTrace is the full trace of one workflow execution.

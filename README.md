@@ -21,7 +21,7 @@ Built and maintained by [Uranus Technologies](https://uranus.com.br). It runs an
 ## Roadmap
 
 1. **Reliable**: a trustworthy end-to-end pipeline, data retention and published load numbers.
-2. **In real use**: a real process in production, with approvals, failure alerts and AI spending limits.
+2. **In real use**: a real process in production, with approvals, AI on adk-go, and packages for documents, data, files and SSH.
 3. **Version 1.0**: a stable API, guides and workflow templates.
 4. **Long-running agents**: only if a real use needs it.
 
@@ -38,9 +38,10 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Awakeables** — Durable sleep and wait-for-event primitives
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
-- **AI nodes**: LLM chat, agents with tools, structured output, classification and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`)
+- **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`, `ai/classify`, `ai/decide`)
+- **Fiscal notes**: NF-e, NFC-e and NFS-e XML read by code, with a model only to find fields in unknown layouts ([fiscal](docs/packages/fiscal.md))
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
-- **Runs anywhere**: static binary and distroless image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
+- **Runs anywhere**: static binary and a slim Debian image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 
 ## Architecture
 
@@ -110,6 +111,9 @@ make ha-down    # Tear down
 | `GET` | `/v1/packages/{packageID}` | Get a package |
 | `PUT` | `/v1/packages/{packageID}` | Register or update a package |
 | `POST` | `/v1/workflows/{workflowID}/execs/{execID}` | Submit async function result |
+| `GET` | `/v1/workflows/{workflowID}/awakeables` | List what a workflow is waiting on |
+| `POST` | `/v1/awakeables/{awakeableID}/resolve` | Answer a waiting workflow |
+| `GET` | `/v1/workflows/{workflowID}/approvals` | List the human approvals of a workflow |
 
 Full API documentation: [docs/API.md](docs/API.md) | Swagger UI: `http://localhost:9090/docs`
 
@@ -127,7 +131,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID": "my-workflow"}'
 ```
 
-See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, and awakeables.
+See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, awakeables, and human approvals.
 
 ### Go SDK
 
@@ -215,7 +219,7 @@ FUSE also runs on [Laravel Cloud](https://cloud.laravel.com) as a Go application
 | API docs | [swag](https://github.com/swaggo/swag) (Swagger 2.0) |
 | Testing | [testify](https://github.com/stretchr/testify), [gotestsum](https://github.com/gotestyourself/gotestsum) |
 | Linting | [golangci-lint v2](https://golangci-lint.run/) |
-| Container | Distroless (gcr.io/distroless/static-debian12) |
+| Container | Debian 12 slim, with Tesseract for OCR |
 
 ## Project structure
 

@@ -55,6 +55,7 @@ const toolNameSeparator = "__"
 // JSON Schema primitive type names reused by the converter below.
 const (
 	jsonTypeObject = "object"
+	jsonTypeMap    = "map"
 	jsonTypeArray  = "array"
 )
 
@@ -70,7 +71,7 @@ func DemangleToolName(toolName string) string {
 }
 
 // ParameterSchemaToJSONSchema converts a function's declared input parameters
-// into a JSON Schema "object" suitable for llm.Tool.Parameters. Parameters with
+// into a JSON Schema "object" suitable for a tool declaration. Parameters with
 // no declared fields produce an empty-properties object so zero-arg tools remain
 // callable. The "required" list is sorted for deterministic output.
 func ParameterSchemaToJSONSchema(params []workflow.ParameterSchema) map[string]any {

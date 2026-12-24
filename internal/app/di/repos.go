@@ -29,6 +29,7 @@ var RepoModule = fx.Module(
 		provideCredentialRepository,
 		provideSignalRepository,
 		provideAPIKeyRepository,
+		provideApprovalRepository,
 	),
 )
 
@@ -190,4 +191,17 @@ func provideAPIKeyRepository(p repoParams) repositories.APIKeyRepository {
 	}
 	log.Debug().Msg("using memory api key repository")
 	return repositories.NewMemoryAPIKeyRepository()
+}
+
+func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres approval repository")
+		return postgres.NewApprovalRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql approval repository")
+		return mysql.NewApprovalRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory approval repository")
+	return repositories.NewMemoryApprovalRepository()
 }

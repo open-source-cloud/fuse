@@ -1,13 +1,19 @@
 package packages
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
@@ -22,15 +28,18 @@ import (
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
 var interceptedOrAsyncFunctionIDs = map[string]struct{}{
-	system.SleepFullFunctionID:                    {}, // intercepted by WorkflowHandler
-	system.WaitFullFunctionID:                     {}, // intercepted
-	system.SubWorkflowFullFunctionID:              {}, // intercepted
-	system.ForEachFullFunctionID:                  {}, // intercepted
-	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
+	system.SleepFullFunctionID:                           {}, // intercepted by WorkflowHandler
+	system.WaitFullFunctionID:                            {}, // intercepted
+	system.SubWorkflowFullFunctionID:                     {}, // intercepted
+	system.ForEachFullFunctionID:                         {}, // intercepted
+	logic.PackageID + "/" + logic.TimerFunctionID:        {}, // async (delivers via Finish)
+	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which
 	// server the engine connects to or send a credential to it.
-	mcp.PackageID + "/" + mcp.CallFunctionID:        {},
-	mcp.PackageID + "/" + mcp.ListToolsFunctionID:   {},
+	mcp.PackageID + "/" + mcp.CallFunctionID:      {},
+	mcp.PackageID + "/" + mcp.ListToolsFunctionID: {},
+	// writes a file key from a URL: a model could replace files other nodes rely on
+	http.PackageID + "/" + http.DownloadFunctionID:  {},
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
@@ -88,11 +97,18 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
-				OptIn:       fn.Metadata.Transport == pkgtransport.REST,
+				OptIn:       isOptInTool(fullID, fn),
 			})
 		}
 	}
 	return tools
+}
+
+// isOptInTool reports whether an agent gets the tool only when its node names it. Imported
+// packages can add many functions, and the data package is 13 tools that every agent without an
+// allowlist would otherwise pay for in each prompt.
+func isOptInTool(fullID string, fn *LoadedFunction) bool {
+	return fn.Metadata.Transport == pkgtransport.REST || strings.HasPrefix(fullID, data.PackageID+"/")
 }
 
 // InvokeTool runs the function with the given full id synchronously in-process and
@@ -105,11 +121,38 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 		return workflow.FunctionResult{}, err
 	}
 	for _, pkg := range pkgs {
-		if _, ok := pkg.Functions[functionID]; ok {
+		if fn, ok := pkg.Functions[functionID]; ok {
+			if fn != nil && fn.Metadata != nil {
+				parseTextArguments(fn.Metadata.Input.Parameters, execInfo.Input)
+			}
 			return pkg.ExecuteFunctionSync(functionID, execInfo)
 		}
 	}
 	return workflow.FunctionResult{}, fmt.Errorf("tool function %q not found", functionID)
+}
+
+// parseTextArguments replaces a list or an object that the model wrote as JSON text, such as
+// "[2, 3]", with the value itself. Small models do this often. Other text stays as it is, for the
+// function to judge.
+func parseTextArguments(params map[string]workflow.ParameterSchema, input *workflow.FunctionInput) {
+	for name, param := range params {
+		text, ok := input.Get(name).(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case param.Type == "array" || (strings.HasPrefix(param.Type, "[]") && param.Type != "[]byte"):
+			var list []any
+			if json.Unmarshal([]byte(text), &list) == nil && list != nil {
+				input.Set(name, list)
+			}
+		case param.Type == "map" || param.Type == "object" || param.Type == "map[string]any":
+			var object map[string]any
+			if json.Unmarshal([]byte(text), &object) == nil && object != nil {
+				input.Set(name, object)
+			}
+		}
+	}
 }
 
 // BoundTool returns the descriptor of fullID with the bound inputs removed from its schema. The
@@ -199,7 +242,15 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	default:
 		return false
 	}
-	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) {
+	// ocr functions are async, and the datalab ones take an API key.
+	if strings.HasPrefix(fullID, ocr.PackageID+"/") {
+		return false
+	}
+	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) || isSSHFunction(fullID) {
+		return false
+	}
+	// An approval is async, takes credentials, and must not be asked by the model it controls.
+	if strings.HasPrefix(fullID, approval.PackageID+"/") {
 		return false
 	}
 	if fn.Metadata.Input.CustomParameters {
@@ -208,7 +259,7 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
-	if isCloudFunction(fullID) {
+	if isCloudFunction(fullID) || isGoogleDriveFunction(fullID) {
 		return false
 	}
 	// Every whatsapp function takes the access token (or app secret) as input, which a model

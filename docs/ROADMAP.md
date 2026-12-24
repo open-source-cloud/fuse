@@ -7,8 +7,8 @@ the HTTP API. It is meant to be operated through its API, by people, by other sy
 AI agents. Hosted products are built separately and drive the engine through that same public
 API; they are not part of this repository.
 
-The previous roadmap has shipped, except for one bug ([#89](https://github.com/open-source-cloud/fuse/issues/89)). The next step is running FUSE in production and
-fixing what that shows, before adding more to it.
+The previous roadmap has shipped. The next step is running FUSE in production and
+fixing what that shows. New packages are the ones that real processes need first.
 
 The phases below are in order. Each one ends with an exit criterion instead of a date, and
 the next one starts when it is met. To help, see
@@ -16,14 +16,16 @@ the next one starts when it is met. To help, see
 
 ## Phase 1: reliable
 
-- [ ] Make the end-to-end pipeline on `main` fail only when a test fails. Most red runs come
-      from the Docker cache export, before any test starts.
-- [ ] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
+- [x] Run the end-to-end tests on `main` even when the Docker cache cannot be saved
+      ([#175](https://github.com/open-source-cloud/fuse/pull/175)).
+- [ ] Run the end-to-end tests on MySQL too. Today they run on PostgreSQL only, and MySQL is
+      covered by the repository tests.
+- [x] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
       hides it in the end-to-end tests
       ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
-- [ ] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
+- [x] Answer with a clear error when a schema does not exist, instead of a `500` or a run that
       never starts ([#171](https://github.com/open-source-cloud/fuse/issues/171), [#172](https://github.com/open-source-cloud/fuse/issues/172)).
-- [ ] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
+- [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [ ] Delete finished executions after a configurable retention period.
 - [ ] Measure and publish how many workflows one and two replicas can run.
 
@@ -32,8 +34,22 @@ Exit criterion: 14 days on staging without a stuck execution.
 ## Phase 2: in real use
 
 - [ ] Run a real business process in production, from start to finish.
-- [ ] A ready-made approval step. A workflow can already wait on an awakeable, but no endpoint
-      returns the ID needed to answer it ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
+- [x] A ready-made approval step: [`fuse/pkg/approval/request`](packages/approval.md) asks people by
+      e-mail or WhatsApp and waits for the answer.
+- [x] An endpoint that returns the ID of the awakeable a workflow waits on
+      ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
+- [x] Move the AI package to [adk-go](https://github.com/google/adk-go), in place of our own
+      provider layer and agent loop. This replaces the choice made in
+      [ADR-0006](adr/0006-llm-provider-abstraction-and-multi-provider-strategy.md).
+- [x] Better classification and extraction, and a decision step that can use models made for
+      deciding.
+- [x] Packages for the work that real processes do:
+  - read PDF files and scanned pages (OCR);
+  - generate PDF, Word, Excel, CSV and PowerPoint files;
+  - work on lists and objects: merge, map, filter, transform;
+  - move and store files;
+  - run commands on a remote machine over SSH;
+  - read Brazilian electronic invoices (NF-e) from XML.
 - [ ] Notify someone when a workflow fails.
 - [ ] A spending limit for AI nodes
       ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
@@ -52,7 +68,8 @@ Exit criterion: someone outside the project runs FUSE using only the documentati
 
 ## Phase 4: long-running agents
 
-This phase starts only if a real use needs it.
+This phase starts only if a real use needs it. adk-go already has sessions, memory and
+sub-agents, so we will review the decisions below once the AI package runs on it.
 
 - [ ] Agents that call slow tools without blocking
       ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
@@ -64,7 +81,8 @@ This phase starts only if a real use needs it.
 ## Not planned for now
 
 - **Visual editor, accounts and billing.** These belong to products built on top of the engine.
-- **More packages.** We add one when a real workflow needs it. Contributions are welcome.
+- **Packages beyond the phase 2 list.** We add one when a real workflow needs it.
+  Contributions are welcome.
 - **Remote node protocol** ([#110](https://github.com/open-source-cloud/fuse/issues/110)). A
   package can already run in its own service over HTTP
   ([ADR-0037](adr/0037-package-workers-over-http.md)).
@@ -81,6 +99,6 @@ This phase starts only if a real use needs it.
 - `ai/classify`, `ai/extract` and `ai/transform`
   ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
 - MySQL as a second database, next to PostgreSQL.
-- Packages for browser automation, spreadsheets, SQL, e-mail, WhatsApp, Telegram, MCP,
+- Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Queue, e-mail and webhook triggers.

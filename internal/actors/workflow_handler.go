@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -48,6 +49,8 @@ func NewWorkflowHandlerFactory(
 	tracingProvider *tracing.Provider,
 	secretStore secrets.SecretStore,
 	claimRepo repositories.ClaimRepository,
+	tracker *activity.Tracker,
+	approvalRepository repositories.ApprovalRepository,
 ) *WorkflowHandlerFactory {
 	return &WorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -64,6 +67,8 @@ func NewWorkflowHandlerFactory(
 				tracingProvider:    tracingProvider,
 				secretStore:        secretStore,
 				claimRepo:          claimRepo,
+				tracker:            tracker,
+				approvalRepo:       approvalRepository,
 			}
 		},
 	}
@@ -86,9 +91,14 @@ type (
 		tracingProvider    *tracing.Provider
 		secretStore        secrets.SecretStore
 		claimRepo          repositories.ClaimRepository
+		tracker            *activity.Tracker
+		tracked            bool // counted by tracker as running
+		approvalRepo       repositories.ApprovalRepository
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
+		// waits maps the exec ID of each system/wait step in progress to its awakeable ID.
+		waits map[string]string
 
 		// OTel root span covering the entire workflow lifetime.
 		rootSpan trace.Span
@@ -114,8 +124,34 @@ type (
 // In ergo v3.2.0, Send to sibling processes works during Init, so we can
 // perform all initialization inline without the ActorInit self-send pattern.
 func (a *WorkflowHandler) Init(args ...any) error {
+	a.tracker.WorkflowStarted()
+	a.tracked = true
+	started := false
+	defer func() {
+		// ergo does not call Terminate for a process whose Init failed.
+		if !started {
+			a.untrack()
+		}
+	}()
+	if err := a.start(args...); err != nil {
+		return err
+	}
+	started = true
+	return nil
+}
+
+// untrack tells the tracker, once, that this node no longer runs the workflow.
+func (a *WorkflowHandler) untrack() {
+	if a.tracked {
+		a.tracked = false
+		a.tracker.WorkflowStopped()
+	}
+}
+
+func (a *WorkflowHandler) start(args ...any) error {
 	a.Log().Debug("starting process %s with args %s", a.PID(), args)
 	a.executionTimer = NewExecutionTimer()
+	a.waits = make(map[string]string)
 	a.spanCtx = context.Background()
 	a.forEachStates = make(map[string]*internalworkflow.ForEachState)
 	a.iterThreadToForEach = make(map[uint16]string)
@@ -166,6 +202,7 @@ func (a *WorkflowHandler) Init(args ...any) error {
 		if action != nil {
 			a.handleWorkflowAction(action)
 		}
+		a.resumeApprovals()
 		// Persist the (possibly advanced) state so the DB row reflects running/sleeping, not a
 		// stale untriggered (ADR-0018).
 		a.persistWorkflowState()
@@ -256,6 +293,8 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		return a.handleMsgAsyncFunctionResult(msg)
 	case messaging.Timeout:
 		return a.handleMsgTimeout(msg)
+	case messaging.ApprovalExpired:
+		return a.handleMsgApprovalExpired(msg)
 	case messaging.WorkflowTimeout:
 		return a.handleMsgWorkflowTimeout()
 	case messaging.CancelWorkflow:
@@ -275,6 +314,7 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 
 // Terminate is called whenever a WorkflowHandler actor gets terminated
 func (a *WorkflowHandler) Terminate(reason error) {
+	a.untrack()
 	a.Log().Info("%s terminated with reason: %s", a.PID(), reason)
 }
 
@@ -288,6 +328,10 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		a.Log().Warning("ignoring function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
 		return nil
 	}
+	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
+		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
+		return nil
+	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
 	a.workflow.SetResultFor(fnResultMsg.ExecID, &fnResultMsg.Result)
@@ -295,6 +339,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	if fnResultMsg.Result.Async {
 		a.Log().Debug("got async function result for workflow %s, execID %s", fnResultMsg.WorkflowID, fnResultMsg.ExecID)
 		a.persistJournal()
+		a.waitForApproval(fnResultMsg.ExecID)
 		return nil
 	}
 	if fnResultMsg.Result.Output.Status != workflow.FunctionSuccess {
@@ -336,6 +381,10 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 
 	if a.isTerminalState() {
 		a.Log().Warning("ignoring async function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
+		return nil
+	}
+	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
+		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
 		return nil
 	}
 
@@ -382,6 +431,7 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 // memory mode the claim is a no-op that always succeeds. On a claim-store error it fails open (runs)
 // rather than dropping the workflow.
 func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
+	a.refreshHeartbeat()
 	owned, err := a.claimRepo.ClaimWorkflow(resolveNodeID(a.config), wfID.String())
 	if err != nil {
 		a.Log().Error("failed to claim workflow %s (running anyway): %s", wfID, err)
@@ -396,13 +446,23 @@ func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
 	return owned
 }
 
-// resolveNodeID returns this node's HA identifier (HA_NODE_ID, else hostname).
-func resolveNodeID(cfg *config.Config) string {
-	if cfg.HA.NodeID != "" {
-		return cfg.HA.NodeID
+// refreshHeartbeat sends a heartbeat before the claim when the last one is old, as on a node that
+// was idle (ADR-0051). Other nodes would take it for dead and release the workflow otherwise.
+func (a *WorkflowHandler) refreshHeartbeat() {
+	if !a.config.HA.Enabled || !a.tracker.HeartbeatOlderThan(a.config.HA.LeaseTimeout/2) {
+		return
 	}
 	host, _ := os.Hostname()
-	return host
+	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, 0); err != nil {
+		a.Log().Error("heartbeat before claim failed: %s", err)
+		return
+	}
+	a.tracker.HeartbeatSent()
+}
+
+// resolveNodeID returns this node's HA identifier (HA_NODE_ID, else hostname).
+func resolveNodeID(cfg *config.Config) string {
+	return cfg.HA.EffectiveNodeID()
 }
 
 // persistWorkflowState persists both the journal and the workflow state to the repository.
@@ -528,13 +588,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	a.rootSpan.SetAttributes(attribute.String("workflow.final_state", a.workflow.State().String()))
 	a.rootSpan.End()
 
-	// Persist the terminal state, execution snapshot, and trace
-	a.persistJournal()
-	if err := a.workflowRepository.Save(a.workflow); err != nil {
-		a.Log().Error("failed to persist terminal state for workflow %s: %s", a.workflow.ID(), err)
-	}
+	// The terminal state goes last: whoever polls the status and sees the workflow ended can read
+	// its snapshot and trace right away.
 	a.persistSnapshot()
 	a.persistTrace()
+	a.persistWorkflowState()
 	a.publishLifecycleEvent()
 
 	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), a.workflow.State().String())
@@ -572,8 +630,15 @@ func (a *WorkflowHandler) handleMsgTimeout(msg messaging.Message) error {
 		return nil
 	}
 
-	a.Log().Warning("execution timeout for exec %s", timeoutMsg.ExecID)
-	execID := workflow.ExecID(timeoutMsg.ExecID)
+	if !a.executionTimer.Expire(timeoutMsg.ExecID) || !a.expireWait(timeoutMsg.ExecID) {
+		a.Log().Debug("ignoring timeout for exec %s: the step already ended", timeoutMsg.ExecID)
+		return nil
+	}
+	return a.failTimedOutStep(workflow.ExecID(timeoutMsg.ExecID))
+}
+
+func (a *WorkflowHandler) failTimedOutStep(execID workflow.ExecID) error {
+	a.Log().Warning("execution timeout for exec %s", execID)
 
 	// Create a timeout error result and feed through normal error handling
 	result := &workflow.FunctionResult{
@@ -610,6 +675,7 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 
 	a.workflow.SetState(internalworkflow.StateCancelled)
 	a.executionTimer.CancelAll()
+	a.cancelWaits()
 	a.persistJournal()
 
 	// Cascade cancel to active sub-workflows
@@ -621,13 +687,7 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 		}
 	}
 
-	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), internalworkflow.StateCancelled.String())
-	if err := a.Send(a.Parent(), completedMsg); err != nil {
-		a.Log().Error("failed to send cancellation completed message: %s", err)
-	}
-
-	// Notify parent if this is a child workflow
-	a.notifyParentIfSubWorkflow()
+	a.sendWorkflowCompleted()
 	return nil
 }
 
@@ -743,7 +803,6 @@ func (a *WorkflowHandler) handleSystemSleep(action *workflowactions.RunFunctionA
 }
 
 func (a *WorkflowHandler) handleSystemWait(action *workflowactions.RunFunctionAction) {
-	awakeableID := uuid.New().String()
 	var timeout time.Duration
 	if timeoutStr, ok := action.Args["timeout"].(string); ok && timeoutStr != "" {
 		parsed, err := time.ParseDuration(timeoutStr)
@@ -755,13 +814,17 @@ func (a *WorkflowHandler) handleSystemWait(action *workflowactions.RunFunctionAc
 	}
 	filter, _ := action.Args["filter"].(string)
 
-	a.handleWaitForEventAction(&workflowactions.WaitForEventAction{
-		ThreadID:    action.ThreadID,
-		ExecID:      action.FunctionExecID,
-		AwakeableID: awakeableID,
-		Timeout:     timeout,
-		Filter:      filter,
-	})
+	wait := &workflowactions.WaitForEventAction{
+		ThreadID: action.ThreadID,
+		ExecID:   action.FunctionExecID,
+		Timeout:  timeout,
+		Filter:   filter,
+	}
+	if awakeableID, found := a.journaledAwakeable(action.FunctionExecID); found && a.reattachWait(wait, awakeableID) {
+		return
+	}
+	wait.AwakeableID = uuid.New().String()
+	a.handleWaitForEventAction(wait)
 }
 
 func (a *WorkflowHandler) handleSleepAction(action *workflowactions.SleepAction) {
@@ -790,25 +853,120 @@ func (a *WorkflowHandler) handleWaitForEventAction(action *workflowactions.WaitF
 		ThreadID:   action.ThreadID,
 		CreatedAt:  now,
 		Timeout:    action.Timeout,
-		DeadlineAt: now.Add(action.Timeout),
 		Status:     internalworkflow.AwakeablePending,
 	}
-	if err := a.awakeableRepo.Save(awakeable); err != nil {
-		a.Log().Error("failed to save awakeable: %s", err)
+	if action.Timeout > 0 {
+		awakeable.DeadlineAt = now.Add(action.Timeout)
 	}
+	// The journal goes first: after a crash in between, a restart finds no awakeable under the
+	// journaled ID and creates one, instead of leaving an orphan that nobody waits on.
 	a.workflow.Journal().Append(internalworkflow.JournalEntry{
 		Type:     internalworkflow.JournalAwakeableCreated,
 		ThreadID: action.ThreadID,
 		ExecID:   action.ExecID.String(),
 		Data:     map[string]any{"awakeableId": action.AwakeableID, "timeout": action.Timeout.String()},
 	})
+	a.persistJournal()
+	if err := a.awakeableRepo.Save(awakeable); err != nil {
+		a.Log().Error("failed to save awakeable: %s", err)
+	}
 	a.persistWorkflowState()
 
-	if action.Timeout > 0 {
-		timeoutMsg := messaging.NewTimeoutMessage(action.ExecID.String())
-		if _, err := a.SendAfter(a.PID(), timeoutMsg, action.Timeout); err != nil {
-			a.Log().Error("failed to schedule awakeable timeout: %s", err)
+	a.trackWait(action.ExecID, action.AwakeableID, action.Timeout)
+}
+
+// trackWait remembers a wait in progress and starts its timeout, if it has one.
+func (a *WorkflowHandler) trackWait(execID workflow.ExecID, awakeableID string, timeout time.Duration) {
+	a.waits[execID.String()] = awakeableID
+	if timeout > 0 {
+		a.executionTimer.Start(a, a.PID(), execID.String(), timeout)
+	}
+}
+
+// journaledAwakeable returns the awakeable already created for a wait step execution, if the
+// journal recorded one.
+func (a *WorkflowHandler) journaledAwakeable(execID workflow.ExecID) (string, bool) {
+	entries := a.workflow.Journal().Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Type != internalworkflow.JournalAwakeableCreated || entries[i].ExecID != execID.String() {
+			continue
 		}
+		id, ok := entries[i].Data["awakeableId"].(string)
+		return id, ok && id != ""
+	}
+	return "", false
+}
+
+// reattachWait resumes a wait step whose awakeable was created before a restart, so the ID
+// already handed out keeps working and the original deadline holds. An awakeable that ended
+// while the workflow was down ends the step now, because its message may have been lost. It
+// returns false when there is nothing to resume and the step needs a new awakeable.
+func (a *WorkflowHandler) reattachWait(action *workflowactions.WaitForEventAction, awakeableID string) bool {
+	awakeable, err := a.awakeableRepo.FindByID(awakeableID)
+	if errors.Is(err, repositories.ErrAwakeableNotFound) {
+		return false
+	}
+	if err != nil {
+		// Keep waiting on the known ID: a new one would leave the caller holding a dead ID.
+		a.Log().Error("failed to load awakeable %s, waiting on it with a new deadline: %s", awakeableID, err)
+		a.sleepOnWait(action.ExecID, awakeableID, action.Timeout)
+		return true
+	}
+
+	a.Log().Info("reattaching wait step %s to existing awakeable %s (%s)", action.ExecID, awakeableID, awakeable.Status)
+	switch awakeable.Status {
+	case internalworkflow.AwakeablePending:
+		var remaining time.Duration
+		if awakeable.Timeout > 0 {
+			remaining = max(time.Until(awakeable.DeadlineAt), time.Millisecond)
+		}
+		a.sleepOnWait(action.ExecID, awakeableID, remaining)
+	case internalworkflow.AwakeableResolved:
+		_ = a.handleMsgAwakeableResolved(messaging.NewAwakeableResolvedMessage(
+			a.workflow.ID(), awakeableID, action.ExecID, action.ThreadID, awakeable.Result,
+		))
+	case internalworkflow.AwakeableTimedOut:
+		_ = a.failTimedOutStep(action.ExecID)
+	default:
+		return false
+	}
+	return true
+}
+
+func (a *WorkflowHandler) sleepOnWait(execID workflow.ExecID, awakeableID string, timeout time.Duration) {
+	a.workflow.SetState(internalworkflow.StateSleeping)
+	a.persistWorkflowState()
+	a.trackWait(execID, awakeableID, timeout)
+}
+
+// expireWait marks the awakeable of a timed out wait step. It returns false when the awakeable
+// was resolved first: its result is on the way and the step must not fail. Steps that are not
+// waits always expire.
+func (a *WorkflowHandler) expireWait(execID string) bool {
+	awakeableID, waiting := a.waits[execID]
+	if !waiting {
+		return true
+	}
+	err := a.awakeableRepo.Close(awakeableID, internalworkflow.AwakeableTimedOut)
+	if errors.Is(err, repositories.ErrAwakeableNotFound) {
+		return false
+	}
+	if err != nil {
+		a.Log().Error("failed to mark awakeable %s as timed out: %s", awakeableID, err)
+	}
+	delete(a.waits, execID)
+	return true
+}
+
+// cancelWaits closes the awakeables a cancelled workflow was waiting on, so they can no longer
+// be resolved.
+func (a *WorkflowHandler) cancelWaits() {
+	for execID, awakeableID := range a.waits {
+		err := a.awakeableRepo.Close(awakeableID, internalworkflow.AwakeableCancelled)
+		if err != nil && !errors.Is(err, repositories.ErrAwakeableNotFound) {
+			a.Log().Error("failed to cancel awakeable %s: %s", awakeableID, err)
+		}
+		delete(a.waits, execID)
 	}
 }
 
@@ -855,6 +1013,13 @@ func (a *WorkflowHandler) handleMsgAwakeableResolved(msg messaging.Message) erro
 		a.Log().Warning("ignoring awakeable resolved for cancelled workflow %s", a.workflow.ID())
 		return nil
 	}
+	// A reattach after restart may already have delivered this result.
+	if entry, found := a.workflow.AuditLog().Get(resolvedMsg.ExecID.String()); found && entry.Result != nil {
+		a.Log().Warning("ignoring duplicate awakeable resolved for exec %s", resolvedMsg.ExecID)
+		return nil
+	}
+	a.cancelExecutionTimeout(resolvedMsg.ExecID)
+	delete(a.waits, resolvedMsg.ExecID.String())
 
 	a.workflow.SetState(internalworkflow.StateRunning)
 	a.workflow.SetResultFor(resolvedMsg.ExecID, &workflow.FunctionResult{

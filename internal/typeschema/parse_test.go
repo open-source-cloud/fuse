@@ -337,3 +337,46 @@ func (s *ParseValueTestSuite) TestMapByteToMapStringAny() {
 		})
 	}
 }
+
+func (s *ParseValueTestSuite) TestMetadataTypeNames() {
+	rows := []any{map[string]any{"a": 1}, "x", nil}
+	headers := map[string]string{"Accept": "text/csv"}
+	tests := []struct {
+		name     string
+		typeStr  string
+		val      any
+		expected any
+		wantErr  bool
+	}{
+		{name: "list of any", typeStr: "[]any", val: rows, expected: rows},
+		{name: "empty list of any", typeStr: "[]any", val: []any{}, expected: []any{}},
+		{name: "typed list as list of any", typeStr: "[]any", val: []string{"a"}, expected: []any{"a"}},
+		{name: "one value as list of any", typeStr: "[]any", val: 7, expected: []any{7}},
+		{name: "missing list of any", typeStr: "[]any", val: nil, expected: nil},
+		{name: "empty list of maps", typeStr: "[]map", val: []any{}, expected: []map[string]any{}},
+		{name: "any", typeStr: "any", val: rows, expected: rows},
+		{name: "map", typeStr: "map", val: rows[0], expected: rows[0]},
+		{name: "map of strings", typeStr: "map", val: headers, expected: headers},
+		{name: "object from JSON text", typeStr: "object", val: `{"a":true}`, expected: map[string]any{"a": true}},
+		{name: "map from a list", typeStr: "map", val: rows, wantErr: true},
+		{name: "missing map", typeStr: "map", val: nil, wantErr: true},
+		{name: "array", typeStr: "array", val: rows, expected: rows},
+		{name: "array from text", typeStr: "array", val: "x", wantErr: true},
+		{name: "float", typeStr: "float", val: 2, expected: float64(2)},
+		{name: "number", typeStr: "number", val: "2.5", expected: 2.5},
+		{name: "integer", typeStr: "integer", val: float64(2), expected: 2},
+		{name: "boolean", typeStr: "boolean", val: "true", expected: true},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			got, err := typeschema.ParseValue(tt.typeStr, tt.val)
+			if tt.wantErr {
+				s.Error(err)
+				return
+			}
+			s.NoError(err)
+			s.Equal(tt.expected, got)
+		})
+	}
+}

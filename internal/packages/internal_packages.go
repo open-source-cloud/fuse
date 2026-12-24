@@ -1,25 +1,35 @@
 package packages
 
 import (
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/gdrive"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
+	pdfpkg "github.com/open-source-cloud/fuse/internal/packages/functions/pdf"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sftp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ssh"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -58,10 +68,20 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// Cloud configures the aws, gcp and azure packages
 	Cloud cloud.Options
+	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
+	SSH ssh.Options
 	// Credentials lets a package save a credential, e.g. after an OAuth connection (ADR-0031)
 	Credentials whatsapp.CredentialSaver
 	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
 	Secrets secrets.SecretStore
+	// PDF holds the limits for reading PDFs (ADR-0045)
+	PDF pdf.Options
+	// OCR configures the ocr package. Its Files and Engine are filled in here.
+	OCR ocr.Options
+	// Approvals stores the requests of the approval package (ADR-0046)
+	Approvals approval.Store
+	// PublicURL is the engine's address on the internet, used in approval links
+	PublicURL string
 }
 
 // NewInternalWithOptions is NewInternal with the given engine services.
@@ -71,14 +91,21 @@ func NewInternalWithOptions(
 	fuseMetrics *metrics.FuseMetrics,
 	opts InternalOptions,
 ) InternalPackages {
+	store, engine := files.New(opts.ObjectStore), pdf.New(opts.PDF)
+	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{
 		providers:   providers,
 		tools:       NewAgentToolRegistry(registry),
 		usage:       newUsageRecorder(fuseMetrics),
-		files:       files.New(opts.ObjectStore),
+		files:       store,
+		pdf:         engine,
+		ocr:         opts.OCR,
 		cloud:       opts.Cloud,
+		ssh:         opts.SSH,
 		credentials: opts.Credentials,
 		agent:       agentOptions(opts.Secrets),
+		approvals:   opts.Approvals,
+		publicURL:   opts.PublicURL,
 	}
 }
 
@@ -88,28 +115,60 @@ type DefaultInternalPackages struct {
 	tools       ai.ToolRegistry
 	usage       ai.UsageRecorder
 	files       *files.Store
+	pdf         *pdf.Engine
+	ocr         ocr.Options
 	cloud       cloud.Options
+	ssh         ssh.Options
 	credentials whatsapp.CredentialSaver
 	agent       ai.Options
+	approvals   approval.Store
+	publicURL   string
 }
 
 // List returns the list of internal packages
 func (p *DefaultInternalPackages) List() []*workflow.Package {
+	emailPkg := email.New(email.Options{Files: p.files})
+	whatsappPkg := whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials})
 	return []*workflow.Package{
 		debug.New(),
 		logic.New(),
-		http.New(),
+		http.New(p.files),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
 		sqlpkg.New(),
 		brasilapi.New(),
 		sheet.New(p.files),
+		data.New(),
+		pdfpkg.New(p.files, p.pdf),
+		ocr.New(p.ocr),
+		fiscal.New(p.files, p.providers, p.usage),
+		document.New(p.files),
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),
-		email.New(email.Options{Files: p.files}),
+		sftp.New(p.files, p.ssh.Conn),
+		ssh.New(p.files, p.ssh),
+		gdrive.New(p.files, gdrive.Options{}),
+		emailPkg,
 		telegram.New(p.files),
-		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
+		whatsappPkg,
+		approval.New(approval.Options{
+			Store:                p.approvals,
+			PublicURL:            p.publicURL,
+			SendEmail:            functionOf(emailPkg, "send"),
+			SendWhatsAppText:     functionOf(whatsappPkg, "send-text"),
+			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
+		}),
 	}
+}
+
+// functionOf returns a function of a package, so another package can reuse it.
+func functionOf(pkg *workflow.Package, id string) workflow.Function {
+	for _, fn := range pkg.Functions {
+		if fn.ID == id {
+			return fn.Function
+		}
+	}
+	return nil
 }

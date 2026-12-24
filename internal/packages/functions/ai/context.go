@@ -1,16 +1,23 @@
 package ai
 
-import "github.com/open-source-cloud/fuse/pkg/llm"
+import (
+	"encoding/json"
+	"slices"
+
+	"google.golang.org/genai"
+)
 
 const (
 	// contextStrategyDropOldest drops the oldest middle turns when over budget (deterministic).
 	contextStrategyDropOldest = "drop-oldest"
-	// contextStrategySummarize replaces dropped turns with a single LLM-generated summary turn
+	// contextStrategySummarize replaces dropped turns with a single LLM-generated summary
 	// (opt-in; introduces an extra model call and nondeterminism — ADR-0028).
 	contextStrategySummarize = "summarize"
 	// approxCharsPerToken is the heuristic used by estimateTokens. It is a coarse budget guard,
 	// not exact billing; centralized so a real tokenizer can replace it later.
 	approxCharsPerToken = 4
+	// headTurns is how many leading turns are always kept: the user message with the task.
+	headTurns = 1
 )
 
 // contextStrategyOrDefault normalizes the configured strategy, defaulting to drop-oldest.
@@ -21,56 +28,60 @@ func contextStrategyOrDefault(s string) string {
 	return contextStrategyDropOldest
 }
 
-// estimateTokens approximates the token count of a message slice (~4 chars/token), counting both
-// text content and tool-call arguments.
-func estimateTokens(messages []llm.Message) int {
+// estimateTokens approximates the token count of some turns (~4 chars/token), counting text, tool
+// calls and tool results.
+func estimateTokens(contents ...*genai.Content) int {
 	chars := 0
-	for _, m := range messages {
-		chars += len(m.Content)
-		for _, tc := range m.ToolCalls {
-			chars += len(tc.Name) + len(tc.Arguments)
+	for _, c := range contents {
+		if c == nil {
+			continue
+		}
+		for _, p := range c.Parts {
+			chars += partChars(p)
 		}
 	}
 	return chars / approxCharsPerToken
 }
 
-// headLen returns the number of leading messages to always preserve: any leading system
-// message(s) plus the first user message (the original task).
-func headLen(messages []llm.Message) int {
-	h := 0
-	for h < len(messages) && messages[h].Role == llm.RoleSystem {
-		h++
+func partChars(p *genai.Part) int {
+	switch {
+	case p == nil:
+		return 0
+	case p.FunctionCall != nil:
+		return len(p.FunctionCall.Name) + jsonLen(p.FunctionCall.Args)
+	case p.FunctionResponse != nil:
+		return jsonLen(p.FunctionResponse.Response)
+	default:
+		return len(p.Text)
 	}
-	if h < len(messages) && messages[h].Role == llm.RoleUser {
-		h++
-	}
-	return h
 }
 
-// trimContext bounds messages to budget tokens (ADR-0028). It preserves the head (leading system
-// turns + first user task) and the most recent turns that fit, returning the oldest middle turns
-// as dropped. budget<=0, already-fitting input, or a case where even the recent turns alone exceed
-// the budget returns the input unchanged with no dropped turns.
-func trimContext(messages []llm.Message, budget int) (kept, dropped []llm.Message) {
-	if budget <= 0 || estimateTokens(messages) <= budget {
-		return messages, nil
+func jsonLen(v map[string]any) int {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0
 	}
-	h := headLen(messages)
-	rest := messages[h:]
-	start := 0
-	for start < len(rest) && estimateTokens(concatMessages(messages[:h], rest[start:])) > budget {
-		start++
-	}
-	if start == 0 {
-		return messages, nil
-	}
-	return concatMessages(messages[:h], rest[start:]), rest[:start]
+	return len(b)
 }
 
-// concatMessages returns a fresh slice of a followed by b.
-func concatMessages(a, b []llm.Message) []llm.Message {
-	out := make([]llm.Message, 0, len(a)+len(b))
-	out = append(out, a...)
-	out = append(out, b...)
-	return out
+// trimStart returns the index of the first turn after the head to keep so that the conversation fits
+// budget tokens (ADR-0028). headTurns means nothing is dropped. The cut always lands on a model turn,
+// so a tool result never loses its call, and the latest model turn and what follows it are kept even
+// when they alone exceed the budget.
+func trimStart(system *genai.Content, contents []*genai.Content, budget int) int {
+	if budget <= 0 || len(contents) <= headTurns {
+		return headTurns
+	}
+	head := append([]*genai.Content{system}, contents[:headTurns]...)
+	start := headTurns
+	for i := headTurns; i < len(contents); i++ {
+		if contents[i].Role != genai.RoleModel {
+			continue
+		}
+		start = i
+		if estimateTokens(slices.Concat(head, contents[i:])...) <= budget {
+			break
+		}
+	}
+	return start
 }

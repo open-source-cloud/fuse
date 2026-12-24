@@ -123,6 +123,25 @@ func TestE2E_PUT_GET_v1_schemas_roundTrip(t *testing.T) {
 	assert.Equal(t, schemaID, schema.ID)
 }
 
+func TestE2E_missingSchema_answers404(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+	schemaID := "missing-" + uuid.NewString()
+
+	// Act
+	getCode, _, err := GET(client, base+"/v1/schemas/"+schemaID)
+	require.NoError(t, err)
+	reqBody, err := MarshalTriggerBody(schemaID)
+	require.NoError(t, err)
+	triggerCode, triggerBody, err := POSTJSON(client, base+"/v1/workflows/trigger", reqBody)
+	require.NoError(t, err)
+
+	// Assert
+	assert.Equal(t, http.StatusNotFound, getCode)
+	assert.Equal(t, http.StatusNotFound, triggerCode, string(triggerBody))
+	assert.NotContains(t, string(triggerBody), "workflowId")
+}
+
 func TestE2E_GET_v1_schemas_list(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
@@ -181,6 +200,37 @@ func TestE2E_PUT_v1_packages_roundTrip(t *testing.T) {
 	require.Equal(t, http.StatusOK, getCode)
 }
 
+func TestE2E_concurrencyLimit_freesTheSlotOfAFinishedWorkflow(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	schemaID := "e2e-concurrency-" + uuid.New().String()
+	schema := map[string]any{
+		"id":          schemaID,
+		"name":        "Concurrency limit",
+		"concurrency": map[string]any{"limit": 1},
+		"nodes": []map[string]any{
+			{"id": "start", "function": "fuse/pkg/debug/nil"},
+			{"id": "end", "function": "fuse/pkg/debug/nil"},
+		},
+		"edges": []map[string]any{{"id": "start-to-end", "from": "start", "to": "end"}},
+	}
+	payload, err := json.Marshal(schema)
+	require.NoError(t, err)
+	code, err := PUTJSON(client, base+"/v1/schemas/"+schemaID, payload)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+
+	// Act + Assert: more runs than slots, one after the other
+	for range 3 {
+		wfID := TriggerExampleWorkflow(t, client, base, schemaID)
+		resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+		require.NoError(t, err, "a finished run must free its slot for the next one")
+		assert.Equal(t, "finished", resp.Status)
+	}
+}
+
 func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
@@ -202,6 +252,26 @@ func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(respBody, &resp))
 	assert.Equal(t, wfID, resp.WorkflowID)
+	assert.Equal(t, "cancelled", resp.Status)
+}
+
+func TestE2E_cancelSleepingWorkflow_staysCancelled(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	wfID := UpsertAndTriggerExampleWorkflow(t, client, base, WorkflowsDirForTests(t), "awakeable-test")
+	_, err := WaitForWorkflowStatus(client, base, wfID, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err)
+
+	// Act
+	code, body, err := POSTJSON(client, fmt.Sprintf("%s/v1/workflows/%s/cancel", base, wfID), []byte(`{"reason":"e2e"}`))
+
+	// Assert
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code, "body=%s", string(body))
+	resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+	require.NoError(t, err)
 	assert.Equal(t, "cancelled", resp.Status)
 }
 
@@ -229,6 +299,32 @@ func TestE2E_POST_v1_workflows_execs_asyncResult(t *testing.T) {
 		require.NoError(t, json.Unmarshal(respBody, &resp))
 		assert.Equal(t, "OK", resp.Code)
 	}
+}
+
+func TestE2E_listAndResolveAwakeable_finishesWorkflow(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	wfID := UpsertAndTriggerExampleWorkflow(t, client, base, WorkflowsDirForTests(t), "awakeable-test")
+	_, err := WaitForWorkflowStatus(client, base, wfID, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err)
+
+	// Act
+	awakeableID, err := PendingAwakeableID(client, base, wfID)
+	require.NoError(t, err)
+	url := fmt.Sprintf("%s/v1/awakeables/%s/resolve", base, awakeableID)
+	code, body, err := POSTJSON(client, url, []byte(`{"data":{"approved":true}}`))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code, "body=%s", string(body))
+
+	// Assert
+	resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+	require.NoError(t, err)
+	assert.Equal(t, "finished", resp.Status)
+	code, _, err = POSTJSON(client, url, []byte(`{"data":{}}`))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, code, "an answered awakeable cannot be answered again")
 }
 
 func TestE2E_POST_v1_awakeables_resolve_notFound(t *testing.T) {

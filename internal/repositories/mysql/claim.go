@@ -57,7 +57,8 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 //   - an unclaimed untriggered workflow older than the lease. A fresh one belongs to the node
 //     that just created it and is about to claim it; taking it in that window made the
 //     creator bow out while the sweeping node's trigger could still be lost (#89);
-//   - another node's workflow whose lease expired;
+//   - another node's workflow whose lease expired, when that node stopped sending heartbeats.
+//     The claim itself is not renewed, so its age alone says nothing about a live owner;
 //   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 //     that should have started it was lost, so the sweep re-sends it (a running instance
 //     ignores the duplicate spawn).
@@ -70,14 +71,17 @@ func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID
 		        (claimed_by IS NULL
 		         AND (state <> 'untriggered' OR created_at < NOW(6) - INTERVAL ? MICROSECOND))
 		     OR (claimed_by IS NOT NULL AND claimed_by <> ?
-		         AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
+		         AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND
+		         AND claimed_by NOT IN (
+		             SELECT node_id FROM node_heartbeats
+		             WHERE last_seen >= NOW(6) - INTERVAL ? MICROSECOND))
 		     OR (claimed_by = ? AND state = 'untriggered'
 		         AND claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
 		  )
 		ORDER BY id
 		LIMIT ?
 		FOR UPDATE SKIP LOCKED
-	`, lease, nodeID, lease, nodeID, lease, limit)
+	`, lease, nodeID, lease, lease, nodeID, lease, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mysql/claim: select candidates: %w", err)
 	}
@@ -100,18 +104,22 @@ func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID
 }
 
 // ClaimWorkflow atomically claims a single workflow for nodeID. It succeeds when the workflow is
-// unclaimed, already claimed by this node, or the previous owner's lease has expired; it returns
-// false when another live node holds the claim (ADR-0018).
+// unclaimed, already claimed by this node, or the previous owner's lease has expired and that owner
+// stopped sending heartbeats; it returns false when another live node holds the claim (ADR-0018).
 func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error) {
 	ctx := context.Background()
+	lease := r.leaseTimeout.Microseconds()
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE workflows
 		SET claimed_by = ?, claimed_at = NOW(6), updated_at = NOW(6)
 		WHERE workflow_id = ?
 		  AND (claimed_by IS NULL
 		       OR claimed_by = ?
-		       OR claimed_at < NOW(6) - INTERVAL ? MICROSECOND)
-	`, nodeID, workflowID, nodeID, r.leaseTimeout.Microseconds())
+		       OR (claimed_at < NOW(6) - INTERVAL ? MICROSECOND
+		           AND claimed_by NOT IN (
+		               SELECT node_id FROM node_heartbeats
+		               WHERE last_seen >= NOW(6) - INTERVAL ? MICROSECOND)))
+	`, nodeID, workflowID, nodeID, lease, lease)
 	if err != nil {
 		return false, err
 	}
@@ -190,4 +198,29 @@ func (r *ClaimRepository) ReassignFromStaleNodes(staleNodeIDs []string) (int, er
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
+}
+
+// RemoveNodes deletes the heartbeat records of nodes that are gone.
+func (r *ClaimRepository) RemoveNodes(nodeIDs []string) error {
+	if len(nodeIDs) == 0 {
+		return nil
+	}
+	args := make([]any, len(nodeIDs))
+	for i, id := range nodeIDs {
+		args[i] = id
+	}
+	//nolint:gosec // only "?" placeholders are concatenated; values are bound as args
+	_, err := r.db.ExecContext(context.Background(),
+		`DELETE FROM node_heartbeats WHERE node_id IN (`+inPlaceholders(len(args))+`)`, args...)
+	return err
+}
+
+// CanIdle reports whether nodeID is the only registered node and no workflow is open.
+func (r *ClaimRepository) CanIdle(nodeID string) (bool, error) {
+	var idle bool
+	err := r.db.QueryRowContext(context.Background(), `
+		SELECT NOT EXISTS (SELECT 1 FROM node_heartbeats WHERE node_id <> ?)
+		   AND NOT EXISTS (SELECT 1 FROM workflows WHERE state IN ('untriggered', 'running', 'sleeping'))
+	`, nodeID).Scan(&idle)
+	return idle, err
 }

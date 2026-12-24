@@ -51,6 +51,30 @@ func contractTestClaimRepository(
 		require.NoError(t, repo.Heartbeat("node-hb-1", "10.0.0.2", 9091))
 	})
 
+	t.Run("CanIdle needs a single node and no open workflow", func(t *testing.T) {
+		reset()
+		_, err := pool.Exec(context.Background(), `DELETE FROM node_heartbeats`)
+		require.NoError(t, err)
+		repo := newClaimRepo()
+		canIdle := func() bool {
+			idle, idleErr := repo.CanIdle("node-idle")
+			require.NoError(t, idleErr)
+			return idle
+		}
+
+		require.NoError(t, repo.Heartbeat("node-idle", "10.0.0.1", 9090))
+		seedWorkflows(t, 1, internalworkflow.StateFinished)
+		assert.True(t, canIdle())
+
+		require.NoError(t, repo.Heartbeat("node-other", "10.0.0.2", 9090))
+		assert.False(t, canIdle(), "another node is registered")
+		require.NoError(t, repo.RemoveNodes([]string{"node-other"}))
+		assert.True(t, canIdle())
+
+		seedWorkflows(t, 1, internalworkflow.StateSleeping)
+		assert.False(t, canIdle(), "a workflow is open")
+	})
+
 	// backdate moves created_at and claimed_at of the given workflows past the lease timeout.
 	backdate := func(t *testing.T, ids []string) {
 		t.Helper()
@@ -166,6 +190,30 @@ func contractTestClaimRepository(
 		owned, err = repo.ClaimWorkflow("node-B", ids[0])
 		require.NoError(t, err)
 		assert.False(t, owned)
+	})
+
+	t.Run("a live node keeps a workflow that outlives the lease, a dead one loses it", func(t *testing.T) {
+		reset()
+		repo := newClaimRepo()
+		ids := seedWorkflows(t, 1, internalworkflow.StateSleeping)
+		require.NoError(t, repo.Heartbeat("node-A", "10.0.0.1", 9090))
+		owned, err := repo.ClaimWorkflow("node-A", ids[0])
+		require.NoError(t, err)
+		require.True(t, owned)
+		backdate(t, ids)
+
+		swept, err := repo.ClaimWorkflows("node-B", 10)
+		require.NoError(t, err)
+		assert.Empty(t, swept, "the owner still sends heartbeats")
+		owned, err = repo.ClaimWorkflow("node-B", ids[0])
+		require.NoError(t, err)
+		assert.False(t, owned, "the owner still sends heartbeats")
+
+		_, err = pool.Exec(context.Background(), `UPDATE node_heartbeats SET last_seen = NOW() - INTERVAL '1 hour'`)
+		require.NoError(t, err)
+		swept, err = repo.ClaimWorkflows("node-B", 10)
+		require.NoError(t, err)
+		assert.Len(t, swept, 1, "the owner is dead")
 	})
 
 	t.Run("ReleaseWorkflows releases all claims for a node", func(t *testing.T) {

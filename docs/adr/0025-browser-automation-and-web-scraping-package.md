@@ -54,7 +54,7 @@ Chosen options: **a `pkg/browser.Engine` provider seam (Playwright first), and a
 phased session model — coarse `browser/run` node first, fine-grained nodes later.**
 
 **Engine seam.** Define SDK-agnostic `pkg/browser` types (`Engine`, `Session`,
-`SessionOptions`, step/result types) mirroring `pkg/llm`. The first implementation
+`SessionOptions`, step/result types) mirroring `internal/llm`. The first implementation
 wraps `github.com/playwright-community/playwright-go`; a lighter HTTP-fetch/goquery
 engine and others (chromedp, a remote browser grid) can plug in behind the same
 interface for scrapes that don't need a real browser. The engine and a **bounded

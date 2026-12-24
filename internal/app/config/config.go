@@ -3,6 +3,8 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -39,16 +41,40 @@ type (
 		Database    DatabaseConfig
 		ObjectStore ObjectStoreConfig
 		HA          HAConfig
+		Idle        IdleConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		Cloud       CloudConfig
+		SSH         SSHConfig
 		Email       EmailConfig
+		PDF         PDFConfig
+		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// PDFConfig limits the pdf package (ADR-0045).
+	PDFConfig struct {
+		// Timeout bounds the work on one file.
+		Timeout time.Duration `env:"PDF_TIMEOUT" envDefault:"5m"`
+		// MaxMemoryMB caps the memory of the sandbox one file is read in.
+		MaxMemoryMB int `env:"PDF_MAX_MEMORY_MB" envDefault:"512"`
+		// MaxConcurrent caps the files open at the same time.
+		MaxConcurrent int `env:"PDF_MAX_CONCURRENT" envDefault:"2"`
+	}
+
+	// OCRConfig configures the ocr package (ADR-0045).
+	OCRConfig struct {
+		// TesseractPath is the program ocr/tesseract runs, looked up in PATH.
+		TesseractPath string `env:"OCR_TESSERACT_PATH" envDefault:"tesseract"`
+		// Timeout bounds one ocr node, Datalab jobs included.
+		Timeout time.Duration `env:"OCR_TIMEOUT" envDefault:"30m"`
+		// MaxConcurrent caps the Tesseract processes running at the same time. Each uses one CPU.
+		MaxConcurrent int `env:"OCR_MAX_CONCURRENT" envDefault:"2"`
 	}
 
 	// EmailConfig configures the built-in SMTP receiver that feeds e-mail
@@ -115,6 +141,21 @@ type (
 		MaxObjectBytes int64 `env:"CLOUD_MAX_OBJECT_BYTES" envDefault:"104857600"`
 		// Timeout bounds one call to a provider.
 		Timeout time.Duration `env:"CLOUD_TIMEOUT" envDefault:"2m"`
+	}
+
+	// SSHConfig configures the connections of the sftp and ssh packages (ADR-0043)
+	// and what the ssh package may do (ADR-0044).
+	SSHConfig struct {
+		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
+		// that nodes may connect to. Empty means public addresses only.
+		AllowedPrivateNetworks []netip.Prefix `env:"SSH_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
+		// ExecAllowedHosts is the comma separated list of servers ("host" or "host:port") that
+		// workflows may run commands on. "*" allows any. Empty turns remote commands off.
+		ExecAllowedHosts []string `env:"SSH_EXEC_ALLOWED_HOSTS" envSeparator:","`
+		// ExecMaxTimeout caps the time limit of one command.
+		ExecMaxTimeout time.Duration `env:"SSH_EXEC_MAX_TIMEOUT" envDefault:"10m"`
+		// ExecMaxOutputBytes caps what is kept of a command's stdout, and of its stderr.
+		ExecMaxOutputBytes int `env:"SSH_EXEC_MAX_OUTPUT_BYTES" envDefault:"262144"`
 	}
 
 	// SecretsConfig configures the secret store backend (ADR-0031). Schemas
@@ -233,6 +274,15 @@ type (
 		TTL time.Duration `env:"IDEMPOTENCY_TTL" envDefault:"24h"`
 	}
 
+	// IdleConfig configures how the engine stops polling the database while it has no work, so a
+	// database that scales to zero can sleep (ADR-0051). It needs HA_ENABLED and a single node.
+	IdleConfig struct {
+		// After is how long nothing must happen before the engine turns idle (0 = never).
+		After time.Duration `env:"IDLE_AFTER" envDefault:"5m"`
+		// CheckInterval is how often an idle engine still looks at the database (0 = never idle).
+		CheckInterval time.Duration `env:"IDLE_CHECK_INTERVAL" envDefault:"1h"`
+	}
+
 	// HAConfig configuration for high availability mode
 	HAConfig struct {
 		Enabled            bool          `env:"HA_ENABLED" envDefault:"false"`
@@ -262,6 +312,15 @@ func Instance() *Config {
 		panic(err)
 	}
 	return config
+}
+
+// EffectiveNodeID is the configured node ID, or the hostname when there is none.
+func (h HAConfig) EffectiveNodeID() string {
+	if h.NodeID != "" {
+		return h.NodeID
+	}
+	hostname, _ := os.Hostname()
+	return hostname
 }
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.

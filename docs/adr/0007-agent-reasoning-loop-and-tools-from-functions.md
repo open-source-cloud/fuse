@@ -37,7 +37,7 @@ function returns `NewFunctionResultAsync()` and runs its loop in a goroutine,
 reporting the final answer via `execInfo.Finish(...)` — the same mechanism
 `logic/timer` already uses — so the worker pool is freed immediately. Tools are
 discovered from the package registry; each function's
-`FunctionMetadata.Input.Parameters` is converted to a JSON-Schema `llm.Tool`. When
+`FunctionMetadata.Input.Parameters` is converted to a JSON-Schema tool declaration. When
 the model requests a tool, the agent invokes the function **in-process** via
 `LoadedPackage.ExecuteFunction` and feeds the result back as a tool message,
 looping until a final answer or `maxIterations`.

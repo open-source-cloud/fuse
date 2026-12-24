@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/stretchr/testify/assert"
+	"google.golang.org/genai"
 )
 
-// msg builds a message of n tokens (~n*4 chars) for a role.
-func msg(role llm.Role, n int) llm.Message {
-	return llm.Message{Role: role, Content: strings.Repeat("x", n*approxCharsPerToken)}
+// textTurn builds a turn of about ten tokens.
+func textTurn(role string) *genai.Content {
+	return &genai.Content{Role: role, Parts: []*genai.Part{{Text: strings.Repeat("x", 10*approxCharsPerToken)}}}
 }
 
 func TestContextStrategyOrDefault(t *testing.T) {
@@ -20,58 +20,40 @@ func TestContextStrategyOrDefault(t *testing.T) {
 	assert.Equal(t, contextStrategySummarize, contextStrategyOrDefault("summarize"))
 }
 
-func TestTrimContext(t *testing.T) {
+func TestTrimStart(t *testing.T) {
 	t.Parallel()
-
-	// head = system(10) + user(10) = 20 tokens; then 4 middle turns of 10 each.
-	build := func() []llm.Message {
-		return []llm.Message{
-			msg(llm.RoleSystem, 10),
-			msg(llm.RoleUser, 10),
-			msg(llm.RoleAssistant, 10),
-			msg(llm.RoleTool, 10),
-			msg(llm.RoleAssistant, 10),
-			msg(llm.RoleTool, 10),
-		}
+	const user, llmTurn = genai.RoleUser, genai.RoleModel
+	system := textTurn(user)
+	// The task, then two rounds of a model turn and its tool results: 60 tokens with the system prompt.
+	rounds := []*genai.Content{textTurn(user), textTurn(llmTurn), textTurn(user), textTurn(llmTurn), textTurn(user)}
+	tests := []struct {
+		name     string
+		contents []*genai.Content
+		budget   int
+		want     int
+	}{
+		{name: "no budget", contents: rounds, budget: 0, want: 1},
+		{name: "fits", contents: rounds, budget: 1000, want: 1},
+		{name: "drops the oldest round", contents: rounds, budget: 40, want: 3},
+		{name: "never cuts between a call and its result", contents: rounds, budget: 50, want: 3},
+		{name: "keeps the latest round over budget", contents: rounds, budget: 5, want: 3},
+		{name: "only the task", contents: rounds[:1], budget: 5, want: 1},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, trimStart(system, tt.contents, tt.budget))
+		})
+	}
+}
 
-	t.Run("budget disabled returns unchanged", func(t *testing.T) {
-		t.Parallel()
-		in := build()
-		kept, dropped := trimContext(in, 0)
-		assert.Len(t, kept, len(in))
-		assert.Empty(t, dropped)
-	})
+func TestEstimateTokens_CountsCallsAndResults(t *testing.T) {
+	t.Parallel()
+	args := map[string]any{"q": strings.Repeat("x", 40)}
+	call := &genai.Content{Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{Name: "f", Args: args}}}}
+	result := &genai.Content{Parts: []*genai.Part{{FunctionResponse: &genai.FunctionResponse{Name: "f", Response: args}}}}
 
-	t.Run("under budget returns unchanged", func(t *testing.T) {
-		t.Parallel()
-		in := build() // 60 tokens
-		kept, dropped := trimContext(in, 1000)
-		assert.Len(t, kept, len(in))
-		assert.Empty(t, dropped)
-	})
-
-	t.Run("over budget drops oldest middle, preserves head + recent", func(t *testing.T) {
-		t.Parallel()
-		in := build() // 60 tokens total; head=20
-		// budget 40 -> head(20) + at most 2 recent turns (20) fit; drop the 2 oldest middle.
-		kept, dropped := trimContext(in, 40)
-
-		// head preserved: first two are the original system + user task.
-		assert.Equal(t, llm.RoleSystem, kept[0].Role)
-		assert.Equal(t, llm.RoleUser, kept[1].Role)
-		// the two most recent turns are retained as the tail.
-		assert.Equal(t, in[len(in)-1], kept[len(kept)-1])
-		assert.Equal(t, in[len(in)-2], kept[len(kept)-2])
-		assert.Len(t, dropped, 2)
-		assert.LessOrEqual(t, estimateTokens(kept), 40)
-	})
-
-	t.Run("recent turns alone exceeding budget leaves input unchanged", func(t *testing.T) {
-		t.Parallel()
-		in := []llm.Message{msg(llm.RoleSystem, 10), msg(llm.RoleUser, 100)}
-		kept, dropped := trimContext(in, 5)
-		assert.Len(t, kept, len(in))
-		assert.Empty(t, dropped)
-	})
+	assert.GreaterOrEqual(t, estimateTokens(call), 10)
+	assert.GreaterOrEqual(t, estimateTokens(result), 10)
+	assert.Zero(t, estimateTokens(nil))
 }

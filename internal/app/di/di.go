@@ -6,20 +6,24 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ssh"
+	"github.com/open-source-cloud/fuse/internal/packages/sshconn"
+	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/internal/readiness"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	"github.com/rs/zerolog"
@@ -80,16 +84,35 @@ func provideInternalPackages(
 	objects objectstore.ObjectStore,
 	credentials services.CredentialService,
 	secretStore secrets.SecretStore,
+	approvals repositories.ApprovalRepository,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
 		Credentials: credentials,
 		Secrets:     secretStore,
+		Approvals:   approvals,
+		PublicURL:   cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
 			Timeout:                 cfg.Cloud.Timeout,
+		},
+		SSH: ssh.Options{
+			Conn:           sshconn.Options{AllowedPrivateNetworks: cfg.SSH.AllowedPrivateNetworks},
+			AllowedHosts:   cfg.SSH.ExecAllowedHosts,
+			MaxTimeout:     cfg.SSH.ExecMaxTimeout,
+			MaxOutputBytes: cfg.SSH.ExecMaxOutputBytes,
+		},
+		PDF: pdf.Options{
+			Timeout:       cfg.PDF.Timeout,
+			MaxMemoryMB:   cfg.PDF.MaxMemoryMB,
+			MaxConcurrent: cfg.PDF.MaxConcurrent,
+		},
+		OCR: ocr.Options{
+			TesseractPath: cfg.OCR.TesseractPath,
+			Timeout:       cfg.OCR.Timeout,
+			MaxConcurrent: cfg.OCR.MaxConcurrent,
 		},
 	})
 }
@@ -113,7 +136,7 @@ var FuseAppModule = fx.Module(
 		readiness.NewFlag,
 		app.NewApp,
 	),
-	fx.Invoke(func(_ gen.Node) {}),
+	fx.Invoke(stopNodeOnStop),
 )
 
 // AllModules FX module with the complete application + base providers

@@ -1,9 +1,9 @@
 // Package ai provides LLM-backed workflow nodes, including chat, agents, and
-// structured classification functions.
+// functions that extract, transform, classify and decide.
 package ai
 
 import (
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -33,5 +33,6 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts O
 		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)),
 		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
 		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
+		workflow.NewFunction(DecideFunctionID, DecideFunctionMetadata(), makeDecideFunction(providers, usage)),
 	)
 }

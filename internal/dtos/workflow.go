@@ -1,6 +1,10 @@
 package dtos
 
-import "github.com/open-source-cloud/fuse/pkg/workflow"
+import (
+	"time"
+
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+)
 
 // UpsertSchemaResponse represents schema upsert response
 type UpsertSchemaResponse struct {
@@ -58,6 +62,22 @@ type CancelWorkflowResponse struct {
 type GetWorkflowResponse struct {
 	WorkflowID string `json:"workflowId" example:"550e8400-e29b-41d4-a716-446655440000"`
 	Status     string `json:"status" example:"finished"`
+}
+
+// AwakeableDTO is an awakeable a workflow is waiting on
+type AwakeableDTO struct {
+	AwakeableID string    `json:"awakeableId" example:"0b0f3c1e-7f55-4f0a-9d8c-2f9a7c1d6e11"`
+	WorkflowID  string    `json:"workflowId" example:"550e8400-e29b-41d4-a716-446655440000"`
+	NodeID      string    `json:"nodeId,omitempty" example:"wait-approval"`
+	ExecID      string    `json:"execId"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// DeadlineAt is left out when the wait has no timeout
+	DeadlineAt *time.Time `json:"deadlineAt,omitempty"`
+}
+
+// AwakeableListResponse lists the pending awakeables of a workflow, oldest first
+type AwakeableListResponse struct {
+	Items []AwakeableDTO `json:"items"`
 }
 
 // ResolveAwakeableRequest is the request body for the ResolveAwakeableHandler

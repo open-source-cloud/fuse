@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -133,4 +134,14 @@ func TestServerConfig_HostDefaultsToAllInterfaces(t *testing.T) {
 	require.NoError(t, env.Parse(&c))
 	// An empty host makes net.Listen bind every interface, IPv6 included.
 	assert.Empty(t, c.Host)
+}
+
+func TestSSHConfig_AllowedPrivateNetworks(t *testing.T) {
+	t.Setenv("SSH_ALLOWED_PRIVATE_NETWORKS", "10.0.0.0/8,192.168.1.10/32")
+	var c config.SSHConfig
+	require.NoError(t, env.Parse(&c))
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.1.10/32")}, c.AllowedPrivateNetworks)
+
+	t.Setenv("SSH_ALLOWED_PRIVATE_NETWORKS", "10.0.0.0")
+	assert.Error(t, env.Parse(&config.SSHConfig{}))
 }

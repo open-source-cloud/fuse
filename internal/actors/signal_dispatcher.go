@@ -6,6 +6,7 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -22,13 +23,13 @@ type SignalDispatcherActorFactory ActorFactory[*SignalDispatcherActor]
 
 // NewSignalDispatcherActorFactory creates the factory. Without a signal store (memory
 // driver) the factory is empty and the actor is not started.
-func NewSignalDispatcherActorFactory(cfg *config.Config, store repositories.SignalRepository) *SignalDispatcherActorFactory {
+func NewSignalDispatcherActorFactory(cfg *config.Config, store repositories.SignalRepository, tracker *activity.Tracker) *SignalDispatcherActorFactory {
 	if store == nil {
 		return &SignalDispatcherActorFactory{}
 	}
 	return &SignalDispatcherActorFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &SignalDispatcherActor{config: cfg, store: store}
+			return &SignalDispatcherActor{config: cfg, store: store, tracker: tracker}
 		},
 	}
 }
@@ -41,9 +42,10 @@ type signalPollMsg struct{}
 type SignalDispatcherActor struct {
 	act.Actor
 
-	config *config.Config
-	store  repositories.SignalRepository
-	polls  int
+	config  *config.Config
+	store   repositories.SignalRepository
+	tracker *activity.Tracker
+	polls   int
 }
 
 // Init schedules the first poll.
@@ -61,7 +63,10 @@ func (a *SignalDispatcherActor) HandleMessage(_ gen.PID, message any) error {
 		a.Log().Warning("unknown message type: %T", message)
 		return nil
 	}
-	a.poll()
+	// Signals are only delivered to workflows that run here.
+	if a.tracker.Running() > 0 {
+		a.poll()
+	}
 	if _, err := a.SendAfter(a.PID(), signalPollMsg{}, a.pollInterval()); err != nil {
 		a.Log().Error("failed to reschedule signal poll: %s", err)
 	}

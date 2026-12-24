@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
@@ -26,6 +27,7 @@ type workerHandlerRegistrationParams struct {
 	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
+	ListAwakeablesHandlerFactory        *handlers.ListAwakeablesHandlerFactory
 	ResolveAwakeableHandlerFactory      *handlers.ResolveAwakeableHandlerFactory
 	GetWorkflowSnapshotHandlerFactory   *handlers.GetWorkflowSnapshotHandlerFactory
 	RetryNodeHandlerFactory             *handlers.RetryNodeHandlerFactory
@@ -44,6 +46,8 @@ type workerHandlerRegistrationParams struct {
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
+	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
+	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -63,6 +67,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.ListAwakeablesHandlerName, p.ListAwakeablesHandlerFactory.Factory)
 	w.AddFactory(handlers.ResolveAwakeableHandlerName, p.ResolveAwakeableHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowSnapshotHandlerName, p.GetWorkflowSnapshotHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryNodeHandlerName, p.RetryNodeHandlerFactory.Factory)
@@ -81,6 +86,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
+	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
 	return w
 }
 
@@ -100,6 +107,7 @@ var WorkerModule = fx.Module(
 		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
+		handlers.NewListAwakeablesHandlerFactory,
 		handlers.NewResolveAwakeableHandlerFactory,
 		handlers.NewGetWorkflowSnapshotHandlerFactory,
 		handlers.NewRetryNodeHandlerFactory,
@@ -118,6 +126,8 @@ var WorkerModule = fx.Module(
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
+		handlers.NewApprovalPageHandlerFactory,
+		handlers.NewWorkflowApprovalsHandlerFactory,
 		newWorkers,
 	),
 )
@@ -126,6 +136,7 @@ var WorkerModule = fx.Module(
 var ActorModule = fx.Module(
 	"actor",
 	fx.Provide(
+		activity.NewTracker,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -161,6 +172,7 @@ type readinessHandlerParams struct {
 	Pool      *pgxpool.Pool `optional:"true"`
 	MySQL     *sql.DB       `optional:"true"`
 	Readiness *readiness.Flag
+	Tracker   *activity.Tracker
 }
 
 func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.ReadinessHandlerFactory {
@@ -171,6 +183,9 @@ func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.Readines
 		db = p.Pool
 	case p.MySQL != nil:
 		db = handlers.SQLPinger{DB: p.MySQL}
+	}
+	if db != nil {
+		db = handlers.NewIdlePinger(db, p.Tracker)
 	}
 	return handlers.NewReadinessHandlerFactory(db, p.Readiness)
 }

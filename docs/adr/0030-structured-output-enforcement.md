@@ -43,7 +43,7 @@ need a decision on how authors declare an expected output shape and how the engi
 provider supports native structured output, use it (B); otherwise fall back to the tool-forced
 "respond" pattern (C), which the agent's existing tool loop already makes natural. Both reuse
 `ParameterSchemaToJSONSchema` for the schema and validate the parsed result before exposing it as
-`output`. Deferred pending a per-provider capability mapping in the `llm.Provider` layer.
+`output`. Deferred pending a per-provider capability mapping in `internal/llm`.
 
 ### Consequences
 
