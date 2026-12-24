@@ -15,9 +15,13 @@ func TestWorkflowSupervisor_HandleTrigger_DropsADuplicate(t *testing.T) {
 	a := &WorkflowSupervisor{workflowActors: map[workflow.ID]gen.PID{"running": {}}}
 	a.Process = &subwfProcess{log: &subwfLog{}}
 
-	a.handleTrigger(messaging.NewTriggerWorkflowMessage("schema", "running"))
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("schema", "running"), nil)
 
 	assert.Len(t, a.workflowActors, 1)
+
+	a.queuedTriggers = map[workflow.ID]struct{}{"retried": {}}
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("schema", "retried"), nil)
+	assert.Len(t, a.workflowActors, 1, "the other try of it is still to come")
 }
 
 func TestWorkflowSupervisor_StartAdmitted_WaitsForTheEarlierInstance(t *testing.T) {

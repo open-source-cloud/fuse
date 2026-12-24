@@ -1,12 +1,8 @@
 package actors
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,8 +12,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 const (
@@ -26,36 +20,6 @@ const (
 	// maxSlotKeyLength is the size of the column that holds the concurrency key.
 	maxSlotKeyLength = 255
 )
-
-func queuedInputKey(id workflow.ID) string {
-	return fmt.Sprintf("workflows/%s/trigger-input.json", id)
-}
-
-// saveQueuedInput stores the trigger input of a workflow that may have to wait for a slot, because
-// another replica, or this one after a restart, may start it.
-func (a *WorkflowHandler) saveQueuedInput(input map[string]any) error {
-	if a.workflow.Schema().Concurrency == nil || len(input) == 0 {
-		return nil
-	}
-	data, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	return a.objectStore.Put(context.Background(), queuedInputKey(a.workflow.ID()), data)
-}
-
-func (a *WorkflowHandler) loadQueuedInput() (map[string]any, error) {
-	data, err := a.objectStore.Get(context.Background(), queuedInputKey(a.workflow.ID()))
-	if errors.Is(err, objectstore.ErrObjectNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var input map[string]any
-	err = json.Unmarshal(data, &input)
-	return input, err
-}
 
 // startLater tries the whole start again after a storage error.
 func (a *WorkflowHandler) startLater(args WorkflowHandlerInitArgs) {
@@ -69,9 +33,9 @@ func (a *WorkflowHandler) startLater(args WorkflowHandlerInitArgs) {
 // enterConcurrencyLimit reports whether the workflow may run now under the concurrency limit of its
 // schema. If not, the workflow stays saved in the queue and this instance stops: the
 // ConcurrencyQueue of some replica starts it when it is its turn (ADR-0084). A workflow that
-// already ran is only counted again.
+// already ran is only counted again. The journal must be loaded, because it has the input.
 func (a *WorkflowHandler) enterConcurrencyLimit(args WorkflowHandlerInitArgs) bool {
-	if a.workflow.Schema().Concurrency == nil && a.workflow.State() != internalworkflow.StateUntriggered {
+	if a.workflow.Schema().Concurrency == nil {
 		return true
 	}
 	switch a.workflow.State() {
@@ -83,20 +47,7 @@ func (a *WorkflowHandler) enterConcurrencyLimit(args WorkflowHandlerInitArgs) bo
 		return true // an ended workflow that a manual retry is about to continue
 	}
 
-	if len(args.input) == 0 {
-		input, err := a.loadQueuedInput()
-		if err != nil {
-			a.Log().Error("failed to load the input of workflow %s: %s", args.workflowID, err)
-			a.startLater(args)
-			return false
-		}
-		a.workflow.SetTriggerInput(input)
-		args.input = input
-	}
-	if a.workflow.Schema().Concurrency == nil {
-		return true
-	}
-	acquired, err := a.slots.Acquire(a.slotRequest(args.input))
+	acquired, err := a.slots.Acquire(a.slotRequest())
 	if err != nil {
 		a.Log().Error("failed to get a concurrency slot for workflow %s: %s", args.workflowID, err)
 		a.startLater(args)
@@ -119,18 +70,19 @@ func (a *WorkflowHandler) takeSlot() {
 	if a.workflow.Schema().Concurrency == nil || a.holdsSlot {
 		return
 	}
-	input, err := a.loadQueuedInput()
-	if err != nil {
-		a.Log().Warning("failed to load the input of workflow %s for its concurrency key: %s", a.workflow.ID(), err)
-	}
-	if err := a.slots.Take(a.slotRequest(input)); err != nil {
+	if err := a.slots.Take(a.slotRequest()); err != nil {
 		a.Log().Error("workflow %s runs without counting against its concurrency limit: %s", a.workflow.ID(), err)
 		return
 	}
 	a.holdsSlot = true
 }
 
-func (a *WorkflowHandler) slotRequest(input map[string]any) repositories.SlotRequest {
+func (a *WorkflowHandler) slotRequest() repositories.SlotRequest {
+	entries := a.workflow.Journal().Entries()
+	input, accepted := internalworkflow.AcceptedInput(entries)
+	if !accepted {
+		input, _ = internalworkflow.TriggerInput(entries) // saved by an older version
+	}
 	limit := a.workflow.Schema().Concurrency
 	key, err := internalworkflow.ConcurrencyKey(limit.Key, input)
 	if err != nil {

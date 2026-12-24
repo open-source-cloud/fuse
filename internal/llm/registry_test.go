@@ -14,7 +14,8 @@ import (
 // stubProvider is a minimal Provider for registry tests.
 type stubProvider struct{ name string }
 
-func (s stubProvider) Name() string { return s.name }
+func (s stubProvider) Name() string           { return s.name }
+func (s stubProvider) JSONSchemaOutput() bool { return false }
 func (s stubProvider) Model(context.Context, string) (model.LLM, error) {
 	return nil, errors.New("not used")
 }

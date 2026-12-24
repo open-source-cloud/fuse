@@ -33,7 +33,7 @@ func postRetryFromScratch(t *testing.T, started bool) (*recordingProcess, *httpt
 	}
 
 	process := &recordingProcess{}
-	h := &RetryWorkflowHandler{workflowRepo: workflowRepo, journalRepo: journalRepo}
+	h := &RetryWorkflowHandler{workflowRepo: workflowRepo, journalRepo: journalRepo, acceptor: newTestAcceptor(graphService, workflowRepo)}
 	h.Process = process
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/workflows/wf-1/retry", strings.NewReader(`{"strategy":"from-scratch"}`))

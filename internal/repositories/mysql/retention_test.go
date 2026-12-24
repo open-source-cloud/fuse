@@ -16,6 +16,7 @@ func TestRetentionRepository(t *testing.T) {
 		db := openTestDB(t)
 		return repotest.RetentionStores{
 			Retention:  mysql.NewRetentionRepository(db, store),
+			Orphans:    mysql.NewOrphanRepository(db),
 			Graphs:     mysql.NewGraphRepository(db, store),
 			Workflows:  mysql.NewWorkflowRepository(db, store),
 			Journal:    mysql.NewJournalRepository(db, store),

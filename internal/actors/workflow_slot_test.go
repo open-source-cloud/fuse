@@ -32,8 +32,11 @@ func newSlotHandler(t *testing.T, slots repositories.SlotRepository) (*WorkflowH
 	return handler, process
 }
 
+// slotArgs accepts the workflow for the customer. The arguments have no input, as when another
+// replica starts it from what is stored.
 func slotArgs(h *WorkflowHandler, customer string) WorkflowHandlerInitArgs {
-	return WorkflowHandlerInitArgs{workflowID: h.workflow.ID(), input: map[string]any{"customerId": customer}}
+	h.workflow.Accept(map[string]any{"customerId": customer})
+	return WorkflowHandlerInitArgs{workflowID: h.workflow.ID()}
 }
 
 func TestWorkflowHandler_ConcurrencyLimit_CountsEachCustomer(t *testing.T) {
@@ -57,17 +60,25 @@ func TestWorkflowHandler_ConcurrencyLimit_CountsEachCustomer(t *testing.T) {
 	assert.Equal(t, []string{second.workflow.ID().String()}, admitted)
 }
 
-// Another replica starts a workflow of the queue from what is stored, without the trigger message.
-func TestWorkflowHandler_ConcurrencyLimit_KeepsTheInputOfAWaitingWorkflow(t *testing.T) {
-	handler, _ := newSlotHandler(t, repositories.NewMemorySlotRepository())
-	require.NoError(t, handler.saveQueuedInput(map[string]any{"customerId": "a"}))
+// A replica can stop after its workflow got a slot and before it saved that the workflow runs.
+// Another one then starts it from the saved journal.
+func TestWorkflowHandler_ConcurrencyLimit_CountsOnceWhenAnotherReplicaStartsIt(t *testing.T) {
+	slots := repositories.NewMemorySlotRepository()
+	accepted, _ := newSlotHandler(t, slots)
+	args := slotArgs(accepted, "a")
+	require.True(t, accepted.enterConcurrencyLimit(args))
+	taken, _ := newSlotHandler(t, slots)
+	taken.workflow = accepted.workflow
+	next, _ := newSlotHandler(t, slots)
 
-	require.True(t, handler.enterConcurrencyLimit(WorkflowHandlerInitArgs{workflowID: handler.workflow.ID()}))
+	require.True(t, taken.enterConcurrencyLimit(args))
+	require.False(t, next.enterConcurrencyLimit(slotArgs(next, "a")))
+	assert.Equal(t, "a", taken.slotRequest().Key)
 
-	input, err := handler.loadQueuedInput()
+	taken.releaseSlot()
+	admitted, err := slots.Admit("node", next.workflow.Schema().ID, 1)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"customerId": "a"}, input)
-	assert.Equal(t, "a", handler.slotRequest(input).Key)
+	assert.Equal(t, []string{next.workflow.ID().String()}, admitted, "one release frees the only slot it held")
 }
 
 func TestWorkflowHandler_ConcurrencyLimit_CountsARunningWorkflowWithoutWaiting(t *testing.T) {

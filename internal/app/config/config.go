@@ -274,7 +274,10 @@ type (
 		Ollama          LLMProviderConfig `envPrefix:"LLM_OLLAMA_"`
 		Gemini          LLMProviderConfig `envPrefix:"LLM_GEMINI_"`
 		Anthropic       LLMProviderConfig `envPrefix:"LLM_ANTHROPIC_"`
-		SpendLimit      LLMSpendLimitConfig
+		// AnthropicPromptCache is how long Anthropic keeps the start of a prompt: "5m", "1h" or empty
+		// for no cache.
+		AnthropicPromptCache string `env:"LLM_ANTHROPIC_PROMPT_CACHE"`
+		SpendLimit           LLMSpendLimitConfig
 		// Prices lists what models cost in US dollars per million prompt and completion tokens, as
 		// "provider/model=prompt:completion", for example "openai/gpt-4o=2.50:10".
 		Prices []string `env:"LLM_PRICES" envSeparator:","`
@@ -300,6 +303,9 @@ type (
 		// provider's apiKey is taken from that credential's apiKey field (resolved per environment).
 		Credential  string  `env:"CREDENTIAL"`
 		Temperature float32 `env:"TEMPERATURE" envDefault:"0.7"`
+		// JSONSchemaOutput asks for structured answers through the provider's JSON output instead of
+		// a forced tool call (ADR-0030). Its models must support it.
+		JSONSchemaOutput bool `env:"JSON_SCHEMA_OUTPUT" envDefault:"false"`
 	}
 
 	// ParamsConfig configuration parameters
@@ -375,6 +381,9 @@ type (
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// OrphanAge deletes payloads of executions that are not in the database once they are this
+		// old (0 = never). It needs a database, and a bucket no other database uses.
+		OrphanAge time.Duration `env:"OBJECT_STORE_ORPHAN_AGE" envDefault:"0"`
 		// S3RejectHTML refuses to upload HTML files, which some providers delete or forbid.
 		S3RejectHTML bool `env:"OBJECT_STORE_S3_REJECT_HTML" envDefault:"false"`
 		// Platform holds the variables managed platforms inject when a bucket is attached.
@@ -490,8 +499,19 @@ func (c *Config) Validate() error {
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
 	}
+	if age := c.ObjectStore.OrphanAge; age != 0 && age < MinOrphanAge {
+		return fmt.Errorf("OBJECT_STORE_ORPHAN_AGE must be 0 or at least %s", MinOrphanAge)
+	}
+	switch c.LLM.AnthropicPromptCache {
+	case "", "5m", "1h":
+	default:
+		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
+	}
 	return c.Retention.validate()
 }
+
+// MinOrphanAge is the shortest OBJECT_STORE_ORPHAN_AGE. A payload is written before its row.
+const MinOrphanAge = 24 * time.Hour
 
 // MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
 // still being written, and a queue may deliver its message again.
@@ -549,4 +569,16 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 		}
 	}
 	return out
+}
+
+// Shared reports whether every node reads and writes the same database.
+func (c DatabaseConfig) Shared() bool {
+	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
+}
+
+// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
+// With a shared database every node reads them from there. Subscribing to the events of another node
+// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
+func (c *Config) ReplicatesSchemas() bool {
+	return c.Cluster.Enabled && !c.Database.Shared()
 }

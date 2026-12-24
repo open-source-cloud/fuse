@@ -41,6 +41,7 @@ func NewApp(
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	executionCleaner *actors.ExecutionCleanerFactory,
 	concurrencyQueue *actors.ConcurrencyQueueFactory,
+	orphanCleaner *actors.OrphanCleanerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -69,6 +70,7 @@ func NewApp(
 		signalDispatcher:     signalDispatcher,
 		executionCleaner:     executionCleaner,
 		concurrencyQueue:     concurrencyQueue,
+		orphanCleaner:        orphanCleaner,
 		cronScheduler:        cronScheduler,
 		eventTrigger:         eventTrigger,
 		queueTrigger:         queueTrigger,
@@ -181,6 +183,7 @@ type Fuse struct {
 	signalDispatcher     *actors.SignalDispatcherActorFactory
 	executionCleaner     *actors.ExecutionCleanerFactory
 	concurrencyQueue     *actors.ConcurrencyQueueFactory
+	orphanCleaner        *actors.OrphanCleanerFactory
 	cronScheduler        *actors.CronSchedulerFactory
 	eventTrigger         *actors.EventTriggerFactory
 	queueTrigger         *actors.QueueTriggerFactory
@@ -213,11 +216,6 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Options: opts,
 		},
 		{
-			Name:    actornames.SchemaReplicationActorName,
-			Factory: app.schemaReplicationSup.Factory,
-			Options: opts,
-		},
-		{
 			Name:    actornames.CronSchedulerName,
 			Factory: app.cronScheduler.Factory,
 			Options: opts,
@@ -243,6 +241,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Options: opts,
 		},
 	}
+	if app.config.ReplicatesSchemas() {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.SchemaReplicationActorName,
+			Factory: app.schemaReplicationSup.Factory,
+			Options: opts,
+		})
+	}
 	if app.idempotencyCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.IdempotencyCleanerName,
@@ -261,6 +266,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.ExecutionCleanerName,
 			Factory: app.executionCleaner.Factory,
+			Options: opts,
+		})
+	}
+	if app.orphanCleaner.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.OrphanCleanerName,
+			Factory: app.orphanCleaner.Factory,
 			Options: opts,
 		})
 	}

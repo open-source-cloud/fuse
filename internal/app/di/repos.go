@@ -37,6 +37,7 @@ var RepoModule = fx.Module(
 		provideFailureRepository,
 		provideRetentionRepository,
 		provideSlotRepository,
+		provideOrphanRepository,
 	),
 )
 
@@ -281,4 +282,16 @@ func provideSlotRepository(p repoParams) repositories.SlotRepository {
 	}
 	log.Debug().Msg("using memory slot repository")
 	return repositories.NewMemorySlotRepository()
+}
+
+// provideOrphanRepository returns nil for the memory driver, which knows no execution of an earlier
+// process.
+func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
+	if p.usePostgres() {
+		return postgres.NewOrphanRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		return mysql.NewOrphanRepository(p.MySQL)
+	}
+	return nil
 }

@@ -81,7 +81,7 @@ func TestProvideLLMRegistry_StaticProviderIsSingleton(t *testing.T) {
 	ctx := context.Background()
 	conf := config.LLMProviderConfig{Enabled: true, BaseURL: "http://localhost:11434/v1", Model: "llama3"}
 
-	factory := newProviderFactory(llm.ProviderOllama, conf, secrets.NewMemorySecretStore(), "default")
+	factory := newProviderFactory(llmProvider{name: llm.ProviderOllama, conf: conf}, secrets.NewMemorySecretStore(), "default")
 
 	// No secret refs -> the provider is built once and reused (fast path), regardless of env.
 	p1, err := factory(ctx, "staging")

@@ -38,8 +38,9 @@ Chosen option: **slots in the database, owned by the workflow**.
   claim sweep takes it ([ADR-0018](0018-high-availability-and-clustering.md)), so no lease of its own
   is needed.
 - The workflow asks for its slot when it starts. If the group is full, its instance stops, and the
-  execution stays saved as `untriggered` with its trigger input in the object store. The claim sweep
-  leaves it alone.
+  execution stays saved as `untriggered`, with its trigger input in the journal. The claim sweep
+  leaves it alone. Asking again gives the same slot, so an execution that another replica starts
+  after a crash counts once.
 - Each replica has a queue actor. It gives free slots to the executions that waited longest, claims
   them and starts them. It works at once when a slot is freed on its replica, and otherwise every
   `CONCURRENCY_POLL_INTERVAL` while there is work.
@@ -53,8 +54,8 @@ API can set them today.
 
 - Good: the limit holds with any number of replicas, and the queue survives restarts.
 - Good: no new service, and no lease to tune.
-- Bad: each execution under a limit adds a few short transactions and one stored object. Workflows
-  without `concurrency` pay nothing.
+- Bad: each execution under a limit adds a few short transactions. Workflows without
+  `concurrency` pay nothing.
 - Bad: a very busy key value makes replicas wait for each other on one row.
 - Bad: an execution that waits shows as `untriggered`, the same status as one about to start.
 - Neutral: an execution that sleeps or waits for an approval holds its slot.

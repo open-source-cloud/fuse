@@ -38,6 +38,7 @@ func NewWorkflowSupervisorFactory(
 				slots:               slots,
 				signalStore:         signalStore,
 				workflowActors:      make(map[workflow.ID]gen.PID),
+				queuedTriggers:      make(map[workflow.ID]struct{}),
 			}
 		},
 	}
@@ -55,6 +56,23 @@ type WorkflowSupervisor struct {
 	signalStore         repositories.SignalRepository // nil with the memory driver
 
 	workflowActors map[workflow.ID]gen.PID
+	// queuedTriggers are triggers waiting for another try, by workflow id
+	queuedTriggers map[workflow.ID]struct{}
+}
+
+// triggerRetryDelay is the pause before a trigger that could not start is tried again.
+const triggerRetryDelay = 500 * time.Millisecond
+
+// maxStartAttempts bounds the tries to start one workflow. A failed one can take 5 seconds, the
+// time ergo gives a process to initialize.
+const maxStartAttempts = 20
+
+// requeuedTrigger is a trigger the supervisor sent to itself because its processes could not start.
+// It is told apart from a new trigger for the same workflow, which is dropped.
+type requeuedTrigger struct {
+	message messaging.Message
+	// failedStarts counts the tries in which the processes of the workflow did not start.
+	failedStarts int
 }
 
 // admittedWorkflow asks the supervisor to start a workflow that just left the concurrency queue.
@@ -105,6 +123,10 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		a.startAdmitted(admitted)
 		return nil
 	}
+	if rq, requeued := message.(requeuedTrigger); requeued {
+		a.handleTrigger(rq.message, &rq)
+		return nil
+	}
 	msg, ok := message.(messaging.Message)
 	if !ok {
 		a.Log().Error("message from %s is not a messaging.Message", from)
@@ -115,7 +137,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 
 	switch msg.Type {
 	case messaging.TriggerWorkflow:
-		a.handleTrigger(msg)
+		a.handleTrigger(msg, nil)
 	case messaging.RecoverWorkflows:
 		a.recoverWorkflows()
 	case messaging.CancelWorkflow:
@@ -236,32 +258,50 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 			continue
 		}
 		schemaID := wf.Schema().ID
+		if wf.State() == internalworkflow.StateUntriggered {
+			// It never started, so it starts as a new trigger does.
+			a.handleTrigger(messaging.NewTriggerWorkflowMessage(schemaID, wf.ID()), nil)
+			continue
+		}
 		if spawnErr := a.spawnWorkflowActor(schemaID, wf.ID(), wf.Environment(), nil, false); spawnErr != nil {
 			a.Log().Error("failed to recover workflow %s: %s", id, spawnErr)
+			a.retryStart(wf.ID(), requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(schemaID, wf.ID())})
 		}
 	}
 }
 
 // handleTrigger starts the workflow of a trigger message. The workflow itself asks for a
-// concurrency slot (ADR-0084). A trigger for a workflow that already runs here is a duplicate (for
-// example a redelivered queue message) and is dropped.
-func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message) {
+// concurrency slot (ADR-0084). A trigger for a workflow that already runs here, or is about to be
+// tried again, is a duplicate (for example a redelivered queue message) and is dropped. waiting is
+// set when msg is that other try.
+func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *requeuedTrigger) {
 	triggerMsg, err := msg.TriggerWorkflowMessage()
 	if err != nil {
 		a.Log().Error("failed to get trigger workflow message from message: %s", msg)
 		return
 	}
 	id := triggerMsg.WorkflowID
+	next := requeuedTrigger{message: msg}
+	if waiting != nil {
+		next = *waiting
+		delete(a.queuedTriggers, id)
+	}
 	if _, running := a.workflowActors[id]; running {
 		a.Log().Info("dropping duplicate trigger for workflow %s: it already runs here", id)
+		return
+	}
+	if _, queued := a.queuedTriggers[id]; queued {
+		a.Log().Info("dropping duplicate trigger for workflow %s: it is about to be tried again", id)
 		return
 	}
 	if _, gErr := a.graphService.FindByID(triggerMsg.SchemaID); errors.Is(gErr, repositories.ErrGraphNotFound) {
 		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
 		return
 	}
+
 	if err := a.spawnWorkflowActor(triggerMsg.SchemaID, id, triggerMsg.Environment, triggerMsg.Input, false); err != nil {
 		a.Log().Error("failed to spawn workflow actor for schema id %s : %s", triggerMsg.SchemaID, err)
+		a.retryStart(id, next)
 	}
 }
 
@@ -272,6 +312,7 @@ func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 		// The workflow is saved, so its environment and input come from there.
 		if err := a.spawnWorkflowActor(msg.schemaID, msg.workflowID, "", nil, false); err != nil {
 			a.Log().Error("failed to start workflow %s from the queue: %s", msg.workflowID, err)
+			a.retryStart(msg.workflowID, requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(msg.schemaID, msg.workflowID)})
 		}
 		return
 	}
@@ -283,6 +324,26 @@ func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 	if _, err := a.SendAfter(a.PID(), msg, admittedRetryDelay); err != nil {
 		a.Log().Error("failed to schedule the start of workflow %s: %s", msg.workflowID, err)
 	}
+}
+
+// retryStart puts back a trigger whose processes did not start. The caller already told its client
+// that the workflow was accepted, so one slow moment of this node must not lose it.
+func (a *WorkflowSupervisor) retryStart(id workflow.ID, trigger requeuedTrigger) {
+	trigger.failedStarts++
+	if trigger.failedStarts >= maxStartAttempts {
+		a.Log().Error("giving up on workflow %s: its processes did not start in %d attempts", id, trigger.failedStarts)
+		return
+	}
+	a.requeue(id, trigger)
+}
+
+func (a *WorkflowSupervisor) requeue(id workflow.ID, trigger requeuedTrigger) {
+	if _, err := a.SendAfter(a.PID(), trigger, triggerRetryDelay); err != nil {
+		a.Log().Error("failed to requeue trigger for workflow %s: %s", id, err)
+		delete(a.queuedTriggers, id)
+		return
+	}
+	a.queuedTriggers[id] = struct{}{}
 }
 
 // cancelAbsent cancels a workflow without an instance here. One that waits for a concurrency slot
@@ -306,6 +367,7 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 	}
 	if err := a.spawnWorkflowActor(wf.Graph().ID(), id, wf.Environment(), nil, true); err != nil {
 		a.Log().Error("failed to cancel waiting workflow %s: %s", id, err)
+		a.cancelElsewhere(msg) // it left the queue, so it is cancelled when it starts
 	}
 }
 

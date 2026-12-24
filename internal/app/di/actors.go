@@ -175,6 +175,7 @@ var ActorModule = fx.Module(
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
 		actors.NewConcurrencyQueueFactory,
+		actors.NewOrphanCleanerFactory,
 	),
 )
 

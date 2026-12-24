@@ -46,6 +46,9 @@ const PackageSyncName = "package_sync"
 // ExecutionCleanerName is the actor that deletes ended executions after their retention period.
 const ExecutionCleanerName = "execution_cleaner"
 
+// OrphanCleanerName is the actor that deletes stored payloads no execution points at.
+const OrphanCleanerName = "orphan_cleaner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
 

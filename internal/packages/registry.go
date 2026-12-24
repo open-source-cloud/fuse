@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
@@ -21,12 +22,17 @@ type (
 		SetLoader(load Loader)
 	}
 
+	// FileUser is a Registry whose rest functions can upload files by key.
+	FileUser interface {
+		UseFiles(store *files.Store)
+	}
 	// Loader finds a stored package by ID.
 	Loader func(pkgID string) (*workflow.Package, error)
 
 	// MemoryRegistry is a MemoryRegistry for the packages
 	MemoryRegistry struct {
 		packages map[string]*LoadedPackage
+		files    *files.Store
 		mu       sync.RWMutex
 		load     Loader
 	}
@@ -45,6 +51,13 @@ func NewPackageRegistry() Registry {
 	return pkgRegistry
 }
 
+// UseFiles sets the store that rest functions registered from now on read uploads from.
+func (r *MemoryRegistry) UseFiles(store *files.Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.files = store
+}
+
 // Register registers a provider by id.
 //
 // A registration never downgrades or replaces an executable function with a weaker one.
@@ -57,7 +70,7 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	incoming := MapToRegistryPackage(pkg)
+	incoming := mapToRegistryPackage(pkg, r.files)
 	if existing, ok := r.packages[pkg.ID]; ok {
 		for id, prev := range existing.Functions {
 			fn, has := incoming.Functions[id]

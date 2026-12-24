@@ -13,11 +13,12 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
+	"google.golang.org/api/idtoken"
 )
 
 type (
@@ -25,8 +26,11 @@ type (
 	WebhookHandler struct {
 		Handler
 		graphService       services.GraphService
+		acceptor           services.WorkflowAcceptor
 		secretStore        secrets.SecretStore
 		defaultEnvironment string
+		workflows          workflowExister
+		googleToken        googleTokenValidator
 		now                func() time.Time
 	}
 	// WebhookHandlerFactory is a factory for creating WebhookHandler actors
@@ -45,13 +49,16 @@ const (
 
 // NewWebhookHandlerFactory creates a new WebhookHandlerFactory. The secret store resolves
 // {{secret:NAME}} and {{credential:ID.FIELD}} references in a webhook's secret and challenge token.
-func NewWebhookHandlerFactory(graphService services.GraphService, secretStore secrets.SecretStore, cfg *config.Config) *WebhookHandlerFactory {
+func NewWebhookHandlerFactory(graphService services.GraphService, acceptor services.WorkflowAcceptor, secretStore secrets.SecretStore, workflowRepo repositories.WorkflowRepository, cfg *config.Config) *WebhookHandlerFactory {
 	return &WebhookHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &WebhookHandler{
 				graphService:       graphService,
+				acceptor:           acceptor,
 				secretStore:        secretStore,
 				defaultEnvironment: cfg.Environment,
+				workflows:          workflowRepo,
+				googleToken:        idtoken.Validate,
 				now:                time.Now,
 			}
 		},
@@ -70,6 +77,7 @@ func NewWebhookHandlerFactory(graphService services.GraphService, secretStore se
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Failure 503 {string} string "a Pub/Sub message whose workflow is not saved yet"
 // @Router /v1/hooks/{path} [post]
 func (h *WebhookHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	schemaID, webhookCfg, err := h.lookup(r)
@@ -90,6 +98,10 @@ func (h *WebhookHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Re
 		return h.SendBadRequest(w, verifyErr, []string{header})
 	}
 
+	if webhookCfg.Format == internalworkflow.WebhookFormatPubSub {
+		return h.handlePubSub(r.Context(), w, schemaID, environment, body)
+	}
+
 	// Parse body as input data
 	var input map[string]any
 	if len(body) > 0 {
@@ -102,10 +114,10 @@ func (h *WebhookHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Re
 	input = markFailureNotice(input, r.Header)
 
 	workflowID := workflow.NewID()
-	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schemaID, workflowID, input, environment)
-	if sendErr := h.Send(WorkflowSupervisorName, triggerMsg); sendErr != nil {
-		return h.SendInternalError(w, sendErr)
+	if err := h.acceptor.Accept(schemaID, workflowID, input, environment); err != nil {
+		return h.SendInternalError(w, err)
 	}
+	h.startAccepted(schemaID, workflowID, input, environment)
 
 	if resp := webhookCfg.Response; resp != nil {
 		return writeWebhookResponse(w, resp)
@@ -154,6 +166,9 @@ func (h *WebhookHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Req
 // verify checks the request signature when the webhook has a secret. It returns the header that
 // was checked; errSecretUnavailable means the secret reference could not be resolved.
 func (h *WebhookHandler) verify(ctx context.Context, cfg *internalworkflow.WebhookConfig, environment string, header http.Header, body []byte) (string, error) {
+	if cfg.Verify != nil && cfg.Verify.Type == internalworkflow.WebhookVerifyGoogle {
+		return "Authorization", verifyGoogle(ctx, h.googleToken, cfg.Verify, header)
+	}
 	if cfg.Secret == "" {
 		return "", nil
 	}
