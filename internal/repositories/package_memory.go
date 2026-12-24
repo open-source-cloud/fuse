@@ -1,7 +1,9 @@
 package repositories
 
 import (
+	"maps"
 	"sync"
+	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -10,12 +12,14 @@ import (
 type MemoryPackageRepository struct {
 	mu       sync.RWMutex
 	packages map[string]*workflow.Package
+	saved    map[string]time.Time
 }
 
 // NewMemoryPackageRepository creates a new memory package repository
 func NewMemoryPackageRepository() *MemoryPackageRepository {
 	return &MemoryPackageRepository{
 		packages: make(map[string]*workflow.Package),
+		saved:    make(map[string]time.Time),
 	}
 }
 
@@ -49,12 +53,21 @@ func (r *MemoryPackageRepository) FindAll() ([]*workflow.Package, error) {
 	return pkgs, nil
 }
 
+// UpdatedAt returns when each package was last saved.
+func (r *MemoryPackageRepository) UpdatedAt() (map[string]time.Time, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return maps.Clone(r.saved), nil
+}
+
 // Save saves a package to the memory repository
 func (r *MemoryPackageRepository) Save(pkg *workflow.Package) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.packages[pkg.ID] = pkg
+	r.saved[pkg.ID] = time.Now()
 	return nil
 }
 
@@ -64,5 +77,6 @@ func (r *MemoryPackageRepository) Delete(id string) error {
 	defer r.mu.Unlock()
 
 	delete(r.packages, id)
+	delete(r.saved, id)
 	return nil
 }

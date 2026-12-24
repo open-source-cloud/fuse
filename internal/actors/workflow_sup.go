@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -25,6 +26,7 @@ func NewWorkflowSupervisorFactory(
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory,
 	graphService services.GraphService,
 	slots repositories.SlotRepository,
+	signalStore repositories.SignalRepository,
 ) *WorkflowSupervisorFactory {
 	return &WorkflowSupervisorFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -34,6 +36,7 @@ func NewWorkflowSupervisorFactory(
 				workflowInstanceSup: workflowInstanceSup,
 				graphService:        graphService,
 				slots:               slots,
+				signalStore:         signalStore,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 			}
 		},
@@ -49,6 +52,7 @@ type WorkflowSupervisor struct {
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory
 	graphService        services.GraphService
 	slots               repositories.SlotRepository
+	signalStore         repositories.SignalRepository // nil with the memory driver
 
 	workflowActors map[workflow.ID]gen.PID
 }
@@ -122,7 +126,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		}
 		handlerName := actornames.WorkflowHandlerName(cancelMsg.WorkflowID)
 		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil {
-			a.cancelWaiting(cancelMsg.WorkflowID)
+			a.cancelAbsent(cancelMsg)
 		}
 	case messaging.RetryNode:
 		retryMsg, err := msg.RetryNodeMessage()
@@ -152,6 +156,26 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 	}
 
 	return nil
+}
+
+// cancelElsewhere leaves a cancel for the replica that runs the workflow.
+func (a *WorkflowSupervisor) cancelElsewhere(msg messaging.CancelWorkflowMessage) {
+	if a.signalStore == nil {
+		a.Log().Warning("cancel requested for unknown/finished workflow %s", msg.WorkflowID)
+		return
+	}
+	wf, err := a.workflowRepository.Get(msg.WorkflowID.String())
+	if err != nil || wf == nil || wf.State().IsTerminal() {
+		a.Log().Warning("cancel requested for unknown/finished workflow %s: %v", msg.WorkflowID, err)
+		return
+	}
+	sig, err := signals.NewCancel(msg.WorkflowID, msg.Reason)
+	if err == nil {
+		_, err = a.signalStore.Enqueue(sig)
+	}
+	if err != nil {
+		a.Log().Error("failed to pass on the cancel of workflow %s: %s", msg.WorkflowID, err)
+	}
 }
 
 // Terminate invoked on a termination process
@@ -261,16 +285,18 @@ func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 	}
 }
 
-// cancelWaiting cancels a workflow that has no instance because it waits for a concurrency slot. It
-// starts one that ends at once, so the end is saved and announced like any other.
-func (a *WorkflowSupervisor) cancelWaiting(id workflow.ID) {
+// cancelAbsent cancels a workflow without an instance here. One that waits for a concurrency slot
+// gets an instance that ends at once, so the end is saved and announced like any other. The cancel
+// of another one is left for the replica that runs it.
+func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
+	id := msg.WorkflowID
 	waiting, err := a.slots.Leave(resolveNodeID(a.config), id.String())
 	if err != nil {
 		a.Log().Error("failed to take workflow %s out of the queue: %s", id, err)
 		return
 	}
 	if !waiting {
-		a.Log().Warning("cancel requested for unknown/finished workflow %s", id)
+		a.cancelElsewhere(msg)
 		return
 	}
 	wf, err := a.workflowRepository.Get(id.String())

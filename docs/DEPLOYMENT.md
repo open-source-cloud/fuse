@@ -114,10 +114,21 @@ Tune `initialDelaySeconds`, `resources`, and `affinity` for your SLOs.
 | `postgres`, `mysql` | The Fuse database, encrypted with `SECRETS_ENCRYPTION_KEY` (a base64 key of 32 bytes) |
 | `vault` | HashiCorp Vault or OpenBao, in a KV version 2 engine. Read-only |
 | `infisical` | An Infisical project. Read-only |
+| `aws-secrets-manager` | AWS Secrets Manager. Read-only |
+| `aws-parameter-store` | AWS Systems Manager Parameter Store. Read-only |
+| `gcp-secret-manager` | Google Cloud Secret Manager. Read-only |
+| `azure-key-vault` | Azure Key Vault. Read-only |
 
-With the last two, you create and rotate values in the external service, and Fuse only reads them. A
+With the read-only ones, you create and rotate values in the external service, and Fuse only reads them. A
 value is kept in memory for `SECRETS_CACHE_TTL` (`30s`), so a rotated secret reaches new runs within
 that time. When the service cannot be reached and the value is not in memory, the workflow step that needs it fails.
+
+A name that the external service does not have is looked up in the `FUSE_SECRET_<NAME>` variables, so you
+can move secrets one by one. When both have it, the external service wins.
+
+With an external service, the names of environments, secrets and credentials may only have letters,
+digits and `_ . @ + = -`. Any other name is refused before the service is asked, so a workflow cannot
+use a name such as `../staging/API_KEY` to read another environment.
 
 ### Vault
 
@@ -154,6 +165,35 @@ secret per field.
 | `SECRETS_INFISICAL_ENVIRONMENTS` | Which Infisical environment each Fuse environment reads, as in `default:prod,production:prod`. One that is not listed has the same name in both |
 | `SECRETS_INFISICAL_SITE_URL` | Only for a self-hosted server |
 
+### AWS, Google Cloud and Azure
+
+Fuse uses the identity of the machine it runs on, the way each cloud's own tools do: an IAM role, a
+workload identity or a managed identity. No key is needed inside that cloud. Outside it, set the
+usual variables, such as `AWS_ACCESS_KEY_ID`, `GOOGLE_APPLICATION_CREDENTIALS` or `AZURE_CLIENT_ID`.
+
+Where the secret `API_KEY` and the credential `smtp` of the environment `production` live:
+
+| Driver | Secret | Credential |
+| --- | --- | --- |
+| `aws-secrets-manager` | `fuse/production/API_KEY` | `fuse/production/cred/smtp` |
+| `aws-parameter-store` | `/fuse/production/API_KEY` | `/fuse/production/cred/smtp/<field>`, one per field |
+| `gcp-secret-manager` | `fuse--production--API_KEY` | `fuse--production--cred--smtp` |
+| `azure-key-vault` | `fuse--production--API-KEY` | `fuse--production--cred--smtp` |
+
+- Except in Parameter Store, a credential is one secret with a JSON object, as in
+  `{"host": "...", "user": "...", "password": "..."}`.
+- Google and Azure allow fewer characters. A `.` becomes `_` on Google, and `_` and `.` become `-` on
+  Azure. An environment name with one of those characters, or with `--`, is refused there, because two
+  environments could end up with the same name.
+- `fuse` is `SECRETS_PREFIX`.
+
+| Driver | Settings | Permission |
+| --- | --- | --- |
+| `aws-secrets-manager` | `AWS_REGION` | `secretsmanager:GetSecretValue` on `secret:fuse/*`, and `kms:Decrypt` with your own key |
+| `aws-parameter-store` | `AWS_REGION` | `ssm:GetParameter` on `parameter/fuse/*`, and `kms:Decrypt` with your own key |
+| `gcp-secret-manager` | `SECRETS_GCP_PROJECT` | Secret Manager Secret Accessor on the project. Granted per secret, a missing one answers as forbidden and the `FUSE_SECRET_*` value is not used |
+| `azure-key-vault` | `SECRETS_AZURE_VAULT_URL` | Key Vault Secrets User |
+
 ## Service
 
 Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with Ingress, Gateway API, or a cloud LB as you would for any HTTP service.
@@ -162,10 +202,11 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
-3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
+3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.
+4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
    each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
    `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
-4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
+5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ### Limits of simultaneous runs
 

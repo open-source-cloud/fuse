@@ -66,7 +66,9 @@ func NewProvider(cfg Config) Provider {
 	if cfg.Name == ProviderOpenRouter && cfg.BaseURL == "" {
 		cfg.BaseURL = defaultOpenRouterURL
 	}
-	p := &provider{cfg: cfg, client: fusehttp.NewTracingClient(), newModel: newChatCompletionsModel}
+	client := fusehttp.NewTracingClient()
+	client.Transport = receiptTransport{base: client.Transport}
+	p := &provider{cfg: cfg, client: client, newModel: newChatCompletionsModel}
 	switch cfg.Name {
 	case ProviderOpenRouter:
 		return openRouter{p}

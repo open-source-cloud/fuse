@@ -113,12 +113,15 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 
 	// environment is set once at create and intentionally left out of the update clause:
 	// later saves must not clobber the original scope (ADR-0031).
+	// A workflow that ended belongs to no node, so any node can take a retry of it.
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6)) AS new
 		ON DUPLICATE KEY UPDATE
 			state = new.state,
 			output_ref = new.output_ref,
+			claimed_by = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
+			claimed_at = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
 			updated_at = NOW(6)
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {

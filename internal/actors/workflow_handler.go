@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
@@ -52,6 +53,7 @@ func NewWorkflowHandlerFactory(
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
 	slots repositories.SlotRepository,
+	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
@@ -74,6 +76,7 @@ func NewWorkflowHandlerFactory(
 				approvalRepo:       approvalRepository,
 				startSlots:         startSlots,
 				slots:              slots,
+				signalStore:        signalStore,
 				failureNotifier:    failureNotifier,
 			}
 		},
@@ -102,8 +105,9 @@ type (
 		startSlots         chan struct{}
 		approvalRepo       repositories.ApprovalRepository
 		slots              repositories.SlotRepository
-		holdsSlot          bool // counts against the concurrency limit of its schema
-		waitsForSlot       bool // in the queue; this instance is about to stop
+		holdsSlot          bool                          // counts against the concurrency limit of its schema
+		waitsForSlot       bool                          // in the queue; this instance is about to stop
+		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
 		// failedNode and failReason say why the workflow ended in error.
 		failedNode, failReason string
@@ -687,6 +691,11 @@ func (a *WorkflowHandler) handleMsgRetryNode(msg messaging.Message) error {
 	}
 
 	a.Log().Info("manual retry requested for exec %s in workflow %s", retryMsg.ExecID, retryMsg.WorkflowID)
+	// The claim ended with the workflow. Without it another replica could run it again, or already
+	// does, for a second retry request.
+	if !a.claimForThisNode(retryMsg.WorkflowID) {
+		return nil
+	}
 
 	action, retryErr := a.workflow.RetryNode(retryMsg.ExecID)
 	if retryErr != nil {
@@ -830,12 +839,23 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		a.Log().Info("scheduling retry attempt %d for exec %s in %s",
 			retryAction.Attempt, retryAction.FunctionExecID, retryAction.Delay)
 		workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-		retryMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), &retryAction.RunFunctionAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+		retryMsg := a.executeFunctionMessage(&retryAction.RunFunctionAction)
 		if _, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay); err != nil {
 			a.Log().Error("failed to schedule retry: %s", err)
 		}
 		a.workflow.SetState(internalworkflow.StateRunning)
 	}
+}
+
+// executeFunctionMessage builds the message that runs a function of this workflow on the pool.
+func (a *WorkflowHandler) executeFunctionMessage(action *workflowactions.RunFunctionAction) messaging.Message {
+	schema := a.workflow.Schema()
+	return messaging.NewExecuteFunctionMessage(messaging.ExecutingWorkflow{
+		ID:          a.workflow.ID(),
+		SchemaID:    schema.ID,
+		Environment: a.workflow.Environment(),
+		SpendLimit:  schema.SpendLimit,
+	}, action, a.tracingProvider.InjectCarrier(a.spanCtx))
 }
 
 // failOnInputError fails a step whose input has a value of the wrong type, instead of running its
@@ -889,7 +909,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 		}
 	}
 
-	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), execAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+	execFnMsg := a.executeFunctionMessage(execAction)
 	err := a.Send(workflowPool, execFnMsg)
 	if err != nil {
 		a.Log().Error("failed to send execute function message to %s: %s", workflowPool, err)
@@ -1164,8 +1184,21 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 		a.workflow.State().String(),
 		a.workflow.AggregatedOutputSnapshot(),
 	)
-	if err := a.Send(gen.Atom(parentHandlerName), subCompletedMsg); err != nil {
-		a.Log().Error("failed to notify parent workflow %s: %s", ref.ParentWorkflowID, err)
+	sendErr := a.Send(gen.Atom(parentHandlerName), subCompletedMsg)
+	if sendErr == nil {
+		return
+	}
+	// After a failover the parent can run on another replica, or on none yet.
+	if a.signalStore == nil {
+		a.Log().Error("failed to notify parent workflow %s: %s", ref.ParentWorkflowID, sendErr)
+		return
+	}
+	sig, err := signals.NewSubWorkflowCompleted(subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
+	if err == nil {
+		_, err = a.signalStore.Enqueue(sig)
+	}
+	if err != nil {
+		a.Log().Error("failed to store the result for parent workflow %s: %s", ref.ParentWorkflowID, err)
 	}
 }
 
@@ -1222,7 +1255,7 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	a.persistJournal()
 
 	// Sub-workflows inherit the parent's environment so secret resolution stays consistent (ADR-0031).
-	triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childWorkflowID, a.workflow.Environment())
+	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childWorkflowID, action.Input, a.workflow.Environment())
 	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow: %s", err)
 		return
@@ -1276,7 +1309,7 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 	child, err := a.workflowRepository.Get(childID.String())
 	switch {
 	case errors.Is(err, repositories.ErrWorkflowNotFound):
-		triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childID, a.workflow.Environment())
+		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
 			return
@@ -1421,7 +1454,7 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 		return
 	}
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), runAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+	execFnMsg := a.executeFunctionMessage(runAction)
 	if err := a.Send(workflowPool, execFnMsg); err != nil {
 		a.Log().Error("foreach: failed to dispatch iteration %d: %s", batchIndex, err)
 	}
