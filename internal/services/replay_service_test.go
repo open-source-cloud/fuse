@@ -162,6 +162,16 @@ func TestReplayService_PrepareBatch(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, ids)
 	assert.Zero(t, batch.SchemaVersion)
 
+	batch, _, err = f.PrepareBatch(services.ReplayBatchRequest{
+		Filter: filter, Version: "original", Options: workflow.ReplayOptions{KeepResults: []string{"b", "a", "b"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, batch.Options.KeepResults, "a step is saved once per batch")
+	_, _, err = f.PrepareBatch(services.ReplayBatchRequest{
+		Filter: filter, Version: "original", Options: workflow.ReplayOptions{KeepResults: []string{strings.Repeat("a", 129)}},
+	})
+	require.ErrorIs(t, err, workflow.ErrReplayInvalid)
+
 	_, _, err = f.PrepareBatch(services.ReplayBatchRequest{Filter: filter, Options: workflow.ReplayOptions{FromNode: "missing"}})
 	require.ErrorIs(t, err, workflow.ErrReplayInvalid)
 	_, _, err = f.PrepareBatch(services.ReplayBatchRequest{Filter: repositories.ReplaySourceFilter{SchemaID: "missing"}})

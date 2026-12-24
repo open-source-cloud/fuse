@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -23,6 +24,8 @@ const (
 	MaxReplayBatch = 10000
 
 	maxWorkflowIDLength = 36
+	// maxNodeIDLength is the longest step ID that a batch can save.
+	maxNodeIDLength = 128
 )
 
 type (
@@ -180,6 +183,14 @@ func (s *DefaultReplayService) PrepareBatch(req ReplayBatchRequest) (*repositori
 	} else if err := workflow.CheckReplayOptions(graph, req.Options); err != nil {
 		return nil, nil, err
 	}
+
+	// On the original version nothing has checked the steps yet, and the batch has to hold their IDs.
+	for _, id := range append([]string{req.Options.FromNode}, req.Options.KeepResults...) {
+		if utf8.RuneCountInString(id) > maxNodeIDLength {
+			return nil, nil, replayInvalid("%q is not a step ID", id)
+		}
+	}
+	req.Options.KeepResults = slices.Compact(slices.Sorted(slices.Values(req.Options.KeepResults)))
 
 	for _, id := range req.WorkflowIDs {
 		if id == "" || len(id) > maxWorkflowIDLength {
