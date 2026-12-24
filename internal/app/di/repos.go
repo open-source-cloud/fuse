@@ -31,6 +31,7 @@ var RepoModule = fx.Module(
 		provideAPIKeyRepository,
 		provideApprovalRepository,
 		provideRetentionRepository,
+		provideSlotRepository,
 	),
 )
 
@@ -219,4 +220,17 @@ func provideRetentionRepository(p repoParams) repositories.RetentionRepository {
 		return mysql.NewRetentionRepository(p.MySQL, p.Store)
 	}
 	return nil
+}
+
+func provideSlotRepository(p repoParams) repositories.SlotRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres slot repository")
+		return postgres.NewSlotRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql slot repository")
+		return mysql.NewSlotRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory slot repository")
+	return repositories.NewMemorySlotRepository()
 }
