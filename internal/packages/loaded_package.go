@@ -2,6 +2,8 @@ package packages
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
@@ -60,6 +62,11 @@ func (p *LoadedPackage) ExecuteFunctionSync(functionID string, execInfo *workflo
 	return function.Transport.ExecuteSync(execInfo)
 }
 
+// isReadRequest reports whether an imported API function only reads.
+func isReadRequest(op *workflow.HTTPOperation) bool {
+	return op != nil && (strings.EqualFold(op.Method, http.MethodGet) || strings.EqualFold(op.Method, http.MethodHead))
+}
+
 // MapToRegistryPackage converts from pkg/packages.Package into internal/packages.LoadedPackage
 func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 	functions := make(map[string]*LoadedFunction, len(pkg.Functions))
@@ -68,7 +75,9 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 
 		m := function.Metadata
 		metadata := &FunctionMetadata{
-			Transport: m.Transport,
+			Transport:  m.Transport,
+			Repeatable: m.Repeatable || isReadRequest(m.HTTP),
+			Resumable:  m.Resumable,
 			Input: FunctionInputMetadata{
 				CustomParameters: m.Input.CustomParameters,
 				Parameters:       make(map[string]workflow.ParameterSchema, len(m.Input.Parameters)),

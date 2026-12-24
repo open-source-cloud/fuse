@@ -46,6 +46,8 @@ type ToolDescriptor struct {
 	// OptIn tools are offered only when allowedTools names them. Imported packages can add
 	// hundreds of functions, and providers cap the number of tools (OpenAI: 128).
 	OptIn bool
+	// Repeatable tools may run again when a restart cut them off (ADR-0070).
+	Repeatable bool
 }
 
 // toolNameSeparator replaces "/" in tool names because most providers restrict

@@ -3,6 +3,7 @@
 package ai
 
 import (
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -16,6 +17,9 @@ type Options struct {
 	Refs RefResolver
 	// MCP lets agents use the tools of the MCP servers their node names (issue #157).
 	MCP MCPClient
+	// Agents keeps agent runs so they survive a restart (ADR-0070). Without it they are kept in
+	// memory.
+	Agents agents.Store
 }
 
 // New creates a new ai Package. The LLM provider registry is closed over by the
@@ -26,6 +30,9 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts O
 	if usage == nil {
 		usage = NopUsageRecorder{}
 	}
+	if opts.Agents == nil {
+		opts.Agents = agents.NewMemoryStore()
+	}
 	return workflow.NewPackage(
 		PackageID,
 		workflow.NewFunction(ChatFunctionID, ChatFunctionMetadata(), makeChatFunction(providers, usage)),
@@ -34,5 +41,5 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts O
 		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
 		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
 		workflow.NewFunction(DecideFunctionID, DecideFunctionMetadata(), makeDecideFunction(providers, usage)),
-	)
+	).Resumable()
 }

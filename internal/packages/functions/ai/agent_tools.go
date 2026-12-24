@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/rs/zerolog/log"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
@@ -28,8 +29,12 @@ type agentTool struct {
 	id          string
 	description string
 	parameters  map[string]any
-	call        func(ctx context.Context, args map[string]any) toolOutcome
-	trace       *agentTrace
+	// repeatable tools may run again when a restart cut them off, because they change nothing or
+	// running them twice has the effect of running them once.
+	repeatable bool
+	call       func(ctx context.Context, args map[string]any) toolOutcome
+	trace      *agentTrace
+	saved      *agentRun
 }
 
 // Name returns the name the model calls the tool by.
@@ -55,13 +60,28 @@ func (t *agentTool) ProcessRequest(_ agent.Context, req *model.LLMRequest) error
 // error, so the run goes on.
 func (t *agentTool) Run(ctx agent.Context, input any) (map[string]any, error) {
 	args, _ := input.(map[string]any)
-	out := t.call(ctx, args)
+	return t.respond(args, t.saved.call(ctx, t, ctx.FunctionCallID(), args)), nil
+}
+
+// run calls the tool. A panic becomes a failure the model reads.
+func (t *agentTool) run(ctx context.Context, args map[string]any) (out toolOutcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error().Str("tool", t.id).Msg("ai/agent: a tool panicked")
+			out = toolOutcome{err: toolCrashed}
+		}
+	}()
+	return t.call(ctx, args)
+}
+
+// respond traces an outcome and returns what the model reads.
+func (t *agentTool) respond(args map[string]any, out toolOutcome) map[string]any {
 	if out.err != "" {
 		t.trace.addError(t.id, args, out.err)
-		return map[string]any{"error": out.err}, nil
+		return map[string]any{"error": out.err}
 	}
 	t.trace.add(map[string]any{"tool": t.id, "arguments": args, "result": out.data})
-	return plainJSON(out.data), nil
+	return plainJSON(out.data)
 }
 
 // agentTrace is the list of steps the agent took.
@@ -79,13 +99,25 @@ func (t *agentTrace) addError(toolID string, args map[string]any, msg string) {
 	t.add(step)
 }
 
+// addResponse adds a step from what the model read about a call.
+func (t *agentTrace) addResponse(toolID string, args, response map[string]any) {
+	if msg, ok := response["error"].(string); ok && len(response) == 1 {
+		t.addError(toolID, args, msg)
+		return
+	}
+	t.add(map[string]any{"tool": toolID, "arguments": args, "result": response})
+}
+
+// unknownTool is what the model reads about a tool that was not offered.
+func unknownTool(name string) string { return fmt.Sprintf("unknown or disallowed tool %q", name) }
+
 // onToolError answers a call adk-go could not run: a tool that was not offered, or one that panicked.
 // The panic text may hold anything the tool was working with, so neither the model nor the trace
 // gets it.
 func (e *agentExecutor) onToolError(_ agent.Context, t tool.Tool, args map[string]any, _ error) (map[string]any, error) {
-	id, msg := t.Name(), fmt.Sprintf("unknown or disallowed tool %q", t.Name())
+	id, msg := t.Name(), unknownTool(t.Name())
 	if known, ok := t.(*agentTool); ok {
-		id, msg = known.id, "the tool failed with an internal error"
+		id, msg = known.id, toolCrashed
 	}
 	e.trace.addError(id, args, msg)
 	return map[string]any{"error": msg}, nil
@@ -130,8 +162,10 @@ func (e *agentExecutor) addFunctionTool(d ToolDescriptor) {
 		id:          d.FunctionID,
 		description: d.Description,
 		parameters:  d.Parameters,
+		repeatable:  d.Repeatable,
 		call:        e.functionCall(d.FunctionID),
 		trace:       e.trace,
+		saved:       e.saved,
 	})
 }
 
@@ -162,14 +196,22 @@ func (e *agentExecutor) removeTool(name string) {
 	e.offered = kept
 }
 
-// hasTool reports whether a tool with the given name is offered.
-func (e *agentExecutor) hasTool(name string) bool {
+// findTool returns the offered tool with the given name, or nil.
+func (e *agentExecutor) findTool(name string) *agentTool {
 	for _, t := range e.offered {
 		if t.name == name {
-			return true
+			return t
 		}
 	}
-	return false
+	return nil
+}
+
+// toolID returns the id the step trace shows for a tool name.
+func (e *agentExecutor) toolID(name string) string {
+	if t := e.findTool(name); t != nil {
+		return t.id
+	}
+	return name
 }
 
 // plainJSON renders a tool result as the plain JSON the model reads, so that types with their own

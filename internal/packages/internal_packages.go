@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
@@ -83,6 +84,8 @@ type InternalOptions struct {
 	OCR ocr.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
+	// Agents keeps ai/agent runs so they survive a restart (ADR-0070)
+	Agents agents.Store
 	// PublicURL is the engine's address on the internet, used in approval links
 	PublicURL string
 }
@@ -106,7 +109,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets),
+		agent:       agentOptions(opts.Secrets, opts.Agents),
 		approvals:   opts.Approvals,
 		publicURL:   opts.PublicURL,
 	}

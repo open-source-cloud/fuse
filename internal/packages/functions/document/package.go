@@ -46,7 +46,7 @@ func New(store *files.Store) *workflow.Package {
 		workflow.NewFunction(ToPDFFunctionID, metadata(pageParams, missing), d.make(toPDF)),
 		workflow.NewFunction(ToDOCXFunctionID, metadata(pageParams), d.make(toDOCX)),
 		workflow.NewFunction(ToPPTXFunctionID, metadata(nil, slides), d.make(toPPTX)),
-	)
+	).Repeatable()
 }
 
 func param(name, typ, description string, def any) workflow.ParameterSchema {

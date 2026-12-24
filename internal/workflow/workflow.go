@@ -235,7 +235,7 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 				t.SetCurrentExecID(workflow.ExecID(entry.ExecID))
 			}
 		case JournalStepCompleted:
-			w.SetResultFor(workflow.ExecID(entry.ExecID), entry.Result)
+			w.applyResult(workflow.ExecID(entry.ExecID), entry.Result)
 		case JournalThreadDone:
 			if onIteration {
 				continue
@@ -314,7 +314,8 @@ func (it iterationThreads) track(entry JournalEntry) bool {
 	return it[entry.ThreadID]
 }
 
-// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed.
+// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed, and
+// the ones whose step was cut off while it worked in the process that stopped (isCutOff).
 func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 	started := make(map[string]pendingThread) // execID -> pendingThread
 	completed := make(map[string]bool)        // execID -> completed
@@ -340,11 +341,25 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 
 	var pending []pendingThread
 	for execID, pt := range started {
-		if !completed[execID] {
+		if !completed[execID] || w.isCutOff(pt) {
 			pending = append(pending, pt)
 		}
 	}
 	return pending
+}
+
+// isCutOff reports whether a step told the engine that its result would come later, the result
+// never came, and it was being produced inside the process that stopped. Nobody else will deliver
+// it, so the step runs again with the same execution id (ADR-0070). A step that waits for somebody
+// outside, such as an external worker or an approval, is left waiting.
+func (w *Workflow) isCutOff(pt pendingThread) bool {
+	execID := workflow.ExecID(pt.execID)
+	entry, exists := w.auditLog.Get(pt.execID)
+	if !exists || entry.Result == nil || !entry.Result.IsAccepted() || !w.IsCurrentExec(execID) {
+		return false
+	}
+	node, err := w.graph.FindNode(pt.functionNodeID)
+	return err == nil && node.isResumable() && !w.alreadyAdvanced(pt.threadID)
 }
 
 // replayPendingThread creates a RunFunctionAction for a thread that was in-progress when execution stopped.
@@ -497,14 +512,9 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *s
 
 // SetResultFor sets the result of a function execution in the workflow's AuditLog
 func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow.FunctionResult) {
-	entry, exists := w.auditLog.Get(functionExecID.String())
+	entry, exists := w.applyResult(functionExecID, result)
 	if !exists {
 		return
-	}
-	entry.Result = result
-	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
-	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
-		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
 	}
 
 	entryType := JournalStepCompleted
@@ -518,6 +528,20 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		ExecID:         functionExecID.String(),
 		Result:         result,
 	})
+}
+
+// applyResult stores a step's result without journaling it, so replaying the journal does not grow it.
+func (w *Workflow) applyResult(functionExecID workflow.ExecID, result *workflow.FunctionResult) (*AuditLogEntry, bool) {
+	entry, exists := w.auditLog.Get(functionExecID.String())
+	if !exists || result == nil {
+		return nil, false
+	}
+	entry.Result = result
+	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
+	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
+		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
+	}
+	return entry, true
 }
 
 // withTriggerInput merges the trigger input under the trigger node's output, so edges from

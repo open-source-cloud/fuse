@@ -86,6 +86,7 @@ func provideInternalPackages(
 	credentials services.CredentialService,
 	secretStore secrets.SecretStore,
 	approvals repositories.ApprovalRepository,
+	agentRuns repositories.AgentRepository,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
@@ -94,6 +95,7 @@ func provideInternalPackages(
 		Credentials: credentials,
 		Secrets:     secretStore,
 		Approvals:   approvals,
+		Agents:      agentRuns,
 		PublicURL:   cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,

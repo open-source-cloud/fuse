@@ -46,7 +46,7 @@ func New() *workflow.Package {
 		workflow.NewFunction(CompareFunctionID, compareMetadata(), handler(compareItems)),
 		workflow.NewFunction(ConcatFunctionID, concatMetadata(), handler(concatItems)),
 		workflow.NewFunction(MergeFunctionID, mergeMetadata(), handler(mergeObjects)),
-	)
+	).Repeatable()
 }
 
 func metadata(input, output []workflow.ParameterSchema) workflow.FunctionMetadata {

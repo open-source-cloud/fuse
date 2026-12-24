@@ -67,6 +67,8 @@ multi-turn requirements are concrete.
 
 ## More Information
 
+- **Option B, first part**: since [ADR-0070](0070-agent-runs-survive-a-restart.md) the session of a
+  run is stored, through adk-go's session service. Sessions shared by several runs come next.
 - **Option A shipped**: `ai/agent` accepts optional `maxContextTokens` (an approximate token budget)
   and `contextStrategy` (`drop-oldest` default | `summarize`). Before each completion the running
   transcript is bounded by `trimContext` (`internal/packages/functions/ai/context.go`), which

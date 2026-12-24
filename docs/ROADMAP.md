@@ -68,9 +68,10 @@ Exit criterion: someone outside the project runs FUSE using only the documentati
 
 ## Phase 4: long-running agents
 
-This phase starts only if a real use needs it. adk-go already has sessions, memory and
-sub-agents, so we will review the decisions below once the AI package runs on it.
+Built on the sessions, memory and sub-agents of adk-go.
 
+- [x] Agents that survive a restart without repeating an action
+      ([ADR-0070](adr/0070-agent-runs-survive-a-restart.md)).
 - [ ] Agents that call slow tools without blocking
       ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
 - [ ] Agents that choose the next step, within limits

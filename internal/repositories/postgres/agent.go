@@ -84,6 +84,7 @@ func (r *AgentRepository) DeleteSession(ctx context.Context, key agents.SessionK
 // Events returns the events of a session, oldest first.
 func (r *AgentRepository) Events(ctx context.Context, key agents.SessionKey, filter agents.EventFilter) ([]agents.Event, error) {
 	query := `
+		SELECT * FROM (
 		SELECT e.sequence, e.event_id, e.invocation_id, e.author, e.occurred_at, e.payload
 		FROM agent_session_events e
 		JOIN agent_sessions s ON s.id = e.agent_session_id
@@ -98,7 +99,8 @@ func (r *AgentRepository) Events(ctx context.Context, key agents.SessionKey, fil
 		args = append(args, filter.Last)
 		query += fmt.Sprintf(` LIMIT $%d`, len(args))
 	}
-	rows, err := r.pool.Query(ctx, `SELECT * FROM (`+query+`) latest ORDER BY sequence`, args...)
+	query += `) latest ORDER BY sequence`
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/agent: events: %w", err)
 	}

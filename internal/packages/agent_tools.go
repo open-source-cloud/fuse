@@ -98,6 +98,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
 				OptIn:       isOptInTool(fullID, fn),
+				Repeatable:  fn.Metadata.Repeatable,
 			})
 		}
 	}
@@ -194,6 +195,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		MangledName: ai.MangleToolName(functionID),
 		Description: fmt.Sprintf("FUSE function %s", functionID),
 		Parameters:  ai.ParameterSchemaToJSONSchema(params),
+		Repeatable:  fn.Metadata.Repeatable,
 	}, nil
 }
 

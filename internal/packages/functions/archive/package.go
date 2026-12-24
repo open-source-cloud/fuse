@@ -51,7 +51,7 @@ var (
 
 // New creates the archive package. store may be nil, then only inline content works.
 func New(store *files.Store) *workflow.Package {
-	return workflow.NewPackage(PackageID, workflow.NewFunction(ZipReadFunctionID, zipReadMetadata(), makeZipRead(store)))
+	return workflow.NewPackage(PackageID, workflow.NewFunction(ZipReadFunctionID, zipReadMetadata(), makeZipRead(store))).Repeatable()
 }
 
 func zipReadMetadata() workflow.FunctionMetadata {

@@ -24,9 +24,11 @@ func New() *workflow.Package {
 
 // NewWithPools creates the sql package over the given pools.
 func NewWithPools(pools *Pools) *workflow.Package {
+	query := workflow.NewFunction(QueryFunctionID, queryMetadata(), pools.query)
+	query.Metadata.Repeatable = true // it runs in a read-only transaction
 	return workflow.NewPackage(
 		PackageID,
-		workflow.NewFunction(QueryFunctionID, queryMetadata(), pools.query),
+		query,
 		workflow.NewFunction(ExecFunctionID, execMetadata(), pools.exec),
 	)
 }

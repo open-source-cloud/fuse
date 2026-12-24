@@ -89,7 +89,7 @@ func New(opts Options) *workflow.Package {
 		workflow.NewFunction(TesseractFunctionID, tesseractMetadata(), o.async(o.tesseract)),
 		workflow.NewFunction(DatalabFunctionID, datalabMetadata(), o.async(o.datalab)),
 		workflow.NewFunction(DatalabExtractFunctionID, datalabExtractMetadata(), o.async(o.datalabExtract)),
-	)
+	).Resumable()
 }
 
 // async runs fn outside the workflow's worker, since OCR of a long file takes minutes, and

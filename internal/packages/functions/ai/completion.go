@@ -31,6 +31,8 @@ type meteredModel struct {
 	function string
 	provider string
 	recorder UsageRecorder
+	// onUsage, when set, also gets the tokens of every call.
+	onUsage func(llm.Usage)
 
 	mu    sync.Mutex
 	total llm.Usage
@@ -78,6 +80,9 @@ func (m *meteredModel) GenerateContent(ctx context.Context, req *model.LLMReques
 
 func (m *meteredModel) record(u llm.Usage) {
 	m.recorder.RecordUsage(m.function, m.provider, m.Name(), u)
+	if m.onUsage != nil {
+		m.onUsage(u)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.total.Add(u)

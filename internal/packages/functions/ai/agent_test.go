@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -67,6 +68,9 @@ func runAgent(t *testing.T, providers llm.Registry, tools ToolRegistry, input ma
 
 func runAgentWith(t *testing.T, providers llm.Registry, tools ToolRegistry, opts Options, input map[string]any) (bool, workflow.FunctionOutput) {
 	t.Helper()
+	if opts.Agents == nil {
+		opts.Agents = agents.NewMemoryStore()
+	}
 	return runFunction(t, makeAgentFunction(providers, tools, NopUsageRecorder{}, opts), "", input)
 }
 

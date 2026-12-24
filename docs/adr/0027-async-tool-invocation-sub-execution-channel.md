@@ -81,6 +81,9 @@ invocable through `ExecRuntime`.
 
 ## More Information
 
+- Written before Fuse moved to adk-go ([ADR-0047](0047-adk-go-for-models-and-agents.md)). A run can now
+  stop and continue ([ADR-0070](0070-agent-runs-survive-a-restart.md)), so the plan is to park the
+  workflow while a slow tool works, instead of keeping an agent waiting on a channel.
 - Mechanism this lifts: the `Finish` rebinding in `internal/packages/transport/internal.go` and
   the sync-only exclusion predicate in `internal/packages/agent_tools.go`.
 - Related: [ADR-0007](0007-agent-reasoning-loop-and-tools-from-functions.md) (the limitation),

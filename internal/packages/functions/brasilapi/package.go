@@ -29,5 +29,5 @@ func NewWithClient(baseURL string, httpClient *http.Client) *workflow.Package {
 	for _, ep := range Endpoints {
 		functions = append(functions, workflow.NewFunction(ep.ID, ep.Metadata(), c.function(ep)))
 	}
-	return workflow.NewPackage(PackageID, functions...)
+	return workflow.NewPackage(PackageID, functions...).Repeatable()
 }

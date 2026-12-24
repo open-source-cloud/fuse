@@ -51,7 +51,7 @@ func New(store *files.Store, engine *pdfengine.Engine) *workflow.Package {
 		workflow.NewFunction(ToImagesFunctionID, toImagesMetadata(), p.toImages),
 		workflow.NewFunction(ExtractPagesFunctionID, extractPagesMetadata(), p.extractPages),
 		workflow.NewFunction(MergeFunctionID, mergeMetadata(), p.merge),
-	)
+	).Repeatable()
 }
 
 // Param builds a parameter schema
