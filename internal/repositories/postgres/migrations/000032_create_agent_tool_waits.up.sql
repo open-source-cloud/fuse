@@ -1,6 +1,6 @@
 -- ADR-0071: slow tools of an agent. The agent stops while the engine runs them. A wait belongs to one
 -- tool call and is open while that call is running. The arguments are the model's own bytes, and
--- credentials in the bound inputs are stored as references. Mirrors MySQL migration 000021.
+-- credentials in the bound inputs are stored as references. Mirrors MySQL migration 000022.
 
 CREATE TYPE agent_tool_wait_state AS ENUM ('requested', 'started', 'accepted');
 

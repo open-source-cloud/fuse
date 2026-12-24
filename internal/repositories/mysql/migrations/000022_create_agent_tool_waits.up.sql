@@ -1,6 +1,6 @@
 -- ADR-0071: slow tools of an agent. The agent stops while the engine runs them. A wait belongs to one
 -- tool call and is open while that call is running. The arguments are the model's own bytes, and
--- credentials in the bound inputs are stored as references. Mirrors PostgreSQL migration 000031.
+-- credentials in the bound inputs are stored as references. Mirrors PostgreSQL migration 000032.
 
 CREATE TABLE agent_tool_waits (
     id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
