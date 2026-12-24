@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -47,10 +48,24 @@ type WorkflowStatusResponse struct {
 func NewHTTPClient() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DisableKeepAlives = true
-	return &http.Client{
-		Timeout:   HTTPClientTimeout,
-		Transport: tr,
+	client := &http.Client{Timeout: HTTPClientTimeout, Transport: tr}
+	if key := os.Getenv("E2E_API_KEY"); key != "" {
+		client.Transport = bearerTransport{key: key, next: tr}
 	}
+	return client
+}
+
+// bearerTransport sends E2E_API_KEY, so the suite can run against an engine that enforces API keys.
+type bearerTransport struct {
+	key  string
+	next http.RoundTripper
+}
+
+// RoundTrip implements http.RoundTripper.
+func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+b.key)
+	return b.next.RoundTrip(req)
 }
 
 // WaitForHealth polls GET /health until success or attempts exhausted.

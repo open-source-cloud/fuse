@@ -862,13 +862,25 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 	return args.Raw()
 }
 
+// outputNode returns the node whose output a flow variable names, for example "report" in
+// "report.file". It can be any earlier node, not only the one the edge leaves from.
+func (w *Workflow) outputNode(edge *Edge, variable string) *Node {
+	nodeID, _, found := strings.Cut(variable, ".")
+	if found && w.graph != nil {
+		if node, err := w.graph.FindNode(nodeID); err == nil {
+			return node
+		}
+	}
+	return edge.From()
+}
+
 // applyFlowMapping resolves a SourceFlow input mapping (a value forwarded from an upstream node's
 // output) and writes it into args. It is split out of inputMapping to keep that method's
 // cyclomatic complexity in check; the early returns here mirror the original per-mapping skips.
 func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping InputMapping, inputParamSchema workflow.ParameterSchema, allowCustomInputParameters bool) {
 	outputParamName := strutil.AfterFirstDot(mapping.Variable)
 
-	nodeFrom := edge.From()
+	nodeFrom := w.outputNode(edge, mapping.Variable)
 	if nodeFrom == nil {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
 			Msg("Node from is nil")

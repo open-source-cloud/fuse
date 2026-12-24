@@ -178,3 +178,27 @@ func TestInputMapping_SourceFlow_missingListStaysMissing(t *testing.T) {
 	edge = rowsEdge("read.more", "read.rows")
 	require.Equal(t, []any{1}, wf.inputMapping(edge, edge.Input())["items"])
 }
+
+func TestInputMapping_SourceFlow_readsANodeBeforeThePreviousOne(t *testing.T) {
+	graph, err := NewGraph(&GraphSchema{
+		ID: "older-node", Name: "older node",
+		Nodes: []*NodeSchema{{ID: "write", Function: "fn/write"}, {ID: "check", Function: "fn/check"}, {ID: "send", Function: "fn/send"}},
+		Edges: []*EdgeSchema{
+			{ID: "e1", From: "write", To: "check"},
+			{ID: "e2", From: "check", To: "send", Input: []InputMapping{{Source: SourceFlow, Variable: "write.file", MapTo: "file"}}},
+		},
+	})
+	require.NoError(t, err)
+	file := map[string]pkgworkflow.ParameterSchema{"file": {Name: "file", Type: "string"}}
+	require.NoError(t, graph.UpdateNodeMetadata("write", &packages.FunctionMetadata{Output: packages.FunctionOutputMetadata{Parameters: file}}))
+	require.NoError(t, graph.UpdateNodeMetadata("check", &packages.FunctionMetadata{}))
+	require.NoError(t, graph.UpdateNodeMetadata("send", &packages.FunctionMetadata{Input: packages.FunctionInputMetadata{Parameters: file}}))
+	send, err := graph.FindNode("send")
+	require.NoError(t, err)
+	edge := send.InputEdges()[0]
+
+	w := New(pkgworkflow.NewID(), graph, "default")
+	w.aggregatedOutput.Set("write.file", "report.pdf")
+
+	require.Equal(t, map[string]any{"file": "report.pdf"}, w.inputMapping(edge, edge.Input()))
+}
