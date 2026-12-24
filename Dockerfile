@@ -1,6 +1,6 @@
 # The build stage runs on the builder's own platform and compiles for the target one. Compiling
 # arm64 under emulation takes most of an hour.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 
 ARG TARGETOS TARGETARCH
 

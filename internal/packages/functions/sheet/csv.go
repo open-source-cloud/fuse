@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,7 +36,7 @@ func csvReadMetadata() workflow.FunctionMetadata {
 		headerParam,
 		limitParam,
 	}
-	return metadata(append(params, csvParams...), readOutput)
+	return metadata(slices.Concat(params, csvParams), readOutput)
 }
 
 func csvWriteMetadata() workflow.FunctionMetadata {
@@ -46,7 +47,7 @@ func csvWriteMetadata() workflow.FunctionMetadata {
 		param("file", "string", "Object store key to write to. When empty the CSV is returned inline in content", nil),
 		param("escapeFormulas", "bool", "Prefix cells that start with = + - @ with a quote, so spreadsheet apps do not run them as formulas. Set false to write values as they are", true),
 	}
-	return metadata(append(params, csvParams...), []workflow.ParameterSchema{
+	return metadata(slices.Concat(params, csvParams), []workflow.ParameterSchema{
 		param("file", "string", "Key the file was written to", nil),
 		param("content", "string", "The CSV text, when no file was given", nil),
 		param("count", "int", "Number of rows written, without the header", nil),
