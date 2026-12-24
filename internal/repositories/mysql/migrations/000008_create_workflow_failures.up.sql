@@ -1,6 +1,6 @@
 -- ADR-0057: notices about failed workflows. A workflow has at most one failure here, which is what
 -- keeps a second attempt or another replica from sending the same notice again. Mirrors PostgreSQL
--- migration 000017.
+-- migration 000018.
 
 CREATE TABLE workflow_failures (
     workflow_id  VARCHAR(36)   NOT NULL PRIMARY KEY,
