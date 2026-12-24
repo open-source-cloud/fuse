@@ -1,4 +1,8 @@
-FROM golang:1.26 AS build
+# The build stage runs on the builder's own platform and compiles for the target one. Compiling
+# arm64 under emulation takes most of an hour.
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+
+ARG TARGETOS TARGETARCH
 
 WORKDIR /app
 
@@ -12,7 +16,7 @@ COPY pkg /app/pkg
 RUN go mod download \
 	&& go install github.com/swaggo/swag/v2/cmd/swag@latest \
 	&& swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow \
-	&& CGO_ENABLED=0 go build -o bin/fuse /app/cmd/fuse/main.go
+	&& CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o bin/fuse /app/cmd/fuse/main.go
 
 ## Runnable container
 
