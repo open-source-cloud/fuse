@@ -12,7 +12,7 @@ For scanned pages, which hold no text, use the [OCR package](ocr.md).
 
 | Function | What it does | Output |
 | --- | --- | --- |
-| `info` | Counts pages and finds the ones that need OCR | `pageCount`, `pagesWithoutText`, `needsOcr`, `metadata` |
+| `info` | Counts pages and finds the ones that need OCR | `pageCount`, `pagesWithoutText`, `pagesWithImages`, `needsOcr`, `metadata` |
 | `to-text` | Reads the plain text, in the order the file stores it | `text`, `pages` |
 | `to-markdown` | Reads the text as Markdown | `markdown`, `pages` |
 | `to-images` | Draws pages as gray PNG files | `images` (`page`, `file`, `width`, `height`, `dpi`), `count` |
@@ -48,6 +48,8 @@ Markdown and nothing leaves the server.
 - **Headings** come from the size compared with the body text (`#` to `###`). A short line that is
   all bold at body size becomes `####`.
 - **Tables** are rows of cells that line up. The first row is written as the header.
+- **Spaces** that the file has inside a word, but that do not show on the page, are left out. This
+  applies to `to-text` too.
 - **Lists** with bullets become `- `. Lines of a paragraph are joined, and so are words split by a
   hyphen at the end of a line.
 
@@ -98,3 +100,8 @@ text. These are the two edges that leave `read`:
 
 Write both edges: the condition of an edge that leaves a node alone is not checked.
 `pagesWithoutText` can be mapped straight to `pages`, so only the scanned pages are read again.
+
+`pagesWithImages` lists the pages that have text and images that cover 5% of the page or more, such
+as a table published as a picture. The text inside them is not read, and `needsOcr` stays false
+because many are only photos or ads. To read them too, map `pagesWithImages` to `pages` of an `ocr`
+function. A logo or a seal is under the limit.

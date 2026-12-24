@@ -61,6 +61,7 @@ func TestInfo(t *testing.T) {
 
 	assert.Equal(t, 2, scan["pageCount"])
 	assert.Equal(t, []int{1}, scan["pagesWithoutText"])
+	assert.Equal(t, []int{}, scan["pagesWithImages"], "a scan is already in pagesWithoutText")
 	assert.Equal(t, true, scan["needsOcr"])
 	assert.Equal(t, false, text["needsOcr"])
 	assert.Equal(t, "Gazette", text["metadata"].(map[string]string)["Title"])
