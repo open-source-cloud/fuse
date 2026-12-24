@@ -37,6 +37,7 @@ type workerHandlerRegistrationParams struct {
 	RetryNodeHandlerFactory             *handlers.RetryNodeHandlerFactory
 	RetryWorkflowHandlerFactory         *handlers.RetryWorkflowHandlerFactory
 	ListExecutionsHandlerFactory        *handlers.ListExecutionsHandlerFactory
+	ListWorkflowsHandlerFactory         *handlers.ListWorkflowsHandlerFactory
 	WorkflowTraceHandlerFactory         *handlers.WorkflowTraceHandlerFactory
 	SchemaTracesHandlerFactory          *handlers.SchemaTracesHandlerFactory
 	WebhookHandlerFactory               *handlers.WebhookHandlerFactory
@@ -50,6 +51,10 @@ type workerHandlerRegistrationParams struct {
 	DataModelHandlerFactory             *handlers.DataModelHandlerFactory
 	DataModelVersionsHandlerFactory     *handlers.DataModelVersionsHandlerFactory
 	DataModelFromSQLHandlerFactory      *handlers.DataModelFromSQLHandlerFactory
+	DataTablesHandlerFactory            *handlers.DataTablesHandlerFactory
+	DataTableHandlerFactory             *handlers.DataTableHandlerFactory
+	DataTableQueryHandlerFactory        *handlers.DataTableQueryHandlerFactory
+	GraphQLHandlerFactory               *handlers.GraphQLHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
@@ -82,6 +87,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RetryNodeHandlerName, p.RetryNodeHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryWorkflowHandlerName, p.RetryWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListExecutionsHandlerName, p.ListExecutionsHandlerFactory.Factory)
+	w.AddFactory(handlers.ListWorkflowsHandlerName, p.ListWorkflowsHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowTraceHandlerName, p.WorkflowTraceHandlerFactory.Factory)
 	w.AddFactory(handlers.SchemaTracesHandlerName, p.SchemaTracesHandlerFactory.Factory)
 	w.AddFactory(handlers.WebhookHandlerName, p.WebhookHandlerFactory.Factory)
@@ -95,6 +101,10 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.DataModelHandlerName, p.DataModelHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelVersionsHandlerName, p.DataModelVersionsHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelFromSQLHandlerName, p.DataModelFromSQLHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTablesHandlerName, p.DataTablesHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableHandlerName, p.DataTableHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableQueryHandlerName, p.DataTableQueryHandlerFactory.Factory)
+	w.AddFactory(handlers.GraphQLHandlerName, p.GraphQLHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
@@ -127,6 +137,7 @@ var WorkerModule = fx.Module(
 		handlers.NewRetryNodeHandlerFactory,
 		handlers.NewRetryWorkflowHandlerFactory,
 		handlers.NewListExecutionsHandlerFactory,
+		handlers.NewListWorkflowsHandlerFactory,
 		handlers.NewWorkflowTraceHandlerFactory,
 		handlers.NewSchemaTracesHandlerFactory,
 		handlers.NewWebhookHandlerFactory,
@@ -140,6 +151,10 @@ var WorkerModule = fx.Module(
 		handlers.NewDataModelHandler,
 		handlers.NewDataModelVersionsHandler,
 		handlers.NewDataModelFromSQLHandler,
+		handlers.NewDataTablesHandler,
+		handlers.NewDataTableHandler,
+		handlers.NewDataTableQueryHandler,
+		handlers.NewGraphQLHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,
@@ -174,6 +189,7 @@ var ActorModule = fx.Module(
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
+		actors.NewConcurrencyQueueFactory,
 		actors.NewOrphanCleanerFactory,
 	),
 )

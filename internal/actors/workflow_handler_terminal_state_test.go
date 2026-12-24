@@ -177,3 +177,26 @@ func runBothSteps(t *testing.T, wf *internalworkflow.Workflow, result workflow.F
 	}
 	require.Equal(t, workflowactions.ActionNoop, action.Type())
 }
+
+func TestWorkflowHandler_Start_EndsAWorkflowCancelledBeforeItStarted(t *testing.T) {
+	// Arrange
+	handler, spy := newTerminalHandler(t)
+	accepted := handler.workflow
+	accepted.Accept(map[string]any{"n": 1})
+	require.NoError(t, spy.WorkflowRepository.Save(accepted))
+	handler.workflow = nil
+	handler.graphService = noMetadata{}
+	handler.claimRepo = repositories.NewMemoryClaimRepository()
+	handler.startSlots = make(chan struct{}, 1)
+
+	// Act
+	handler.start(startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: accepted.ID(), cancel: true}})
+
+	// Assert
+	assert.Equal(t, internalworkflow.StateCancelled, spy.state)
+	trace, err := handler.traceRepo.FindByWorkflowID(accepted.ID().String())
+	require.NoError(t, err)
+	assert.Equal(t, internalworkflow.StateCancelled, trace.Status)
+	assert.Empty(t, trace.Steps)
+	assert.False(t, trace.TriggeredAt.IsZero())
+}

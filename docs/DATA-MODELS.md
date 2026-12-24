@@ -82,7 +82,7 @@ transaction, and never the engine's own database.
 | Column | JSON Schema |
 | --- | --- |
 | Whole numbers | `integer`, from 0 when unsigned |
-| `DECIMAL`, `NUMERIC` | `string` with a pattern, so no digit is lost. Change it to `number` if you prefer |
+| `DECIMAL`, `NUMERIC` | `string` with a pattern that keeps its size, so no digit is lost. Change it to `number` if you prefer |
 | `FLOAT`, `DOUBLE`, `REAL` | `number` |
 | `BOOLEAN`, MySQL `TINYINT(1)` and `BIT(1)` | `boolean` |
 | `DATE` | `string`, format `date` |
@@ -133,6 +133,11 @@ The row is then validated. A value that does not fit fails the node, and the err
 the field: `row 3 does not fit the data model customer: address.number: cannot read "x" as integer`.
 Columns the model does not know stay in the object, unless the model has
 `"additionalProperties": false`.
+
+## Keep the objects in a table
+
+The nodes `sql/create-table` and `sql/save-rows` do the opposite: they make a table from a model and
+save objects to it. See [Data tables](DATA-TABLES.md).
 
 ## Check data anywhere in a workflow
 

@@ -24,7 +24,7 @@ type ExecutionListItem struct {
 
 // ExecutionListFilter defines the query parameters for listing executions.
 type ExecutionListFilter struct {
-	SchemaID string
+	SchemaID string    // optional: empty lists the executions of every schema
 	Status   string    // optional filter by state
 	From     time.Time // optional: created_at >= from
 	To       time.Time // optional: created_at <= to

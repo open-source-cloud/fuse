@@ -3,6 +3,7 @@ package actors
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -189,6 +190,10 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 
 	m.Log().Info("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
 
+	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
+		mux.Handle(webWorker.Pattern, handlers.QueryAsPost(workerPool))
+		return nil
+	}
 	mux.Handle(webWorker.Pattern, workerPool)
 
 	return nil

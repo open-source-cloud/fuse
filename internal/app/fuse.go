@@ -41,6 +41,7 @@ func NewApp(
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	executionCleaner *actors.ExecutionCleanerFactory,
+	concurrencyQueue *actors.ConcurrencyQueueFactory,
 	orphanCleaner *actors.OrphanCleanerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
@@ -69,6 +70,7 @@ func NewApp(
 		pgListenerActor:    pgListenerActor,
 		signalDispatcher:   signalDispatcher,
 		executionCleaner:   executionCleaner,
+		concurrencyQueue:   concurrencyQueue,
 		orphanCleaner:      orphanCleaner,
 		cronScheduler:      cronScheduler,
 		eventTrigger:       eventTrigger,
@@ -187,6 +189,7 @@ type Fuse struct {
 	pgListenerActor    *actors.PgListenerActorFactory
 	signalDispatcher   *actors.SignalDispatcherActorFactory
 	executionCleaner   *actors.ExecutionCleanerFactory
+	concurrencyQueue   *actors.ConcurrencyQueueFactory
 	orphanCleaner      *actors.OrphanCleanerFactory
 	cronScheduler      *actors.CronSchedulerFactory
 	eventTrigger       *actors.EventTriggerFactory
@@ -237,6 +240,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.EmailReceiverName,
 			Factory: app.emailReceiver.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.ConcurrencyQueueName,
+			Factory: app.concurrencyQueue.Factory,
 			Options: opts,
 		},
 	}
