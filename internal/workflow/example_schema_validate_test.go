@@ -10,7 +10,7 @@ import (
 func validateExampleWorkflowJSONFile(t *testing.T, dir, name string) {
 	t.Helper()
 	t.Parallel()
-	//nolint:gosec // G304: path is only files returned by os.ReadDir from examples/workflows
+	//nolint:gosec // G304: path is only files returned by os.ReadDir from examples
 	raw, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatal(err)
@@ -29,18 +29,20 @@ func validateExampleWorkflowJSONFile(t *testing.T, dir, name string) {
 
 func TestExampleWorkflowJSONSchemasValidate(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join("..", "..", "examples", "workflows")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read dir: %v", err)
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
+	for _, folder := range []string{"workflows", "teams"} {
+		dir := filepath.Join("..", "..", "examples", folder)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read dir: %v", err)
 		}
-		name := e.Name()
-		t.Run(name, func(t *testing.T) {
-			validateExampleWorkflowJSONFile(t, dir, name)
-		})
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			name := e.Name()
+			t.Run(folder+"/"+name, func(t *testing.T) {
+				validateExampleWorkflowJSONFile(t, dir, name)
+			})
+		}
 	}
 }
