@@ -48,11 +48,15 @@ type database struct {
 	key         []any
 }
 
+func productModels() saved {
+	return saved{"product": json.RawMessage(`{` + productRequired + `, "properties": {` + productProperties + `}}`)}
+}
+
 func newDatabase(t *testing.T, driver, dsn string) *database {
 	t.Helper()
 	pools := sqlpkg.NewPools()
 	d := &database{t: t, driver: driver, dsn: dsn, key: []any{"code", "validFrom"}, table: fmt.Sprintf("Fuse_t%d", time.Now().UnixNano()),
-		models: saved{"product": json.RawMessage(`{` + productRequired + `, "properties": {` + productProperties + `}}`)}}
+		models: productModels()}
 	d.pkg = sqlpkg.NewWithPools(pools, datamodel.NewRegistry(d.models))
 	t.Cleanup(func() {
 		for _, suffix := range []string{"_tags", "_prices", "_colors", ""} {

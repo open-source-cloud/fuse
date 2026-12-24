@@ -95,7 +95,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			workflows,
 			graph_schemas,
 			packages,
-			data_models
+			data_models,
+			data_tables
 		CASCADE
 	`)
 	require.NoError(t, err)
@@ -308,4 +309,8 @@ func TestPostgresAwakeableRepository_Contract(t *testing.T) {
 func TestPostgresDataModelRepository_Contract(t *testing.T) {
 	pool := setupTestPool(t)
 	repotest.DataModels(t, postgres.NewDataModelRepository(pool, objectstore.NewMemoryObjectStore()))
+}
+
+func TestPostgresDataTableRepository_Contract(t *testing.T) {
+	repotest.DataTables(t, postgres.NewDataTableRepository(setupTestPool(t)))
 }

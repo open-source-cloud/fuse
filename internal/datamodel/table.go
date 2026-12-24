@@ -32,6 +32,8 @@ type Field struct {
 	MaxLength int
 	// Nullable is true when the value may be null or missing, alone or with the object it is in.
 	Nullable bool
+	// AcceptsNull is true when the value itself may be null, not only missing.
+	AcceptsNull bool
 }
 
 // Name is the field as a person writes it: address.city.
@@ -77,7 +79,7 @@ func (c *Compiled) collect(t *Table, at place, path []string, optional bool, dep
 	for _, name := range c.propertyNames(at, 0) {
 		property, _ := c.property(at, name)
 		field := append(slices.Clone(path), name)
-		nullable := optional || !c.requires(at, name) || c.nullable(property)
+		nullable := optional || !c.requires(at, name)
 		if err := c.collectValue(t, property, field, nullable, depth); err != nil {
 			return err
 		}
@@ -96,11 +98,11 @@ func (c *Compiled) collectValue(t *Table, property place, path []string, nullabl
 		if len(c.propertyNames(value, 0)) == 0 {
 			return fmt.Errorf("%w: %s is an object without properties", ErrNoTable, strings.Join(path, "."))
 		}
-		return c.collect(t, value, path, nullable, depth+1)
+		return c.collect(t, value, path, nullable || c.nullable(property), depth+1)
 	case typeArray:
 		return c.collectList(t, value, path, depth)
 	}
-	t.Fields = append(t.Fields, newField(value.schema, typ, path, nullable))
+	t.Fields = append(t.Fields, newField(value.schema, typ, path, nullable, c.nullable(property)))
 	return nil
 }
 
@@ -134,7 +136,7 @@ func (c *Compiled) collectList(t *Table, list place, path []string, depth int) e
 			return fmt.Errorf("%w: the items of %s have no properties", ErrNoTable, name)
 		}
 	default:
-		inner.Fields = []Field{newField(item.schema, typ, nil, nullable)}
+		inner.Fields = []Field{newField(item.schema, typ, nil, false, nullable)}
 	}
 	t.Lists = append(t.Lists, List{Path: path, Fields: inner.Fields})
 	return nil
@@ -198,8 +200,8 @@ func allText(values []any) bool {
 	return true
 }
 
-func newField(s *jsonschema.Schema, typ string, path []string, nullable bool) Field {
-	f := Field{Path: path, Type: typ, Nullable: nullable}
+func newField(s *jsonschema.Schema, typ string, path []string, missing, null bool) Field {
+	f := Field{Path: path, Type: typ, Nullable: missing || null, AcceptsNull: null}
 	if typ != typeString {
 		return f
 	}

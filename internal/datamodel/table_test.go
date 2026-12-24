@@ -40,9 +40,9 @@ func TestCompiled_TableKeepsTheOrderAndFlattens(t *testing.T) {
 	assert.Equal(t, []datamodel.Field{
 		{Path: []string{"number"}, Type: "string", MaxLength: 20},
 		{Path: []string{"customer", "name"}, Type: "string"},
-		{Path: []string{"customer", "active"}, Type: "boolean", Nullable: true},
+		{Path: []string{"customer", "active"}, Type: "boolean", Nullable: true, AcceptsNull: true},
 		{Path: []string{"total"}, Type: "string", Pattern: datamodel.DecimalPattern(10, 2)},
-		{Path: []string{"status"}, Type: "string", MaxLength: 6, Nullable: true},
+		{Path: []string{"status"}, Type: "string", MaxLength: 6, Nullable: true, AcceptsNull: true},
 		{Path: []string{"delivery", "city"}, Type: "string", Nullable: true},
 	}, table.Fields)
 	assert.Equal(t, []datamodel.List{

@@ -273,7 +273,7 @@ func (l *layout) columnType(f datamodel.Field) string {
 		return "DATE"
 	case formatDateTime:
 		return pick("DATETIME(6)", "TIMESTAMPTZ")
-	case "uuid":
+	case formatUUID:
 		return pick("CHAR(36)", "UUID")
 	}
 	if whole, decimals, ok := f.Decimal(); ok {

@@ -55,8 +55,8 @@ var ErrA2AAgentFromFlow = errors.New("the url input of a fuse/pkg/a2a node must 
 // that is not written in the schema. Values must go in args, bound as parameters.
 var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must be written in the schema; pass values in args, which are bound as parameters")
 
-// ErrSQLTableNotStatic is returned when run-time data picks the table a sql node writes to.
-var ErrSQLTableNotStatic = errors.New("the table input of a fuse/pkg/sql node must be written in the schema, so that run-time data cannot pick where rows are written")
+// ErrSQLTableNotStatic is returned when run-time data picks the table of a sql node.
+var ErrSQLTableNotStatic = errors.New("the table input of a fuse/pkg/sql node must be written in the schema, so that run-time data cannot pick another table")
 
 // IsStaticInputError reports whether err comes from CheckStaticInputs. It is the author's mistake,
 // and its text says how to fix it.
@@ -76,7 +76,7 @@ func IsStaticInputError(err error) bool {
 // the schema author:
 //   - the sql input of a sql node must be a literal schema string: flow data, secrets,
 //     credentials and {{...}} references would be pasted into the statement (SQL injection);
-//   - the table input of a sql node must be one too, so a caller cannot pick where rows go;
+//   - the table input of a sql node must be one too, so a caller cannot pick another table;
 //   - the command input of an ssh node must be a literal schema string, for the same reason;
 //   - host, port, username and hostKey of an sftp or ssh node must not be flow data, which could send
 //     its credentials to another server; and those credentials must come from the secret store;
