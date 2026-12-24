@@ -123,6 +123,25 @@ func TestE2E_PUT_GET_v1_schemas_roundTrip(t *testing.T) {
 	assert.Equal(t, schemaID, schema.ID)
 }
 
+func TestE2E_missingSchema_answers404(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+	schemaID := "missing-" + uuid.NewString()
+
+	// Act
+	getCode, _, err := GET(client, base+"/v1/schemas/"+schemaID)
+	require.NoError(t, err)
+	reqBody, err := MarshalTriggerBody(schemaID)
+	require.NoError(t, err)
+	triggerCode, triggerBody, err := POSTJSON(client, base+"/v1/workflows/trigger", reqBody)
+	require.NoError(t, err)
+
+	// Assert
+	assert.Equal(t, http.StatusNotFound, getCode)
+	assert.Equal(t, http.StatusNotFound, triggerCode, string(triggerBody))
+	assert.NotContains(t, string(triggerBody), "workflowId")
+}
+
 func TestE2E_GET_v1_schemas_list(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)

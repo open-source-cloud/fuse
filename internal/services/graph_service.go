@@ -317,22 +317,22 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 		lastIndexOfSlash := strings.LastIndex(node.Function, "/")
 		if lastIndexOfSlash == -1 {
 			log.Error().Msgf("invalid function format '%s': must contain '/' to separate package and function", node.Function)
-			return workflow.ErrInvalidFunctionFormat
+			return nodeFunctionError(node, workflow.ErrInvalidFunctionFormat)
 		}
 		pkgID := node.Function[:lastIndexOfSlash]
 		if pkgID == "" {
 			log.Error().Msgf("invalid function format '%s': must contain '/' to separate package and function", node.Function)
-			return workflow.ErrInvalidFunctionFormat
+			return nodeFunctionError(node, workflow.ErrInvalidFunctionFormat)
 		}
 		pkg, err := gs.packageRegistry.Get(pkgID)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to get package %s metadata for node %s", pkgID, node.ID)
-			return err
+			return nodeFunctionError(node, err)
 		}
 		pkgFnMetadata, err := pkg.GetFunctionMetadata(node.Function)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to get function %s metadata for node %s", node.Function, node.ID)
-			return err
+			return nodeFunctionError(node, err)
 		}
 		log.Debug().Msgf("updating node %s metadata", node.ID)
 		if err := graph.UpdateNodeMetadata(node.ID, pkgFnMetadata); err != nil {
@@ -345,4 +345,9 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 	log.Info().Msgf("populated node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	return nil
+}
+
+// nodeFunctionError names the node and function that could not be resolved.
+func nodeFunctionError(node *workflow.NodeSchema, err error) error {
+	return fmt.Errorf("node %q: function %q: %w", node.ID, node.Function, err)
 }

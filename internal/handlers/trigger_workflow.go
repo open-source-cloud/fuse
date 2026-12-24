@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 )
 
@@ -23,6 +25,7 @@ type (
 		idempotencyTTL     config.IdempotencyConfig
 		defaultEnvironment string
 		environmentService services.EnvironmentService
+		graphService       services.GraphService
 	}
 	// TriggerWorkflowHandlerFactory is a factory for creating TriggerWorkflowHandler actors
 	TriggerWorkflowHandlerFactory HandlerFactory[*TriggerWorkflowHandler]
@@ -38,7 +41,7 @@ const (
 )
 
 // NewTriggerWorkflowHandlerFactory creates a new TriggerWorkflowHandlerFactory
-func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService) *TriggerWorkflowHandlerFactory {
+func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService, graphService services.GraphService) *TriggerWorkflowHandlerFactory {
 	return &TriggerWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &TriggerWorkflowHandler{
@@ -46,6 +49,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 				idempotencyTTL:     cfg.Idempotency,
 				defaultEnvironment: cfg.Environment,
 				environmentService: environmentService,
+				graphService:       graphService,
 			}
 		},
 	}
@@ -60,6 +64,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 // @Param request body dtos.TriggerWorkflowRequest true "Trigger Request"
 // @Success 200 {object} dtos.TriggerWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
+// @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/trigger [post]
@@ -93,6 +98,15 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	}
 	if !h.environmentService.IsValid(environment) {
 		return h.SendBadRequest(w, fmt.Errorf("unknown environment %q", environment), []string{"environment"})
+	}
+
+	// The supervisor starts the workflow after this response, so a missing schema has to be
+	// caught here for the caller to know.
+	if _, err := h.graphService.FindByID(req.SchemaID); err != nil {
+		if errors.Is(err, repositories.ErrGraphNotFound) {
+			return h.SendNotFound(w, fmt.Sprintf("schema %s not found", req.SchemaID), []string{"schemaID"})
+		}
+		return h.SendInternalError(w, err)
 	}
 
 	workflowID := workflow.NewID()
