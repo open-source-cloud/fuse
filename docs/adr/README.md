@@ -91,6 +91,7 @@ copying [`template.md`](template.md).
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |
 | 0087 | [Query data tables with POST and the HTTP QUERY method](0087-query-data-tables.md) | Accepted | 2026-12-24 |
+| 0088 | [Read data tables with GraphQL](0088-graphql-over-data-tables.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

@@ -351,7 +351,8 @@ under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 ## Data tables
 
 Rows that workflows keep in your database, read with a filter over `POST` or the HTTP `QUERY` method. The
-calls under `/v1/data-tables` are in [Data tables](DATA-TABLES.md#query-rows).
+calls under `/v1/data-tables` are in [Data tables](DATA-TABLES.md#query-rows), and so is
+[`/v1/graphql`](DATA-TABLES.md#graphql), which reads them with GraphQL.
 
 ---
 

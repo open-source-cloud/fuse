@@ -33,6 +33,7 @@ require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
+	github.com/graphql-go/graphql v0.8.1
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/infisical/go-sdk v0.9.2
 	github.com/jackc/pgx/v5 v5.13.0

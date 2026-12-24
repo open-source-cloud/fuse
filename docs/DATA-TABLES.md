@@ -3,8 +3,8 @@
 A [data model](DATA-MODELS.md) can become a table in your own database, and rows that fit the model
 can be saved to it by key. With these nodes one workflow downloads a file, reads it, checks each row,
 creates the table and saves the rows, and can run again without repeating any. See
-[ADR-0086](adr/0086-tables-from-data-models.md) and [ADR-0087](adr/0087-query-data-tables.md) for the
-reasons behind the design.
+[ADR-0086](adr/0086-tables-from-data-models.md), [ADR-0087](adr/0087-query-data-tables.md) and
+[ADR-0088](adr/0088-graphql-over-data-tables.md) for the reasons behind the design.
 
 Tables live in the database of the credential you give, on MySQL or PostgreSQL, never in the engine's
 own. The database user needs rights to create tables for `create-table`, and only to read and write
@@ -239,6 +239,50 @@ without any value.
 | `415` | `QUERY` came with a body that is not JSON |
 | `422` | The filter, sort or page is wrong. The message names the field |
 | `502` | The database failed or took more than 30 seconds. The log of the server says why |
+
+## GraphQL
+
+`POST /v1/graphql` reads the same data tables with GraphQL. Use it to read more than one table in a
+request, or with tools that make typed code from a schema. It only reads: there are no mutations.
+
+```graphql
+query Codes($where: TariffCodesWhere) {
+  tariffCodes(where: $where, sort: [{ field: rate, desc: true }], limit: 50) {
+    rows { code description rate }
+    nextCursor
+    total
+  }
+}
+```
+
+```bash
+curl -X POST http://localhost:9090/v1/graphql \
+  -H "Authorization: Bearer $FUSE_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "query": "query Codes($where: TariffCodesWhere) { tariffCodes(where: $where) { rows { code rate } } }",
+    "variables": { "where": { "code": { "startsWith": "8471" } } }
+  }'
+```
+
+- Each data table is a field: `tariff-codes` is `tariffCodes`. The schema follows the tables and their
+  data models at once, and any GraphQL client can read it with introspection.
+- `where`, `sort`, `limit` and `cursor` work as [above](#filters), with these differences: a condition
+  always names its operator (`{code: {eq: "84713012"}}`), a field inside an object is nested in `where`
+  and joined with `_` in `sort` (`address_city`), and a null value is asked for with `isNull`.
+- Only the fields in the query are read, and rows are counted only when it asks for `total`.
+- Whole numbers have the type `Long`, and exact numbers, dates and UUIDs are text with a type of their
+  own. A character that GraphQL does not allow in a name becomes `_`: `valid-from` is `valid_from`.
+- A null inside a filter is refused, in the query or in its variables. GraphQL would leave the
+  condition out, and the answer would have rows nobody asked for.
+- The HTTP `QUERY` method works too, and the API key needs only the `read` scope.
+- A request reads up to 10 tables in 30 seconds. Its query has up to 20,000 bytes, 2,000 fields and 50
+  levels. Put long lists in variables.
+- A data table that cannot be used as it is set up is left out of the schema, and the log of the server
+  says why.
+
+The answer has the status `200`, and an error of a table is in `errors` with a code in `extensions`:
+`INVALID_QUERY`, `DATA_TABLE_SETUP` or `DATABASE_ERROR`. A request that is refused before any table is
+read, such as one with an unknown field, has the status `400`.
 
 ## find-rows
 

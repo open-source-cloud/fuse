@@ -57,6 +57,8 @@ func TestRequiredScope_AQueryOnlyReads(t *testing.T) {
 	}{
 		{MethodQuery, "/v1/data-tables/products/query", auth.ScopeRead},
 		{http.MethodPost, "/v1/data-tables/products/query", auth.ScopeRead},
+		{MethodQuery, "/v1/graphql", auth.ScopeRead},
+		{http.MethodPost, "/v1/graphql", auth.ScopeRead},
 		{http.MethodPut, "/v1/data-tables/products/query", auth.ScopeWrite},
 		{http.MethodPut, "/v1/data-tables/query", auth.ScopeWrite},
 		{http.MethodPost, "/v1/data-tables//query", auth.ScopeWrite},
