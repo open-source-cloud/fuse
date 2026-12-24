@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/browser"
+	"github.com/open-source-cloud/fuse/internal/packages/netguard"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"golang.org/x/crypto/ssh"
@@ -140,23 +140,12 @@ func Dial(ctx context.Context, input *workflow.FunctionInput, opts Options) (*ss
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
-// control runs after name resolution on the address the socket is about to use, so a name that
-// resolves to an internal address is refused too.
+// control refuses internal addresses, and names the setting that allows one.
 func (o Options) control(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrAddressBlocked, address)
+	if err := netguard.Check(address, o.AllowedPrivateNetworks); err != nil {
+		return fmt.Errorf("%w: %w", ErrAddressBlocked, err)
 	}
-	addr := ap.Addr().Unmap().WithZone("")
-	if browser.IsPublicAddr(addr) {
-		return nil
-	}
-	for _, network := range o.AllowedPrivateNetworks {
-		if network.Contains(addr) {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w: %s", ErrAddressBlocked, addr)
+	return nil
 }
 
 // fromStore returns a credential input, and refuses one that did not come from the secret store.
