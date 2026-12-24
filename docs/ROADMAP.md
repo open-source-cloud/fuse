@@ -27,6 +27,7 @@ the next one starts when it is met. To help, see
       never starts ([#171](https://github.com/open-source-cloud/fuse/issues/171), [#172](https://github.com/open-source-cloud/fuse/issues/172)).
 - [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [x] Delete finished executions after a configurable retention period ([ADR-0056](adr/0056-execution-retention.md)).
+- [x] Delete stored payloads that no execution points at ([ADR-0019](adr/0019-object-store-payload-externalization.md)).
 - [ ] Measure and publish how many workflows one and two replicas can run.
 
 Exit criterion: 14 days on staging without a stuck execution.
@@ -52,8 +53,8 @@ Exit criterion: 14 days on staging without a stuck execution.
   - read Brazilian electronic invoices (NF-e) from XML.
 - [x] [Notify someone when a workflow fails](FAILURE-NOTICES.md), by e-mail, Telegram, WhatsApp or
       webhook.
-- [ ] A spending limit for AI nodes
-      ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
+- [x] A spending limit for AI nodes
+      ([ADR-0058](adr/0058-ai-spending-limits.md)).
 - [ ] Validate a workflow schema without saving it.
 
 Exit criterion: 30 days in production without a lost execution.

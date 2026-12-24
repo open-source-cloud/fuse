@@ -16,6 +16,7 @@ since most nodes cannot read a larger file. For one that reads in parts, such as
 `output: file`, set `maxBytes` higher, up to `FILES_MAX_STREAM_SIZE_MB` (10240 MiB).
 
 Output: `file`, `size`, `sha256` (in hexadecimal), `contentType` and `status`. The next node reads the file by its key.
+A bucket that [refuses HTML](sheet.md#files) makes the step fail when the answer is a web page.
 
 To read a web page, set `asText` to `true` instead of `file`. The body comes in the output `text`, in
 UTF-8, and no file is saved: some buckets, such as those of Laravel Cloud, do not accept HTML files.

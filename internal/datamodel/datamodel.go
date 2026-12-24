@@ -130,6 +130,7 @@ func parseSchema(doc json.RawMessage) (*jsonschema.Schema, error) {
 	if err := json.Unmarshal(doc, schema); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidSchema, err)
 	}
+	keepOrder(schema, doc)
 	return schema, nil
 }
 

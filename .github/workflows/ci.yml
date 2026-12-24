@@ -6,12 +6,22 @@ on:
   pull_request:
     branches: [main, "release/**"]
 
+permissions:
+  contents: read
+
 jobs:
   # Stage 1: Lint, build, unit tests (no external dependencies)
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check that a release has its notes
+        # See docs/releases/README.md. The CD workflow publishes the file.
+        if: github.base_ref == 'main' && startsWith(github.head_ref, 'release/v')
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: test -s "docs/releases/${HEAD_REF#release/}.md" || { echo "::error::docs/releases/${HEAD_REF#release/}.md is missing"; exit 1; }
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -132,6 +142,9 @@ jobs:
         # Root, because the test creates a database and a user.
         run: make test-mysql-sql
 
+      - name: Run queue tests against RabbitMQ and NATS
+        run: make brokers-up test-brokers
+
   # Cloud packages and queue triggers against emulators of AWS, GCP and Azure. The emulators need no
   # account and no token, so this also runs on pull requests from forks.
   cloud:
@@ -199,6 +212,9 @@ jobs:
 
       - name: Run E2E tests
         run: make e2e-test
+
+      - name: Sweep of payloads without an execution
+        run: make e2e-orphans
 
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode

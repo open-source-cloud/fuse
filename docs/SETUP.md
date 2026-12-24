@@ -85,6 +85,7 @@ Everything Docker needs is in one `docker-compose.yml`, split into profiles:
 | `ha` | Three engine nodes built from source, behind a load balancer | `make ha-up` |
 | `e2e` | Three nodes from the `fuse-app:test` image, on PostgreSQL | `make e2e-up` |
 | `e2e-mysql` | The same on MySQL | `make e2e-up E2E_DB_DRIVER=mysql` |
+| `rehearsal` | Two copies from the same image, set up as in production (below) | `make rehearsal-up` |
 | `cloud` | Emulators of AWS, GCP and Azure | `make cloud-up` |
 
 Each `-up` target has a `-down` that stops the containers and removes the volumes.
@@ -98,6 +99,28 @@ make e2e-local E2E_DB_DRIVER=mysql    # the same on MySQL
 
 With a stack that is already up, run one part: `make e2e-test`, `make e2e-multinode` or
 `make e2e-restart`, which kills a node in the middle of a workflow.
+
+The e2e stacks have a mail server, [Mailpit](https://mailpit.axllent.org), that keeps every message
+and delivers none. Read them at `http://localhost:8025`.
+
+## Rehearsal of a production deployment
+
+`make rehearsal-up` starts two copies of the `fuse-app:test` image on MySQL and S3. They have no
+network between them, enforce API keys, refuse HTML in the bucket and delete old executions.
+`make rehearsal-test` runs the E2E suite there, and then keeps starting workflows on both copies
+while it kills one of them now and then. At the end every accepted workflow must have ended as it
+should and written its row in a customer database.
+
+```bash
+docker build -t fuse-app:test .
+make rehearsal-up
+make rehearsal-test                                            # 5 minutes of load
+make rehearsal-test REHEARSAL_DURATION=4h REHEARSAL_RATE=10    # before a release
+make rehearsal-down
+```
+
+To rehearse a published image, pull it and tag it as `fuse-app:test`. The `Rehearsal` workflow does
+the same on GitHub, with a duration of your choice.
 
 ## Cloud emulators
 

@@ -7,9 +7,11 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/google/uuid"
 )
 
 // MinAdminKeyLength is the minimum length of API_AUTH_ADMIN_KEY.
@@ -58,6 +60,7 @@ type (
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
+		Concurrency ConcurrencyConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
 		Failure     FailureConfig
@@ -129,6 +132,13 @@ type (
 		// PollInterval is how often a replica looks for signals for the workflows it runs.
 		// A signal that lands on the replica running the workflow is delivered at once.
 		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
+	}
+
+	// ConcurrencyConfig configures the queue of workflows that wait for a slot (ADR-0084).
+	ConcurrencyConfig struct {
+		// PollInterval is how often a replica looks for slots freed by other replicas. A slot freed
+		// on the same replica is given out at once.
+		PollInterval time.Duration `env:"CONCURRENCY_POLL_INTERVAL" envDefault:"1s"`
 	}
 
 	// MetricsConfig configures the Prometheus endpoint.
@@ -213,7 +223,8 @@ type (
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
 		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql" (both
-		// encrypted at rest), or "vault" or "infisical" (read-only external managers).
+		// encrypted at rest), or a read-only external manager: "vault", "infisical",
+		// "aws-secrets-manager", "aws-parameter-store", "gcp-secret-manager" or "azure-key-vault".
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
 		// postgres and mysql drivers.
@@ -224,6 +235,10 @@ type (
 		Prefix    string `env:"SECRETS_PREFIX" envDefault:"fuse"`
 		Vault     VaultSecretsConfig
 		Infisical InfisicalSecretsConfig
+		// GCPProject is the project of the gcp-secret-manager driver.
+		GCPProject string `env:"SECRETS_GCP_PROJECT"`
+		// AzureVaultURL is the address of the vault of the azure-key-vault driver.
+		AzureVaultURL string `env:"SECRETS_AZURE_VAULT_URL"`
 	}
 
 	// VaultSecretsConfig locates the secrets in HashiCorp Vault or OpenBao. The address, namespace,
@@ -262,6 +277,23 @@ type (
 		Ollama          LLMProviderConfig `envPrefix:"LLM_OLLAMA_"`
 		Gemini          LLMProviderConfig `envPrefix:"LLM_GEMINI_"`
 		Anthropic       LLMProviderConfig `envPrefix:"LLM_ANTHROPIC_"`
+		// AnthropicPromptCache is how long Anthropic keeps the start of a prompt: "5m", "1h" or empty
+		// for no cache.
+		AnthropicPromptCache string `env:"LLM_ANTHROPIC_PROMPT_CACHE"`
+		SpendLimit           LLMSpendLimitConfig
+		// Prices lists what models cost in US dollars per million prompt and completion tokens, as
+		// "provider/model=prompt:completion", for example "openai/gpt-4o=2.50:10".
+		Prices []string `env:"LLM_PRICES" envSeparator:","`
+	}
+
+	// LLMSpendLimitConfig caps what AI nodes may spend, in US dollars (ADR-0058). 0 is no limit.
+	// A workflow can set its own limits too, and every limit applies.
+	LLMSpendLimitConfig struct {
+		// RunUSD caps each run of every workflow.
+		RunUSD float64 `env:"LLM_SPEND_LIMIT_RUN_USD" envDefault:"0"`
+		// DayUSD and MonthUSD cap all workflows together, per day and calendar month in UTC.
+		DayUSD   float64 `env:"LLM_SPEND_LIMIT_DAY_USD" envDefault:"0"`
+		MonthUSD float64 `env:"LLM_SPEND_LIMIT_MONTH_USD" envDefault:"0"`
 	}
 
 	// LLMProviderConfig configures a single LLM provider connection.
@@ -274,6 +306,9 @@ type (
 		// provider's apiKey is taken from that credential's apiKey field (resolved per environment).
 		Credential  string  `env:"CREDENTIAL"`
 		Temperature float32 `env:"TEMPERATURE" envDefault:"0.7"`
+		// JSONSchemaOutput asks for structured answers through the provider's JSON output instead of
+		// a forced tool call (ADR-0030). Its models must support it.
+		JSONSchemaOutput bool `env:"JSON_SCHEMA_OUTPUT" envDefault:"false"`
 	}
 
 	// ParamsConfig configuration parameters
@@ -349,6 +384,11 @@ type (
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// OrphanAge deletes payloads of executions that are not in the database once they are this
+		// old (0 = never). It needs a database, and a bucket no other database uses.
+		OrphanAge time.Duration `env:"OBJECT_STORE_ORPHAN_AGE" envDefault:"0"`
+		// S3RejectHTML refuses to upload HTML files, which some providers delete or forbid.
+		S3RejectHTML bool `env:"OBJECT_STORE_S3_REJECT_HTML" envDefault:"false"`
 		// Platform holds the variables managed platforms inject when a bucket is attached.
 		Platform PlatformBucketConfig
 	}
@@ -430,14 +470,27 @@ func Instance() *Config {
 	return config
 }
 
-// EffectiveNodeID is the configured node ID, or the hostname when there is none.
+// EffectiveNodeID is the configured node ID, or the hostname when there is none. Every replica
+// needs its own: two with the same ID both believe they own the same workflows.
 func (h HAConfig) EffectiveNodeID() string {
 	if h.NodeID != "" {
 		return h.NodeID
 	}
 	hostname, _ := os.Hostname()
+	return nodeIDFromHostname(hostname, processID())
+}
+
+// nodeIDFromHostname adds unique to a hostname that says nothing about the replica. Cloud Run, for
+// one, calls every instance "localhost".
+func nodeIDFromHostname(hostname, unique string) string {
+	if hostname == "" || strings.EqualFold(hostname, "localhost") {
+		return "node-" + unique
+	}
 	return hostname
 }
+
+// processID is random and stays the same while the process runs.
+var processID = sync.OnceValue(uuid.NewString)
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.
 func (c *Config) Validate() error {
@@ -449,8 +502,19 @@ func (c *Config) Validate() error {
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
 	}
+	if age := c.ObjectStore.OrphanAge; age != 0 && age < MinOrphanAge {
+		return fmt.Errorf("OBJECT_STORE_ORPHAN_AGE must be 0 or at least %s", MinOrphanAge)
+	}
+	switch c.LLM.AnthropicPromptCache {
+	case "", "5m", "1h":
+	default:
+		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
+	}
 	return c.Retention.validate()
 }
+
+// MinOrphanAge is the shortest OBJECT_STORE_ORPHAN_AGE. A payload is written before its row.
+const MinOrphanAge = 24 * time.Hour
 
 // MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
 // still being written, and a queue may deliver its message again.
@@ -508,4 +572,16 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 		}
 	}
 	return out
+}
+
+// Shared reports whether every node reads and writes the same database.
+func (c DatabaseConfig) Shared() bool {
+	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
+}
+
+// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
+// With a shared database every node reads them from there. Subscribing to the events of another node
+// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
+func (c *Config) ReplicatesSchemas() bool {
+	return c.Cluster.Enabled && !c.Database.Shared()
 }

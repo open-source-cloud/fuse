@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"ergo.services/ergo/gen"
@@ -8,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -18,6 +20,7 @@ type (
 		Handler
 		workflowRepo repositories.WorkflowRepository
 		journalRepo  repositories.JournalRepository
+		acceptor     services.WorkflowAcceptor
 	}
 	// RetryWorkflowHandlerFactory is a factory for creating RetryWorkflowHandler actors
 	RetryWorkflowHandlerFactory HandlerFactory[*RetryWorkflowHandler]
@@ -34,12 +37,14 @@ const (
 func NewRetryWorkflowHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	journalRepo repositories.JournalRepository,
+	acceptor services.WorkflowAcceptor,
 ) *RetryWorkflowHandlerFactory {
 	return &RetryWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &RetryWorkflowHandler{
 				workflowRepo: workflowRepo,
 				journalRepo:  journalRepo,
+				acceptor:     acceptor,
 			}
 		},
 	}
@@ -47,7 +52,7 @@ func NewRetryWorkflowHandlerFactory(
 
 // HandlePost handles POST /v1/workflows/{workflowID}/retry
 // @Summary Retry a workflow
-// @Description Retry a workflow from scratch (new workflow) or from the last failed node.
+// @Description Retry a workflow from scratch (new workflow with the same input and environment) or from the last failed node.
 // @Tags workflows
 // @Accept json
 // @Produce json
@@ -89,13 +94,20 @@ func (h *RetryWorkflowHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *h
 }
 
 func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *internalworkflow.Workflow) error {
-	newWfID := workflow.ID(uuid.New().String())
-	schemaID := wf.Graph().ID()
-
-	triggerMsg := messaging.NewTriggerWorkflowMessage(schemaID, newWfID)
-	if err := h.Send(WorkflowSupervisorName, triggerMsg); err != nil {
+	entries, err := h.journalRepo.LoadAll(wf.ID().String())
+	if err != nil {
 		return h.SendInternalError(w, err)
 	}
+	input, started := internalworkflow.TriggerInput(entries)
+	if !started {
+		return h.SendBadRequest(w, errors.New("workflow has not started yet, so there is nothing to retry"), EmptyFields)
+	}
+
+	newWfID := workflow.ID(uuid.New().String())
+	if err := h.acceptor.Accept(wf.Graph().ID(), newWfID, input, wf.Environment()); err != nil {
+		return h.SendInternalError(w, err)
+	}
+	h.startAccepted(wf.Graph().ID(), newWfID, input, wf.Environment())
 
 	return h.SendJSON(w, http.StatusAccepted, dtos.RetryWorkflowResponse{
 		OriginalWorkflowID: wf.ID().String(),

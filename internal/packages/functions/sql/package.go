@@ -19,6 +19,12 @@ const PackageID = "fuse/pkg/sql"
 const (
 	QueryFunctionID = "query"
 	ExecFunctionID  = "exec"
+	// CreateTableFunctionID makes the tables of a data model
+	CreateTableFunctionID = "create-table"
+	// SaveRowsFunctionID inserts and updates rows by key
+	SaveRowsFunctionID = "save-rows"
+	// FindRowsFunctionID reads rows with a filter
+	FindRowsFunctionID = "find-rows"
 )
 
 // New creates the sql package over the connection pools the engine shares. query writes files of
@@ -35,5 +41,8 @@ func NewWithPools(pools *Pools, models *datamodel.Registry, store *files.Store) 
 		PackageID,
 		workflow.NewFunction(QueryFunctionID, queryMetadata(), f.query),
 		workflow.NewFunction(ExecFunctionID, execMetadata(), f.exec),
+		workflow.NewFunction(CreateTableFunctionID, createTableMetadata(), f.createTable),
+		workflow.NewFunction(SaveRowsFunctionID, saveRowsMetadata(), f.saveRows),
+		workflow.NewFunction(FindRowsFunctionID, findRowsMetadata(), f.findRows),
 	)
 }

@@ -16,6 +16,7 @@ func TestRetentionRepository(t *testing.T) {
 		db := openTestDB(t)
 		return repotest.RetentionStores{
 			Retention:  mysql.NewRetentionRepository(db, store),
+			Orphans:    mysql.NewOrphanRepository(db),
 			Graphs:     mysql.NewGraphRepository(db, store),
 			Workflows:  mysql.NewWorkflowRepository(db, store),
 			Journal:    mysql.NewJournalRepository(db, store),
@@ -24,6 +25,7 @@ func TestRetentionRepository(t *testing.T) {
 			Approvals:  mysql.NewApprovalRepository(db),
 			Signals:    mysql.NewSignalRepository(db),
 			Claims:     mysql.NewClaimRepository(db, time.Minute),
+			Slots:      mysql.NewSlotRepository(db),
 			SetAge: func(t *testing.T, workflowID string, age time.Duration) {
 				_, err := db.ExecContext(t.Context(),
 					`UPDATE workflows SET updated_at = NOW(6) - INTERVAL ? MICROSECOND WHERE workflow_id = ?`,

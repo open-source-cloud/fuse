@@ -11,6 +11,7 @@ type Schema struct {
 	Tags          map[string]string `json:"tags,omitempty"`
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
+	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
 	OnFailure *OnFailure `json:"onFailure,omitempty"`
@@ -93,6 +94,14 @@ type Concurrency struct {
 	Key   string `json:"key,omitempty"`
 }
 
+// SpendLimit caps what the AI nodes of a schema may spend, in US dollars: per run, per day and per
+// calendar month (UTC). A nil limit does not apply.
+type SpendLimit struct {
+	RunUSD   *float64 `json:"runUsd,omitempty"`
+	DayUSD   *float64 `json:"dayUsd,omitempty"`
+	MonthUSD *float64 `json:"monthUsd,omitempty"`
+}
+
 // Edge connects two nodes, optionally with a condition and input mappings.
 type Edge struct {
 	ID          string         `json:"id"`
@@ -164,6 +173,7 @@ type WebhookTrigger struct {
 	Secret      string            `json:"secret,omitempty"`
 	Environment string            `json:"environment,omitempty"`
 	Verify      *WebhookVerify    `json:"verify,omitempty"`
+	Format      string            `json:"format,omitempty"`
 	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
 	Response    *WebhookResponse  `json:"response,omitempty"`
 	Telegram    *WebhookTelegram  `json:"telegram,omitempty"`
@@ -192,6 +202,8 @@ type WebhookVerify struct {
 	Algorithm        string  `json:"algorithm,omitempty"`
 	Encoding         string  `json:"encoding,omitempty"`
 	ToleranceSeconds int     `json:"toleranceSeconds,omitempty"`
+	Audience         string  `json:"audience,omitempty"`
+	ServiceAccount   string  `json:"serviceAccount,omitempty"`
 }
 
 // WebhookChallenge answers the GET verification handshake used by Meta.

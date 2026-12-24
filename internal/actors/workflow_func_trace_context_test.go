@@ -126,6 +126,7 @@ func (p *tracectxProcess) Log() gen.Log { return p.log }
 // tracectxRegistry is an isolated packages.Registry holding exactly one package, so the test never
 // touches the process-wide singleton returned by packages.NewPackageRegistry().
 type tracectxRegistry struct {
+	packages.Registry
 	pkg *packages.LoadedPackage
 }
 
@@ -231,14 +232,13 @@ func traceCtxNewWorkflowFunc(t *testing.T, provider *tracing.Provider, fn workfl
 // trace carrier.
 func traceCtxExecuteMessage(wfID workflow.ID, execID workflow.ExecID) messaging.Message {
 	return messaging.NewExecuteFunctionMessage(
-		wfID,
+		messaging.ExecutingWorkflow{ID: wfID},
 		&workflowactions.RunFunctionAction{
 			ThreadID:       1,
 			FunctionID:     traceCtxFullFunctionID,
 			FunctionExecID: execID,
 			Args:           map[string]any{},
 		},
-		"",
 		map[string]string{traceCtxTraceparentKey: traceCtxInboundTraceparent},
 	)
 }

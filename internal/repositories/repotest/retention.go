@@ -23,6 +23,7 @@ import (
 // RetentionStores holds the repositories of one database, all on the same object store.
 type RetentionStores struct {
 	Retention  repositories.RetentionRepository
+	Orphans    repositories.OrphanRepository
 	Graphs     repositories.GraphRepository
 	Workflows  repositories.WorkflowRepository
 	Journal    repositories.JournalRepository
@@ -31,6 +32,7 @@ type RetentionStores struct {
 	Approvals  repositories.ApprovalRepository
 	Signals    repositories.SignalRepository
 	Claims     repositories.ClaimRepository
+	Slots      repositories.SlotRepository
 	// SetAge makes a workflow look last touched that long ago.
 	SetAge func(t *testing.T, workflowID string, age time.Duration)
 	// CountRows counts the rows of a table.
@@ -41,6 +43,7 @@ type RetentionStores struct {
 var executionTables = []string{
 	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
+	"concurrency_slots",
 }
 
 // brokenStore fails to delete, like a bucket that cannot be reached.
@@ -79,6 +82,7 @@ func Retention(t *testing.T, open func(t *testing.T, store objectstore.ObjectSto
 		"replicas do not delete the same one":      (*retentionSuite).concurrentReplicas,
 		"find pages by row":                        (*retentionSuite).pages,
 		"a node that stops does not reset the age": (*retentionSuite).releaseKeepsAge,
+		"payloads with a row are known":            (*retentionSuite).knownPayloads,
 	} {
 		t.Run(name, func(t *testing.T) {
 			objects := &brokenStore{ObjectStore: objectstore.NewMemoryObjectStore()}
@@ -184,6 +188,7 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	require.NoError(t, err)
 	_, err = s.Signals.Enqueue(sig)
 	require.NoError(t, err)
+	require.NoError(t, s.Slots.Take(repositories.SlotRequest{WorkflowID: id, SchemaID: "schema", Limit: 1}))
 	snapshot := "workflows/" + id + "/execution-snapshot.json"
 	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
 	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))
@@ -329,4 +334,24 @@ func (s *retentionSuite) releaseKeepsAge(t *testing.T) {
 	require.NoError(t, s.Claims.ReleaseWorkflows("node-a"))
 
 	assert.Equal(t, []string{id}, s.expired(t))
+}
+
+func (s *retentionSuite) knownPayloads(t *testing.T) {
+	id := s.execution(t, workflow.StateFinished, recentAge)
+	awakeableID, unknown := pkgwf.NewID().String(), pkgwf.NewID().String()
+	require.NoError(t, s.Awakeables.Save(&workflow.Awakeable{
+		ID: awakeableID, WorkflowID: pkgwf.ID(id), ExecID: pkgwf.NewExecID(0),
+		CreatedAt: time.Now().UTC(), Status: workflow.AwakeablePending,
+	}))
+	ids := []string{unknown, id, awakeableID}
+
+	workflows, err := s.Orphans.KnownWorkflows(ids)
+	require.NoError(t, err)
+	assert.Equal(t, []string{id}, workflows)
+	awakeables, err := s.Orphans.KnownAwakeables(ids)
+	require.NoError(t, err)
+	assert.Equal(t, []string{awakeableID}, awakeables)
+	none, err := s.Orphans.KnownWorkflows(nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }

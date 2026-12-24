@@ -2,8 +2,10 @@
 package packages
 
 import (
+	"fmt"
 	"sync"
 
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
@@ -16,12 +18,23 @@ type (
 		Get(pkgID string) (*LoadedPackage, error)
 		Has(pkgID string) bool
 		List() ([]*LoadedPackage, error)
+		// SetLoader sets where Get looks for a package that is not registered.
+		SetLoader(load Loader)
 	}
+
+	// FileUser is a Registry whose rest functions can upload files by key.
+	FileUser interface {
+		UseFiles(store *files.Store)
+	}
+	// Loader finds a stored package by ID.
+	Loader func(pkgID string) (*workflow.Package, error)
 
 	// MemoryRegistry is a MemoryRegistry for the packages
 	MemoryRegistry struct {
 		packages map[string]*LoadedPackage
+		files    *files.Store
 		mu       sync.RWMutex
+		load     Loader
 	}
 )
 
@@ -38,6 +51,13 @@ func NewPackageRegistry() Registry {
 	return pkgRegistry
 }
 
+// UseFiles sets the store that rest functions registered from now on read uploads from.
+func (r *MemoryRegistry) UseFiles(store *files.Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.files = store
+}
+
 // Register registers a provider by id.
 //
 // A registration never downgrades or replaces an executable function with a weaker one.
@@ -50,7 +70,7 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	incoming := MapToRegistryPackage(pkg)
+	incoming := mapToRegistryPackage(pkg, r.files)
 	if existing, ok := r.packages[pkg.ID]; ok {
 		for id, prev := range existing.Functions {
 			fn, has := incoming.Functions[id]
@@ -72,15 +92,36 @@ func isCodeBacked(fn *LoadedFunction) bool {
 	return ok
 }
 
-// Get returns a provider by id
+// SetLoader sets where Get looks for a package that is not registered.
+func (r *MemoryRegistry) SetLoader(load Loader) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.load = load
+}
+
+// Get returns a provider by id. A package another replica saved, or saved before this process
+// started, is loaded from storage on first use.
 func (r *MemoryRegistry) Get(pkgID string) (*LoadedPackage, error) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
 	pkg, exists := r.packages[pkgID]
-	if !exists {
+	load := r.load
+	r.mu.RUnlock()
+	if exists {
+		return pkg, nil
+	}
+	// A built-in package has its functions in code, which a stored copy does not carry.
+	if load == nil || IsReservedID(pkgID) {
 		return nil, ErrLoadedPackageNotFound
 	}
-	return pkg, nil
+	stored, err := load(pkgID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrLoadedPackageNotFound, err)
+	}
+	r.Register(stored)
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.packages[pkgID], nil
 }
 
 // Has returns true if the package is registered

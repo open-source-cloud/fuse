@@ -186,3 +186,6 @@ closed with it, instead of being pooled: these services end an idle browser and 
 time. The egress proxy of the worker cannot cover a remote browser, so network isolation is then up
 to the service. The request check still runs on every page request. The engine also has functions that call
 Browser Run without a worker: see [ADR-0055](0055-cloudflare-browser-run-package.md).
+
+A `screenshot` step of `browser/playwright/run` can have a `file` key. The worker returns the image
+as a file of [ADR-0037](0037-package-workers-over-http.md), and the engine saves it in the object store.

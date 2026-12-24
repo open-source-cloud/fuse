@@ -3,6 +3,7 @@ package actors
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -141,14 +142,12 @@ func (m *muxServer) Init(_ ...any) error {
 	m.Log().Info("swagger documentation available at /docs or /docs/index.html")
 
 	// create and spawn a web server meta-process
-	// nolint:gosec // port is validated by the config
-	port, err := strconv.Atoi(m.config.Server.Port)
+	port, err := strconv.ParseUint(m.config.Server.Port, 10, 16)
 	if err != nil {
-		m.Log().Error("unable to convert port to int: %s", err)
+		m.Log().Error("server port must be a number up to 65535: %s", err)
 		return err
 	}
 
-	// nolint:gosec // port is validated by the config
 	serverOptions := meta.WebServerOptions{
 		Port:        uint16(port),
 		Host:        m.config.Server.Host,
@@ -191,6 +190,10 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 
 	m.Log().Info("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
 
+	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
+		mux.Handle(webWorker.Pattern, handlers.QueryAsPost(workerPool))
+		return nil
+	}
 	mux.Handle(webWorker.Pattern, workerPool)
 
 	return nil

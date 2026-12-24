@@ -40,8 +40,17 @@ const EmailReceiverName = "email_receiver"
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"
 
+// PackageSyncName is the actor that registers the packages other replicas saved.
+const PackageSyncName = "package_sync"
+
 // ExecutionCleanerName is the actor that deletes ended executions after their retention period.
 const ExecutionCleanerName = "execution_cleaner"
 
+// OrphanCleanerName is the actor that deletes stored payloads no execution points at.
+const OrphanCleanerName = "orphan_cleaner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
+
+// ConcurrencyQueueName is the actor that starts workflows waiting for a concurrency slot.
+const ConcurrencyQueueName = "concurrency_queue"

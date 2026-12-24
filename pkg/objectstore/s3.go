@@ -1,13 +1,16 @@
 package objectstore
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -21,12 +24,15 @@ type S3Config struct {
 	AccessKey string
 	SecretKey string
 	UseSSL    bool
+	// RejectHTML refuses HTML files with ErrHTMLRefused, for providers that do not allow them.
+	RejectHTML bool
 }
 
 // S3ObjectStore stores objects in an S3-compatible service (AWS S3, MinIO, LocalStack).
 type S3ObjectStore struct {
-	client *minio.Client
-	bucket string
+	client     *minio.Client
+	bucket     string
+	rejectHTML bool
 }
 
 // normalizeS3Endpoint converts OBJECT_STORE_S3_ENDPOINT values into the host:port
@@ -91,11 +97,14 @@ func NewS3ObjectStore(ctx context.Context, cfg S3Config) (*S3ObjectStore, error)
 		}
 	}
 
-	return &S3ObjectStore{client: client, bucket: cfg.Bucket}, nil
+	return &S3ObjectStore{client: client, bucket: cfg.Bucket, rejectHTML: cfg.RejectHTML}, nil
 }
 
 // Put uploads data to the S3 bucket under the given key.
 func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error {
+	if s.rejectHTML && isHTML(key, data) {
+		return fmt.Errorf("objectstore/s3: put %q: %w", key, ErrHTMLRefused)
+	}
 	reader := bytes.NewReader(data)
 	_, err := s.client.PutObject(ctx, s.bucket, key, reader, int64(len(data)), minio.PutObjectOptions{
 		ContentType: "application/json",
@@ -112,8 +121,19 @@ var errCutShort = errors.New("the data ended before it was complete")
 // this allows objects of 156 GiB. Without it minio-go would use parts of over 500 MiB.
 const streamPartSize = 16 << 20
 
+// htmlPeekLen leaves room for blank space before the part of a file that tells its type.
+const htmlPeekLen = 64 << 10
+
 // PutStream uploads what r returns in parts. The object only appears when the last part is in.
 func (s *S3ObjectStore) PutStream(ctx context.Context, key string, r io.Reader) error {
+	if s.rejectHTML {
+		buffered := bufio.NewReaderSize(r, htmlPeekLen)
+		// An error here comes back when the upload reads.
+		if start, _ := buffered.Peek(htmlPeekLen); isHTML(key, start) {
+			return fmt.Errorf("objectstore/s3: put %q: %w", key, ErrHTMLRefused)
+		}
+		r = buffered
+	}
 	_, err := s.client.PutObject(ctx, s.bucket, key, wholeReader{r}, -1, minio.PutObjectOptions{
 		ContentType: "application/octet-stream",
 		PartSize:    streamPartSize,
@@ -257,4 +277,49 @@ func (s *S3ObjectStore) Exists(ctx context.Context, key string) (bool, error) {
 		return false, fmt.Errorf("objectstore/s3: stat %q: %w", key, err)
 	}
 	return true, nil
+}
+
+// Folders goes through the names of the folders under prefix. The access key needs permission to
+// list the bucket.
+func (s *S3ObjectStore) Folders(ctx context.Context, prefix string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		if err := checkPrefix(prefix); err != nil {
+			yield("", err)
+			return
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix}) {
+			if obj.Err != nil {
+				yield("", fmt.Errorf("objectstore/s3: list %q: %w", prefix, obj.Err))
+				return
+			}
+			folder, ok := strings.CutSuffix(strings.TrimPrefix(obj.Key, prefix), "/")
+			if ok && !yield(folder, nil) {
+				return
+			}
+		}
+	}
+}
+
+// LastModified returns the time of the newest object under prefix.
+func (s *S3ObjectStore) LastModified(ctx context.Context, prefix string) (time.Time, error) {
+	if err := checkPrefix(prefix); err != nil {
+		return time.Time{}, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var newest time.Time
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if obj.Err != nil {
+			return time.Time{}, fmt.Errorf("objectstore/s3: list %q: %w", prefix, obj.Err)
+		}
+		if obj.LastModified.After(newest) {
+			newest = obj.LastModified
+		}
+	}
+	if newest.IsZero() {
+		return time.Time{}, ErrObjectNotFound
+	}
+	return newest, nil
 }

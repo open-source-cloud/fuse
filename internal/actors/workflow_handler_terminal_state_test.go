@@ -9,8 +9,10 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -102,4 +104,99 @@ func TestWorkflowHandler_TerminalStateIsSavedAfterTraceAndSnapshot(t *testing.T)
 			assert.Equal(t, tt.want, trace.Status)
 		})
 	}
+}
+
+type noMetadata struct{ services.GraphService }
+
+func (noMetadata) EnsureNodeMetadata(*internalworkflow.Graph) error { return nil }
+
+// A node can stop between the last lines of the journal and the final state of the workflow. No step
+// is left to run then, so whoever takes the workflow over has to end it.
+func TestWorkflowHandler_Start_EndsAWorkflowCutOffAtItsEnd(t *testing.T) {
+	success := workflow.NewFunctionResultSuccess()
+	failure := workflow.FunctionResult{Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": "no stock"})}
+	tests := []struct {
+		name string
+		run  func(wf *internalworkflow.Workflow)
+		want internalworkflow.State
+	}{
+		{name: "after the last step", want: internalworkflow.StateFinished, run: func(wf *internalworkflow.Workflow) {
+			runBothSteps(t, wf, success)
+		}},
+		{name: "after the end", want: internalworkflow.StateFinished, run: func(wf *internalworkflow.Workflow) {
+			runBothSteps(t, wf, success)
+			wf.SetState(internalworkflow.StateFinished)
+		}},
+		{name: "after a failure", want: internalworkflow.StateError, run: func(wf *internalworkflow.Workflow) {
+			first, ok := wf.Trigger().(*workflowactions.RunFunctionAction)
+			require.True(t, ok)
+			wf.SetState(internalworkflow.StateRunning)
+			wf.SetResultFor(first.FunctionExecID, &failure)
+			wf.SetState(internalworkflow.StateError)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			handler, spy := newTerminalHandler(t)
+			lost := handler.workflow
+			tt.run(lost)
+			require.NoError(t, handler.journalRepo.Append(lost.ID().String(), lost.Journal().Entries()...))
+			stored := internalworkflow.New(lost.ID(), lost.Graph(), "default")
+			stored.SetState(internalworkflow.StateRunning)
+			require.NoError(t, spy.WorkflowRepository.Save(stored))
+			handler.workflow = nil
+			handler.graphService = noMetadata{}
+			handler.claimRepo = repositories.NewMemoryClaimRepository()
+			handler.startSlots = make(chan struct{}, 1)
+
+			// Act
+			handler.start(startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: lost.ID()}})
+
+			// Assert
+			assert.Equal(t, tt.want, spy.state)
+			trace, err := handler.traceRepo.FindByWorkflowID(lost.ID().String())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, trace.Status)
+			if tt.want == internalworkflow.StateError {
+				assert.Equal(t, "no stock", handler.failReason)
+			}
+		})
+	}
+}
+
+func runBothSteps(t *testing.T, wf *internalworkflow.Workflow, result workflow.FunctionResult) {
+	t.Helper()
+	action := wf.Trigger()
+	wf.SetState(internalworkflow.StateRunning)
+	for range 2 {
+		run, ok := action.(*workflowactions.RunFunctionAction)
+		require.True(t, ok)
+		wf.SetResultFor(run.FunctionExecID, &result)
+		action = wf.Next(run.ThreadID)
+	}
+	require.Equal(t, workflowactions.ActionNoop, action.Type())
+}
+
+func TestWorkflowHandler_Start_EndsAWorkflowCancelledBeforeItStarted(t *testing.T) {
+	// Arrange
+	handler, spy := newTerminalHandler(t)
+	accepted := handler.workflow
+	accepted.Accept(map[string]any{"n": 1})
+	require.NoError(t, spy.WorkflowRepository.Save(accepted))
+	handler.workflow = nil
+	handler.graphService = noMetadata{}
+	handler.claimRepo = repositories.NewMemoryClaimRepository()
+	handler.startSlots = make(chan struct{}, 1)
+
+	// Act
+	handler.start(startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: accepted.ID(), cancel: true}})
+
+	// Assert
+	assert.Equal(t, internalworkflow.StateCancelled, spy.state)
+	trace, err := handler.traceRepo.FindByWorkflowID(accepted.ID().String())
+	require.NoError(t, err)
+	assert.Equal(t, internalworkflow.StateCancelled, trace.Status)
+	assert.Empty(t, trace.Steps)
+	assert.False(t, trace.TriggeredAt.IsZero())
 }

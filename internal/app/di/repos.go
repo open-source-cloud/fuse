@@ -31,10 +31,14 @@ var RepoModule = fx.Module(
 		provideSignalRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
+		provideSpendRepository,
 		provideDataModelRepository,
 		provideDataModelRegistry,
+		provideDataTableRepository,
 		provideFailureRepository,
 		provideRetentionRepository,
+		provideSlotRepository,
+		provideOrphanRepository,
 	),
 )
 
@@ -211,6 +215,19 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	return repositories.NewMemoryApprovalRepository()
 }
 
+func provideSpendRepository(p repoParams) repositories.SpendRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres spend repository")
+		return postgres.NewSpendRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql spend repository")
+		return mysql.NewSpendRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory spend repository")
+	return repositories.NewMemorySpendRepository()
+}
+
 func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres data model repository")
@@ -222,6 +239,19 @@ func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
 	}
 	log.Debug().Msg("using memory data model repository")
 	return repositories.NewMemoryDataModelRepository()
+}
+
+func provideDataTableRepository(p repoParams) repositories.DataTableRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres data table repository")
+		return postgres.NewDataTableRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql data table repository")
+		return mysql.NewDataTableRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory data table repository")
+	return repositories.NewMemoryDataTableRepository()
 }
 
 func provideDataModelRegistry(repo repositories.DataModelRepository) *datamodel.Registry {
@@ -251,6 +281,31 @@ func provideRetentionRepository(p repoParams) repositories.RetentionRepository {
 	if p.useMySQL() {
 		log.Debug().Msg("using mysql retention repository")
 		return mysql.NewRetentionRepository(p.MySQL, p.Store)
+	}
+	return nil
+}
+
+func provideSlotRepository(p repoParams) repositories.SlotRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres slot repository")
+		return postgres.NewSlotRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql slot repository")
+		return mysql.NewSlotRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory slot repository")
+	return repositories.NewMemorySlotRepository()
+}
+
+// provideOrphanRepository returns nil for the memory driver, which knows no execution of an earlier
+// process.
+func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
+	if p.usePostgres() {
+		return postgres.NewOrphanRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		return mysql.NewOrphanRepository(p.MySQL)
 	}
 	return nil
 }

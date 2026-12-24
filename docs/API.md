@@ -70,7 +70,9 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
+`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
+`create_data_model_from_sql`, `upsert_data_table`) needs `write`, and errors come back with the same codes as
+the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -85,14 +87,24 @@ same machine, turn the keys on.
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_workflows` | `GET /v1/workflows` |
+| `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
+| `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
 | `get_data_model` | `GET /v1/data-models/{model}` |
 | `upsert_data_model` | `PUT /v1/data-models/{model}` |
 | `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
+| `list_data_tables` | `GET /v1/data-tables` |
+| `upsert_data_table` | `PUT /v1/data-tables/{table}` |
+| `query_data_table` | `POST /v1/data-tables/{table}/query` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+`list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
+that a page stays small in the context of an agent. `cancel_workflow` is marked as destructive, and
+clients that follow the MCP hints ask the person before they call it.
 
 ---
 
@@ -190,6 +202,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -231,6 +244,11 @@ Starts a new workflow instance for the given schema.
 | Environment | string | no | `environment` |
 | Input | object | no | `input` |
 
+The answer comes after the execution and its input are saved, so an accepted execution runs even when
+the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
+waits for a concurrency slot. A `500` means that nothing was accepted, and the same request can be
+sent again.
+
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
 when the trigger node is `start`. Webhook, event, cron and message triggers fill the same input.
@@ -251,6 +269,68 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
+---
+
+## Workflow runs
+
+### List runs
+
+**`GET /v1/workflows`**
+
+Lists the runs of every schema, newest first. All parameters are optional:
+
+| Parameter | Meaning |
+| --- | --- |
+| `schemaId` | Only runs of this schema |
+| `status` | `untriggered`, `running`, `sleeping`, `finished`, `error` or `cancelled` |
+| `from`, `to` | Only runs created in this period (RFC 3339) |
+| `page`, `size` | Page from 1, and runs per page (20, at most 100) |
+
+```bash
+curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
+```
+
+```json
+{
+  "items": [
+    {
+      "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+      "schemaId": "my-workflow",
+      "state": "error",
+      "createdAt": "2026-01-31T10:00:00Z",
+      "updatedAt": "2026-01-31T10:00:04Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "size": 20,
+  "lastPage": 1
+}
+```
+
+`GET /v1/schemas/{schemaID}/executions` gives the same list for one schema.
+
+### Cancel a run
+
+**`POST /v1/workflows/{workflowID}/cancel`**
+
+Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
+the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
+
+An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
+### Retry a run
+
+**`POST /v1/workflows/{workflowID}/retry`**
+
+| `strategy` | What it does |
+| --- | --- |
+| `from-failed` (default) | Continues a run in the `error` state from the last step that failed, under the same id. `execId` picks another failed step |
+| `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
+
+The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
+read `error` for about a second after the answer, until the step starts.
 
 ---
 
@@ -284,7 +364,8 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 
 #### Limit simultaneous runs
 
-`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+`concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
+replicas. The others wait their turn, oldest first for each key.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -296,8 +377,22 @@ runs up to two executions per customer. It can combine fields
 (`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
 
 Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
-happens, with a warning in the log, when the expression fails. Limits count per replica, not across
-replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+happens, with a warning in the log, when the expression fails.
+
+- An execution that waits has the status `untriggered` and can be cancelled. Its `timeout` starts to
+  count when it starts to run.
+- An execution holds its slot until it finishes, fails or is cancelled, also while it sleeps or
+  waits for an approval or a sub-workflow.
+- With a database, the queue survives a restart. When a replica dies, its executions keep their slots
+  and go on elsewhere, or after a restart when there is one replica.
+- Saving the schema with another `limit` changes it for those that wait. Without `concurrency`, all of
+  them start.
+- A manual retry of a failed node, and an execution that was running before the limit was added,
+  count but do not wait, so the limit can be passed for a while.
+- A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
+  start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
 
 ### Validate schema
 
@@ -361,6 +456,14 @@ under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 
+## Data tables
+
+Rows that workflows keep in your database, read with a filter over `POST` or the HTTP `QUERY` method. The
+calls under `/v1/data-tables` are in [Data tables](DATA-TABLES.md#query-rows), and so is
+[`/v1/graphql`](DATA-TABLES.md#graphql), which reads them with GraphQL.
+
+---
+
 ## Packages
 
 ### List packages
@@ -406,8 +509,10 @@ How an operation becomes a function:
 
 - The function id is the `operationId` (or `<method>-<path>` when there is none).
 - Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
-- A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
+- A JSON, form or multipart body with properties becomes one input per top-level property; any other body is one `body` input.
+- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/sheet.md#files), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
+- An OAuth scheme with the `clientCredentials` flow gets a second input, `<scheme>Client`. Fill it with `"{{credential:ID.clientId}}:{{credential:ID.clientSecret}}"` and Fuse gets the access token, keeps it until it expires and gets a new one when the API refuses it. An access token in the first input wins.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).
 - `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes. To give such a tool a credential, bind the input on the agent node with `toolBindings` (ADR-0042); the model then never sees it.
 - The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output. A body over 10 MB is cut, kept as text, and `truncated` is set.
@@ -416,7 +521,7 @@ How an operation becomes a function:
 
 Limits: at most 1,000 operations and 50,000 function inputs per document, and a body with more than 128 properties becomes one `body` input. The conversion has a fixed work budget and the generated package is capped at about 8 MB; past any of these the import returns `400`. Descriptions are cut at 1 KB and list at most 20 enum values, a default is kept only when it is a scalar up to 256 bytes, and a server URL or a `$ref` pointer longer than 2 KB or 1 KB is rejected or left unresolved.
 
-Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
+Not supported yet: Swagger 2.0, multipart bodies other than `multipart/form-data`, OAuth flows that need a person to sign in, and external `$ref`s.
 
 ### Package workers
 
@@ -499,6 +604,9 @@ Routes are looked up on every request, so a schema saved on any replica is route
   - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
     `toleranceSeconds` (default 300).
   - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
+  - `google`: the ID token that Google sends in `Authorization` (Pub/Sub push, Cloud Scheduler, Cloud
+    Tasks, Eventarc). Needs `audience` and `serviceAccount`, both required, and no `secret`.
+- `format`: `pubsub` for a Pub/Sub push subscription. See [push delivery](triggers/queue.md#push-delivery).
 - `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
   with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
 - `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
@@ -617,10 +725,11 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
+- **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.
 
 Real examples: [`examples/workflows/`](../examples/workflows/).
 

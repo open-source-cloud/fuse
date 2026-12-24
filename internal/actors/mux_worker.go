@@ -31,6 +31,10 @@ type (
 	}
 )
 
+// startWorkers is the number of requests that start a workflow served at once. Each one waits for the
+// database and the object store to save it.
+const startWorkers = 16
+
 // NewWorkers creates a new Workers
 func NewWorkers() *Workers {
 	return &Workers{
@@ -72,7 +76,7 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.TriggerWorkflowHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{
@@ -208,6 +212,46 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.DataTablesHandlerName,
+				Pattern: "/v1/data-tables",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataTablesHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataTableHandlerName,
+				Pattern: "/v1/data-tables/{table}",
+				Methods: []string{"GET", "PUT", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataTableHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataTableQueryHandlerName,
+				Pattern: "/v1/data-tables/{table}/query",
+				Methods: []string{"POST", handlers.MethodQuery},
+				Timeout: 40 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataTableQueryHandlerPoolName,
+					PoolSize: 10,
+				},
+			},
+			{
+				Name:    handlers.GraphQLHandlerName,
+				Pattern: "/v1/graphql",
+				Methods: []string{"POST", handlers.MethodQuery},
+				Timeout: 40 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.GraphQLHandlerPoolName,
+					PoolSize: 10,
+				},
+			},
+			{
 				Name:    handlers.CredentialsHandlerName,
 				Pattern: "/v1/credentials",
 				Methods: []string{"GET"},
@@ -294,6 +338,16 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.ListExecutionsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ListWorkflowsHandlerName,
+				Pattern: "/v1/workflows",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ListWorkflowsHandlerPoolName,
 					PoolSize: 3,
 				},
 			},
@@ -394,7 +448,7 @@ func NewWorkers() *Workers {
 				Timeout: 30 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{

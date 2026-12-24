@@ -21,6 +21,7 @@ import (
 type apiCall struct {
 	method string
 	path   string
+	query  string
 	authz  string
 	body   map[string]any
 }
@@ -34,7 +35,7 @@ type fakeAPI struct {
 func (f *fakeAPI) handler() http.Handler {
 	r := mux.NewRouter()
 	record := func(req *http.Request) {
-		call := apiCall{method: req.Method, path: req.URL.Path, authz: req.Header.Get("Authorization")}
+		call := apiCall{method: req.Method, path: req.URL.Path, query: req.URL.RawQuery, authz: req.Header.Get("Authorization")}
 		if raw, _ := io.ReadAll(req.Body); len(raw) > 0 {
 			_ = json.Unmarshal(raw, &call.body)
 		}
@@ -63,6 +64,14 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"created":true}`))
 	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/data-tables/{table}/query", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"rows":[]}`))
+	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/data-tables/{table}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"name":"products"}`))
+	}).Methods(http.MethodPut)
 	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
@@ -72,6 +81,14 @@ func (f *fakeAPI) handler() http.Handler {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"workflow not found"}`))
 	}).Methods(http.MethodGet)
+	r.HandleFunc("/v1/workflows", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
+	}).Methods(http.MethodGet)
+	r.HandleFunc("/v1/workflows/{workflowID}/{action:cancel|retry}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	}).Methods(http.MethodPost)
 	return r
 }
 
@@ -128,9 +145,10 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"create_data_model_from_sql", "get_data_model", "get_package", "get_schema", "get_workflow",
-		"get_workflow_trace", "list_awakeables", "list_data_models", "list_packages", "list_schemas",
-		"resolve_awakeable", "trigger_workflow", "upsert_data_model", "upsert_schema",
+		"cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package", "get_schema",
+		"get_workflow", "get_workflow_trace", "list_awakeables", "list_data_models", "list_data_tables",
+		"list_packages", "list_schemas", "list_workflows", "query_data_table", "resolve_awakeable",
+		"retry_workflow", "trigger_workflow", "upsert_data_model", "upsert_data_table", "upsert_schema",
 		"validate_schema",
 	}, names)
 }
@@ -291,6 +309,18 @@ func TestNewHandler_DataModelTools(t *testing.T) {
 			method: http.MethodPost, path: "/v1/data-models/customer/from-sql",
 			body: map[string]any{"driver": "mysql", "credential": "erp", "table": "customers", "dryRun": true},
 		},
+		{
+			tool:   "upsert_data_table",
+			args:   map[string]any{"name": "products", "dataModel": "product", "table": "sales.products", "key": []any{"code"}, "credential": "erp"},
+			method: http.MethodPut, path: "/v1/data-tables/products",
+			body: map[string]any{"dataModel": "product", "table": "sales.products", "key": []any{"code"}, "credential": "erp"},
+		},
+		{
+			tool:   "query_data_table",
+			args:   map[string]any{"table": "products", "where": map[string]any{"code": map[string]any{"startsWith": "84"}}, "sort": []any{map[string]any{"field": "code"}}, "limit": 5},
+			method: http.MethodPost, path: "/v1/data-tables/products/query",
+			body: map[string]any{"where": map[string]any{"code": map[string]any{"startsWith": "84"}}, "sort": []any{map[string]any{"field": "code"}}, "limit": float64(5)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.tool, func(t *testing.T) {
@@ -327,4 +357,96 @@ func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
 	assert.Equal(t, http.MethodPost, call.method)
 	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
 	assert.Equal(t, schema, call.body)
+}
+
+func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
+	tests := []struct {
+		name string
+		tool string
+		args map[string]any
+		want apiCall
+	}{
+		{
+			name: "list without filters", tool: "list_workflows", args: map[string]any{},
+			want: apiCall{method: http.MethodGet, path: "/v1/workflows"},
+		},
+		{
+			name: "list with filters", tool: "list_workflows",
+			args: map[string]any{"schemaId": "a&b", "status": "error", "from": "2026-12-24T00:00:00-03:00", "page": 2, "size": 10},
+			want: apiCall{
+				method: http.MethodGet, path: "/v1/workflows",
+				query: "from=2026-12-24T00%3A00%3A00-03%3A00&page=2&schemaId=a%26b&size=10&status=error",
+			},
+		},
+		{
+			name: "cancel", tool: "cancel_workflow", args: map[string]any{"workflowId": "wf-1", "reason": "wrong input"},
+			want: apiCall{method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", body: map[string]any{"reason": "wrong input"}},
+		},
+		{
+			name: "retry the last failed step", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1"},
+			want: apiCall{method: http.MethodPost, path: "/v1/workflows/wf-1/retry", body: map[string]any{}},
+		},
+		{
+			name: "retry a chosen step", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1", "execId": "e-1"},
+			want: apiCall{
+				method: http.MethodPost, path: "/v1/workflows/wf-1/retry",
+				body: map[string]any{"execId": "e-1"},
+			},
+		},
+		{
+			name: "retry from the start", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1", "strategy": "from-scratch"},
+			want: apiCall{
+				method: http.MethodPost, path: "/v1/workflows/wf-1/retry",
+				body: map[string]any{"strategy": "from-scratch"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &fakeAPI{}
+			session := connect(t, api.handler())
+
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tt.tool, Arguments: tt.args})
+
+			require.NoError(t, err)
+			require.False(t, res.IsError, textOf(t, res))
+			tt.want.authz = "Bearer fuse_key"
+			assert.Equal(t, tt.want, api.lastCall(t))
+		})
+	}
+}
+
+func TestNewHandler_ListWorkflowsRefusesWhatTheSchemaRulesOut(t *testing.T) {
+	for name, args := range map[string]map[string]any{
+		"unknown status": {"status": "failed"},
+		"page too large": {"size": 51},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{}
+			session := connect(t, api.handler())
+
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_workflows", Arguments: args})
+
+			if err == nil {
+				assert.True(t, res.IsError)
+			}
+			assert.Empty(t, api.calls)
+		})
+	}
+}
+
+func TestNewHandler_RunToolsTellClientsWhatTheyDo(t *testing.T) {
+	session := connect(t, (&fakeAPI{}).handler())
+
+	res, err := session.ListTools(context.Background(), nil)
+
+	require.NoError(t, err)
+	hints := map[string]*mcp.ToolAnnotations{}
+	for _, tool := range res.Tools {
+		hints[tool.Name] = tool.Annotations
+	}
+	assert.True(t, hints["list_workflows"].ReadOnlyHint)
+	assert.False(t, hints["cancel_workflow"].ReadOnlyHint)
+	assert.True(t, *hints["cancel_workflow"].DestructiveHint)
+	assert.False(t, hints["retry_workflow"].ReadOnlyHint)
 }

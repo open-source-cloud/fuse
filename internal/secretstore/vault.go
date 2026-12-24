@@ -75,7 +75,10 @@ func NewVault(cfg VaultConfig) (*Vault, error) {
 func (v *Vault) Resolve(ctx context.Context, scope secrets.Scope, name string) (secrets.SecretValue, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	at := locate(name)
+	at, err := locate(scope, name)
+	if err != nil {
+		return secrets.SecretValue{}, err
+	}
 	secretPath, key := path.Join(v.cfg.Prefix, scope.Environment, at.key), vaultValueKey
 	if at.folder != "" {
 		secretPath, key = path.Join(v.cfg.Prefix, scope.Environment, at.folder), at.key

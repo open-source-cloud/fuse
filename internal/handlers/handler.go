@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 
@@ -34,6 +35,8 @@ const (
 	EntityNotFound string = "ENTITY_NOT_FOUND"
 	// ApprovalRequired is the error code for a step that only a person can answer
 	ApprovalRequired string = "APPROVAL_REQUIRED"
+	// WorkflowEnded is the error code for a cancel of a workflow that already ended
+	WorkflowEnded string = "WORKFLOW_ENDED"
 )
 
 // EmptyFields use it when you want to send empty fields to the client
@@ -59,14 +62,14 @@ func (h *Handler) BindJSON(_ http.ResponseWriter, r *http.Request, v any) error 
 // SendJSON sends a JSON response to the client
 func (h *Handler) SendJSON(w http.ResponseWriter, status int, v interface{}) error {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, QUERY")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Accept", "application/json")
 
 	body, err := json.Marshal(v)
 	if err != nil {
-		log.Println("failed to marshal response", v, err) //nolint:gosec // the value is a response of this server
+		log.Printf("failed to marshal response of type %T: %q", v, err.Error()) //nolint:gosec // G706: a type name and a json error, no response data
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = fmt.Fprintf(w, `{"message": "%s", "code": "%s"}`, err.Error(), InternalServerError)
 		return err
@@ -117,8 +120,12 @@ func (h *Handler) SendInternalError(w http.ResponseWriter, err error) error {
 // SendBadRequest sends 400 status code to client
 func (h *Handler) SendBadRequest(w http.ResponseWriter, err error, fields []string) error {
 	h.Log().Error("sending bad request to client", "error", err)
+	message := strings.Join(fields, "; ")
+	if err != nil {
+		message = fmt.Sprintf("failed to read request: %s", err)
+	}
 	return h.SendJSON(w, http.StatusBadRequest, dtos.BadRequestError{
-		Message: fmt.Sprintf("failed to read request: %s", err),
+		Message: message,
 		Code:    BadRequest,
 		Fields:  fields,
 	})

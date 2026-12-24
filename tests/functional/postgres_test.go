@@ -77,6 +77,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 	// Truncate all tables for a clean slate (respects FK order via CASCADE)
 	_, err = pool.Exec(context.Background(), `
 		TRUNCATE TABLE
+			concurrency_slots,
+			concurrency_groups,
 			journal_entries,
 			sub_workflow_refs,
 			awakeables,
@@ -93,7 +95,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			workflows,
 			graph_schemas,
 			packages,
-			data_models
+			data_models,
+			data_tables
 		CASCADE
 	`)
 	require.NoError(t, err)
@@ -306,4 +309,8 @@ func TestPostgresAwakeableRepository_Contract(t *testing.T) {
 func TestPostgresDataModelRepository_Contract(t *testing.T) {
 	pool := setupTestPool(t)
 	repotest.DataModels(t, postgres.NewDataModelRepository(pool, objectstore.NewMemoryObjectStore()))
+}
+
+func TestPostgresDataTableRepository_Contract(t *testing.T) {
+	repotest.DataTables(t, postgres.NewDataTableRepository(setupTestPool(t)))
 }

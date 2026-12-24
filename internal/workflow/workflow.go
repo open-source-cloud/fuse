@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -28,6 +29,15 @@ type (
 
 func (s State) String() string {
 	return string(s)
+}
+
+// IsValid reports whether this is one of the states a workflow can be in.
+func (s State) IsValid() bool {
+	switch s {
+	case StateUntriggered, StateRunning, StateSleeping, StateFinished, StateError, StateCancelled:
+		return true
+	}
+	return false
 }
 
 // IsTerminal reports whether a workflow in this state has ended.
@@ -173,6 +183,26 @@ type (
 	}
 )
 
+// Accept sets the data the trigger delivered and writes it to the journal, so a workflow that is
+// saved before it starts can be started by any node, at any time, with Start.
+func (w *Workflow) Accept(input map[string]any) {
+	w.triggerInput = input
+	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
+}
+
+// Start starts a saved workflow from its journal. When the node that started it stopped before it
+// saved the new state, the journal already has the first step, and the workflow resumes from it.
+func (w *Workflow) Start() workflowactions.Action {
+	entries := w.journal.Entries()
+	if _, started := TriggerInput(entries); started {
+		return w.Resume()
+	}
+	if input, accepted := AcceptedInput(entries); accepted {
+		w.triggerInput = input
+	}
+	return w.Trigger()
+}
+
 // Trigger triggers a new workflow, results in an Action to be acted upon by the responsible actor
 func (w *Workflow) Trigger() workflowactions.Action {
 	execID := workflow.NewExecID(0)
@@ -216,6 +246,38 @@ func (w *Workflow) Resume() workflowactions.Action {
 
 	lastCompletedThreadIDs := w.replayJournalEntries(entries)
 	return w.buildResumeAction(entries, lastCompletedThreadIDs)
+}
+
+// ReplayEnded rebuilds a workflow whose journal already has its end, so it can be stored as ended.
+// It changes nothing and returns false when the workflow has not ended.
+func (w *Workflow) ReplayEnded() bool {
+	entries := w.journal.Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Type != JournalStateChanged {
+			continue
+		}
+		if !entries[i].State.IsTerminal() {
+			return false
+		}
+		w.replayJournalEntries(entries)
+		return true
+	}
+	return false
+}
+
+// LastFailure returns the last step that failed and its result, nil when none did. Replay leaves
+// the result of a failed step out of the audit log.
+func (w *Workflow) LastFailure() (nodeID string, result *workflow.FunctionResult) {
+	for _, entry := range w.journal.Entries() {
+		if entry.Type != JournalStepFailed {
+			continue
+		}
+		nodeID, result = entry.FunctionNodeID, entry.Result
+		if step, exists := w.auditLog.Get(entry.ExecID); exists {
+			nodeID = step.FunctionNodeID
+		}
+	}
+	return nodeID, result
 }
 
 // replayJournalEntries replays journal entries to reconstruct workflow state.
@@ -374,11 +436,16 @@ func (w *Workflow) replayPendingThread(pt pendingThread) workflowactions.Action 
 	if err != nil {
 		return &workflowactions.NoopAction{}
 	}
+	execID := workflow.ExecID(pt.execID)
+	args, err := w.restoreSecrets(execID, node, pt.input)
+	if err != nil && w.InputError(execID) == "" {
+		w.setInputError(execID, err.Error())
+	}
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       pt.threadID,
 		FunctionID:     node.FunctionID(),
-		FunctionExecID: workflow.ExecID(pt.execID),
-		Args:           pt.input,
+		FunctionExecID: execID,
+		Args:           args,
 	}
 }
 
@@ -400,21 +467,21 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	case 1:
 		edge := edges[0]
 		if currentThread.isIteration() {
 			return w.newRunFunctionAction(currentThread, edge)
 		}
-		if currentNode.thread != edge.To().thread {
+		if currentThread.ID() != edge.To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
 		}
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if !w.joinReady(edge.To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edge)
 	default: // >1
@@ -445,16 +512,19 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	}
 	// if we only have 1 output after filtering conditional edges, let's just run that one
 	if edgeCount == 1 {
-		if !currentThread.isIteration() && currentNode.thread != edges[0].To().thread {
+		if !currentThread.isIteration() && currentThread.ID() != edges[0].To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
+		}
+		if !currentThread.isIteration() && !w.joinReady(edges[0].To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edges[0])
 	}
@@ -463,16 +533,31 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 	parallelAction := &workflowactions.RunParallelFunctionsAction{
 		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
 	}
-	currentThread.SetState(StateFinished)
-	w.journal.Append(JournalEntry{
-		Type:     JournalThreadDone,
-		ThreadID: currentThread.ID(),
-	})
+	targets := make([]*Node, 0, len(edges))
+	continues := false // a loop that a condition controls stays on this thread
 	for _, edge := range edges {
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if slices.Contains(targets, edge.To()) {
+			continue // two edges to the same node start it once
 		}
-		parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		targets = append(targets, edge.To())
+		continues = continues || (currentNode.IsConditional() && edge.To().thread == currentThread.ID())
+	}
+	if !continues {
+		currentThread.SetState(StateFinished)
+		w.journal.Append(JournalEntry{
+			Type:     JournalThreadDone,
+			ThreadID: currentThread.ID(),
+		})
+	}
+	for _, target := range targets {
+		// A branch that goes straight to a join waits there for the others.
+		if w.joinReady(target, currentThread, targets) {
+			edge := edges[slices.IndexFunc(edges, func(e *Edge) bool { return e.To() == target })]
+			parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		}
+	}
+	if len(parallelAction.Actions) == 0 {
+		return w.startWaitingJoins(currentThread)
 	}
 	return parallelAction
 }
@@ -622,21 +707,24 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		Data:           map[string]any{"previousExecId": failedExecID.String()},
 	})
 
-	// The retry has the same input, so an input error stays.
+	// The retry has the same input, so an input error stays. Only the secrets are read again.
+	args, secretErr := w.restoreSecrets(failedExecID, node, entry.Input)
 	var inputErr error
-	if message := w.InputError(failedExecID); message != "" {
+	if message := w.InputError(failedExecID); message != "" && !isSecretUnavailable(message) {
 		inputErr = errors.New(message)
 		w.setInputError(newExecID, message)
+	} else if secretErr != nil {
+		w.setInputError(newExecID, secretErr.Error())
 	}
 
 	// Create new audit log entry and step:started for the retry
-	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), entry.Input)
+	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,
 		ThreadID:       entry.ThreadID,
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         newExecID.String(),
-		Input:          entry.Input,
+		Input:          args,
 		Data:           journalDataFor(inputErr),
 	})
 
@@ -657,7 +745,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		ThreadID:       entry.ThreadID,
 		FunctionID:     node.FunctionID(),
 		FunctionExecID: newExecID,
-		Args:           entry.Input,
+		Args:           args,
 	}, nil
 }
 
@@ -825,7 +913,7 @@ func (w *Workflow) resolveJoinInputs(node *Node) (map[string]any, error) {
 	var branchInputs []BranchInput
 	var inputErrs []error
 	for _, inputEdge := range node.InputEdges() {
-		if inputEdge.To() == node {
+		if inputEdge.To() == node && w.edgeTaken(inputEdge) {
 			branchData, err := w.inputMapping(inputEdge, inputEdge.Input())
 			inputErrs = append(inputErrs, err)
 			branchInputs = append(branchInputs, BranchInput{
@@ -1096,23 +1184,26 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 	if retryPolicy != nil && w.InputError(execID) == "" {
 		attempts := w.retryTracker.Increment(execID.String())
 		if attempts <= retryPolicy.MaxAttempts {
-			delay := retryPolicy.DelayFor(attempts - 1)
-			w.journal.Append(JournalEntry{
-				Type:           JournalStepRetrying,
-				ThreadID:       threadID,
-				FunctionNodeID: entry.FunctionNodeID,
-				ExecID:         execID.String(),
-			})
-			return &workflowactions.RetryFunctionAction{
-				RunFunctionAction: workflowactions.RunFunctionAction{
+			args, secretErr := w.restoreSecrets(execID, node, entry.Input)
+			if secretErr == nil {
+				w.journal.Append(JournalEntry{
+					Type:           JournalStepRetrying,
 					ThreadID:       threadID,
-					FunctionID:     node.FunctionID(),
-					FunctionExecID: execID,
-					Args:           entry.Input,
-				},
-				Delay:   delay,
-				Attempt: attempts,
+					FunctionNodeID: entry.FunctionNodeID,
+					ExecID:         execID.String(),
+				})
+				return &workflowactions.RetryFunctionAction{
+					RunFunctionAction: workflowactions.RunFunctionAction{
+						ThreadID:       threadID,
+						FunctionID:     node.FunctionID(),
+						FunctionExecID: execID,
+						Args:           args,
+					},
+					Delay:   retryPolicy.DelayFor(attempts - 1),
+					Attempt: attempts,
+				}
 			}
+			log.Error().Err(secretErr).Str("exec", execID.String()).Msg("the step is not retried")
 		}
 	}
 

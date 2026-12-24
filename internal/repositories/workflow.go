@@ -24,7 +24,7 @@ type ExecutionListItem struct {
 
 // ExecutionListFilter defines the query parameters for listing executions.
 type ExecutionListFilter struct {
-	SchemaID string
+	SchemaID string    // optional: empty lists the executions of every schema
 	Status   string    // optional filter by state
 	From     time.Time // optional: created_at >= from
 	To       time.Time // optional: created_at <= to
@@ -49,7 +49,8 @@ type (
 		Save(workflow *workflow.Workflow) error
 		// Create saves a new workflow and returns ErrWorkflowExists, changing nothing, when one
 		// with the same id is already saved. Two nodes that start the same id (for example a
-		// queue message received by two replicas) therefore cannot overwrite each other.
+		// queue message received by two replicas) therefore cannot overwrite each other. The
+		// journal entries the workflow already has are saved with it, all or nothing.
 		Create(workflow *workflow.Workflow) error
 		// FindByState returns workflow IDs for workflows in any of the given states
 		FindByState(states ...workflow.State) ([]string, error)

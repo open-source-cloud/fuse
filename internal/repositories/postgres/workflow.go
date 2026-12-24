@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +18,14 @@ import (
 // WorkflowRepository implements WorkflowRepository backed by PostgreSQL + ObjectStore.
 type WorkflowRepository struct {
 	repositories.WorkflowRepository
-	pool  *pgxpool.Pool
-	store objectstore.ObjectStore
+	pool        *pgxpool.Pool
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewWorkflowRepository creates a new PostgreSQL-backed WorkflowRepository.
 func NewWorkflowRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{pool: pool, store: store}
+	return &WorkflowRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func workflowOutputKey(id string) string {
@@ -132,7 +134,17 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 		key := workflowOutputKey(wf.ID().String())
 		outputRef = &key
 	}
-	tag, err := r.pool.Exec(ctx, `
+	entries := wf.Journal().NewEntries()
+	refs, err := storeJournalPayloads(ctx, r.store, wf.ID().String(), entries)
+	if err != nil {
+		return err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres/workflow: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO NOTHING
@@ -143,6 +155,13 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	if tag.RowsAffected() == 0 {
 		return repositories.ErrWorkflowExists
 	}
+	if err := insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres/workflow: create: %w", err)
+	}
+	wf.Journal().MarkPersisted()
 	_, err = r.putOutput(ctx, wf)
 	return err
 }
@@ -159,12 +178,15 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 
 	// environment is set once at create and intentionally excluded from the DO UPDATE clause:
 	// later saves happen on every state change and must not clobber the original scope (ADR-0031).
+	// A workflow that ended belongs to no node, so any node can take a retry of it.
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO UPDATE SET
 			state = EXCLUDED.state,
 			output_ref = EXCLUDED.output_ref,
+			claimed_by = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
+			claimed_at = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
 			updated_at = NOW()
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {
@@ -301,9 +323,10 @@ func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflo
 // loadGraph fetches the graph schema definition from the object store and constructs a Graph.
 func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string) (*workflow.Graph, error) {
 	var defRef string
+	var updatedAt time.Time
 	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, schemaID,
-	).Scan(&defRef)
+		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = $1`, schemaID,
+	).Scan(&defRef, &updatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("graph schema %q not found", schemaID)
@@ -311,7 +334,7 @@ func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string) (*w
 		return nil, fmt.Errorf("query graph schema: %w", err)
 	}
 
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, defRef, updatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get object %q: %w", defRef, err)
 	}
@@ -368,10 +391,15 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 	offset := (page - 1) * size
 
 	// Build WHERE clause dynamically
-	where := "WHERE schema_id = $1"
-	args := []any{filter.SchemaID}
-	argIdx := 2
+	where := "WHERE TRUE"
+	var args []any
+	argIdx := 1
 
+	if filter.SchemaID != "" {
+		where += fmt.Sprintf(" AND schema_id = $%d", argIdx)
+		args = append(args, filter.SchemaID)
+		argIdx++
+	}
 	if filter.Status != "" {
 		where += fmt.Sprintf(" AND state = $%d::workflow_state", argIdx)
 		args = append(args, filter.Status)

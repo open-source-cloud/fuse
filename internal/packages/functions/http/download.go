@@ -249,11 +249,16 @@ func dropHeadersForOtherHosts(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+var errInvalidURL = errors.New("the address is not a valid URL")
+
 // withoutURL removes the URL from a client error, since a signed URL carries its credential.
 func withoutURL(err error) error {
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return urlErr.Err
+	if !errors.As(err, &urlErr) {
+		return err
 	}
-	return err
+	if urlErr.Op == "parse" {
+		return errInvalidURL // the parser quotes a part of the URL
+	}
+	return urlErr.Err
 }
