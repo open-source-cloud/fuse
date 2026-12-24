@@ -80,6 +80,7 @@ same machine, turn the keys on.
 | --- | --- |
 | `list_schemas` | `GET /v1/schemas` |
 | `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
@@ -244,6 +245,9 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
 
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
+the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
 ---
 
 ## Workflow schema
@@ -254,7 +258,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`.
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
 
 Minimal example:
 
@@ -263,9 +267,12 @@ Minimal example:
   "id": "smallest-test",
   "name": "Smallest test",
   "nodes": [
-    { "id": "n1", "function": "fuse/pkg/debug/nil" }
+    { "id": "n1", "function": "fuse/pkg/debug/nil" },
+    { "id": "n2", "function": "fuse/pkg/debug/nil" }
   ],
-  "edges": []
+  "edges": [
+    { "id": "e1", "from": "n1", "to": "n2" }
+  ]
 }
 ```
 
@@ -287,6 +294,53 @@ runs up to two executions per customer. It can combine fields
 Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
 happens, with a warning in the log, when the expression fails. Limits count per replica, not across
 replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+
+### Validate schema
+
+**`POST /v1/schemas/{schemaID}/validate`**
+
+Checks a schema and saves nothing. The body is the one of the upsert. The answer is 200 with every
+problem at once, also when the body is not valid JSON:
+
+```json
+{
+  "schemaId": "my-workflow",
+  "valid": true,
+  "problems": [
+    {
+      "severity": "warning",
+      "code": "input_type_mismatch",
+      "path": "edges[0].input[0].value",
+      "edge": "start-to-sum",
+      "message": "the value is dropped: parameter \"values\": expected []float64, got string"
+    }
+  ]
+}
+```
+
+| Severity | Meaning |
+| --- | --- |
+| `error` | A save refuses the schema. `valid` is `false`. |
+| `warning` | A save accepts it, but the workflow will not run as written. |
+
+Warnings cover what a run gets wrong without failing: unknown fields and inputs, values of the wrong
+type, outputs that do not exist or are not ready yet, conditions that are ignored or never match,
+nodes that no path reaches, loops without an `each` edge, sub-workflows that are not saved, and
+triggers that never start. The [codes](../internal/workflow/schema_report.go) do not change with the
+text of the messages.
+
+It does not check secrets, credentials or environments, the payload of the trigger, or the values
+inside an input. Like the upsert, it needs a key with the `write` scope.
+
+The same check from the command line, for one file or many:
+
+```bash
+fuse workflow validate examples/workflows/*.json
+```
+
+It runs offline with the built-in packages, and exits with an error when a file has one. `--strict`
+fails on warnings too. `--server https://fuse.example.com` asks a running engine, which also knows
+its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 
 ### Get schema
 
@@ -552,7 +606,7 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`.
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
 

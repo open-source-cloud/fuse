@@ -60,7 +60,15 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		Failure     FailureConfig
 		A2A         A2AConfig
+	}
+
+	// FailureConfig configures the notices about failed workflows (ADR-0057).
+	FailureConfig struct {
+		// Notify is who to tell when a workflow without its own onFailure fails: a JSON list, as in
+		// onFailure.notify. References resolve in FUSE_ENVIRONMENT.
+		Notify string `env:"FAILURE_NOTIFY"`
 	}
 
 	// SQLConfig configures the sql package.
@@ -201,12 +209,44 @@ type (
 	// reference secrets by name; the engine resolves them per environment at
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
-		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql"
-		// (both encrypted at rest). Infisical is added in a follow-up.
+		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql" (both
+		// encrypted at rest), or "vault" or "infisical" (read-only external managers).
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
 		// postgres and mysql drivers.
 		EncryptionKey string `env:"SECRETS_ENCRYPTION_KEY"`
+		// CacheTTL is how long a value read from an external manager is kept in memory (0 = never).
+		CacheTTL time.Duration `env:"SECRETS_CACHE_TTL" envDefault:"30s"`
+		// Prefix starts the name of every secret in an external manager, before the environment.
+		Prefix    string `env:"SECRETS_PREFIX" envDefault:"fuse"`
+		Vault     VaultSecretsConfig
+		Infisical InfisicalSecretsConfig
+	}
+
+	// VaultSecretsConfig locates the secrets in HashiCorp Vault or OpenBao. The address, namespace,
+	// TLS settings and a fixed token come from the standard VAULT_* variables.
+	VaultSecretsConfig struct {
+		// Mount is the path of the KV version 2 engine.
+		Mount string `env:"SECRETS_VAULT_MOUNT" envDefault:"secret"`
+		// RoleID and SecretID sign in with AppRole.
+		RoleID   string `env:"SECRETS_VAULT_ROLE_ID"`
+		SecretID string `env:"SECRETS_VAULT_SECRET_ID"`
+		// KubernetesRole signs in with the pod's service account.
+		KubernetesRole string `env:"SECRETS_VAULT_KUBERNETES_ROLE"`
+	}
+
+	// InfisicalSecretsConfig locates the secrets in an Infisical project, read as a machine identity
+	// with Universal Auth.
+	InfisicalSecretsConfig struct {
+		// SiteURL is the address of a self-hosted server. Empty means Infisical Cloud.
+		SiteURL      string `env:"SECRETS_INFISICAL_SITE_URL"`
+		ProjectID    string `env:"SECRETS_INFISICAL_PROJECT_ID"`
+		ClientID     string `env:"SECRETS_INFISICAL_CLIENT_ID"`
+		ClientSecret string `env:"SECRETS_INFISICAL_CLIENT_SECRET"`
+		// Path is the folder of the secrets in every environment.
+		Path string `env:"SECRETS_INFISICAL_PATH" envDefault:"/"`
+		// Environments maps Fuse environments to Infisical slugs, as in "default:prod,staging:staging".
+		Environments map[string]string `env:"SECRETS_INFISICAL_ENVIRONMENTS"`
 	}
 
 	// LLMConfig configures the available LLM provider connections. Each provider

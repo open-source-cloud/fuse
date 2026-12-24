@@ -50,7 +50,8 @@ Exit criterion: 14 days on staging without a stuck execution.
   - move and store files;
   - run commands on a remote machine over SSH;
   - read Brazilian electronic invoices (NF-e) from XML.
-- [ ] Notify someone when a workflow fails.
+- [x] [Notify someone when a workflow fails](FAILURE-NOTICES.md), by e-mail, Telegram, WhatsApp or
+      webhook.
 - [ ] A spending limit for AI nodes
       ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).
 - [ ] Validate a workflow schema without saving it.
