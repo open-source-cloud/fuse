@@ -56,7 +56,7 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
-| `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials |
+| `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials. `vault` and `infisical` read them from there instead ([secrets](../../docs/DEPLOYMENT.md#secrets)) |
 | `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram, and build the links of [human approvals](../../docs/packages/approval.md) |
 | `FAILURE_NOTIFY` | a JSON list, optional | Who to tell when a workflow without its own `onFailure` fails ([failure notices](../../docs/FAILURE-NOTICES.md)) |
 

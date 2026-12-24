@@ -305,6 +305,32 @@ type UpsertSchemaResponse struct {
 	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
 }
 
+// Severities of a SchemaProblem.
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// ValidateSchemaResponse is the result of ValidateSchema. Valid is true when a save would accept
+// the schema; Problems can still hold warnings.
+type ValidateSchemaResponse struct {
+	SchemaID string          `json:"schemaId"`
+	Valid    bool            `json:"valid"`
+	Problems []SchemaProblem `json:"problems"`
+}
+
+// SchemaProblem is one thing wrong with a schema. Path is its place in the JSON, for example
+// "edges[0].input[1].mapTo". Severity is one of the Severity* constants: an error makes a save
+// fail, a warning is accepted but the workflow will not run as written.
+type SchemaProblem struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Path     string `json:"path"`
+	Node     string `json:"node,omitempty"`
+	Edge     string `json:"edge,omitempty"`
+	Message  string `json:"message"`
+}
+
 // TelegramWebhookResult says what the engine did with a Telegram bot's webhook after a save or
 // an activation: Action is set, deleted or failed (with Error). The schema is saved either way.
 type TelegramWebhookResult struct {
