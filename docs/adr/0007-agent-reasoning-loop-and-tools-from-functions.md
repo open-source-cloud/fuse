@@ -96,7 +96,13 @@ Constraints for Phase B:
   `internal/packages/transport/internal.go` (`ExecuteSync`) — so no actor handle and no
   `ExecutionInfo` field are involved. Precedent for the outer async completion is
   `internal/packages/functions/logic/timer.go`.
-- Specified and delivered through the spec-driven flow under `specs/001-ai-agent-node/`.
+- Limits, chosen on 2026-06-02: 10 iterations by default and 25 at most, and 5 minutes for the whole
+  run. Reaching a limit ends the node with an error, not with a partial answer, so a run that did not
+  converge is visible.
+- A tool that fails or does not exist does not end the run. The error goes back to the model, which
+  can try something else.
+- `ToolRegistry` is declared in the `ai` package and implemented in `internal/packages`, because
+  `packages` already imports `ai` and the reverse would be an import cycle.
 - Accepted: Phase B shipped — the `ai/agent` node exposes synchronous, declared-parameter
   functions as tools. The async-tool limitation is lifted by a future sub-execution correlation
   channel (see [ADR-0027](0027-async-tool-invocation-sub-execution-channel.md)); streaming and a
