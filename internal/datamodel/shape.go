@@ -46,7 +46,7 @@ var (
 // property: 1 as true, "10" as 10, JSON text as a list or object. Nothing is guessed: a value that
 // does not fit is an error that names the field.
 func (c *Compiled) Shape(row map[string]any) (map[string]any, error) {
-	root := place{schema: c.root, document: refBase + c.Model.ID}
+	root := c.start()
 	nested, err := c.nest(row, root)
 	if err != nil {
 		return nil, err
@@ -62,54 +62,71 @@ func (c *Compiled) Shape(row map[string]any) (map[string]any, error) {
 	return out, c.Validate(out)
 }
 
-// place is a schema and the address of the document it is in, which local references start from.
+func (c *Compiled) start() place { return place{schema: c.root, document: refBase + c.Model.ID} }
+
+// place is a schema, the address of the document it is in, which local references start from, and
+// the JSON pointer to it in that document.
 type place struct {
 	schema   *jsonschema.Schema
 	document string
+	pointer  string
+}
+
+// inside returns the place of a schema that is part of p.
+func (p place) inside(s *jsonschema.Schema, keys ...string) place {
+	p.schema = s
+	for _, key := range keys {
+		p.pointer += "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
+	}
+	return p
 }
 
 // follow resolves $ref chains and the two ways to write "X or null". References written as anchors
 // are not followed: their values are validated but not converted.
 func (c *Compiled) follow(p place) place {
 	for range maxDepth {
-		if p.schema == nil {
+		next, ok := c.step(p)
+		if !ok {
 			return p
 		}
-		if p.schema.Ref != "" {
-			next, ok := c.reference(p)
-			if !ok {
-				return p
-			}
-			p = next
-			continue
-		}
-		option := onlyOption(p.schema)
-		if option == nil {
-			return p
-		}
-		p.schema = option
+		p = next
 	}
 	return p
 }
 
-// onlyOption returns the schema that is not null in anyOf or oneOf [X, {"type": "null"}].
-func onlyOption(s *jsonschema.Schema) *jsonschema.Schema {
-	options := s.AnyOf
+// step follows one $ref, or the X of "X or null".
+func (c *Compiled) step(p place) (place, bool) {
+	if p.schema == nil {
+		return p, false
+	}
+	if p.schema.Ref != "" {
+		return c.reference(p)
+	}
+	options, keyword := p.schema.AnyOf, "anyOf"
 	if len(options) == 0 {
-		options = s.OneOf
+		options, keyword = p.schema.OneOf, "oneOf"
 	}
+	i := onlyOption(p.schema, options)
+	if i < 0 {
+		return p, false
+	}
+	return p.inside(options[i], keyword, strconv.Itoa(i)), true
+}
+
+// onlyOption returns the index of the option of s that is not null in [X, {"type": "null"}], or -1.
+func onlyOption(s *jsonschema.Schema, options []*jsonschema.Schema) int {
+	found := -1
 	if s.Type != "" || len(s.Types) > 0 || s.Properties != nil {
-		return nil
+		return found
 	}
-	var found *jsonschema.Schema
-	for _, option := range options {
+	for i, option := range options {
 		if option.Type == typeNull {
 			continue
 		}
-		if found != nil {
-			return nil
+		if found >= 0 {
+			return -1
 		}
-		found = option
+		found = i
 	}
 	return found
 }
@@ -136,9 +153,9 @@ func (c *Compiled) reference(p place) (place, bool) {
 	case fragment == "":
 		return next, true
 	case len(parts) == 3 && parts[0] == "" && parts[1] == "$defs":
-		next.schema = document.Defs[pointerName(parts[2])]
+		next = next.inside(document.Defs[pointerName(parts[2])], parts[1], pointerName(parts[2]))
 	case len(parts) == 3 && parts[0] == "" && parts[1] == "definitions":
-		next.schema = document.Definitions[pointerName(parts[2])]
+		next = next.inside(document.Definitions[pointerName(parts[2])], parts[1], pointerName(parts[2]))
 	default:
 		return p, false
 	}
@@ -161,10 +178,10 @@ func (c *Compiled) propertyAt(p place, name string, depth int) (place, bool) {
 		return p, false
 	}
 	if s, ok := p.schema.Properties[name]; ok {
-		return place{schema: s, document: p.document}, true
+		return p.inside(s, "properties", name), true
 	}
-	for _, part := range p.schema.AllOf {
-		if found, ok := c.propertyAt(place{schema: part, document: p.document}, name, depth+1); ok {
+	for i, part := range p.schema.AllOf {
+		if found, ok := c.propertyAt(p.inside(part, "allOf", strconv.Itoa(i)), name, depth+1); ok {
 			return found, true
 		}
 	}

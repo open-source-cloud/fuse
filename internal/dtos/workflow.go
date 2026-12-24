@@ -23,6 +23,9 @@ type TriggerWorkflowRequest struct {
 	// Input is passed to the trigger node; downstream edges read it with a flow mapping
 	// from the trigger node (for example "variable": "trigger.orderId").
 	Input map[string]any `json:"input,omitempty"`
+	// Wait is how long to wait for the result, for example "10s". It is capped by SYNC_MAX_WAIT.
+	// Without it the reply comes as soon as the workflow is triggered.
+	Wait string `json:"wait,omitempty" example:"10s"`
 }
 
 // TriggerWorkflowResponse represents trigger workflow response
@@ -32,6 +35,27 @@ type TriggerWorkflowResponse struct {
 	Code         string `json:"code" example:"OK"`
 	Deduplicated bool   `json:"deduplicated,omitempty" example:"false"`
 	Environment  string `json:"environment,omitempty" example:"staging"`
+	// Status and what follows are only set when the request has a wait.
+	Status string `json:"status,omitempty" example:"finished"`
+	// Output is the result of a workflow that finished, or what it answered before it ended.
+	Output any `json:"output,omitempty"`
+	// Error says why the workflow failed.
+	Error string `json:"error,omitempty"`
+	// ResultURL is where to read the result later, when it did not come in time.
+	ResultURL string `json:"resultUrl,omitempty" example:"/v1/workflows/550e8400-e29b-41d4-a716-446655440000/result"`
+}
+
+// WorkflowResultResponse is the result of an execution, or its state while there is none
+type WorkflowResultResponse struct {
+	SchemaID   string `json:"schemaId" example:"my-schema"`
+	WorkflowID string `json:"workflowId" example:"550e8400-e29b-41d4-a716-446655440000"`
+	Status     string `json:"status" example:"finished"`
+	// Output is the result of a workflow that finished, or what it answered before it ended.
+	Output any `json:"output,omitempty"`
+	// Error says why the workflow failed.
+	Error string `json:"error,omitempty"`
+	// ResultURL is where to read the result later. It is only set while there is no result.
+	ResultURL string `json:"resultUrl,omitempty" example:"/v1/workflows/550e8400-e29b-41d4-a716-446655440000/result"`
 }
 
 // AsyncFunctionRequest is the request body for the AsyncFunctionHandler

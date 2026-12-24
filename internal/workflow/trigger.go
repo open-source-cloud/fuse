@@ -42,7 +42,8 @@ type CronConfig struct {
 type WebhookConfig struct {
 	// Path is the custom webhook path (e.g., "/hooks/github-push")
 	Path string `json:"path" validate:"required"`
-	// Method is the HTTP method to listen for (default: POST)
+	// Method is the HTTP method to listen for (default: POST). It is only enforced on a webhook with
+	// auth, request or reply, or whose workflow has an input contract.
 	Method string `json:"method,omitempty"`
 	// Secret verifies the request signature. It can hold a {{secret:NAME}} or
 	// {{credential:ID.FIELD}} reference, resolved in Environment, so the plaintext stays out of
@@ -60,6 +61,12 @@ type WebhookConfig struct {
 	// Telegram, when set, makes the engine point the bot at this route when the schema is saved
 	// or a version is activated, and remove it when the trigger goes away (issue #158).
 	Telegram *WebhookTelegram `json:"telegram,omitempty"`
+	// Auth says who may call the webhook. Without it, Secret alone decides.
+	Auth *WebhookAuth `json:"auth,omitempty"`
+	// Request passes headers and query parameters to the workflow.
+	Request *WebhookRequest `json:"request,omitempty"`
+	// Reply answers with the result of the workflow, instead of with its id.
+	Reply *WebhookReply `json:"reply,omitempty"`
 }
 
 // WebhookTelegram sets a Telegram bot's webhook to the trigger's route. The trigger's Secret is

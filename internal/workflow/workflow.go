@@ -697,6 +697,19 @@ func (w *Workflow) SetState(state State) {
 	})
 }
 
+// Fail ends the workflow in error for a reason that is not the failure of a step. The reason shows in
+// its trace.
+func (w *Workflow) Fail(reason string) {
+	w.state.mu.Lock()
+	w.state.currentState = StateError
+	w.state.mu.Unlock()
+	w.journal.Append(JournalEntry{
+		Type:  JournalStateChanged,
+		State: StateError,
+		Data:  map[string]any{"error": reason},
+	})
+}
+
 // AllThreadsFinished returns true if all threads in this workflow have reached the finished state
 func (w *Workflow) AllThreadsFinished() bool {
 	return w.threads.AllFinished()

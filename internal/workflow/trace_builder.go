@@ -78,7 +78,9 @@ func BuildTrace(workflowID, schemaID string, entries []JournalEntry) *ExecutionT
 					trace.Duration = durationStr(dur)
 				}
 			}
-			if entry.State == StateError {
+			if reason, ok := entry.Data["error"].(string); ok {
+				trace.Error = &reason
+			} else if entry.State == StateError {
 				// Try to extract error from the last failed step
 				for i := len(trace.Steps) - 1; i >= 0; i-- {
 					if trace.Steps[i].Error != nil {

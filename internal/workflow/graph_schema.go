@@ -29,6 +29,10 @@ type GraphSchema struct {
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
 	// A2A publishes the workflow as an agent (ADR-0063)
 	A2A *A2AConfig `json:"a2a,omitempty"`
+	// Input is what the trigger input must look like, whatever starts the workflow (ADR-0082)
+	Input *DataContract `json:"input,omitempty"`
+	// Output is what the result of the workflow is and must look like (ADR-0082)
+	Output *OutputContract `json:"output,omitempty"`
 }
 
 // NewGraphSchemaFromJSON creates a new graph schema from a JSON specification
@@ -72,6 +76,8 @@ func (f *GraphSchema) Clone() GraphSchema {
 		Tags:     maps.Clone(f.Tags),
 		Timeout:  f.Timeout,
 		A2A:      f.A2A.Clone(),
+		Input:    f.Input.clone(),
+		Output:   f.Output.clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency
@@ -79,6 +85,7 @@ func (f *GraphSchema) Clone() GraphSchema {
 	}
 	if f.TriggerConfig != nil {
 		tc := *f.TriggerConfig
+		tc.Webhook = f.TriggerConfig.Webhook.cloneAPI()
 		clone.TriggerConfig = &tc
 	}
 	return clone

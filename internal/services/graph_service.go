@@ -43,20 +43,39 @@ type (
 		graphRepo       repositories.GraphRepository
 		packageRegistry packages.Registry
 		publisher       SchemaUpsertPublisher
+		contracts       ContractChecker
 	}
+
+	// ContractChecker refuses a schema whose input, output or webhook cannot be served.
+	ContractChecker interface {
+		CheckSchema(schema *workflow.GraphSchema) error
+	}
+
+	// GraphServiceOption configures a GraphService
+	GraphServiceOption func(*DefaultGraphService)
 )
+
+// WithContracts checks the contracts of a schema when it is saved.
+func WithContracts(contracts ContractChecker) GraphServiceOption {
+	return func(gs *DefaultGraphService) { gs.contracts = contracts }
+}
 
 // NewGraphService returns a new GraphService
 func NewGraphService(
 	graphRepo repositories.GraphRepository,
 	packageRegistry packages.Registry,
 	publisher SchemaUpsertPublisher,
+	options ...GraphServiceOption,
 ) GraphService {
-	return &DefaultGraphService{
+	gs := &DefaultGraphService{
 		graphRepo:       graphRepo,
 		packageRegistry: packageRegistry,
 		publisher:       publisher,
 	}
+	for _, option := range options {
+		option(gs)
+	}
+	return gs
 }
 
 // FindByID finds a workflow.GraphSchema by ID
@@ -202,6 +221,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	if err := schema.CheckA2A(); err != nil {
 		return nil, err
 	}
+	if err := gs.checkContracts(schema); err != nil {
+		return nil, err
+	}
 
 	graph, err := gs.graphRepo.FindByID(schema.ID)
 	if err != nil {
@@ -223,6 +245,15 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	}
 
 	return gs.updateVersioned(graph, schema)
+}
+
+// checkContracts needs the data models to check the JSON Schemas. A service made without them, as
+// in a command that only reads a file, checks the rest.
+func (gs *DefaultGraphService) checkContracts(schema *workflow.GraphSchema) error {
+	if gs.contracts == nil {
+		return schema.CheckContract()
+	}
+	return gs.contracts.CheckSchema(schema)
 }
 
 // createVersioned creates a new graph and records it as version 1.

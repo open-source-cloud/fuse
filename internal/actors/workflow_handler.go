@@ -10,9 +10,11 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -51,6 +53,8 @@ func NewWorkflowHandlerFactory(
 	claimRepo repositories.ClaimRepository,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
+	contracts *contract.Checker,
+	waiting *runwait.Hub,
 ) *WorkflowHandlerFactory {
 	return &WorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -69,6 +73,8 @@ func NewWorkflowHandlerFactory(
 				claimRepo:          claimRepo,
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
+				contracts:          contracts,
+				waiting:            waiting,
 			}
 		},
 	}
@@ -94,6 +100,8 @@ type (
 		tracker            *activity.Tracker
 		tracked            bool // counted by tracker as running
 		approvalRepo       repositories.ApprovalRepository
+		contracts          *contract.Checker
+		waiting            *runwait.Hub // told when what callers wait for may have changed
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -243,6 +251,11 @@ func (a *WorkflowHandler) start(args ...any) error {
 	a.Log().Debug("created new workflow with id %s", initArgs.workflowID)
 	a.startRootSpan()
 
+	if err := a.contracts.Input(a.workflow.Schema(), initArgs.input); err != nil {
+		a.failWorkflow("the input does not fit the workflow: " + err.Error())
+		return nil
+	}
+
 	action := a.workflow.Trigger()
 	a.persistJournal()
 	a.startWorkflowTimeout()
@@ -334,6 +347,10 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	isResponse := a.isFunction(fnResultMsg.ExecID, system.RespondFullFunctionID)
+	if isResponse {
+		a.checkResponse(&fnResultMsg.Result.Output)
+	}
 	a.workflow.SetResultFor(fnResultMsg.ExecID, &fnResultMsg.Result)
 
 	if fnResultMsg.Result.Async {
@@ -361,8 +378,31 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 
 	action := a.workflow.Next(fnResultMsg.ThreadID)
 	a.persistJournal()
+	if isResponse {
+		// Whoever waits for the reply gets it now, on any replica, while the workflow goes on.
+		a.persistWorkflowState()
+	}
 	a.advance(fnResultMsg.ThreadID, action)
 	return nil
+}
+
+// checkResponse makes a system/respond step fail when it answers with a body that does not fit the
+// output of the workflow. A reply that reports an error is not the result, so it is not checked, and
+// neither is one of a workflow whose result is another value.
+func (a *WorkflowHandler) checkResponse(output *workflow.FunctionOutput) {
+	schema := a.workflow.Schema()
+	if output.Status != workflow.FunctionSuccess || schema.Output == nil || schema.Output.Value != "" {
+		return
+	}
+	response := internalworkflow.ResponseFrom(output.Data)
+	if response.Failed() {
+		return
+	}
+	if err := a.contracts.Output(schema, response.Body); err != nil {
+		*output = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
+			"error": "the reply does not fit the output of the workflow: " + err.Error(),
+		})
+	}
 }
 
 func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) error {
@@ -456,6 +496,7 @@ func (a *WorkflowHandler) persistWorkflowState() {
 	if err := a.workflowRepository.Save(a.workflow); err != nil {
 		a.Log().Error("failed to persist workflow state for %s: %s", a.workflow.ID(), err)
 	}
+	a.waiting.Changed(a.workflow.ID().String())
 }
 
 func (a *WorkflowHandler) persistSnapshot() {
@@ -538,7 +579,20 @@ func (a *WorkflowHandler) checkWorkflowCompletion() {
 		a.Log().Debug("noop action but not all threads finished yet")
 		return
 	}
+	schema := a.workflow.Schema()
+	if err := a.contracts.Output(schema, schema.Result(a.workflow.AggregatedOutputSnapshot())); err != nil {
+		a.failWorkflow("the result does not fit the output of the workflow: " + err.Error())
+		return
+	}
 	a.workflow.SetState(internalworkflow.StateFinished)
+	a.sendWorkflowCompleted()
+}
+
+// failWorkflow ends the workflow in error for a reason that is not the failure of a step.
+func (a *WorkflowHandler) failWorkflow(reason string) {
+	a.Log().Warning("workflow %s failed: %s", a.workflow.ID(), reason)
+	a.workflow.Fail(reason)
+	a.persistJournal()
 	a.sendWorkflowCompleted()
 }
 
@@ -676,8 +730,7 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {
-	a.Log().Warning("workflow timeout for %s", a.workflow.ID())
-	a.completeWithError()
+	a.failWorkflow("workflow timeout exceeded")
 	return nil
 }
 

@@ -61,6 +61,14 @@ type (
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
 		A2A         A2AConfig
+		Sync        SyncConfig
+	}
+
+	// SyncConfig configures the callers that wait for the result of a workflow (ADR-0082).
+	SyncConfig struct {
+		// MaxWait is the longest a caller of the HTTP API or of a webhook waits. A longer wait is
+		// cut to it. Keep it under the time after which a proxy in front cuts requests.
+		MaxWait time.Duration `env:"SYNC_MAX_WAIT" envDefault:"15s"`
 	}
 
 	// SQLConfig configures the sql package.
