@@ -16,6 +16,18 @@ linters:
     - gocyclo
     - gosec
     - unused
+  settings:
+    goconst:
+      # Call is the default. CompositeLit keeps map values and struct fields out, as before v2.12.
+      exclude-types:
+        - Call
+        - CompositeLit
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
 
 linters-settings:
   govet:
@@ -35,11 +47,6 @@ run:
     - bin
 
 issues:
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
-        - gosec
   max-issues-per-linter: 0
   max-same-issues: 0
 
