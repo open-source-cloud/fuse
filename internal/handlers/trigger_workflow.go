@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 
@@ -22,7 +23,7 @@ type (
 	TriggerWorkflowHandler struct {
 		Handler
 		idempotencyStore   idempotency.Store
-		idempotencyTTL     config.IdempotencyConfig
+		idempotencyTTL     time.Duration
 		defaultEnvironment string
 		environmentService services.EnvironmentService
 		graphService       services.GraphService
@@ -46,7 +47,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 		Factory: func() gen.ProcessBehavior {
 			return &TriggerWorkflowHandler{
 				idempotencyStore:   store,
-				idempotencyTTL:     cfg.Idempotency,
+				idempotencyTTL:     cfg.Idempotency.TTL,
 				defaultEnvironment: cfg.Environment,
 				environmentService: environmentService,
 				graphService:       graphService,
@@ -83,12 +84,7 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	// Check idempotency key
 	if req.IdempotencyKey != "" {
 		if existingID, exists := h.idempotencyStore.Check(req.IdempotencyKey); exists {
-			return h.SendJSON(w, http.StatusOK, dtos.TriggerWorkflowResponse{
-				SchemaID:     req.SchemaID,
-				WorkflowID:   existingID,
-				Code:         "OK",
-				Deduplicated: true,
-			})
+			return h.sendDeduplicated(w, req.SchemaID, existingID)
 		}
 	}
 
@@ -110,15 +106,22 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	}
 
 	workflowID := workflow.NewID()
-	if err := h.Send(WorkflowSupervisorName, messaging.NewTriggerWorkflowWithInputAndEnvMessage(req.SchemaID, workflowID, req.Input, environment)); err != nil {
-		return h.SendInternalError(w, err)
+	// Claim the key before the trigger is sent, so of two equal requests that arrive together only
+	// one starts a workflow.
+	if req.IdempotencyKey != "" {
+		if existingID, existed := h.idempotencyStore.CheckAndSet(req.IdempotencyKey, workflowID.String(), h.idempotencyTTL); existed {
+			return h.sendDeduplicated(w, req.SchemaID, existingID)
+		}
 	}
 
-	// Record idempotency key after successful trigger
-	if req.IdempotencyKey != "" {
-		if err := h.idempotencyStore.Set(req.IdempotencyKey, workflowID.String(), h.idempotencyTTL.TTL); err != nil {
-			h.Log().Warning("failed to set idempotency key: %s", err)
+	if err := h.Send(WorkflowSupervisorName, messaging.NewTriggerWorkflowWithInputAndEnvMessage(req.SchemaID, workflowID, req.Input, environment)); err != nil {
+		// Nothing started, so a new attempt must be able to use the key.
+		if req.IdempotencyKey != "" {
+			if delErr := h.idempotencyStore.Delete(req.IdempotencyKey); delErr != nil {
+				h.Log().Warning("failed to release idempotency key: %s", delErr)
+			}
 		}
+		return h.SendInternalError(w, err)
 	}
 
 	return h.SendJSON(w, http.StatusOK, dtos.TriggerWorkflowResponse{
@@ -126,5 +129,15 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		WorkflowID:  workflowID.String(),
 		Code:        "OK",
 		Environment: environment,
+	})
+}
+
+// sendDeduplicated answers a request whose idempotency key already started a workflow.
+func (h *TriggerWorkflowHandler) sendDeduplicated(w http.ResponseWriter, schemaID, workflowID string) error {
+	return h.SendJSON(w, http.StatusOK, dtos.TriggerWorkflowResponse{
+		SchemaID:     schemaID,
+		WorkflowID:   workflowID,
+		Code:         "OK",
+		Deduplicated: true,
 	})
 }
