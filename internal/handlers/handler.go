@@ -66,7 +66,7 @@ func (h *Handler) SendJSON(w http.ResponseWriter, status int, v interface{}) err
 
 	body, err := json.Marshal(v)
 	if err != nil {
-		log.Println("failed to marshal response", v, err) //nolint:gosec // the value is a response of this server
+		log.Printf("failed to marshal response of type %T: %q", v, err.Error()) //nolint:gosec // G706: a type name and a json error, no response data
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = fmt.Fprintf(w, `{"message": "%s", "code": "%s"}`, err.Error(), InternalServerError)
 		return err
