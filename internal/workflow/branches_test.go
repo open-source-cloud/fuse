@@ -228,3 +228,46 @@ func TestBranches_JoinInputs(t *testing.T) {
 		})
 	}
 }
+
+// The conditions of this loop are on a function that ignores them, so only the engine can end it.
+func TestBranches_LoopWithIgnoredConditionsEnds(t *testing.T) {
+	tc := branchCase{edges: "c>a:one=x c>b:one=x c>k:two=y k>c", plain: "c"}
+	r := &branchRun{wf: workflow.New(pkgwf.NewID(), branchGraph(t, tc), "")}
+	r.take(r.wf.Trigger())
+	for steps := 0; len(r.pending) > 0; steps++ {
+		require.Less(t, steps, 20, "the workflow does not end")
+		step := r.pending[0]
+		r.pending = r.pending[1:]
+		if !r.wf.IsCurrentExec(step.FunctionExecID) {
+			continue // the engine ignores this result
+		}
+		result := pkgwf.NewFunctionResultSuccess()
+		r.wf.SetResultFor(step.FunctionExecID, &result)
+		r.take(r.wf.Next(step.ThreadID))
+	}
+	assert.True(t, r.wf.AllThreadsFinished())
+}
+
+// A loop that its condition ends: the node returns "x" twice and then "y".
+func TestBranches_LoopBesideABranchRunsUntilItsConditionStops(t *testing.T) {
+	tc := branchCase{edges: "s>c c>a:x c>c2:x c2>c c>e:y"}
+	r := &branchRun{wf: workflow.New(pkgwf.NewID(), branchGraph(t, tc), ""), runs: map[string]int{}}
+	r.take(r.wf.Trigger())
+	for steps := 0; len(r.pending) > 0; steps++ {
+		require.Less(t, steps, 20, "the workflow does not end")
+		step := r.pending[0]
+		r.pending = r.pending[1:]
+		id := strings.TrimPrefix(step.FunctionID, "test/")
+		r.runs[id]++
+		label := "x"
+		if r.runs["c"] > 2 {
+			label = "y"
+		}
+		result := pkgwf.NewFunctionResultSuccessWith(map[string]any{"label": label})
+		r.wf.SetResultFor(step.FunctionExecID, &result)
+		r.take(r.wf.Next(step.ThreadID))
+	}
+	assert.Equal(t, 3, r.runs["c"])
+	assert.Equal(t, 1, r.runs["e"])
+	assert.True(t, r.wf.AllThreadsFinished())
+}

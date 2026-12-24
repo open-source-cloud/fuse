@@ -447,13 +447,13 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
 	}
 	targets := make([]*Node, 0, len(edges))
-	continues := false // a branch that loops back stays on this thread
+	continues := false // a loop that a condition controls stays on this thread
 	for _, edge := range edges {
 		if slices.Contains(targets, edge.To()) {
 			continue // two edges to the same node start it once
 		}
 		targets = append(targets, edge.To())
-		continues = continues || edge.To().thread == currentThread.ID()
+		continues = continues || (currentNode.IsConditional() && edge.To().thread == currentThread.ID())
 	}
 	if !continues {
 		currentThread.SetState(StateFinished)

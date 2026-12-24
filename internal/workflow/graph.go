@@ -140,8 +140,9 @@ func (g *Graph) UpdateNodeMetadata(nodeID string, metadata *packages.FunctionMet
 	}
 
 	node.functionMetadata = metadata
-	if metadata != nil && !node.IsConditional() && hasConditions(node) {
-		// This function ignores the conditions, so branches that looked exclusive run together.
+	if metadata != nil && !node.IsConditional() && hasConditions(node) && !inLoop(node) {
+		// This function ignores the conditions, so branches that looked exclusive run together. In a
+		// loop they keep sharing a thread, which stops it: nothing else would.
 		g.calculateThreads()
 	}
 

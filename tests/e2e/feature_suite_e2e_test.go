@@ -253,6 +253,37 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+// The condition node returns true. Whatever branches match have to run and meet again at the join.
+func TestE2E_feature_branches_runAndJoin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		id          string
+		left, right *fuse.EdgeCondition
+		wantRight   int
+	}{
+		{"without-condition", nil, &fuse.EdgeCondition{Name: "yes", Value: true}, 1},
+		{"two-names", &fuse.EdgeCondition{Name: "yes", Value: true}, &fuse.EdgeCondition{Name: "also", Value: true}, 1},
+		{"either-or", &fuse.EdgeCondition{Name: "result", Value: true}, &fuse.EdgeCondition{Name: "result", Value: false}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			t.Parallel()
+			schema := chain("branches-"+tt.id, step{"check", "fuse/pkg/logic/if", inputs{"expression": "1 < 2"}})
+			schema.Nodes = append(schema.Nodes, fuse.Node{ID: "left", Function: fnNil},
+				fuse.Node{ID: "right", Function: fnNil}, fuse.Node{ID: "join", Function: fnNil})
+			left, right := edge("check", "left", nil), edge("check", "right", nil)
+			left.Conditional, right.Conditional = tt.left, tt.right
+			schema.Edges = append(schema.Edges, left, right, edge("left", "join", nil), edge("right", "join", nil))
+
+			trace := run(t, schema)
+
+			assert.Len(t, outputs(trace, "left"), 1)
+			assert.Len(t, outputs(trace, "right"), tt.wantRight)
+			assert.Len(t, outputs(trace, "join"), 1)
+		})
+	}
+}
+
 func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	t.Parallel()
 	hc, base := RequireE2E(t)

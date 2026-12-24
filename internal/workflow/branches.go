@@ -12,6 +12,11 @@ func hasConditions(node *Node) bool {
 	return slices.ContainsFunc(node.OutputEdges(), func(e *Edge) bool { return e.Condition() != nil })
 }
 
+// inLoop reports whether a branch of the node leads back to it.
+func inLoop(node *Node) bool {
+	return slices.ContainsFunc(node.OutputEdges(), func(e *Edge) bool { return canReach(e.To(), node) })
+}
+
 // branchGroups splits the output edges of a node, in a stable order, into groups. The edges of a group
 // of two or more get a thread each, and a group of one continues the thread of the node. Edges are
 // grouped by condition name, unless edges of two groups can be followed together: then all of them
