@@ -270,3 +270,19 @@ func TestRESTFunctionTransport_ExecuteSync_DoesNotFollowRedirectToAnotherHost(t 
 	}
 	assert.False(t, leaked.Load())
 }
+
+func TestRESTFunctionTransport_ExecuteSync_FailureLeavesOutTheAddress(t *testing.T) {
+	srv, _ := newCapturingServer(t, http.StatusOK, `{}`)
+	srv.Close()
+	for name, base := range map[string]string{"no connection": srv.URL, "address that does not parse": "http://name:private#x@host"} {
+		t.Run(name, func(t *testing.T) {
+			op := &workflow.HTTPOperation{BaseURL: base, Method: "GET", Path: "/pets",
+				Parameters: []workflow.HTTPParameter{{Input: "key", Name: "key", In: "query"}}}
+
+			result, _ := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{"key": "private"}))
+
+			require.Equal(t, workflow.FunctionError, result.Output.Status)
+			require.NotContains(t, result.Output.Data["error"], "private")
+		})
+	}
+}

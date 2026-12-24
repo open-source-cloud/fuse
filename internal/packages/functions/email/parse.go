@@ -16,6 +16,7 @@ import (
 	_ "github.com/emersion/go-message/charset" // decode non UTF-8 bodies (ISO-8859-1, Windows-1252, ...)
 	gomail "github.com/emersion/go-message/mail"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
 
 const maxPartSize = 25 << 20
@@ -119,7 +120,7 @@ func list(h gomail.Header, key string) []any {
 }
 
 // saveAttachment stores one attachment under <folder><n>/<name>, so two attachments with the
-// same file name do not overwrite each other.
+// same file name do not overwrite each other. An attachment the store cannot keep has an empty file.
 func saveAttachment(ctx context.Context, store *files.Store, folder string, n int, name, contentType string, data []byte) (map[string]any, error) {
 	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
 	if name == "" || name == "." || name == "/" || name == ".." {
@@ -131,7 +132,7 @@ func saveAttachment(ctx context.Context, store *files.Store, folder string, n in
 	}
 	key, err := store.Put(ctx, folder+strconv.Itoa(n)+"/"+name, data)
 	if err != nil {
-		if errors.Is(err, files.ErrNoStore) {
+		if errors.Is(err, files.ErrNoStore) || errors.Is(err, objectstore.ErrHTMLRefused) {
 			return att, nil
 		}
 		return nil, err

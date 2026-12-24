@@ -1,0 +1,117 @@
+{
+  "id": "customer-feedback",
+  "name": "Product: sort customer messages by subject",
+  "triggerConfig": {
+    "type": "webhook",
+    "webhook": { "path": "/feedback", "secret": "{{credential:feedback-hook.secret}}" }
+  },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "classify", "function": "fuse/pkg/ai/classify" },
+    { "id": "label", "function": "fuse/pkg/data/transform" },
+    { "id": "save", "function": "fuse/pkg/sql/exec" },
+    { "id": "is-urgent", "function": "fuse/pkg/logic/if" },
+    { "id": "alert-text", "function": "fuse/pkg/data/transform" },
+    { "id": "alert", "function": "fuse/pkg/telegram/send-message" },
+    { "id": "end", "function": "fuse/pkg/debug/nil" }
+  ],
+  "edges": [
+    {
+      "id": "start-classify",
+      "from": "start",
+      "to": "classify",
+      "input": [
+        { "source": "flow", "variable": "start.feedback.message", "mapTo": "input" },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "label": "urgent",
+              "description": "The customer cannot use the product at all, or is losing money or data"
+            },
+            {
+              "label": "bug",
+              "description": "Something does not work as it should, but there is a way around it"
+            },
+            {
+              "label": "question",
+              "description": "The customer wants to know how something works"
+            },
+            {
+              "label": "request",
+              "description": "The customer asks for something the product does not do"
+            }
+          ],
+          "mapTo": "classes"
+        },
+        { "source": "schema", "value": 0.6, "mapTo": "minConfidence" },
+        { "source": "schema", "value": "review", "mapTo": "fallbackLabel" }
+      ]
+    },
+    {
+      "id": "classify-label",
+      "from": "classify",
+      "to": "label",
+      "input": [
+        { "source": "flow", "variable": "classify.output", "mapTo": "data" },
+        { "source": "schema", "value": "data.label", "mapTo": "expression" }
+      ]
+    },
+    {
+      "id": "label-save",
+      "from": "label",
+      "to": "save",
+      "input": [
+        { "source": "schema", "value": "postgres", "mapTo": "driver" },
+        { "source": "credential", "variable": "shop-db.dsn", "mapTo": "dsn" },
+        {
+          "source": "schema",
+          "value": "INSERT INTO feedback (customer, message, label) VALUES ($1, $2, $3)",
+          "mapTo": "sql"
+        },
+        { "source": "flow", "variable": "start.feedback.customer", "mapTo": "args" },
+        { "source": "flow", "variable": "start.feedback.message", "mapTo": "args" },
+        { "source": "flow", "variable": "label.result", "mapTo": "args" }
+      ]
+    },
+    {
+      "id": "save-is-urgent",
+      "from": "save",
+      "to": "is-urgent",
+      "input": [
+        { "source": "schema", "value": "label == \"urgent\"", "mapTo": "expression" },
+        { "source": "flow", "variable": "label.result", "mapTo": "label" }
+      ]
+    },
+    {
+      "id": "is-urgent-alert-text",
+      "from": "is-urgent",
+      "to": "alert-text",
+      "conditional": { "name": "urgent", "value": true },
+      "input": [
+        { "source": "flow", "variable": "start.feedback", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "\"Urgent message from \" + data.customer + \":\\n\" + data.message",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "is-urgent-end",
+      "from": "is-urgent",
+      "to": "end",
+      "conditional": { "name": "not-urgent", "value": false }
+    },
+    {
+      "id": "alert-text-alert",
+      "from": "alert-text",
+      "to": "alert",
+      "input": [
+        { "source": "credential", "variable": "team-bot.token", "mapTo": "token" },
+        { "source": "schema", "value": "-1000000000001", "mapTo": "chatId" },
+        { "source": "flow", "variable": "alert-text.result", "mapTo": "text" }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # 0039. Packages generated from OpenAPI, run by a "rest" transport
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 - Deciders: Gustavo Bertoi
 

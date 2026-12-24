@@ -32,7 +32,7 @@ func (c *tokenCache) clientCredentialsToken(ctx context.Context, client *http.Cl
 	}
 	tokenURL, err := resolveURL(base, auth.TokenURL)
 	if err != nil {
-		return "", fmt.Errorf("invalid token URL: %w", err)
+		return "", fmt.Errorf("token URL: %w", withoutURL(err))
 	}
 	key := sha256.Sum256([]byte(tokenURL + "\x00" + credentials))
 	if token := c.valid(key); token != "" {
@@ -41,7 +41,7 @@ func (c *tokenCache) clientCredentialsToken(ctx context.Context, client *http.Cl
 	config := clientcredentials.Config{ClientID: id, ClientSecret: secret, TokenURL: tokenURL, Scopes: auth.Scopes}
 	token, err := config.Token(context.WithValue(ctx, oauth2.HTTPClient, client))
 	if err != nil {
-		return "", fmt.Errorf("get an access token from %s: %w", tokenURL, tokenError(err))
+		return "", fmt.Errorf("get an access token from %s: %w", auth.TokenURL, tokenError(err))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -81,7 +81,7 @@ func (c *tokenCache) forget(accessToken string) {
 func tokenError(err error) error {
 	var refused *oauth2.RetrieveError
 	if !errors.As(err, &refused) || refused.Response == nil {
-		return err
+		return withoutURL(err)
 	}
 	if refused.ErrorCode != "" {
 		return fmt.Errorf("HTTP %d: %s", refused.Response.StatusCode, refused.ErrorCode)

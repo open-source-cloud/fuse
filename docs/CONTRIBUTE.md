@@ -56,6 +56,7 @@ make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 a
 The [CI/CD diagram](images/ci-cd-pipeline.svg) shows when each of these runs. Every release publishes
 the image to Docker Hub as [`uranustechnologies/fuse`](https://hub.docker.com/r/uranustechnologies/fuse)
 and the Helm chart as [`uranustechnologies/fuse-chart`](https://hub.docker.com/r/uranustechnologies/fuse-chart).
+Its [release notes](releases/README.md) are written in the pull request of the release.
 
 ### Linting
 
@@ -89,7 +90,7 @@ make lint-fix
   - `messaging/`: Messages between actors
   - `dtos/`: Request and response types
 - `deploy/helm/fuse/`: Kubernetes Helm chart
-- `tests/`: E2E tests (`go test -tags=e2e ./tests/e2e` against a live API; env `E2E_API_URL`, default `http://localhost:9090`; optional `-args -workflows=dir` or `E2E_WORKFLOWS_DIR`). One `workflow_*_e2e_test.go` per `examples/workflows/*.json`, REST smoke tests in `apis_e2e_test.go`. Helper tests: `go test ./tests/e2e`
+- `tests/`: E2E tests (`go test -tags=e2e ./tests/e2e` against a live API; env `E2E_API_URL`, default `http://localhost:9090`; optional `-args -workflows=dir` or `E2E_WORKFLOWS_DIR`). One `workflow_*_e2e_test.go` per `examples/workflows/*.json`, REST smoke tests in `apis_e2e_test.go`. Helper tests: `go test ./tests/e2e`. `tests/cloud` runs the cloud packages against emulators (`make cloud-up && make test-cloud`)
 - `bin/`: Build artifacts (not committed to git)
 - `docs/`: Documentation
 - `deploy/laravel-cloud/`: Laravel Cloud runbook

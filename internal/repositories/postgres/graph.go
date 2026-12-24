@@ -22,13 +22,14 @@ func graphVersionObjectKey(id string, version int) string {
 // GraphRepository implements repositories.GraphRepository backed by PostgreSQL + ObjectStore.
 type GraphRepository struct {
 	repositories.GraphRepository
-	pool  *pgxpool.Pool
-	store objectstore.ObjectStore
+	pool        *pgxpool.Pool
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewGraphRepository creates a new PostgreSQL-backed GraphRepository.
 func NewGraphRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.GraphRepository {
-	return &GraphRepository{pool: pool, store: store}
+	return &GraphRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func graphObjectKey(id string) string {
@@ -40,9 +41,10 @@ func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
 	ctx := context.Background()
 
 	var defRef string
+	var updatedAt time.Time
 	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, id,
-	).Scan(&defRef)
+		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = $1`, id,
+	).Scan(&defRef, &updatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, repositories.ErrGraphNotFound
@@ -50,7 +52,7 @@ func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
 		return nil, fmt.Errorf("postgres/graph: find by id: %w", err)
 	}
 
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, defRef, updatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/graph: get object %q: %w", defRef, err)
 	}
@@ -373,7 +375,7 @@ func (r *GraphRepository) SetActiveVersion(schemaID string, version int) error {
 	}
 
 	_, err = tx.Exec(ctx, `
-		UPDATE graph_schemas SET active_version = $1, definition_ref = $2 WHERE schema_id = $3
+		UPDATE graph_schemas SET active_version = $1, definition_ref = $2, updated_at = NOW() WHERE schema_id = $3
 	`, version, defRef, schemaID)
 	if err != nil {
 		return fmt.Errorf("postgres/graph: update active version on schema: %w", err)
