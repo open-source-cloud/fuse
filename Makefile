@@ -39,6 +39,22 @@ FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
 	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
 
+# Queue triggers against local RabbitMQ and NATS servers (start them with `make brokers-up`). Kafka
+# runs on a fake server in `make test`; set FUSE_TEST_KAFKA=host:9092 to use a real one too.
+FUSE_TEST_RABBITMQ ?= amqp://guest:guest@localhost:5672/
+FUSE_TEST_NATS ?= nats://fuse:fuse@localhost:4222
+brokers-up:
+	docker run -d --name fuse-rabbitmq -p 5672:5672 public.ecr.aws/docker/library/rabbitmq:4
+	docker run -d --name fuse-nats -p 4222:4222 public.ecr.aws/docker/library/nats:2 -js --user fuse --pass fuse
+	@# Read the log: a command run in the container too early leaves it a cookie file of root, and it does not start.
+	timeout 120 sh -c 'until docker logs fuse-rabbitmq 2>&1 | grep -q "Server startup complete"; do sleep 1; done'
+
+brokers-down:
+	docker rm -f fuse-rabbitmq fuse-nats
+
+test-brokers: install-gotestsum docs/docs.go
+	FUSE_TEST_RABBITMQ='$(FUSE_TEST_RABBITMQ)' FUSE_TEST_NATS='$(FUSE_TEST_NATS)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/queue/...
+
 test-benchmark: docs/docs.go
 	go test -bench=. -benchmem ./...
 

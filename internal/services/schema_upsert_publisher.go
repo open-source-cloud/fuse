@@ -18,7 +18,7 @@ type SchemaUpsertPublisher interface {
 	BindNode(node gen.Node)
 }
 
-// ErgoSchemaUpsertPublisher sends PublishGraphSchemaUpsert to the schema replication actor (no-op until BindNode and when cluster is off).
+// ErgoSchemaUpsertPublisher sends PublishGraphSchemaUpsert to the schema replication actor (no-op until BindNode and when the nodes do not replicate schemas).
 type ErgoSchemaUpsertPublisher struct {
 	cfg  *config.Config
 	mu   sync.RWMutex
@@ -39,7 +39,7 @@ func (p *ErgoSchemaUpsertPublisher) BindNode(node gen.Node) {
 
 // PublishLocalUpsert marshals the schema and sends to the replication actor.
 func (p *ErgoSchemaUpsertPublisher) PublishLocalUpsert(schemaID string, schema *workflow.GraphSchema) {
-	if p == nil || p.cfg == nil || !p.cfg.Cluster.Enabled {
+	if p == nil || p.cfg == nil || !p.cfg.ReplicatesSchemas() {
 		return
 	}
 	p.mu.RLock()

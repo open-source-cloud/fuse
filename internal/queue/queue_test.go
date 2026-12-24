@@ -252,7 +252,7 @@ func TestPubSubConsumer_AcksSuccessAndNacksFailure(t *testing.T) {
 }
 
 func TestNew_UnknownDriver(t *testing.T) {
-	_, err := queue.New(context.Background(), queue.Config{Driver: "kafka"})
+	_, err := queue.New(context.Background(), queue.Config{Driver: "other"})
 	require.ErrorIs(t, err, queue.ErrUnknownDriver)
 }
 

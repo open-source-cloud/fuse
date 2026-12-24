@@ -141,7 +141,7 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	worker := &LoadedFunction{
 		ID:        "browser/playwright/run",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
-		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run"),
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run", nil),
 	}
 	assert.True(t, isExposableTool("browser/playwright/run", worker))
 
@@ -151,7 +151,7 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	rest := &LoadedFunction{
 		ID:        "petstore/listPets",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.REST},
-		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}),
+		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}, nil),
 	}
 	assert.True(t, isExposableTool("petstore/listPets", rest))
 }
