@@ -1,6 +1,6 @@
 # 0037. Package workers over HTTP
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: FUSE maintainers
 

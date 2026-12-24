@@ -1,6 +1,6 @@
 # 0029. LLM cost & token-usage tracking and budgets
 
-- Status: Accepted (Phase A — usage visibility — shipped; budget enforcement deferred)
+- Status: Accepted (Phase A — usage visibility — shipped; budget enforcement in [ADR-0058](0058-ai-spending-limits.md))
 - Date: 2026-06-02
 - Deciders: FUSE maintainers
 
@@ -69,8 +69,8 @@ pricing) is a prerequisite and is left to the follow-up.
   (`internal/packages/functions/ai/usage.go`) keeps the ai package free of the prometheus
   dependency; a metrics-backed adapter is injected via `packages.NewInternal`
   (`internal/packages/usage_recorder.go`). Usage is still also returned in each node's `usage`
-  output. **Deferred**: Option B budget enforcement (needs a per-provider/per-model pricing table)
-  and Option C external metering.
+  output. Option B, budget enforcement,
+  followed in [ADR-0058](0058-ai-spending-limits.md). **Deferred**: Option C external metering.
 - Current state: `internal/llm/llm.go` (`Usage`), `internal/packages/functions/ai/agent.go`
   (per-run aggregation), `internal/packages/functions/ai/chat.go`.
 - Related: [ADR-0006](0006-llm-provider-abstraction-and-multi-provider-strategy.md),

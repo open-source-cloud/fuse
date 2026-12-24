@@ -17,26 +17,39 @@ type ExecuteFunctionMessage struct {
 	FunctionID  string          `json:"function_id"`
 	Input       map[string]any  `json:"input"`
 	Environment string          `json:"environment"`
+	// SchemaID and SpendLimit say which spending limits apply to the function (ADR-0058).
+	SchemaID   string                     `json:"schema_id"`
+	SpendLimit *workflow.SpendLimitConfig `json:"spend_limit,omitempty"`
+}
+
+// ExecutingWorkflow is what a function needs to know about the workflow it runs in.
+type ExecutingWorkflow struct {
+	ID       workflow.ID
+	SchemaID string
+	// Environment is the workflow's resolution scope (ADR-0031), carried to the function so the
+	// engine can resolve per-context capabilities.
+	Environment string
+	SpendLimit  *workflow.SpendLimitConfig
 }
 
 // NewExecuteFunctionMessage creates a new ExecuteFunction message.
-// environment is the workflow's resolution scope (ADR-0031), carried to the function so the
-// engine can resolve per-context capabilities. Pass a non-nil traceCarrier to propagate the
-// calling span's context to the worker.
-func NewExecuteFunctionMessage(workflowID workflow.ID, execAction *workflowactions.RunFunctionAction, environment string, traceCarrier map[string]string) Message {
+// Pass a non-nil traceCarrier to propagate the calling span's context to the worker.
+func NewExecuteFunctionMessage(wf ExecutingWorkflow, execAction *workflowactions.RunFunctionAction, traceCarrier map[string]string) Message {
 	lastSlashIndex := strings.LastIndex(execAction.FunctionID, "/")
 
 	return Message{
 		Type:         ExecuteFunction,
 		TraceCarrier: traceCarrier,
 		Args: ExecuteFunctionMessage{
-			WorkflowID:  workflowID,
+			WorkflowID:  wf.ID,
 			ExecID:      execAction.FunctionExecID,
 			ThreadID:    execAction.ThreadID,
 			PackageID:   execAction.FunctionID[:lastSlashIndex],
 			FunctionID:  execAction.FunctionID,
 			Input:       execAction.Args,
-			Environment: environment,
+			Environment: wf.Environment,
+			SchemaID:    wf.SchemaID,
+			SpendLimit:  wf.SpendLimit,
 		},
 	}
 }
