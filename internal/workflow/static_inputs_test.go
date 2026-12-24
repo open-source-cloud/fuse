@@ -115,3 +115,19 @@ func TestGraphSchema_CheckStaticInputs_SSHCommand(t *testing.T) {
 	assert.ErrorIs(t, node(InputMapping{Source: SourceSchema, Value: "echo {{secret:TOKEN}}", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
 	assert.ErrorIs(t, node(InputMapping{Source: SourceFlow, Variable: "a.host", MapTo: "host"}).CheckStaticInputs(), ErrSSHServerFromFlow)
 }
+
+func TestGraphSchema_CheckStaticInputs_A2AAgent(t *testing.T) {
+	node := func(m InputMapping) *GraphSchema {
+		return &GraphSchema{
+			Nodes: []*NodeSchema{{ID: "a", Function: "fuse/pkg/debug/nil"}, {ID: "ask", Function: "fuse/pkg/a2a/send"}},
+			Edges: []*EdgeSchema{{ID: "e", From: "a", To: "ask", Input: []InputMapping{m}}},
+		}
+	}
+	assert.NoError(t, node(InputMapping{Source: SourceSchema, Value: "https://agent.example.com", MapTo: "url"}).CheckStaticInputs())
+	assert.NoError(t, node(InputMapping{Source: SourceCredential, Variable: "agent.url", MapTo: "url"}).CheckStaticInputs())
+	assert.NoError(t, node(InputMapping{Source: SourceFlow, Variable: "a.question", MapTo: "message"}).CheckStaticInputs())
+
+	err := node(InputMapping{Source: SourceFlow, Variable: "a.agent", MapTo: "url"}).CheckStaticInputs()
+	assert.ErrorIs(t, err, ErrA2AAgentFromFlow)
+	assert.True(t, IsStaticInputError(err))
+}

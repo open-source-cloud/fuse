@@ -23,7 +23,7 @@ import (
 
 var allTables = []string{
 	"ai_run_spend", "ai_daily_spend",
-	"approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
+	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
 	"credential_fields", "credentials", "environments", "secrets",
 	"execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
 	"package_functions", "package_tags", "packages", "awakeables",
