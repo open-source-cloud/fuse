@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/expr-lang/expr"
-	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/types"
 	"github.com/expr-lang/expr/vm"
+
+	"github.com/open-source-cloud/fuse/internal/condition"
 )
 
 // Expressions may come from workflow input or from a model (these functions are agent tools),
@@ -25,7 +26,6 @@ const (
 	maxExpressionNodes  = 500
 	maxExpressions      = 200
 	expressionMemory    = maxValues
-	stepFunction        = "__step"
 )
 
 // ErrExpression is wrapped by errors in an expression
@@ -55,15 +55,12 @@ func (r *run) compile(name, code string, env types.Map) (*expression, error) {
 	program, err := expr.Compile(code,
 		expr.Env(env),
 		expr.MaxNodes(maxExpressionNodes),
-		expr.Function(stepFunction, func(args ...any) (any, error) {
-			return args[0], r.step()
-		}, new(func(any) any)),
+		condition.LoopSteps(r.step),
 		// The built-in uniq compares objects with every other one, without checking the time.
 		expr.DisableBuiltin("uniq"),
 		expr.Function("uniq", func(args ...any) (any, error) {
 			return r.uniq(args[0])
 		}, new(func(any) []any)),
-		expr.Patch(stepLoops{}),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s: %w", ErrExpression, name, err)
@@ -113,21 +110,6 @@ func (r *run) uniq(v any) ([]any, error) {
 		}
 	}
 	return out, nil
-}
-
-// stepLoops wraps the body of every predicate in a call to stepFunction.
-type stepLoops struct{}
-
-// Visit implements ast.Visitor
-func (stepLoops) Visit(node *ast.Node) {
-	predicate, ok := (*node).(*ast.PredicateNode)
-	if !ok {
-		return
-	}
-	predicate.Node = &ast.CallNode{
-		Callee:    &ast.IdentifierNode{Value: stepFunction},
-		Arguments: []ast.Node{predicate.Node},
-	}
 }
 
 // fieldExpressions compiles an object of field name to expression, in field name order.

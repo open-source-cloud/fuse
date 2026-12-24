@@ -18,13 +18,14 @@ import (
 // WorkflowRepository implements WorkflowRepository backed by MySQL + ObjectStore.
 type WorkflowRepository struct {
 	repositories.WorkflowRepository
-	db    *sql.DB
-	store objectstore.ObjectStore
+	db          *sql.DB
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewWorkflowRepository creates a new MySQL-backed WorkflowRepository.
 func NewWorkflowRepository(db *sql.DB, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{db: db, store: store}
+	return &WorkflowRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func workflowOutputKey(id string) string {
@@ -60,8 +61,7 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 		return nil, fmt.Errorf("mysql/workflow: get: %w", err)
 	}
 
-	graph, err := loadGraphByRef(ctx, r.db, r.store,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = ?`, schemaID)
+	graph, err := loadActiveGraph(ctx, r.db, r.definitions, schemaID)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/workflow: load graph for %q: %w", schemaID, err)
 	}

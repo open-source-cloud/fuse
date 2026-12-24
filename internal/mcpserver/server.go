@@ -51,7 +51,8 @@ func NewServer(api http.Handler) *mcp.Server {
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
 			"that call package functions. Use list_packages and get_package to see the functions " +
-			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
+			"a node can use, validate_schema to check a schema and fix all of its problems, upsert_schema " +
+			"to save it, trigger_workflow to run it, and " +
 			"get_workflow or get_workflow_trace to follow the run. A sleeping workflow may wait for an " +
 			"answer: list_awakeables gives the id that resolve_awakeable needs.",
 	})
@@ -69,11 +70,28 @@ type (
 		SchemaID string               `json:"schemaId" jsonschema:"the workflow schema id; must match schema.id"`
 		Schema   workflow.GraphSchema `json:"schema" jsonschema:"the graph schema: id, name, nodes and edges"`
 	}
+	validateSchemaInput struct {
+		SchemaID string `json:"schemaId" jsonschema:"the id the workflow schema will be saved with"`
+		// Not typed as a GraphSchema: the SDK would refuse the first wrong field, and the point is
+		// to report every one.
+		Schema map[string]any `json:"schema" jsonschema:"the graph schema, as in upsert_schema: id, name, nodes and edges"`
+	}
 	workflowRef struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
 	}
 	packageRef struct {
 		PackageID string `json:"packageId" jsonschema:"the package id, for example fuse/pkg/logic"`
+	}
+	dataModelRef struct {
+		Reference string `json:"reference" jsonschema:"the data model name, for example customer for its latest version or customer@2 for one version"`
+	}
+	upsertDataModelInput struct {
+		ModelID string         `json:"modelId" jsonschema:"the data model name: lower case letters, digits, -, _ and ."`
+		Schema  map[string]any `json:"schema" jsonschema:"the JSON Schema of the objects the model describes"`
+	}
+	dataModelFromSQLInput struct {
+		ModelID string `json:"modelId" jsonschema:"the name of the data model to create or update"`
+		dtos.DataModelFromSQLRequest
 	}
 	resolveAwakeableInput struct {
 		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on, from list_awakeables"`
@@ -119,6 +137,16 @@ func (t *tools) register(s *mcp.Server) {
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaRef) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/schemas/"+url.PathEscape(in.SchemaID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "validate_schema",
+		Description: "Check a workflow schema without saving it. Returns every problem at once with its path in the JSON. " +
+			"An error makes upsert_schema fail. A warning can be saved, but the workflow will not run as written, " +
+			"for example because an input has the wrong type and its node fails. Use it before upsert_schema.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in validateSchemaInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/schemas/"+url.PathEscape(in.SchemaID)+"/validate", in.Schema)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -171,6 +199,8 @@ func (t *tools) register(s *mcp.Server) {
 		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
 	})
 
+	t.registerDataModels(s, readOnly)
+
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_awakeables",
 		Description: "List what a workflow instance is waiting on: the awakeable id, node and deadline of each pending wait.",
@@ -186,6 +216,41 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveAwakeableInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/"+url.PathEscape(in.AwakeableID)+"/resolve",
 			dtos.ResolveAwakeableRequest{Data: in.Data})
+	})
+}
+
+func (t *tools) registerDataModels(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_data_models",
+		Description: "List the data models: named JSON Schemas that workflows validate data against and map SQL rows to.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/data-models", nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_data_model",
+		Description: "Get a data model with its JSON Schema.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in dataModelRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/data-models/"+url.PathEscape(in.Reference), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "upsert_data_model",
+		Description: "Create a data model or save its next version. Versions never change, so a workflow can pin one.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertDataModelInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPut, "/v1/data-models/"+url.PathEscape(in.ModelID), in.Schema)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "create_data_model_from_sql",
+		Description: "Create a data model from the columns of a table or of a query's result, on Postgres or MySQL. " +
+			"Set dryRun to see the schema without saving it.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in dataModelFromSQLInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/data-models/"+url.PathEscape(in.ModelID)+"/from-sql", in.DataModelFromSQLRequest)
 	})
 }
 
