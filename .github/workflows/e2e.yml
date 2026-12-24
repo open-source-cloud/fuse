@@ -45,6 +45,7 @@ jobs:
         run: go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
         env:
           E2E_API_URL: http://localhost:9091
+          E2E_A2A_SELF_URL: http://127.0.0.1:9090
 
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode
