@@ -137,7 +137,7 @@ func mapToRegistryPackage(pkg *workflow.Package, store *files.Store) *LoadedPack
 			functions[functionID] = &LoadedFunction{
 				ID:        functionID,
 				Metadata:  metadata,
-				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID),
+				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID, store),
 			}
 		default:
 			// Either a non-internal transport, or an internal package without its code-backed
