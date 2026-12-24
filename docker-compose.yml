@@ -65,6 +65,8 @@ x-fuse-env-e2e: &fuse-env-e2e
   HA_HEARTBEAT_INTERVAL: "5s"
   HA_CLAIM_SWEEP_INTERVAL: "3s"
   HA_LEASE_TIMEOUT: "15s"
+  # The A2A test has the engine call a workflow it publishes itself.
+  A2A_ALLOWED_PRIVATE_NETWORKS: "127.0.0.0/8"
 
 # ─── Shared service templates ───────────────────────────────────────────────
 

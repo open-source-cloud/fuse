@@ -113,6 +113,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 func isInvalidSchema(err error) bool {
 	return workflow.IsStaticInputError(err) ||
 		errors.Is(err, workflow.ErrInvalidFailureNotify) ||
+		errors.Is(err, workflow.ErrInvalidA2A) ||
 		errors.Is(err, workflow.ErrInvalidFunctionFormat) ||
 		errors.Is(err, packages.ErrLoadedPackageNotFound) ||
 		errors.Is(err, packages.ErrLoadedFunctionNotFound)

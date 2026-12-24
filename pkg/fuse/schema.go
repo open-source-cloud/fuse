@@ -14,6 +14,7 @@ type Schema struct {
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
 	OnFailure *OnFailure `json:"onFailure,omitempty"`
+	A2A       *A2AConfig `json:"a2a,omitempty"`
 }
 
 // OnFailure says who is told when a workflow ends in error. An empty Notify turns the notices off.
@@ -25,6 +26,25 @@ type OnFailure struct {
 type FailureNotify struct {
 	Channel string         `json:"channel"` // email, telegram, whatsapp or webhook
 	Input   map[string]any `json:"input"`
+}
+
+// A2AConfig publishes a workflow as an agent that other agents call over the Agent2Agent
+// protocol, at /a2a/{schemaID}.
+type A2AConfig struct {
+	Enabled bool `json:"enabled"`
+	// Description tells other agents what this one does and when to use it.
+	Description string `json:"description,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	// Output is the value the caller gets, "node" or "node.field". Empty means the output of the
+	// nodes with nothing after them.
+	Output    string        `json:"output,omitempty"`
+	Questions []A2AQuestion `json:"questions,omitempty"`
+}
+
+// A2AQuestion is a system/wait node that the caller answers with its next message.
+type A2AQuestion struct {
+	Node   string `json:"node"`
+	Prompt string `json:"prompt"`
 }
 
 // Node is one step of a schema: it runs a function from a registered package.

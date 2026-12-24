@@ -45,6 +45,12 @@ var agentSchemaOnlyInputs = map[string]struct{}{"toolBindings": {}, "mcpServers"
 // written in the schema.
 var ErrAgentToolConfigNotStatic = errors.New("toolBindings and mcpServers of an ai/agent node must be written in the schema (source schema), because they choose credentials")
 
+// a2aPackagePrefix is the function id prefix of the package that calls outside agents.
+const a2aPackagePrefix = "fuse/pkg/a2a/"
+
+// ErrA2AAgentFromFlow is returned when run-time data picks the agent an a2a node calls.
+var ErrA2AAgentFromFlow = errors.New("the url input of a fuse/pkg/a2a node must be written in the schema or come from a credential, because the node's token is sent there")
+
 // ErrSQLTextNotStatic is returned when a schema builds the SQL text of a sql node from data
 // that is not written in the schema. Values must go in args, bound as parameters.
 var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must be written in the schema; pass values in args, which are bound as parameters")
@@ -54,7 +60,7 @@ var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must 
 func IsStaticInputError(err error) bool {
 	for _, target := range []error{
 		ErrSQLTextNotStatic, ErrAgentToolConfigNotStatic, ErrSSHServerFromFlow, ErrSSHCredentialNotFromStore,
-		ErrSSHCommandNotStatic,
+		ErrSSHCommandNotStatic, ErrA2AAgentFromFlow,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -70,6 +76,7 @@ func IsStaticInputError(err error) bool {
 //   - the command input of an ssh node must be a literal schema string, for the same reason;
 //   - host, port, username and hostKey of an sftp or ssh node must not be flow data, which could send
 //     its credentials to another server; and those credentials must come from the secret store;
+//   - url of an a2a node must not be flow data, which could send its token to another agent;
 //   - toolBindings and mcpServers of an ai/agent node must come from the schema, since they
 //     choose which credentials the engine resolves.
 func (f *GraphSchema) CheckStaticInputs() error {
@@ -105,6 +112,10 @@ func checkStaticMapping(function string, m InputMapping) error {
 		}
 	case strings.HasPrefix(function, sftpPackagePrefix), strings.HasPrefix(function, sshPackagePrefix):
 		return checkSSHConnectionMapping(m)
+	case strings.HasPrefix(function, a2aPackagePrefix):
+		if m.MapTo == "url" && m.Source == SourceFlow {
+			return ErrA2AAgentFromFlow
+		}
 	case function == agentFunctionID:
 		if _, ok := agentSchemaOnlyInputs[m.MapTo]; ok && m.Source != SourceSchema {
 			return ErrAgentToolConfigNotStatic

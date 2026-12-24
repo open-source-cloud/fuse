@@ -366,15 +366,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 
 	action := a.workflow.Next(fnResultMsg.ThreadID)
 	a.persistJournal()
-	if action.Type() == workflowactions.ActionNoop {
-		if a.handleForEachIterationComplete(fnResultMsg.ThreadID) {
-			return nil
-		}
-		a.checkWorkflowCompletion()
-		return nil
-	}
-	a.handleWorkflowAction(action)
-
+	a.advance(fnResultMsg.ThreadID, action)
 	return nil
 }
 
@@ -417,15 +409,7 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 
 	action := a.workflow.Next(fnResultMsg.ExecID.Thread())
 	a.persistJournal()
-	if action.Type() == workflowactions.ActionNoop {
-		if a.handleForEachIterationComplete(fnResultMsg.ExecID.Thread()) {
-			return nil
-		}
-		a.checkWorkflowCompletion()
-		return nil
-	}
-	a.handleWorkflowAction(action)
-
+	a.advance(fnResultMsg.ExecID.Thread(), action)
 	return nil
 }
 
@@ -755,6 +739,18 @@ func (a *WorkflowHandler) startWorkflowTimeout() {
 	}
 }
 
+// advance runs what Next returned for a thread after one of its nodes got a result. Nothing left to
+// run means the thread ended, which finishes a foreach iteration or, maybe, the workflow.
+func (a *WorkflowHandler) advance(threadID uint16, action workflowactions.Action) {
+	if action.Type() != workflowactions.ActionNoop {
+		a.handleWorkflowAction(action)
+		return
+	}
+	if !a.handleForEachIterationComplete(threadID) {
+		a.checkWorkflowCompletion()
+	}
+}
+
 func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 	switch action.Type() {
 	case workflowactions.ActionRunFunction:
@@ -1030,12 +1026,7 @@ func (a *WorkflowHandler) handleMsgSleepWakeUp(msg messaging.Message) error {
 	})
 	a.persistJournal()
 
-	action := a.workflow.Next(wakeUpMsg.ThreadID)
-	if action.Type() == workflowactions.ActionNoop {
-		a.checkWorkflowCompletion()
-		return nil
-	}
-	a.handleWorkflowAction(action)
+	a.advance(wakeUpMsg.ThreadID, a.workflow.Next(wakeUpMsg.ThreadID))
 	return nil
 }
 
@@ -1072,12 +1063,7 @@ func (a *WorkflowHandler) handleMsgAwakeableResolved(msg messaging.Message) erro
 	})
 	a.persistJournal()
 
-	action := a.workflow.Next(resolvedMsg.ThreadID)
-	if action.Type() == workflowactions.ActionNoop {
-		a.checkWorkflowCompletion()
-		return nil
-	}
-	a.handleWorkflowAction(action)
+	a.advance(resolvedMsg.ThreadID, a.workflow.Next(resolvedMsg.ThreadID))
 	return nil
 }
 
@@ -1178,12 +1164,7 @@ func (a *WorkflowHandler) completeAsyncSubWorkflowStep(action *workflowactions.R
 		}),
 	})
 	a.persistJournal()
-	nextAction := a.workflow.Next(action.ParentThreadID)
-	if nextAction.Type() == workflowactions.ActionNoop {
-		a.checkWorkflowCompletion()
-		return
-	}
-	a.handleWorkflowAction(nextAction)
+	a.advance(action.ParentThreadID, a.workflow.Next(action.ParentThreadID))
 }
 
 // journaledSubWorkflowChild returns the child workflow already started for a sub-workflow
@@ -1402,11 +1383,7 @@ func (a *WorkflowHandler) handleForEachIterationComplete(threadID uint16) bool {
 		action := a.workflow.Next(state.ThreadID)
 		// Stored together: a completed loop without its next step would not advance after a restart.
 		a.persistJournal()
-		if action.Type() == workflowactions.ActionNoop {
-			a.checkWorkflowCompletion()
-			return true
-		}
-		a.handleWorkflowAction(action)
+		a.advance(state.ThreadID, action)
 		return true
 	}
 
@@ -1423,11 +1400,7 @@ func (a *WorkflowHandler) completeForEachImmediate(action *workflowactions.RunFu
 	a.workflow.CompleteForEach(action.FunctionExecID, items)
 	nextAction := a.workflow.Next(action.ThreadID)
 	a.persistJournal()
-	if nextAction.Type() == workflowactions.ActionNoop {
-		a.checkWorkflowCompletion()
-		return
-	}
-	a.handleWorkflowAction(nextAction)
+	a.advance(action.ThreadID, nextAction)
 }
 
 // toAnySlice coerces value to []any.  It handles the common cases produced by
@@ -1510,11 +1483,6 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 	})
 	a.persistJournal()
 
-	action := a.workflow.Next(completedMsg.ParentThreadID)
-	if action.Type() == workflowactions.ActionNoop {
-		a.checkWorkflowCompletion()
-		return nil
-	}
-	a.handleWorkflowAction(action)
+	a.advance(completedMsg.ParentThreadID, a.workflow.Next(completedMsg.ParentThreadID))
 	return nil
 }
