@@ -12,7 +12,20 @@ type Schema struct {
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
-	A2A           *A2AConfig        `json:"a2a,omitempty"`
+	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
+	OnFailure *OnFailure `json:"onFailure,omitempty"`
+	A2A       *A2AConfig `json:"a2a,omitempty"`
+}
+
+// OnFailure says who is told when a workflow ends in error. An empty Notify turns the notices off.
+type OnFailure struct {
+	Notify []FailureNotify `json:"notify"`
+}
+
+// FailureNotify is one destination of a failure notice.
+type FailureNotify struct {
+	Channel string         `json:"channel"` // email, telegram, whatsapp or webhook
+	Input   map[string]any `json:"input"`
 }
 
 // A2AConfig publishes a workflow as an agent that other agents call over the Agent2Agent

@@ -58,6 +58,7 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials. `vault` and `infisical` read them from there instead ([secrets](../../docs/DEPLOYMENT.md#secrets)) |
 | `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram, and build the links of [human approvals](../../docs/packages/approval.md) |
+| `FAILURE_NOTIFY` | a JSON list, optional | Who to tell when a workflow without its own `onFailure` fails ([failure notices](../../docs/FAILURE-NOTICES.md)) |
 
 `PORT` and `DATABASE_URL` are provided by the platform; do not set them.
 
