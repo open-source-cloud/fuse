@@ -4,6 +4,9 @@ package secretstore
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +18,9 @@ import (
 // holding the workflow.
 const requestTimeout = 15 * time.Second
 
+// ErrInvalidName is returned for a name that could point outside of its environment.
+var ErrInvalidName = errors.New("invalid secret name: use letters, digits, _ . @ + = - and / between parts")
+
 // location says where a Fuse secret lives in an external manager. A plain secret NAME is one entry
 // in the environment's folder. The fields of a credential are entries of the folder cred/<id>.
 type location struct {
@@ -22,11 +28,27 @@ type location struct {
 	key    string
 }
 
-func locate(name string) location {
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		return location{folder: name[:i], key: name[i+1:]}
+// partPattern is what an environment and each part of a name may be. A path of an external store is
+// built from them, so "..", an empty part or a "?" could lead to the secrets of another environment.
+var partPattern = regexp.MustCompile(`^[A-Za-z0-9_.@+=-]+$`)
+
+func isPart(s string) bool { return partPattern.MatchString(s) && s != "." && s != ".." }
+
+// locate reads a secret name. Every store calls it before it asks its service: a workflow can map
+// any name, and the service may let Fuse read more than the environment of that workflow.
+func locate(scope secrets.Scope, name string) (location, error) {
+	if !isPart(scope.Environment) {
+		return location{}, fmt.Errorf("%w: environment %q", ErrInvalidName, scope.Environment)
 	}
-	return location{key: name}
+	for part := range strings.SplitSeq(name, "/") {
+		if !isPart(part) {
+			return location{}, fmt.Errorf("%w: %q", ErrInvalidName, name)
+		}
+	}
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		return location{folder: name[:i], key: name[i+1:]}, nil
+	}
+	return location{key: name}, nil
 }
 
 // cached keeps resolved values for a while, so a workflow does not ask the manager again for every

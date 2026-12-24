@@ -31,6 +31,22 @@ func contractTestPackageRepository(t *testing.T, newRepo func() repositories.Pac
 		assert.Equal(t, "fn-1", found.Functions[0].ID)
 	})
 
+	t.Run("UpdatedAt changes with each save", func(t *testing.T) {
+		reset()
+		repo := newRepo()
+		pkg := workflow.NewPackage("updated-pkg",
+			workflow.NewFunction("fn-1", workflow.FunctionMetadata{Transport: transport.HTTP}, nil))
+		require.NoError(t, repo.Save(pkg))
+		first, err := repo.UpdatedAt()
+		require.NoError(t, err)
+		require.NoError(t, repo.Save(pkg))
+		second, err := repo.UpdatedAt()
+		require.NoError(t, err)
+
+		require.Contains(t, first, "updated-pkg")
+		assert.True(t, second["updated-pkg"].After(first["updated-pkg"]))
+	})
+
 	t.Run("FindByID returns error for nonexistent package", func(t *testing.T) {
 		reset()
 		repo := newRepo()

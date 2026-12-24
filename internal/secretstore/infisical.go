@@ -76,6 +76,10 @@ func (s *Infisical) Resolve(ctx context.Context, scope secrets.Scope, name strin
 }
 
 func (s *Infisical) retrieve(scope secrets.Scope, name string) (secrets.SecretValue, error) {
+	at, err := locate(scope, name)
+	if err != nil {
+		return secrets.SecretValue{}, err
+	}
 	if err := s.signIn(); err != nil {
 		return secrets.SecretValue{}, err
 	}
@@ -83,7 +87,6 @@ func (s *Infisical) retrieve(scope secrets.Scope, name string) (secrets.SecretVa
 	if slug, ok := s.cfg.Environments[environment]; ok {
 		environment = slug
 	}
-	at := locate(name)
 	secret, err := s.client.Secrets().Retrieve(infisical.RetrieveSecretOptions{
 		ProjectID:              s.cfg.ProjectID,
 		Environment:            environment,

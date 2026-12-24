@@ -26,18 +26,6 @@ func NewTriggerWorkflowMessage(schemaID string, workflowID workflow.ID) Message 
 	}
 }
 
-// NewTriggerWorkflowWithEnvMessage creates a TriggerWorkflow message scoped to an environment.
-func NewTriggerWorkflowWithEnvMessage(schemaID string, workflowID workflow.ID, environment string) Message {
-	return Message{
-		Type: TriggerWorkflow,
-		Args: TriggerWorkflowMessage{
-			SchemaID:    schemaID,
-			WorkflowID:  workflowID,
-			Environment: environment,
-		},
-	}
-}
-
 // NewTriggerWorkflowWithInputMessage creates a TriggerWorkflow message with input data
 func NewTriggerWorkflowWithInputMessage(schemaID string, workflowID workflow.ID, input map[string]any) Message {
 	return Message{
