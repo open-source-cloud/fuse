@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
+	"github.com/rs/zerolog/log"
 )
 
 // PackageRepository implements PackageRepository backed by PostgreSQL + ObjectStore.
@@ -66,7 +68,8 @@ func (r *PackageRepository) FindByID(id string) (*workflow.Package, error) {
 	return pkg, nil
 }
 
-// FindAll retrieves all packages.
+// FindAll retrieves all packages. One whose definition is gone from the object store is left out, so
+// it does not hide the others.
 func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 	ctx := context.Background()
 
@@ -84,6 +87,10 @@ func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 		}
 
 		data, err := r.store.Get(ctx, defRef)
+		if errors.Is(err, objectstore.ErrObjectNotFound) {
+			log.Error().Err(err).Str("package", pkgID).Msg("package left out of the list: its definition is missing")
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("postgres/package: get object %q: %w", defRef, err)
 		}
