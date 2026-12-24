@@ -1173,7 +1173,7 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	a.persistJournal()
 
 	// Sub-workflows inherit the parent's environment so secret resolution stays consistent (ADR-0031).
-	triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childWorkflowID, a.workflow.Environment())
+	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childWorkflowID, action.Input, a.workflow.Environment())
 	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow: %s", err)
 		return
@@ -1227,7 +1227,7 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 	child, err := a.workflowRepository.Get(childID.String())
 	switch {
 	case errors.Is(err, repositories.ErrWorkflowNotFound):
-		triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childID, a.workflow.Environment())
+		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
 			return

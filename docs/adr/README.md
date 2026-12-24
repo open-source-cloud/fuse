@@ -63,14 +63,14 @@ copying [`template.md`](template.md).
 | 0034 | [API keys for the HTTP API](0034-api-keys-for-the-http-api.md) | Accepted | 2026-12-15 |
 | 0035 | [Cross-replica signal delivery through a Postgres queue](0035-cross-replica-signal-delivery.md) | Accepted | 2026-12-15 |
 | 0036 | [MCP server as a thin layer over the HTTP API](0036-mcp-server-over-the-http-api.md) | Accepted | 2026-12-15 |
-| 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Proposed | 2026-12-15 |
+| 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Accepted | 2026-12-15 |
 | 0038 | [Go SDK over the HTTP API, no gRPC for now](0038-go-sdk-over-the-http-api.md) | Accepted | 2026-12-17 |
-| 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Proposed | 2026-12-17 |
+| 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Accepted | 2026-12-17 |
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
-| 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
-| 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Proposed | 2026-12-23 |
-| 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Proposed | 2026-12-23 |
+| 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Accepted | 2026-12-20 |
+| 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Accepted | 2026-12-23 |
+| 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Accepted | 2026-12-23 |
 | 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 | 0046 | [Human approval by secret link](0046-human-approval.md) | Accepted | 2026-12-23 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
