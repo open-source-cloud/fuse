@@ -336,7 +336,12 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 	currentAuditEntry, _ := w.auditLog.Get(currentThread.CurrentExecID().String())
 	currentNode, _ := w.graph.FindNode(currentAuditEntry.FunctionNodeID)
 
-	switch len(currentNode.OutputEdges()) {
+	edges := successEdges(currentNode)
+	if len(edges) == 1 && currentNode.IsConditional() && edges[0].Condition() != nil {
+		// A lone conditional edge still depends on its condition.
+		return w.nextWithMultipleOutputEdges(currentThread, currentNode)
+	}
+	switch len(edges) {
 	case 0:
 		currentThread.SetState(StateFinished)
 		w.journal.Append(JournalEntry{
@@ -345,7 +350,7 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 		})
 		return &workflowactions.NoopAction{}
 	case 1:
-		edge := currentNode.OutputEdges()[0]
+		edge := edges[0]
 		if currentNode.thread != edge.To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
@@ -360,6 +365,18 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 	default: // >1
 		return w.nextWithMultipleOutputEdges(currentThread, currentNode)
 	}
+}
+
+// successEdges returns the node's output edges without the onError ones, which are only
+// followed by HandleNodeFailure.
+func successEdges(node *Node) []*Edge {
+	edges := make([]*Edge, 0, len(node.OutputEdges()))
+	for _, edge := range node.OutputEdges() {
+		if !edge.schema.OnError {
+			edges = append(edges, edge)
+		}
+	}
+	return edges
 }
 
 func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNode *Node) workflowactions.Action {
@@ -389,7 +406,7 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 
 	// more than 1 edge after filtering, let's run them in parallel
 	parallelAction := &workflowactions.RunParallelFunctionsAction{
-		Actions: make([]*workflowactions.RunFunctionAction, 0, len(currentNode.OutputEdges())),
+		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
 	}
 	currentThread.SetState(StateFinished)
 	w.journal.Append(JournalEntry{
@@ -406,14 +423,15 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 }
 
 func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node) []*Edge {
+	edges := successEdges(currentNode)
 	if !currentNode.IsConditional() {
-		return currentNode.OutputEdges()
+		return edges
 	}
 
 	var matchedEdges []*Edge
 	var defaultEdge *Edge
 
-	for _, edge := range currentNode.OutputEdges() {
+	for _, edge := range edges {
 		condition := edge.Condition()
 		if condition == nil {
 			matchedEdges = append(matchedEdges, edge)
