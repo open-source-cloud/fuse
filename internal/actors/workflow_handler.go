@@ -584,13 +584,20 @@ func (a *WorkflowHandler) checkWorkflowCompletion() {
 		a.Log().Debug("noop action but not all threads finished yet")
 		return
 	}
-	schema := a.workflow.Schema()
-	if err := a.contracts.Output(schema, schema.Result(a.workflow.AggregatedOutputSnapshot())); err != nil {
+	if err := a.checkResult(); err != nil {
 		a.completeWithError("", "the result does not fit the output of the workflow: "+err.Error())
 		return
 	}
 	a.workflow.SetState(internalworkflow.StateFinished)
 	a.sendWorkflowCompleted()
+}
+
+func (a *WorkflowHandler) checkResult() error {
+	schema, outputs := a.workflow.Schema(), a.workflow.AggregatedOutputSnapshot()
+	if schema.AnsweredFailure(outputs) {
+		return nil
+	}
+	return a.contracts.Output(schema, schema.Result(outputs))
 }
 
 // completeWithStepError ends the workflow because of a step that failed and has no error edge.

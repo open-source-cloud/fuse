@@ -26,6 +26,9 @@ func RespondFunctionMetadata() workflow.FunctionMetadata {
 	return workflow.FunctionMetadata{
 		Transport: transport.Internal,
 		Input: workflow.InputMetadata{
+			// Without it an edge could only map outputs that a node declares, and not a field inside
+			// one, such as "ask.data.color".
+			CustomParameters: true,
 			Parameters: []workflow.ParameterSchema{
 				{Name: "status", Type: "int", Required: false, Description: "HTTP status of the reply (default 200)", Default: defaultRespondStatus},
 				{Name: "headers", Type: "map", Required: false, Description: "HTTP headers of the reply"},

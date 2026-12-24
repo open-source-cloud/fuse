@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/open-source-cloud/fuse/pkg/store"
@@ -149,6 +150,16 @@ func (f *GraphSchema) Result(outputs map[string]any) any {
 	return last
 }
 
+// AnsweredFailure reports whether the workflow answered with an error status, such as a 404. That
+// body is not the result, so the output contract is not about it.
+func (f *GraphSchema) AnsweredFailure(outputs map[string]any) bool {
+	if f.Output != nil && f.Output.Value != "" {
+		return false
+	}
+	response := f.Response(outputs)
+	return response != nil && response.Failed()
+}
+
 // lastOutputs returns the outputs of the nodes that ran and had nothing after them. A node that
 // failed and was handled by an error edge is not one of them.
 func (f *GraphSchema) lastOutputs(outputs map[string]any) map[string]any {
@@ -168,17 +179,13 @@ func (f *GraphSchema) lastOutputs(outputs map[string]any) map[string]any {
 }
 
 // ContractInput returns the part of a trigger input that the input contract is about, without what
-// a webhook adds.
+// the engine adds: the request of a webhook, and the mark of a failure notice.
 func (f *GraphSchema) ContractInput(input map[string]any) map[string]any {
-	webhook := f.webhook()
-	if webhook == nil || webhook.Request == nil {
-		return input
-	}
 	own := make(map[string]any, len(input))
-	for key, value := range input {
-		if key != HTTPRequestKey {
-			own[key] = value
-		}
+	maps.Copy(own, input)
+	delete(own, FailureNoticeInputKey)
+	if webhook := f.webhook(); webhook != nil && webhook.Request != nil {
+		delete(own, HTTPRequestKey)
 	}
 	return own
 }

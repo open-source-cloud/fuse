@@ -404,8 +404,11 @@ func readText(text string, s *jsonschema.Schema) any {
 		if err := json.Unmarshal([]byte(text), &number); err == nil && number != nil {
 			return *number
 		}
-	case slices.Contains(wanted, typeBoolean) && (text == "true" || text == "false"):
-		return text == "true"
+	case slices.Contains(wanted, typeBoolean):
+		var truth *bool
+		if err := json.Unmarshal([]byte(text), &truth); err == nil && truth != nil {
+			return *truth
+		}
 	}
 	return text
 }
