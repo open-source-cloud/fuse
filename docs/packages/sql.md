@@ -21,6 +21,7 @@ Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
 | `args` | list | Values bound to the placeholders, in order |
 | `timeout` | int | Seconds, default 30, at most 300 |
 | `limit` | int | `query` only: maximum rows, default 1000, at most 100000 |
+| `dataModel` | string | `query` only: [data model](../DATA-MODELS.md#map-rows-to-objects) each row becomes, e.g. `customer` or `customer@2` |
 | `readOnly` | bool | `exec` only: refuse to run (map it from the credential) |
 
 Values from node input only ever travel as bound parameters. Do not build the `sql` text from
@@ -31,7 +32,8 @@ For MySQL add `parseTime=true` to the DSN so dates come back as dates.
 ### Output
 
 `query`: `rows` (objects keyed by column), `columns`, `count` and `truncated`. Text columns come
-back as strings and dates as RFC 3339 strings.
+back as strings and dates as RFC 3339 strings. With `dataModel`, each row is the object the model
+describes, and a row that does not fit fails the node.
 
 `exec`: `rowsAffected` and, on MySQL, `lastInsertId`.
 

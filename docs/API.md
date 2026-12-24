@@ -70,7 +70,7 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -86,6 +86,10 @@ same machine, turn the keys on.
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `list_data_models` | `GET /v1/data-models` |
+| `get_data_model` | `GET /v1/data-models/{model}` |
+| `upsert_data_model` | `PUT /v1/data-models/{model}` |
+| `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
@@ -276,6 +280,13 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 **`GET /v1/schemas/{schemaID}`**
 
 Returns the stored graph schema JSON (same shape as upsert body).
+
+---
+
+## Data models
+
+Named, versioned JSON Schemas that workflows validate data against and map SQL rows to. The calls
+under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 

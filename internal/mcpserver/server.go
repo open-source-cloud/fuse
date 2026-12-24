@@ -75,6 +75,17 @@ type (
 	packageRef struct {
 		PackageID string `json:"packageId" jsonschema:"the package id, for example fuse/pkg/logic"`
 	}
+	dataModelRef struct {
+		Reference string `json:"reference" jsonschema:"the data model name, for example customer for its latest version or customer@2 for one version"`
+	}
+	upsertDataModelInput struct {
+		ModelID string         `json:"modelId" jsonschema:"the data model name: lower case letters, digits, -, _ and ."`
+		Schema  map[string]any `json:"schema" jsonschema:"the JSON Schema of the objects the model describes"`
+	}
+	dataModelFromSQLInput struct {
+		ModelID string `json:"modelId" jsonschema:"the name of the data model to create or update"`
+		dtos.DataModelFromSQLRequest
+	}
 	resolveAwakeableInput struct {
 		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on, from list_awakeables"`
 		Data        map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
@@ -171,6 +182,8 @@ func (t *tools) register(s *mcp.Server) {
 		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
 	})
 
+	t.registerDataModels(s, readOnly)
+
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_awakeables",
 		Description: "List what a workflow instance is waiting on: the awakeable id, node and deadline of each pending wait.",
@@ -186,6 +199,41 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveAwakeableInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/"+url.PathEscape(in.AwakeableID)+"/resolve",
 			dtos.ResolveAwakeableRequest{Data: in.Data})
+	})
+}
+
+func (t *tools) registerDataModels(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_data_models",
+		Description: "List the data models: named JSON Schemas that workflows validate data against and map SQL rows to.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/data-models", nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_data_model",
+		Description: "Get a data model with its JSON Schema.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in dataModelRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/data-models/"+url.PathEscape(in.Reference), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "upsert_data_model",
+		Description: "Create a data model or save its next version. Versions never change, so a workflow can pin one.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertDataModelInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPut, "/v1/data-models/"+url.PathEscape(in.ModelID), in.Schema)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "create_data_model_from_sql",
+		Description: "Create a data model from the columns of a table or of a query's result, on Postgres or MySQL. " +
+			"Set dryRun to see the schema without saving it.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in dataModelFromSQLInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/data-models/"+url.PathEscape(in.ModelID)+"/from-sql", in.DataModelFromSQLRequest)
 	})
 }
 
