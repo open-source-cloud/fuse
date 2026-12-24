@@ -58,6 +58,14 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		Failure     FailureConfig
+	}
+
+	// FailureConfig configures the notices about failed workflows (ADR-0057).
+	FailureConfig struct {
+		// Notify is who to tell when a workflow without its own onFailure fails: a JSON list, as in
+		// onFailure.notify. References resolve in FUSE_ENVIRONMENT.
+		Notify string `env:"FAILURE_NOTIFY"`
 	}
 
 	// SQLConfig configures the sql package.

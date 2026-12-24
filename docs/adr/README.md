@@ -80,6 +80,7 @@ copying [`template.md`](template.md).
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
+| 0057 | [Failure notices sent by the engine](0057-failure-notices.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 
