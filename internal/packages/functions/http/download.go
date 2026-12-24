@@ -44,6 +44,11 @@ func DownloadFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "headers", Type: "map", Description: "Request headers. After a redirect to another host only Accept, Accept-Language and User-Agent are sent"},
 				{Name: "timeout", Type: "int", Description: "Seconds for the whole download, up to 600", Default: int(defaultDownloadTimeout / time.Second)},
 				{Name: "maxBytes", Type: "int", Description: "Fail when the file is larger than this. Default and maximum: the limit of file keys (FILES_MAX_SIZE_MB)"},
+				{Name: "loginUrl", Type: "string", Description: "Where the site's login form is sent. When set, the node signs in first and downloads with the session"},
+				{Name: "loginUser", Type: "string", Description: "User name or e-mail. Use a {{secret:NAME}} reference"},
+				{Name: "loginPassword", Type: "string", Description: "Password. Use a {{secret:NAME}} reference"},
+				{Name: "loginUserField", Type: "string", Description: "Name of the user field in the form", Default: defaultLoginUserField},
+				{Name: "loginPasswordField", Type: "string", Description: "Name of the password field in the form", Default: defaultLoginPasswordField},
 			},
 		},
 		Output: workflow.OutputMetadata{
@@ -65,14 +70,19 @@ func makeDownloadFunction(store *files.Store) workflow.Function {
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
-		target, err := url.Parse(input.GetStr("url"))
-		if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
-			return workflow.NewFunctionResultError(ErrInvalidDownloadURL)
+		target, err := absoluteURL(input.GetStr("url"))
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
 		}
 
 		ctx, cancel := context.WithTimeout(execInfo.Context(), downloadTimeout(input))
 		defer cancel()
-		got, err := fetch(ctx, target.String(), input.GetMapStr("headers"), downloadLimit(input, store.MaxSize()))
+		headers := input.GetMapStr("headers")
+		session, err := signIn(ctx, input, target, headers["User-Agent"])
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+		got, err := fetch(ctx, session, target.String(), headers, downloadLimit(input, store.MaxSize()))
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
@@ -112,7 +122,16 @@ type downloaded struct {
 	status      int
 }
 
-func fetch(ctx context.Context, target string, headers map[string]string, limit int64) (*downloaded, error) {
+func absoluteURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, ErrInvalidDownloadURL
+	}
+	return u, nil
+}
+
+// fetch downloads target. session holds the cookies of a login, or is nil.
+func fetch(ctx context.Context, session http.CookieJar, target string, headers map[string]string, limit int64) (*downloaded, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
 		return nil, ErrInvalidDownloadURL
@@ -120,7 +139,7 @@ func fetch(ctx context.Context, target string, headers map[string]string, limit 
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	client := &http.Client{CheckRedirect: dropHeadersForOtherHosts}
+	client := &http.Client{CheckRedirect: dropHeadersForOtherHosts, Jar: session}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download: %w", withoutURL(err))
