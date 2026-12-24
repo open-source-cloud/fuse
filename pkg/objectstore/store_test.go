@@ -3,6 +3,7 @@ package objectstore_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/stretchr/testify/assert"
@@ -96,6 +97,52 @@ func testObjectStore(t *testing.T, store objectstore.ObjectStore) {
 		for _, prefix := range []string{"", "/", "./", "../", "../x/", "a/../", "a//", "/a/", "prefix/1"} {
 			assert.ErrorIs(t, store.DeletePrefix(ctx, prefix), objectstore.ErrInvalidPrefix, prefix)
 		}
+	})
+
+	t.Run("Folders lists one level", func(t *testing.T) {
+		// Arrange
+		lister, ok := store.(objectstore.FolderLister)
+		require.True(t, ok)
+		for _, key := range []string{"list/1/a.json", "list/1/deep/b.json", "list/2/c.json", "list/file.json", "listing/3/d.json"} {
+			require.NoError(t, store.Put(ctx, key, []byte("data")))
+		}
+
+		// Act
+		var folders []string
+		for folder, err := range lister.Folders(ctx, "list/") {
+			require.NoError(t, err)
+			folders = append(folders, folder)
+		}
+
+		// Assert
+		assert.ElementsMatch(t, []string{"1", "2"}, folders)
+		for range lister.Folders(ctx, "list/") {
+			break // a caller may stop early
+		}
+		for range lister.Folders(ctx, "nothing-here/") {
+			t.Error("a missing folder is empty")
+		}
+		for _, err := range lister.Folders(ctx, "/") {
+			require.ErrorIs(t, err, objectstore.ErrInvalidPrefix)
+		}
+	})
+
+	t.Run("LastModified is the time of the newest object", func(t *testing.T) {
+		// Arrange
+		lister, ok := store.(objectstore.FolderLister)
+		require.True(t, ok)
+		require.NoError(t, store.Put(ctx, "age/1/deep/a.json", []byte("data")))
+
+		// Act
+		modified, err := lister.LastModified(ctx, "age/1/")
+
+		// Assert
+		require.NoError(t, err)
+		assert.WithinDuration(t, time.Now(), modified, time.Minute)
+		_, err = lister.LastModified(ctx, "age/2/")
+		require.ErrorIs(t, err, objectstore.ErrObjectNotFound)
+		_, err = lister.LastModified(ctx, "")
+		require.ErrorIs(t, err, objectstore.ErrInvalidPrefix)
 	})
 
 	t.Run("Exists returns true for existing key", func(t *testing.T) {

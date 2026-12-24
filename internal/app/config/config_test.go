@@ -174,3 +174,16 @@ func TestConfigValidate_Retention(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigValidate_OrphanAge(t *testing.T) {
+	for age, valid := range map[time.Duration]bool{
+		0: true, config.MinOrphanAge: true, time.Hour: false, -time.Hour: false,
+	} {
+		cfg := config.Config{ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), age)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "OBJECT_STORE_ORPHAN_AGE", age)
+		}
+	}
+}
