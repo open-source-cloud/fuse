@@ -134,7 +134,17 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 		key := workflowOutputKey(wf.ID().String())
 		outputRef = &key
 	}
-	tag, err := r.pool.Exec(ctx, `
+	entries := wf.Journal().NewEntries()
+	refs, err := storeJournalPayloads(ctx, r.store, wf.ID().String(), entries)
+	if err != nil {
+		return err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres/workflow: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO NOTHING
@@ -145,6 +155,13 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	if tag.RowsAffected() == 0 {
 		return repositories.ErrWorkflowExists
 	}
+	if err := insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres/workflow: create: %w", err)
+	}
+	wf.Journal().MarkPersisted()
 	_, err = r.putOutput(ctx, wf)
 	return err
 }

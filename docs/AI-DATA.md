@@ -159,6 +159,27 @@ environment. To bill each customer on their own key:
 
 Every AI node in that run, including each foreach item, then uses that customer's key.
 
+## JSON output of the provider
+
+`ai/extract`, `ai/transform`, `ai/classify`, and `ai/chat` and `ai/agent` with an output schema, get the
+object by forcing the model to call a tool. That works on every provider. `LLM_<PROVIDER>_JSON_SCHEMA_OUTPUT=true`
+sends the schema as the provider's own JSON output instead. The answer is checked the same way, and asked for once more
+when it does not fit.
+
+Turn it on for models that support a JSON schema as the response format, for example a small local
+model that is bad at tool calls. A model without it fails with the provider's error. Before you use it with OpenAI, OpenRouter or
+Ollama, know that the schema is sent in strict mode, where every field is required: a field you marked as
+optional comes back with some value, which can be a made-up one, instead of being left out.
+
+## Prompt caching
+
+OpenAI and Gemini cache long prompts on their own. Anthropic does it when asked:
+`LLM_ANTHROPIC_PROMPT_CACHE=5m` (or `1h`) keeps the tools, the system prompt and the conversation for that long
+after each use. It pays off for agents with many turns, and for nodes that run often with the same long
+system prompt. Anthropic charges more to write the cache and much less to read it, so a prompt that is
+sent once costs more with it. `usage.cachedTokens` in the node's output is the part of `promptTokens` that
+was read from the cache.
+
 ## Spending limits
 
 No limit is set by default. Amounts are in US dollars, and days and months are in UTC.
@@ -196,6 +217,10 @@ The cost of a call comes from:
 While a limit applies, a model with no known price is refused before the call, and the error says what to
 add to `LLM_PRICES`. A free model keeps working after the limit, so it can be the last of
 `fallbackModels`.
+
+Tokens read from or written to a prompt cache count at the prompt price. Reads cost less than that. Writes
+to Anthropic's cache cost more, about 1.25 times for `5m` and 2 times for `1h`, so with
+`LLM_ANTHROPIC_PROMPT_CACHE` the bill can be above the count. Raise the prompt price in `LLM_PRICES` to stay on the safe side.
 
 The count is kept in the database, for all replicas. With the memory driver it is lost at a restart. Only
 calls made while a limit applies are counted. A call that times out may be billed by the provider without

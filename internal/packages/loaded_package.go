@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -77,6 +78,11 @@ func (p *LoadedPackage) ExecuteFunctionAndWait(ctx context.Context, functionID s
 
 // MapToRegistryPackage converts from pkg/packages.Package into internal/packages.LoadedPackage
 func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
+	return mapToRegistryPackage(pkg, nil)
+}
+
+// mapToRegistryPackage gives rest functions the store their file uploads are read from.
+func mapToRegistryPackage(pkg *workflow.Package, store *files.Store) *LoadedPackage {
 	functions := make(map[string]*LoadedFunction, len(pkg.Functions))
 	for _, function := range pkg.Functions {
 		functionID := fmt.Sprintf("%s/%s", pkg.ID, function.ID)
@@ -139,7 +145,7 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 			functions[functionID] = &LoadedFunction{
 				ID:        functionID,
 				Metadata:  metadata,
-				Transport: transport.NewRESTFunctionTransport(function.Metadata.HTTP),
+				Transport: transport.NewRESTFunctionTransport(function.Metadata.HTTP, store),
 			}
 		case function.Metadata.Transport == pkgtransport.HTTP && pkg.Endpoint != "":
 			// A worker package (ADR-0037): the engine calls the worker at pkg.Endpoint. This also
@@ -147,7 +153,7 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 			functions[functionID] = &LoadedFunction{
 				ID:        functionID,
 				Metadata:  metadata,
-				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID),
+				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID, store),
 			}
 		default:
 			// Either a non-internal transport, or an internal package without its code-backed

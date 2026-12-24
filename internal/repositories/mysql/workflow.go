@@ -158,10 +158,20 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 		key := workflowOutputKey(wf.ID().String())
 		outputRef = &key
 	}
-	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6))
-	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	entries := wf.Journal().NewEntries()
+	refs, err := storeJournalPayloads(ctx, r.store, wf.ID().String(), entries)
+	if err != nil {
+		return err
+	}
+	err = withTx(ctx, r.db, func(tx *sql.Tx) error {
+		if _, insertErr := tx.ExecContext(ctx, `
+			INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6))
+		`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment()); insertErr != nil {
+			return insertErr
+		}
+		return insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs)
+	})
 	var mysqlErr *driver.MySQLError
 	if errors.As(err, &mysqlErr) && mysqlErr.Number == errDuplicateEntry {
 		return repositories.ErrWorkflowExists
@@ -169,6 +179,7 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	if err != nil {
 		return fmt.Errorf("mysql/workflow: create: %w", err)
 	}
+	wf.Journal().MarkPersisted()
 	_, err = r.putOutput(ctx, wf)
 	return err
 }

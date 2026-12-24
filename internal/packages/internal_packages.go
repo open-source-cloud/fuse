@@ -105,6 +105,9 @@ func NewInternalWithOptions(
 	opts InternalOptions,
 ) InternalPackages {
 	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize), pdf.New(opts.PDF)
+	if r, ok := registry.(FileUser); ok {
+		r.UseFiles(store)
+	}
 	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{
 		providers:   providers,
