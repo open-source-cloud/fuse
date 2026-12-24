@@ -19,7 +19,7 @@ When the server runs with `API_AUTH_ENABLED=true`, every `/v1` route needs an AP
 Authorization: Bearer fuse_<id>_<secret>
 ```
 
-Open routes: `/health`, `/healthz`, `/readyz`, `/metrics`, `/docs`, and webhooks under
+Open routes: `/health`, `/healthz`, `/readyz`, `/metrics` (absent with `METRICS_ENDPOINT_ENABLED=false`), `/docs`, and webhooks under
 `/v1/hooks/` (they verify their own HMAC signature).
 
 | Scope | Allows |

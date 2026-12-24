@@ -112,7 +112,24 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
 3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions.
-4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API.
+4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
+
+## Sending traces and metrics
+
+| Variable | Value |
+| --- | --- |
+| `OTEL_ENABLED` | `true` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, or `grpc` (default) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | With HTTP the base URL, for example `https://otlp-gateway-<zone>.grafana.net/otlp`. With gRPC `host:port` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | The key, for example `Authorization=Basic%20<token>`. Keep it in a secret |
+| `OTEL_METRICS_EXPORTER` | `otlp` to send the metrics too (default `none`) |
+| `OTEL_SERVICE_NAME` | Default `fuse` |
+| `OTEL_RESOURCE_ATTRIBUTES` | For example `deployment.environment.name=production` |
+| `OTEL_EXPORTER_OTLP_INSECURE` | gRPC only, default `true`. Set `false` for TLS |
+| `METRICS_ENDPOINT_ENABLED` | `false` removes the open `/metrics` endpoint |
+
+Inputs, outputs, prompts and the text of errors are not sent
+([ADR-0020](adr/0020-observability-metrics-tracing-execution-traces.md)).
 
 ## Vertical scaling
 
