@@ -16,6 +16,11 @@ import (
 // errDuplicateEntry is the MySQL error number for a unique key violation.
 const errDuplicateEntry = 1062
 
+func isDuplicateEntry(err error) bool {
+	var mysqlErr *driver.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == errDuplicateEntry
+}
+
 // SignalRepository is a MySQL-backed SignalRepository (#103). delivered_at is set when a
 // replica claims a signal and cleared again if its send fails.
 type SignalRepository struct {
@@ -36,8 +41,7 @@ func (r *SignalRepository) Enqueue(sig *signals.Signal) (bool, error) {
 		INSERT INTO workflow_signals (signal_key, workflow_id, kind, payload)
 		VALUES (?, ?, ?, ?)
 	`, sig.Key, sig.WorkflowID.String(), string(sig.Kind), []byte(sig.Payload))
-	var mysqlErr *driver.MySQLError
-	if errors.As(err, &mysqlErr) && mysqlErr.Number == errDuplicateEntry {
+	if isDuplicateEntry(err) {
 		return false, nil
 	}
 	if err != nil {

@@ -30,12 +30,54 @@ type TriggerConfig struct {
 
 // CronConfig defines cron trigger parameters
 type CronConfig struct {
-	// Expression is a cron expression (e.g., "0 */5 * * *" for every 5 minutes)
+	// Expression is a cron expression (e.g., "*/5 * * * *" for every 5 minutes)
 	Expression string `json:"expression" validate:"required"`
 	// Timezone for cron evaluation (e.g., "America/New_York")
 	Timezone string `json:"timezone,omitempty"`
-	// Input is static input data passed to the trigger node on each execution
+	// Input is input data passed to the trigger node on each execution. {{schedule.date}} and
+	// {{schedule.time}} in it become the time the run stands for (ADR-0081).
 	Input map[string]any `json:"input,omitempty"`
+	// Environment is the secret and credential environment for the runs. Empty means the engine's
+	// default environment.
+	Environment string `json:"environment,omitempty"`
+	// Overlap says what to do when the previous run is still going: allow (default) starts another
+	// one, skip drops the new one, wait starts it after the previous one, cancel stops the previous one.
+	Overlap string `json:"overlap,omitempty" validate:"omitempty,oneof=allow skip wait cancel"`
+	// CatchUp says what to run after the engine was down: none (default), last or all of the runs
+	// it missed.
+	CatchUp string `json:"catchUp,omitempty" validate:"omitempty,oneof=none last all"`
+	// CatchUpWindow is how far back CatchUp looks (default 168h, at most 8760h).
+	CatchUpWindow FlexibleDuration `json:"catchUpWindow,omitempty" swaggertype:"string" example:"168h" validate:"omitempty,min=0,max=31536000000000000"`
+}
+
+// Overlap policies of a cron trigger
+const (
+	// OverlapAllow starts the new run beside the previous one
+	OverlapAllow = "allow"
+	// OverlapSkip drops the new run
+	OverlapSkip = "skip"
+	// OverlapWait starts the new run when the previous one ended
+	OverlapWait = "wait"
+	// OverlapCancel cancels the previous run
+	OverlapCancel = "cancel"
+)
+
+// Catch-up policies of a cron trigger
+const (
+	// CatchUpNone leaves missed runs out
+	CatchUpNone = "none"
+	// CatchUpLast runs the latest missed run
+	CatchUpLast = "last"
+	// CatchUpAll runs every missed run, oldest first
+	CatchUpAll = "all"
+)
+
+// Spec is the schedule in the form robfig/cron reads, with the timezone in front.
+func (c *CronConfig) Spec() string {
+	if c.Timezone == "" {
+		return c.Expression
+	}
+	return "CRON_TZ=" + c.Timezone + " " + c.Expression
 }
 
 // WebhookConfig defines webhook trigger parameters

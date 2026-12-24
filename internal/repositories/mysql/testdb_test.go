@@ -27,6 +27,7 @@ var allTables = []string{
 	"execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
 	"package_functions", "package_tags", "packages", "awakeables",
 	"graph_schema_versions", "graph_schema_nodes", "graph_schema_metadata", "graph_schema_tags",
+	"schedule_runs", "schedule_backfills", "schedules",
 	"graph_schemas", "journal_entry_parent_threads", "journal_entries", "sub_workflow_refs", "workflows",
 }
 
