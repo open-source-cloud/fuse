@@ -2,8 +2,10 @@ package objectstore
 
 import (
 	"context"
+	"iter"
 	"strings"
 	"sync"
+	"time"
 )
 
 // MemoryObjectStore is an in-memory implementation of ObjectStore for dev/test.
@@ -11,12 +13,14 @@ import (
 type MemoryObjectStore struct {
 	mu      sync.RWMutex
 	objects map[string][]byte
+	written map[string]time.Time
 }
 
 // NewMemoryObjectStore creates a new in-memory object store.
 func NewMemoryObjectStore() *MemoryObjectStore {
 	return &MemoryObjectStore{
 		objects: make(map[string][]byte),
+		written: make(map[string]time.Time),
 	}
 }
 
@@ -28,6 +32,7 @@ func (m *MemoryObjectStore) Put(_ context.Context, key string, data []byte) erro
 	cp := make([]byte, len(data))
 	copy(cp, data)
 	m.objects[key] = cp
+	m.written[key] = time.Now()
 	return nil
 }
 
@@ -62,6 +67,7 @@ func (m *MemoryObjectStore) Delete(_ context.Context, key string) error {
 	defer m.mu.Unlock()
 
 	delete(m.objects, key)
+	delete(m.written, key)
 	return nil
 }
 
@@ -76,6 +82,7 @@ func (m *MemoryObjectStore) DeletePrefix(_ context.Context, prefix string) error
 	for key := range m.objects {
 		if strings.HasPrefix(key, prefix) {
 			delete(m.objects, key)
+			delete(m.written, key)
 		}
 	}
 	return nil
@@ -88,4 +95,49 @@ func (m *MemoryObjectStore) Exists(_ context.Context, key string) (bool, error) 
 
 	_, ok := m.objects[key]
 	return ok, nil
+}
+
+// Folders goes through the names of the folders under prefix.
+func (m *MemoryObjectStore) Folders(_ context.Context, prefix string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		if err := checkPrefix(prefix); err != nil {
+			yield("", err)
+			return
+		}
+		m.mu.RLock()
+		folders := make(map[string]struct{})
+		for key := range m.objects {
+			if rest, ok := strings.CutPrefix(key, prefix); ok {
+				if folder, _, ok := strings.Cut(rest, "/"); ok {
+					folders[folder] = struct{}{}
+				}
+			}
+		}
+		m.mu.RUnlock()
+		for folder := range folders {
+			if !yield(folder, nil) {
+				return
+			}
+		}
+	}
+}
+
+// LastModified returns when an object under prefix was last written.
+func (m *MemoryObjectStore) LastModified(_ context.Context, prefix string) (time.Time, error) {
+	if err := checkPrefix(prefix); err != nil {
+		return time.Time{}, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var newest time.Time
+	for key, written := range m.written {
+		if strings.HasPrefix(key, prefix) && written.After(newest) {
+			newest = written
+		}
+	}
+	if newest.IsZero() {
+		return time.Time{}, ErrObjectNotFound
+	}
+	return newest, nil
 }
