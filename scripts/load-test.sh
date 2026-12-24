@@ -5,7 +5,7 @@
 #
 #   LOAD_DATABASES="mysql postgres"   databases to test
 #   LOAD_REPLICAS="1 2"               replica counts
-#   LOAD_WORKFLOWS="short parallel"   files of tests/load/workflows
+#   LOAD_WORKFLOWS="short parallel"   files of tests/load/workflows ("" skips this test)
 #   LOAD_WAITING="1000"               waiting workflows to hold open ("" skips that test)
 #   LOAD_CPUS=0.5 LOAD_MEMORY=2g      limits of each replica
 #   LOAD_S3_DELAY_MS="0 25"           delay added to each request to the bucket
@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 
 DATABASES="${LOAD_DATABASES:-mysql postgres}"
 REPLICAS="${LOAD_REPLICAS:-1 2}"
-WORKFLOWS="${LOAD_WORKFLOWS:-short parallel}"
+WORKFLOWS="${LOAD_WORKFLOWS-short parallel}"
 WAITING="${LOAD_WAITING-1000}"
 DELAYS="${LOAD_S3_DELAY_MS:-0 25}"
 REPEAT="${LOAD_REPEAT:-3}"
