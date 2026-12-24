@@ -68,11 +68,12 @@ func TestOrphanCleaner_DeletesOnlyWhatNoRowPointsAt(t *testing.T) {
 		put(t, objects, "files/"+uuid.NewString()+"/report.pdf"),
 		put(t, objects, "schemas/"+uuid.NewString()+"/v1/definition.json"),
 	}
-	gone := []string{
+	gone := make([]string, 0, 2+2*cleanupBatchSize)
+	gone = append(gone,
 		// An id of the other table does not count.
 		put(t, objects, "workflows/"+repo.awakeables[0]+"/output.json"),
 		put(t, objects, "awakeables/"+uuid.NewString()+"/result.json"),
-	}
+	)
 	for range 2 * cleanupBatchSize {
 		gone = append(gone, put(t, objects, "workflows/"+uuid.NewString()+"/journal/1/input.json"))
 	}
