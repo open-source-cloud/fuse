@@ -83,6 +83,7 @@ copying [`template.md`](template.md).
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
 | 0054 | [Cloudflare packages over its REST API](0054-cloudflare-over-its-rest-api.md) | Accepted | 2026-12-24 |
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
+| 0058 | [Spending limits for AI nodes](0058-ai-spending-limits.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

@@ -154,3 +154,46 @@ environment. To bill each customer on their own key:
 4. Trigger with the customer's environment: `{"schemaID": "...", "environment": "customer-a"}`.
 
 Every AI node in that run, including each foreach item, then uses that customer's key.
+
+## Spending limits
+
+No limit is set by default. Amounts are in US dollars, and days and months are in UTC.
+
+The operator sets limits for the whole engine:
+
+| Variable | Caps |
+| --- | --- |
+| `LLM_SPEND_LIMIT_RUN_USD` | Each run of every workflow |
+| `LLM_SPEND_LIMIT_DAY_USD` | All workflows together, per day |
+| `LLM_SPEND_LIMIT_MONTH_USD` | All workflows together, per calendar month |
+
+An author sets limits for one workflow, next to `nodes` and `edges` in the schema:
+
+```json
+"spendLimit": { "runUsd": 0.5, "dayUsd": 5, "monthUsd": 50 }
+```
+
+Every limit that is set applies, so a workflow cannot raise the engine's.
+
+When a limit is used up, the next model call is not made and the node fails with
+`AI spending limit reached`, the scope and the amounts. A call that already started runs to its end. The
+total can therefore pass the limit by the cost of the calls in progress: one call in a sequence, or up to
+one per item running at once in a `foreach`. Leave room for that.
+
+The cost of a call comes from:
+
+1. OpenRouter, which reports it. No setup is needed, also for `ai/decide`.
+2. `LLM_PRICES` for the other providers: `provider/model=prompt:completion`, in US dollars per million
+   tokens, separated by commas. `provider/*` covers the other models of a provider.
+   Example: `LLM_PRICES=openai/gpt-4o=2.50:10,gemini/*=1:5`. Copy the prices from your provider and
+   update them when they change.
+3. Ollama is free unless `LLM_PRICES` has a price for it.
+
+While a limit applies, a model with no known price is refused before the call, and the error says what to
+add to `LLM_PRICES`. A free model keeps working after the limit, so it can be the last of
+`fallbackModels`.
+
+The count is kept in the database, for all replicas. With the memory driver it is lost at a restart. Only
+calls made while a limit applies are counted. A call that times out may be billed by the provider without
+being counted, so also set a limit in the provider's own account. See
+[ADR-0058](adr/0058-ai-spending-limits.md).

@@ -30,6 +30,7 @@ var RepoModule = fx.Module(
 		provideSignalRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
+		provideSpendRepository,
 		provideRetentionRepository,
 	),
 )
@@ -205,6 +206,19 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	}
 	log.Debug().Msg("using memory approval repository")
 	return repositories.NewMemoryApprovalRepository()
+}
+
+func provideSpendRepository(p repoParams) repositories.SpendRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres spend repository")
+		return postgres.NewSpendRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql spend repository")
+		return mysql.NewSpendRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory spend repository")
+	return repositories.NewMemorySpendRepository()
 }
 
 // provideRetentionRepository returns nil for the memory driver, which keeps executions only until

@@ -69,6 +69,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.GraphTimeout{}, engine.GraphTimeoutConfig{}},
 		{fuse.Merge{}, engine.MergeConfig{}},
 		{fuse.Concurrency{}, pkgworkflow.ConcurrencyConfig{}},
+		{fuse.SpendLimit{}, pkgworkflow.SpendLimitConfig{}},
 		{fuse.TriggerConfig{}, engine.TriggerConfig{}},
 		{fuse.CronTrigger{}, engine.CronConfig{}},
 		{fuse.WebhookTrigger{}, engine.WebhookConfig{}},
