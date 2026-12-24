@@ -29,7 +29,8 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 	//   - an unclaimed untriggered workflow older than the lease. A fresh one belongs to the node
 	//     that just created it and is about to claim it; taking it in that window made the
 	//     creator bow out while the sweeping node's trigger could still be lost (#89);
-	//   - another node's workflow whose lease expired;
+	//   - another node's workflow whose lease expired, when that node stopped sending heartbeats.
+	//     The claim itself is not renewed, so its age alone says nothing about a live owner;
 	//   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 	//     that should have started it was lost, so the sweep re-sends it (a running instance
 	//     ignores the duplicate spawn).
@@ -43,7 +44,11 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 			        (claimed_by IS NULL
 			         AND (state <> 'untriggered' OR created_at < NOW() - INTERVAL '1 second' * $3))
 			     OR (claimed_by IS NOT NULL AND claimed_by != $1
-			         AND claimed_at < NOW() - INTERVAL '1 second' * $3)
+			         AND claimed_at < NOW() - INTERVAL '1 second' * $3
+			         AND NOT EXISTS (
+			             SELECT 1 FROM node_heartbeats h
+			             WHERE h.node_id = workflows.claimed_by
+			               AND h.last_seen >= NOW() - INTERVAL '1 second' * $3))
 			     OR (claimed_by = $1 AND state = 'untriggered'
 			         AND claimed_at < NOW() - INTERVAL '1 second' * $3)
 			  )
@@ -70,8 +75,8 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 }
 
 // ClaimWorkflow atomically claims a single workflow for nodeID. It succeeds when the workflow is
-// unclaimed, already claimed by this node, or the previous owner's lease has expired; it returns
-// false when another live node holds the claim. The owning node calls this on spawn so the sweep
+// unclaimed, already claimed by this node, or the previous owner's lease has expired and that owner
+// stopped sending heartbeats; it returns false when another live node holds the claim. The owning node calls this on spawn so the sweep
 // on other nodes cannot steal a workflow it is actively running (ADR-0018).
 func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error) {
 	ctx := context.Background()
@@ -81,7 +86,11 @@ func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error)
 		WHERE workflow_id = $2
 		  AND (claimed_by IS NULL
 		       OR claimed_by = $1
-		       OR claimed_at < NOW() - INTERVAL '1 second' * $3)
+		       OR (claimed_at < NOW() - INTERVAL '1 second' * $3
+		           AND NOT EXISTS (
+		               SELECT 1 FROM node_heartbeats h
+		               WHERE h.node_id = workflows.claimed_by
+		                 AND h.last_seen >= NOW() - INTERVAL '1 second' * $3)))
 	`, nodeID, workflowID, r.leaseTimeout.Seconds())
 	if err != nil {
 		return false, err

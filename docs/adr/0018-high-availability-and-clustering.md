@@ -50,6 +50,11 @@ infrastructure.** Three mechanisms:
    too. Before this, a freshly triggered workflow stayed `claimed_by = NULL, state = untriggered`
    for its whole run and was repeatedly stolen by other nodes' sweeps, intermittently stranding it.
 
+   A claim is not renewed while a workflow runs, so an expired lease alone does not mean the owner
+   died. Another node takes the workflow only when the owner has also sent no heartbeat for
+   `HA_LEASE_TIMEOUT`. Before this, a workflow that ran or slept for longer than the lease moved
+   between live nodes and its pending steps ran again on each one.
+
 2. **Lower-latency claims.** A `PgListenerActor` subscribes to Postgres **LISTEN/NOTIFY**
    (`workflow_state_change`) on a dedicated connection; a newly available workflow nudges the
    claim actor (`ClaimSweepNowMsg`) to claim immediately instead of waiting for the next sweep.
