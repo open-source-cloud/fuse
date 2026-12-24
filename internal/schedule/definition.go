@@ -79,3 +79,9 @@ func (d *Definition) Last(cursor, to time.Time) time.Time {
 		}
 	}
 }
+
+// IsInterval reports whether the schedule is an "@every" one, which has no fixed times.
+func (d *Definition) IsInterval() bool {
+	_, ok := d.schedule.(cron.ConstantDelaySchedule)
+	return ok
+}

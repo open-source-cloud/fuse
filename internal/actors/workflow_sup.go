@@ -210,6 +210,9 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 
 	a.Log().Info("recovering %d workflow(s)", len(ids))
 	for _, id := range ids {
+		if _, running := a.workflowActors[workflow.ID(id)]; running {
+			continue // a schedule or a request started it before the recovery
+		}
 		wf, getErr := a.workflowRepository.Get(id)
 		if getErr != nil {
 			a.Log().Error("failed to get workflow %s for recovery: %s", id, getErr)

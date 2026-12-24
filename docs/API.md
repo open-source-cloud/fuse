@@ -484,8 +484,26 @@ Routes are looked up on every request, so a schema saved on any replica is route
 
 A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
 
-Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
-removed after startup apply without a restart. `cron.timezone` is honored.
+---
+
+## Schedules
+
+A schema with a `cron` trigger runs on a schedule. Schedules that are added, changed or removed apply
+within 30 seconds, without a restart. [Cron triggers](triggers/schedule.md) explains the fields, what
+happens to missed runs and how to get the date a run stands for.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/schedules` | Lists the schedules, whether they are paused and their next runs |
+| `GET /v1/schemas/{schemaID}/schedule` | Returns the schedule of a schema |
+| `POST /v1/schemas/{schemaID}/schedule/pause` | Starts no more runs. Optional body: `{"reason": "..."}` |
+| `POST /v1/schemas/{schemaID}/schedule/resume` | Starts again. `{"runMissed": true}` also runs the times that passed |
+| `GET /v1/schemas/{schemaID}/schedule/runs` | Lists the runs, latest first. `page` (default 1) and `size` (default 20, at most 100) |
+| `POST /v1/schemas/{schemaID}/schedule/backfills` | Runs a past period: `{"from": "2026-12-01", "to": "2026-12-23"}`. Answers `202` with how many runs it takes |
+| `GET /v1/schemas/{schemaID}/schedule/backfills` | Lists the past periods, latest first |
+| `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` | Starts no more runs of a period |
+
+A schema without a cron trigger answers `404`.
 
 ## Async function result
 

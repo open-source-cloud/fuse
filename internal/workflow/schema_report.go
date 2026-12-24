@@ -96,6 +96,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkFunctions()
 	c.checkStaticInputs()
 	c.checkA2A()
+	c.checkScheduleInput()
 	if !HasSchemaErrors(c.problems) {
 		// The same call a save makes, so a rule added there is never missed here.
 		if _, err := NewGraph(c.schema); err != nil {

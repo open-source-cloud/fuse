@@ -35,6 +35,8 @@ const (
 	PublishGraphSchemaUpsert MessageType = "schema:publish-upsert"
 	// RetryNode message type - manually retry a specific failed node
 	RetryNode MessageType = "workflow:retry-node"
+	// ScheduleChanged message type - a schedule was paused, resumed or got a backfill
+	ScheduleChanged MessageType = "schedule:changed"
 )
 
 // Message defines the basic Message

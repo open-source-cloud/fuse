@@ -1,10 +1,14 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
 )
+
+// ErrInvalidScheduleInput is returned when the input of a cron trigger has an unknown placeholder.
+var ErrInvalidScheduleInput = errors.New("invalid schedule input")
 
 // schedulePlaceholder finds {{schedule.NAME}} in the input of a cron trigger.
 var schedulePlaceholder = regexp.MustCompile(`\{\{\s*schedule\.([^{}\s]*)\s*\}\}`)
@@ -25,7 +29,7 @@ func (t *TriggerConfig) CheckScheduleInput() error {
 	mapStrings(t.Cron.Input, func(s string) string {
 		for _, match := range schedulePlaceholder.FindAllStringSubmatch(s, -1) {
 			if _, known := scheduleFields[match[1]]; !known && err == nil {
-				err = fmt.Errorf("triggerConfig.cron.input: %s does not exist, use {{schedule.date}} or {{schedule.time}}", match[0])
+				err = fmt.Errorf("%w: %s does not exist, use {{schedule.date}} or {{schedule.time}}", ErrInvalidScheduleInput, match[0])
 			}
 		}
 		return s
