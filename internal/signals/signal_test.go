@@ -48,3 +48,30 @@ func TestSignalMessage_RejectsUnknownKind(t *testing.T) {
 	_, err := (&signals.Signal{Kind: "other", Payload: []byte(`{}`)}).Message()
 	assert.Error(t, err)
 }
+
+func TestCancelSignal_RebuildsTheMessage(t *testing.T) {
+	first, err := signals.NewCancel("wf-1", "not needed")
+	require.NoError(t, err)
+	second, err := signals.NewCancel("wf-1", "not needed")
+	require.NoError(t, err)
+	msg, err := first.Message()
+	require.NoError(t, err)
+
+	assert.NotEqual(t, first.Key, second.Key, "a retried workflow can be cancelled again")
+	args, err := msg.CancelWorkflowMessage()
+	require.NoError(t, err)
+	assert.Equal(t, messaging.CancelWorkflowMessage{WorkflowID: "wf-1", Reason: "not needed"}, args)
+}
+
+func TestSubWorkflowCompletedSignal_RebuildsTheMessage(t *testing.T) {
+	original := messaging.NewSubWorkflowCompletedMessage("parent", 2, workflow.NewExecID(2), "child", "finished",
+		map[string]any{"total": float64(3)})
+
+	sig, err := signals.NewSubWorkflowCompleted(original.Args.(messaging.SubWorkflowCompletedMessage))
+	require.NoError(t, err)
+	msg, err := sig.Message()
+	require.NoError(t, err)
+
+	assert.Equal(t, workflow.ID("parent"), sig.WorkflowID)
+	assert.Equal(t, original, msg)
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -102,6 +103,26 @@ func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 		pkgs = append(pkgs, pkg)
 	}
 	return pkgs, rows.Err()
+}
+
+// UpdatedAt returns when each package was last saved.
+func (r *PackageRepository) UpdatedAt() (map[string]time.Time, error) {
+	rows, err := r.pool.Query(context.Background(), `SELECT package_id, updated_at FROM packages`)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/package: updated at: %w", err)
+	}
+	defer rows.Close()
+
+	updated := make(map[string]time.Time)
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, fmt.Errorf("postgres/package: updated at scan: %w", err)
+		}
+		updated[id] = at
+	}
+	return updated, rows.Err()
 }
 
 // Save persists a package definition to the object store and metadata to PostgreSQL.

@@ -6,9 +6,11 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/google/uuid"
 )
 
 // MinAdminKeyLength is the minimum length of API_AUTH_ADMIN_KEY.
@@ -354,14 +356,27 @@ func Instance() *Config {
 	return config
 }
 
-// EffectiveNodeID is the configured node ID, or the hostname when there is none.
+// EffectiveNodeID is the configured node ID, or the hostname when there is none. Every replica
+// needs its own: two with the same ID both believe they own the same workflows.
 func (h HAConfig) EffectiveNodeID() string {
 	if h.NodeID != "" {
 		return h.NodeID
 	}
 	hostname, _ := os.Hostname()
+	return nodeIDFromHostname(hostname, processID())
+}
+
+// nodeIDFromHostname adds unique to a hostname that says nothing about the replica. Cloud Run, for
+// one, calls every instance "localhost".
+func nodeIDFromHostname(hostname, unique string) string {
+	if hostname == "" || strings.EqualFold(hostname, "localhost") {
+		return "node-" + unique
+	}
 	return hostname
 }
+
+// processID is random and stays the same while the process runs.
+var processID = sync.OnceValue(uuid.NewString)
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.
 func (c *Config) Validate() error {

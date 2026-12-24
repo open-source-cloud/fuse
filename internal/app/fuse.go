@@ -43,6 +43,7 @@ func NewApp(
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
 	emailReceiver *actors.EmailReceiverFactory,
+	packageSync *actors.PackageSyncFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
 	readinessFlag *readiness.Flag,
@@ -67,6 +68,7 @@ func NewApp(
 		eventTrigger:         eventTrigger,
 		queueTrigger:         queueTrigger,
 		emailReceiver:        emailReceiver,
+		packageSync:          packageSync,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
 	})
@@ -175,6 +177,7 @@ type Fuse struct {
 	eventTrigger         *actors.EventTriggerFactory
 	queueTrigger         *actors.QueueTriggerFactory
 	emailReceiver        *actors.EmailReceiverFactory
+	packageSync          *actors.PackageSyncFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
 	node                 gen.Node
@@ -237,6 +240,10 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.WorkflowClaimActorName,
 			Factory: app.claimActor.Factory,
+			Options: opts,
+		}, gen.ApplicationMemberSpec{
+			Name:    actornames.PackageSyncName,
+			Factory: app.packageSync.Factory,
 			Options: opts,
 		})
 		if app.pgListenerActor.Factory != nil {

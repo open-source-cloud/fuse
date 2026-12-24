@@ -37,5 +37,8 @@ const EmailReceiverName = "email_receiver"
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"
 
+// PackageSyncName is the actor that registers the packages other replicas saved.
+const PackageSyncName = "package_sync"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
