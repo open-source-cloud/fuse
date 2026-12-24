@@ -176,3 +176,13 @@ engine process. The engine image keeps no browser. The `pkg/browser` seam (`Engi
 `browser/run` as the coarse node and `browser/page_text` as a one-URL shortcut for agents. A
 session never leaves one call, so the HA reasoning above still holds. Screenshots are returned as
 base64 for now; moving them to the object store is a follow-up.
+
+## Update 2026-12-24
+
+The Playwright engine can use a browser that runs elsewhere, through the Chrome DevTools Protocol
+(`BROWSER_CDP_URL`), so the worker needs no Chromium of its own. The first service is Cloudflare
+Browser Run. A local Chromium stays the default. A remote browser is opened for one session and
+closed with it, instead of being pooled: these services end an idle browser and charge for its
+time. The egress proxy of the worker cannot cover a remote browser, so network isolation is then up
+to the service. The request check still runs on every page request. The engine also has functions that call
+Browser Run without a worker: see [ADR-0055](0055-cloudflare-browser-run-package.md).

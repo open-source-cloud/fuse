@@ -12,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	cfbrowser "github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare/browser"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
@@ -160,6 +161,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
+		cfbrowser.New(p.files, cfbrowser.Options{}),
 		emailPkg,
 		telegram.New(p.files),
 		whatsappPkg,
