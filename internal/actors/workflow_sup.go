@@ -28,6 +28,7 @@ func NewWorkflowSupervisorFactory(
 	graphService services.GraphService,
 	concurrencyMgr *concurrency.Manager,
 	signalStore repositories.SignalRepository,
+	journalRepository repositories.JournalRepository,
 ) *WorkflowSupervisorFactory {
 	return &WorkflowSupervisorFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -38,6 +39,7 @@ func NewWorkflowSupervisorFactory(
 				graphService:        graphService,
 				concurrencyManager:  concurrencyMgr,
 				signalStore:         signalStore,
+				journalRepository:   journalRepository,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				releaseMap:          make(map[workflow.ID]func()),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
@@ -56,18 +58,29 @@ type WorkflowSupervisor struct {
 	graphService        services.GraphService
 	concurrencyManager  *concurrency.Manager
 	signalStore         repositories.SignalRepository // nil with the memory driver
+	journalRepository   repositories.JournalRepository
 
 	workflowActors map[workflow.ID]gen.PID
 	releaseMap     map[workflow.ID]func()
-	// queuedTriggers are triggers waiting for a concurrency slot, by workflow id
+	// queuedTriggers are triggers waiting for a concurrency slot or for another try, by workflow id
 	queuedTriggers map[workflow.ID]struct{}
 }
 
+// triggerRetryDelay is the pause before a trigger that could not start is tried again.
+const triggerRetryDelay = 500 * time.Millisecond
+
+// maxStartAttempts bounds the tries to start one workflow. A failed one can take 5 seconds, the
+// time ergo gives a process to initialize.
+const maxStartAttempts = 20
+
 // requeuedTrigger is a trigger the supervisor sent to itself to retry once a concurrency slot
-// may be free. It is told apart from a new trigger for the same workflow, which is dropped.
+// may be free, or after its processes could not start. It is told apart from a new trigger for the
+// same workflow, which is dropped.
 type requeuedTrigger struct {
 	message messaging.Message
 	slotKey string
+	// failedStarts counts the tries in which the processes of the workflow did not start.
+	failedStarts int
 }
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
@@ -241,8 +254,14 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 			continue
 		}
 		schemaID := wf.Schema().ID
+		if wf.State() == internalworkflow.StateUntriggered {
+			// It never started, so it goes through the concurrency limit as a new trigger does.
+			a.handleTrigger(messaging.NewTriggerWorkflowMessage(schemaID, wf.ID()), nil)
+			continue
+		}
 		if spawnErr := a.spawnWorkflowActor(schemaID, wf.ID(), wf.Environment(), nil); spawnErr != nil {
 			a.Log().Error("failed to recover workflow %s: %s", id, spawnErr)
+			a.retryStart(wf.ID(), requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(schemaID, wf.ID())})
 		}
 	}
 }
@@ -277,18 +296,18 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		return
 	}
 
+	next := requeuedTrigger{message: msg}
+	if waiting != nil {
+		next = *waiting
+	}
+
 	// Check workflow-level concurrency limit
 	if gErr == nil && graph.Schema().Concurrency != nil {
-		slotKey := a.slotKey(graph.Schema().Concurrency.Key, triggerMsg, waiting)
-		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, slotKey, graph.Schema().Concurrency.Limit)
+		next.slotKey = a.slotKey(graph.Schema().Concurrency.Key, triggerMsg, waiting)
+		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, next.slotKey, graph.Schema().Concurrency.Limit)
 		if !ok {
 			a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, id)
-			if _, retryErr := a.SendAfter(a.PID(), requeuedTrigger{message: msg, slotKey: slotKey}, 500*time.Millisecond); retryErr != nil {
-				a.Log().Error("failed to requeue trigger for workflow %s: %s", id, retryErr)
-				delete(a.queuedTriggers, id)
-				return
-			}
-			a.queuedTriggers[id] = struct{}{}
+			a.requeue(id, next)
 			return
 		}
 		a.releaseMap[id] = release
@@ -302,7 +321,28 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 			release()
 			delete(a.releaseMap, id)
 		}
+		a.retryStart(id, next)
 	}
+}
+
+// retryStart puts back a trigger whose processes did not start. The caller already told its client
+// that the workflow was accepted, so one slow moment of this node must not lose it.
+func (a *WorkflowSupervisor) retryStart(id workflow.ID, trigger requeuedTrigger) {
+	trigger.failedStarts++
+	if trigger.failedStarts >= maxStartAttempts {
+		a.Log().Error("giving up on workflow %s: its processes did not start in %d attempts", id, trigger.failedStarts)
+		return
+	}
+	a.requeue(id, trigger)
+}
+
+func (a *WorkflowSupervisor) requeue(id workflow.ID, trigger requeuedTrigger) {
+	if _, err := a.SendAfter(a.PID(), trigger, triggerRetryDelay); err != nil {
+		a.Log().Error("failed to requeue trigger for workflow %s: %s", id, err)
+		delete(a.queuedTriggers, id)
+		return
+	}
+	a.queuedTriggers[id] = struct{}{}
 }
 
 // slotKey returns the value of the concurrency key for a trigger. A key that cannot be read puts
@@ -311,7 +351,16 @@ func (a *WorkflowSupervisor) slotKey(expression string, trigger messaging.Trigge
 	if waiting != nil {
 		return waiting.slotKey
 	}
-	key, err := internalworkflow.ConcurrencyKey(expression, trigger.Input)
+	input := trigger.Input
+	if input == nil && expression != "" {
+		// The recovery and the claim sweep know only the id of the workflow.
+		entries, err := a.journalRepository.LoadAll(trigger.WorkflowID.String())
+		if err != nil {
+			a.Log().Warning("failed to read the input of workflow %s: %s", trigger.WorkflowID, err)
+		}
+		input, _ = internalworkflow.AcceptedInput(entries)
+	}
+	key, err := internalworkflow.ConcurrencyKey(expression, input)
 	if err != nil {
 		a.Log().Warning("workflow %s shares the concurrency limit of runs without a key: %s", trigger.WorkflowID, err)
 	}

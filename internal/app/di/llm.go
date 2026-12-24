@@ -22,6 +22,8 @@ var LLMModule = fx.Module(
 type llmProvider struct {
 	name string
 	conf config.LLMProviderConfig
+	// promptCache is only set for Anthropic.
+	promptCache string
 }
 
 // provideLLMRegistry builds an llm.Registry of per-provider factories from configuration. A
@@ -38,13 +40,13 @@ func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore, spe
 		{name: llm.ProviderOpenRouter, conf: cfg.LLM.OpenRouter},
 		{name: llm.ProviderOllama, conf: cfg.LLM.Ollama},
 		{name: llm.ProviderGemini, conf: cfg.LLM.Gemini},
-		{name: llm.ProviderAnthropic, conf: cfg.LLM.Anthropic},
+		{name: llm.ProviderAnthropic, conf: cfg.LLM.Anthropic, promptCache: cfg.LLM.AnthropicPromptCache},
 	}
 	for _, p := range providers {
 		if !p.conf.Enabled {
 			continue
 		}
-		factories[p.name] = newProviderFactory(p.name, p.conf, secretStore, cfg.Environment)
+		factories[p.name] = newProviderFactory(p, secretStore, cfg.Environment)
 		log.Info().Str("provider", p.name).Str("model", p.conf.Model).Msg("LLM provider registered")
 	}
 
@@ -69,7 +71,8 @@ func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore, spe
 // singleton (preserving the previous static behavior). Otherwise the factory resolves the
 // references per call against the given environment (falling back to defaultEnv when empty) and
 // builds a fresh provider.
-func newProviderFactory(name string, conf config.LLMProviderConfig, store secrets.SecretStore, defaultEnv string) llm.ProviderFactory {
+func newProviderFactory(p llmProvider, store secrets.SecretStore, defaultEnv string) llm.ProviderFactory {
+	name, conf := p.name, p.conf
 	// A configured credential id supplies the apiKey as a credential reference (ADR-0031) when the
 	// key is not set explicitly; it then resolves like any other reference, per environment. Only
 	// apiKey is mapped automatically — a base URL is provider-specific and rarely part of a
@@ -78,9 +81,15 @@ func newProviderFactory(name string, conf config.LLMProviderConfig, store secret
 		conf.APIKey = secrets.CredentialRefToken(conf.Credential, "apiKey")
 	}
 
+	build := func(apiKey, baseURL string) llm.Provider {
+		return llm.NewProvider(llm.Config{
+			Name: name, APIKey: apiKey, BaseURL: baseURL, Model: conf.Model,
+			JSONSchemaOutput: conf.JSONSchemaOutput, PromptCache: p.promptCache,
+		})
+	}
 	if !hasAnyRef(conf.APIKey) && !hasAnyRef(conf.BaseURL) {
-		p := llm.NewProvider(llm.Config{Name: name, APIKey: conf.APIKey, BaseURL: conf.BaseURL, Model: conf.Model})
-		return func(_ context.Context, _ string) (llm.Provider, error) { return p, nil }
+		static := build(conf.APIKey, conf.BaseURL)
+		return func(_ context.Context, _ string) (llm.Provider, error) { return static, nil }
 	}
 
 	return func(ctx context.Context, environment string) (llm.Provider, error) {
@@ -103,7 +112,7 @@ func newProviderFactory(name string, conf config.LLMProviderConfig, store secret
 		if err != nil {
 			return nil, fmt.Errorf("llm[%s]: resolve base url for environment %q: %w", name, env, err)
 		}
-		return llm.NewProvider(llm.Config{Name: name, APIKey: apiKey, BaseURL: baseURL, Model: conf.Model}), nil
+		return build(apiKey, baseURL), nil
 	}
 }
 

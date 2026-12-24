@@ -30,11 +30,12 @@ type cronResync struct{}
 type CronSchedulerFactory ActorFactory[*CronScheduler]
 
 // NewCronSchedulerFactory creates a new CronSchedulerFactory
-func NewCronSchedulerFactory(cfg *config.Config, graphService services.GraphService, idempotencyStore idempotency.Store, tracker *activity.Tracker) *CronSchedulerFactory {
+func NewCronSchedulerFactory(cfg *config.Config, graphService services.GraphService, acceptor services.WorkflowAcceptor, idempotencyStore idempotency.Store, tracker *activity.Tracker) *CronSchedulerFactory {
 	return &CronSchedulerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &CronScheduler{
 				graphService:     graphService,
+				acceptor:         acceptor,
 				idempotencyStore: idempotencyStore,
 				idempotencyTTL:   cfg.Idempotency.CronTTL,
 				tracker:          tracker,
@@ -53,6 +54,7 @@ type CronScheduler struct {
 	act.Actor
 
 	graphService     services.GraphService
+	acceptor         services.WorkflowAcceptor
 	idempotencyStore idempotency.Store
 	idempotencyTTL   time.Duration
 	cronEngine       *cron.Cron
@@ -176,6 +178,10 @@ func (a *CronScheduler) registerCronTrigger(schemaID string, cfg *internalworkfl
 			return
 		}
 
+		if acceptErr := a.acceptor.Accept(schemaID, workflowID, cfg.Input, ""); acceptErr != nil {
+			// Nobody waits for an answer here, so the workflow handler keeps trying to save it.
+			a.Log().Error("cron trigger failed to save workflow %s of schema %s: %s", workflowID, schemaID, acceptErr)
+		}
 		triggerMsg := messaging.NewTriggerWorkflowWithInputMessage(schemaID, workflowID, cfg.Input)
 		// The cron engine calls this from its own goroutine, where only Node().Send is safe.
 		if sendErr := a.Node().Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {

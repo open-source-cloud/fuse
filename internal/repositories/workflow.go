@@ -49,7 +49,8 @@ type (
 		Save(workflow *workflow.Workflow) error
 		// Create saves a new workflow and returns ErrWorkflowExists, changing nothing, when one
 		// with the same id is already saved. Two nodes that start the same id (for example a
-		// queue message received by two replicas) therefore cannot overwrite each other.
+		// queue message received by two replicas) therefore cannot overwrite each other. The
+		// journal entries the workflow already has are saved with it, all or nothing.
 		Create(workflow *workflow.Workflow) error
 		// FindByState returns workflow IDs for workflows in any of the given states
 		FindByState(states ...workflow.State) ([]string, error)

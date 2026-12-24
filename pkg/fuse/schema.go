@@ -173,6 +173,7 @@ type WebhookTrigger struct {
 	Secret      string            `json:"secret,omitempty"`
 	Environment string            `json:"environment,omitempty"`
 	Verify      *WebhookVerify    `json:"verify,omitempty"`
+	Format      string            `json:"format,omitempty"`
 	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
 	Response    *WebhookResponse  `json:"response,omitempty"`
 	Telegram    *WebhookTelegram  `json:"telegram,omitempty"`
@@ -201,6 +202,8 @@ type WebhookVerify struct {
 	Algorithm        string  `json:"algorithm,omitempty"`
 	Encoding         string  `json:"encoding,omitempty"`
 	ToleranceSeconds int     `json:"toleranceSeconds,omitempty"`
+	Audience         string  `json:"audience,omitempty"`
+	ServiceAccount   string  `json:"serviceAccount,omitempty"`
 }
 
 // WebhookChallenge answers the GET verification handshake used by Meta.
