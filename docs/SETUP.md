@@ -1,74 +1,114 @@
-# Fuse Engine - Docker Compose Setup
+# Running FUSE from source
 
-This setup includes LocalStack with AWS resources (S3, SQS, SNS).
+To only try the engine, the Docker image in the [README](../README.md#quick-start) is faster. This
+page is for working on the code. For a cluster, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-## Production-like deployment (Kubernetes)
+You need Go 1.27 or later and Make. Docker is needed only for the databases and the cluster below.
 
-For running FUSE on a cluster (Helm chart, `standalone` vs ergo `cluster` mode, HA caveats), see [DEPLOYMENT.md](DEPLOYMENT.md) and [`deploy/helm/fuse/`](../deploy/helm/fuse/).
+## Build and run
 
-## Services
+```bash
+git clone https://github.com/open-source-cloud/fuse.git
+cd fuse
+make swagger    # generates docs/docs.go, which the build needs and git does not keep
+make run        # builds bin/fuse and starts it on port 9090 with debug logs
+```
 
-### LocalStack
+The API answers at `http://localhost:9090`, and Swagger UI at `http://localhost:9090/docs`.
+Everything is kept in memory until you choose a database.
 
-- **Image**: `localstack/localstack:latest`
-- **Port**: `4566` (main endpoint)
-- **Services**: S3, SQS, SNS
-- **Volume**: `localstack_data:/var/lib/localstack`
+Upload an example and run it:
 
-### Localstack Setup Container
+```bash
+curl -X PUT http://localhost:9090/v1/schemas/small-test \
+  -H "Content-Type: application/json" \
+  -d @examples/workflows/small-test.json
 
-- Automatically runs after LocalStack is ready
+curl -X POST http://localhost:9090/v1/workflows/trigger \
+  -H "Content-Type: application/json" \
+  -d '{"schemaID": "small-test"}'
+```
 
-## Environment Variables
+## With PostgreSQL and S3
 
-Create a `.env` file from the .env.example
+`make infra-up` starts PostgreSQL 17, S3 storage (rustfs) and etcd in Docker. The engine keeps using
+memory unless you point it at them:
+
+```bash
+make infra-up
+
+export DB_DRIVER=postgres
+export DB_POSTGRES_DSN='postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable'
+export OBJECT_STORE_DRIVER=s3
+export OBJECT_STORE_S3_BUCKET=fuse-data
+export OBJECT_STORE_S3_ENDPOINT=localhost:9000
+export OBJECT_STORE_S3_REGION=us-east-1
+export OBJECT_STORE_S3_ACCESS_KEY=rustfsadmin
+export OBJECT_STORE_S3_SECRET_KEY=rustfsadmin
+export OBJECT_STORE_S3_USE_SSL=false
+make run
+```
+
+The migrations run when the engine starts. `make infra-down` stops the services and deletes their
+data. For MySQL 8.4 use `make mysql-up`, with `DB_DRIVER=mysql` and `DB_MYSQL_DSN`.
+
+[`.env.example`](../.env.example) lists every setting.
+
+## With Docker
 
 ```bash
 cp .env.example .env
+make dkb        # builds the image fuse-app:dev
+make dkx        # runs it on port 9090 with the settings in .env
 ```
 
-## Usage
+## Three nodes
 
-1. **Start all services**:
+```bash
+make ha-up      # builds the image and starts 3 nodes, PostgreSQL, S3, etcd and a load balancer
+make ha-down    # stops them and deletes their data
+```
 
-   ```bash
-   docker compose up -d
-   ```
+The load balancer answers on port 9090 and the nodes on 9091, 9092 and 9093.
 
-2. **View logs**:
+## Compose profiles
 
-   ```bash
-   docker compose logs -f
-   ```
+Everything Docker needs is in one `docker-compose.yml`, split into profiles:
 
-3. **Stop services**:
+| Profile | What it starts | Command |
+| --- | --- | --- |
+| `infra` | PostgreSQL, S3 (rustfs) and etcd, for an engine on the host | `make infra-up` |
+| `mysql` | MySQL 8.4 | `make mysql-up` |
+| `ha` | Three engine nodes built from source, behind a load balancer | `make ha-up` |
+| `e2e` | Three nodes from the `fuse-app:test` image, on PostgreSQL | `make e2e-up` |
+| `e2e-mysql` | The same on MySQL | `make e2e-up E2E_DB_DRIVER=mysql` |
+| `cloud` | Emulators of AWS, GCP and Azure | `make cloud-up` |
 
-   ```bash
-   docker compose down
-   ```
+Each `-up` target has a `-down` that stops the containers and removes the volumes.
 
-4. **Reset data** (removes all volumes):
-   ```bash
-   docker compose down -v
-   ```
+## End-to-end tests
 
-## Accessing Services
+```bash
+make e2e-local                        # build the image, run every E2E test, tear down
+make e2e-local E2E_DB_DRIVER=mysql    # the same on MySQL
+```
 
-- **LocalStack S3**: `http://localhost:4566`
-- **S3 Buckets** (via AWS CLI):
-  ```bash
-  aws --endpoint-url=http://localhost:4566 s3 ls
-  ```
+With a stack that is already up, run one part: `make e2e-test`, `make e2e-multinode` or
+`make e2e-restart`, which kills a node in the middle of a workflow.
 
-## S3 Configuration
+## Cloud emulators
 
-The S3 setup script (`scripts/setup-s3.sh`) automatically:
+```bash
+make cloud-up && make test-cloud && make cloud-down
+```
 
-- Waits for LocalStack to be ready
-- Creates required S3 buckets
-- Sets bucket policies
-- Provides confirmation of setup
+The emulators are [Floci](https://github.com/floci-io/floci) images. They need no account and no
+token ([ADR-0062](adr/0062-e2e-on-mysql-and-cloud-emulators.md)). Any non-empty key works:
 
-## Network
+| Provider | Address | How a workflow uses it |
+| --- | --- | --- |
+| AWS | `http://localhost:4566` | `endpoint` on the node or queue trigger, with `forcePathStyle` for S3 |
+| GCP | `localhost:4588` | `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` on the engine |
+| Azure Blob | `http://127.0.0.1:4577/devstoreaccount1` | `BlobEndpoint` in the connection string |
 
-All services run on the `fuse-network` bridge network for internal communication.
+From a container of the stack, the host is the service name, for example `http://aws:4566`.
