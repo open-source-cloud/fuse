@@ -169,7 +169,9 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Discovery:** Optional. It makes replicas react faster, and the work itself always goes through the database ([ADR-0065](adr/0065-node-discovery-is-optional-and-only-carries-notices.md)).
 3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.
-4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions.
+4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
+   each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
+   `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
 5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ## Sending traces and metrics

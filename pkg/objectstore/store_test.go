@@ -74,6 +74,30 @@ func testObjectStore(t *testing.T, store objectstore.ObjectStore) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("DeletePrefix removes one folder only", func(t *testing.T) {
+		// Arrange
+		for _, key := range []string{"prefix/1/a.json", "prefix/1/deep/b.json", "prefix/10/c.json"} {
+			require.NoError(t, store.Put(ctx, key, []byte("data")))
+		}
+
+		// Act
+		require.NoError(t, store.DeletePrefix(ctx, "prefix/1/"))
+		require.NoError(t, store.DeletePrefix(ctx, "prefix/1/"), "it is idempotent")
+
+		// Assert
+		for key, want := range map[string]bool{"prefix/1/a.json": false, "prefix/1/deep/b.json": false, "prefix/10/c.json": true} {
+			exists, err := store.Exists(ctx, key)
+			require.NoError(t, err)
+			assert.Equal(t, want, exists, key)
+		}
+	})
+
+	t.Run("DeletePrefix refuses a prefix that is not one folder", func(t *testing.T) {
+		for _, prefix := range []string{"", "/", "./", "../", "../x/", "a/../", "a//", "/a/", "prefix/1"} {
+			assert.ErrorIs(t, store.DeletePrefix(ctx, prefix), objectstore.ErrInvalidPrefix, prefix)
+		}
+	})
+
 	t.Run("Exists returns true for existing key", func(t *testing.T) {
 		// Arrange
 		key := "test/exists-true.json"

@@ -100,6 +100,17 @@ func (f *FilesystemObjectStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// DeletePrefix removes the folder with everything in it.
+func (f *FilesystemObjectStore) DeletePrefix(_ context.Context, prefix string) error {
+	if err := checkPrefix(prefix); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(f.fullPath(prefix)); err != nil {
+		return fmt.Errorf("objectstore/filesystem: delete prefix %q: %w", prefix, err)
+	}
+	return nil
+}
+
 // Exists checks whether a file exists on disk for the given key.
 func (f *FilesystemObjectStore) Exists(_ context.Context, key string) (bool, error) {
 	_, err := os.Stat(f.fullPath(key))

@@ -40,5 +40,8 @@ const SignalDispatcherActorName = "signal_dispatcher"
 // PackageSyncName is the actor that registers the packages other replicas saved.
 const PackageSyncName = "package_sync"
 
+// ExecutionCleanerName is the actor that deletes ended executions after their retention period.
+const ExecutionCleanerName = "execution_cleaner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"

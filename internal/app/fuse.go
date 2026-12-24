@@ -40,6 +40,7 @@ func NewApp(
 	claimActor *actors.WorkflowClaimActorFactory,
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
+	executionCleaner *actors.ExecutionCleanerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -72,6 +73,7 @@ func NewApp(
 		packageSync:      packageSync,
 		tracingProvider:  tracingProvider,
 		readinessFlag:    readinessFlag,
+		executionCleaner: executionCleaner,
 	})
 	if cfg.Params.ActorObserver {
 		apps = append(apps, observer.CreateApp(observer.Options{}))
@@ -188,6 +190,7 @@ type Fuse struct {
 	tracingProvider  *tracing.Provider
 	readinessFlag    *readiness.Flag
 	node             gen.Node
+	executionCleaner *actors.ExecutionCleanerFactory
 }
 
 // Load invoked on loading application using the method ApplicationLoad of gen.Node interface.
@@ -242,6 +245,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.PeerNoticesName,
 			Factory: app.peerNotices.Factory,
+			Options: opts,
+		})
+	}
+	if app.executionCleaner.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.ExecutionCleanerName,
+			Factory: app.executionCleaner.Factory,
 			Options: opts,
 		})
 	}
