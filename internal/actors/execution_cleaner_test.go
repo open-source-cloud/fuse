@@ -124,6 +124,30 @@ func TestExecutionCleaner_ConversationsHaveTheirOwnPeriod(t *testing.T) {
 	assert.Equal(t, 1, repo.finds, "executions are kept")
 }
 
+type oldMemories struct {
+	repositories.AgentRepository
+	before []time.Time
+}
+
+func (r *oldMemories) ForgetOlder(_ context.Context, before time.Time) (int64, error) {
+	r.before = append(r.before, before)
+	return 1, nil
+}
+
+func TestExecutionCleaner_MemoriesHaveTheirOwnPeriod(t *testing.T) {
+	repo, memories := &fakeRetentionRepo{}, &oldMemories{}
+	actor, _ := newCleaner(repo, config.IdleConfig{})
+	actor.agents = memories
+
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	assert.Empty(t, memories.before, "memories are kept unless asked otherwise")
+
+	actor.config.Period, actor.config.Memories, actor.lastRun = 0, 48*time.Hour, time.Time{}
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	require.Len(t, memories.before, 1)
+	assert.WithinDuration(t, time.Now().Add(-48*time.Hour), memories.before[0], time.Minute)
+}
+
 func TestNewExecutionCleanerFactory_OffWithoutPeriodOrDatabase(t *testing.T) {
 	on := &config.Config{Retention: config.RetentionConfig{Period: 24 * time.Hour, CleanupInterval: time.Hour}}
 
@@ -131,5 +155,7 @@ func TestNewExecutionCleanerFactory_OffWithoutPeriodOrDatabase(t *testing.T) {
 	assert.Nil(t, NewExecutionCleanerFactory(on, nil, nil, nil).Factory)
 	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
 	on.Retention = config.RetentionConfig{Conversations: 24 * time.Hour, CleanupInterval: time.Hour}
+	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
+	on.Retention = config.RetentionConfig{Memories: 24 * time.Hour, CleanupInterval: time.Hour}
 	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
 }

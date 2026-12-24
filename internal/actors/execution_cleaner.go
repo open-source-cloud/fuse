@@ -27,18 +27,18 @@ const (
 type ExecutionCleanerFactory ActorFactory[*ExecutionCleaner]
 
 // NewExecutionCleanerFactory creates the factory. It is empty, and the actor is not started, when
-// executions and conversations are kept forever or there is no database (store is nil).
+// executions, conversations and memories are kept forever or there is no database (store is nil).
 func NewExecutionCleanerFactory(
 	cfg *config.Config,
 	store repositories.RetentionRepository,
 	agents repositories.AgentRepository,
 	tracker *activity.Tracker,
 ) *ExecutionCleanerFactory {
-	if cfg.Retention.Period <= 0 && cfg.Retention.Conversations <= 0 {
+	if cfg.Retention.Period <= 0 && cfg.Retention.Conversations <= 0 && cfg.Retention.Memories <= 0 {
 		return &ExecutionCleanerFactory{}
 	}
 	if store == nil {
-		log.Warn().Msg("EXECUTION_RETENTION and CONVERSATION_RETENTION are ignored: they need DB_DRIVER postgres or mysql")
+		log.Warn().Msg("EXECUTION_RETENTION, CONVERSATION_RETENTION and AGENT_MEMORY_RETENTION are ignored: they need DB_DRIVER postgres or mysql")
 		return &ExecutionCleanerFactory{}
 	}
 	return &ExecutionCleanerFactory{
@@ -54,8 +54,9 @@ type cleanupTickMsg struct{}
 // cleanupBatchMsg deletes the next batch of the cleanup in progress.
 type cleanupBatchMsg struct{}
 
-// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056) and
-// conversations nobody used for CONVERSATION_RETENTION (ADR-0072).
+// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056),
+// conversations nobody used for CONVERSATION_RETENTION (ADR-0072) and memories of agents older than
+// AGENT_MEMORY_RETENTION (ADR-0074).
 // It runs on every replica: a row lock makes sure only one of them deletes an execution.
 type ExecutionCleaner struct {
 	act.Actor
@@ -75,7 +76,7 @@ type ExecutionCleaner struct {
 
 // Init schedules the first check.
 func (a *ExecutionCleaner) Init(_ ...any) error {
-	a.Log().Info("starting execution cleaner (executions: %s, conversations: %s, every: %s)", a.config.Period, a.config.Conversations, a.config.CleanupInterval)
+	a.Log().Info("starting execution cleaner (executions: %s, conversations: %s, memories: %s, every: %s)", a.config.Period, a.config.Conversations, a.config.Memories, a.config.CleanupInterval)
 	if _, err := a.SendAfter(a.PID(), cleanupTickMsg{}, cleanupTick); err != nil {
 		return fmt.Errorf("failed to schedule cleanup: %w", err)
 	}
@@ -90,6 +91,7 @@ func (a *ExecutionCleaner) HandleMessage(_ gen.PID, message any) error {
 			a.lastRun = time.Now()
 			a.afterRowID, a.deleted, a.failed = 0, 0, 0
 			a.cleanConversations()
+			a.cleanMemories()
 			a.next()
 			return nil
 		}
@@ -132,6 +134,21 @@ func (a *ExecutionCleaner) cleanConversations() {
 	}
 	if deleted > 0 {
 		a.Log().Info("deleted %d conversation(s) without a message for %s", deleted, a.config.Conversations)
+	}
+}
+
+// cleanMemories deletes what agents have remembered for too long.
+func (a *ExecutionCleaner) cleanMemories() {
+	if a.config.Memories <= 0 {
+		return
+	}
+	deleted, err := a.agents.ForgetOlder(context.Background(), time.Now().Add(-a.config.Memories))
+	if err != nil {
+		a.Log().Error("failed to delete old memories of agents: %s", err)
+		return
+	}
+	if deleted > 0 {
+		a.Log().Info("deleted %d memories of agents older than %s", deleted, a.config.Memories)
 	}
 }
 

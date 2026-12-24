@@ -18,4 +18,5 @@ func TestMemoryAgentRepository(t *testing.T) {
 	}
 	repotest.Agents(t, repo, newWorkflow)
 	repotest.Conversations(t, repo, newWorkflow)
+	repotest.Memories(t, repo)
 }

@@ -218,4 +218,5 @@ type Store interface {
 	SessionStore
 	RunStore
 	ConversationStore
+	MemoryKeeper
 }

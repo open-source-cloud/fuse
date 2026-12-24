@@ -20,6 +20,7 @@ type MemoryStore struct {
 	shared   map[stateKey][]byte
 	runs     map[RunKey]*memoryRun
 	turns    []Turn // in the order they started
+	memories map[MemoryKey][]Memory
 }
 
 type memorySession struct {
@@ -48,6 +49,7 @@ func NewMemoryStore() *MemoryStore {
 		sessions: make(map[SessionKey]*memorySession),
 		shared:   make(map[stateKey][]byte),
 		runs:     make(map[RunKey]*memoryRun),
+		memories: make(map[MemoryKey][]Memory),
 	}
 }
 

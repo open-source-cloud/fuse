@@ -119,6 +119,37 @@ To talk to an agent over HTTP, see [the chat API](API.md#chat-with-an-agent). A 
 [A2A](API.md#publish-a-workflow-as-an-agent-a2a) gets the same `contextId`, so the mapping above also gives
 other agents a conversation. The reasons are in [ADR-0072](adr/0072-chat-with-agents.md).
 
+## Memory across conversations
+
+A conversation has an end. With the `memory` input an agent also remembers a person, or anything else with an
+id, in every conversation:
+
+```json
+{ "source": "flow", "variable": "start.data.customerId", "mapTo": "memory" }
+```
+
+Over [the chat API](API.md#chat-with-an-agent), `data` has what your app sent in `forwardedProps`.
+
+- When a run ends well, its question and its answer are remembered, as text of up to 4000 characters each.
+  Tool calls and their results are not.
+- The next runs with the same id get up to ten earlier messages that share the most words with the new one.
+  The agent can look for more with the tool `load_memory`, among the latest 1000 messages.
+- The search is by word, not by meaning.
+- It also helps in one long conversation: what no longer fits in `maxContextTokens` can still be found.
+- An id has up to 128 characters. It belongs to one workflow and one environment.
+- **Whoever can choose the id can read the memory through the agent.** Let your server set it, never the
+  person or the text of a message.
+- The memory is personal data. It stays when conversations and executions are deleted:
+
+| Request or setting | What it does |
+| --- | --- |
+| `GET /v1/schemas/{schemaID}/memories/{memoryID}` | Shows the latest 1000 messages, newest first |
+| `DELETE /v1/schemas/{schemaID}/memories/{memoryID}` | Deletes all of them |
+| `AGENT_MEMORY_RETENTION` | Deletes each message at that age, for example `8760h`. Without it they are kept |
+
+Both requests take `?environment=`, and use the engine's default without it. The reasons are in
+[ADR-0074](adr/0074-memory-across-conversations.md).
+
 ## Agents that ask other agents
 
 An agent can ask agents of other workflows, as a person asks a colleague:

@@ -81,8 +81,8 @@ Built on the sessions, memory and sub-agents of adk-go.
       ([ADR-0073](adr/0073-agents-ask-other-agents.md)).
 - [x] Agents that choose the next step, within limits
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
-- [ ] Memory across executions
-      ([ADR-0028](adr/0028-agent-prompt-context-and-memory-model.md)).
+- [x] Agents that remember a person across conversations
+      ([ADR-0074](adr/0074-memory-across-conversations.md)).
 
 ## Not planned for now
 

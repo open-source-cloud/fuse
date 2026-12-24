@@ -348,6 +348,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.AgentMemoryHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/memories/{memoryID}",
+				Methods: []string{"GET", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.AgentMemoryHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.ListAwakeablesHandlerName,
 				Pattern: "/v1/workflows/{workflowID}/awakeables",
 				Methods: []string{"GET"},

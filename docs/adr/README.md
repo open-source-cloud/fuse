@@ -93,6 +93,7 @@ copying [`template.md`](template.md).
 | 0071 | [The engine runs the slow tools of an agent](0071-the-engine-runs-the-slow-tools-of-an-agent.md) | Accepted | 2026-12-24 |
 | 0072 | [Chat with agents](0072-chat-with-agents.md) | Accepted | 2026-12-24 |
 | 0073 | [Agents ask other agents](0073-agents-ask-other-agents.md) | Accepted | 2026-12-24 |
+| 0074 | [Memory across conversations](0074-memory-across-conversations.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 
@@ -102,7 +103,7 @@ tool invocation (0027), prompt/context & memory (0028), cost/usage tracking & bu
 structured-output enforcement (0030). The leaf capabilities shipped first: **0028**
 (context policy), **0029** Phase A (usage visibility), and **0030** (structured output) are
 `Accepted`. The larger orchestrator (0026) and async-tools (0027) pair shipped with the
-long-running agents (0070 to 0073). **0025** (browser-automation
+long-running agents (0070 to 0074). **0025** (browser-automation
 package) is an independent, parallel stream, not part of that series; its Phase 1 shipped as a
 worker (0037). When an ADR is implemented its
 status moves to `Accepted` and its "More Information" records what shipped (as 0031 does).

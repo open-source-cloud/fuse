@@ -39,6 +39,7 @@ type agentConversation struct {
 	run     *agentRun
 	budget  int
 	earlier [][]*genai.Content // the turns before this one, oldest first
+	ids     [][]string         // the ids of the events of each earlier turn
 	open    *genai.Content     // the messages other runs are still answering
 }
 
@@ -87,8 +88,10 @@ func (c *agentConversation) addEarlier(events session.Events) {
 		dropGeneratedIDs(content)
 		if content.Role != genai.RoleModel && !hasToolResult(content) {
 			c.earlier = append(c.earlier, []*genai.Content{content})
+			c.ids = append(c.ids, []string{event.ID})
 		} else if n := len(c.earlier); n > 0 { // the rest of a turn whose start was not loaded is left out
 			c.earlier[n-1] = append(c.earlier[n-1], content)
+			c.ids[n-1] = append(c.ids[n-1], event.ID)
 		}
 	}
 }
@@ -124,6 +127,11 @@ func (c *agentConversation) before(system *genai.Content, own []*genai.Content) 
 	if c.open != nil {
 		own = append([]*genai.Content{c.open}, own...)
 	}
+	return append(slices.Concat(c.earlier[c.firstTurn(system, own):]...), own...)
+}
+
+// firstTurn returns the index of the oldest turn that fits in the budget with everything after it.
+func (c *agentConversation) firstTurn(system *genai.Content, own []*genai.Content) int {
 	left := c.budget - estimateTokens(append([]*genai.Content{system}, own...)...)
 	start := len(c.earlier)
 	for start > 0 {
@@ -132,7 +140,19 @@ func (c *agentConversation) before(system *genai.Content, own []*genai.Content) 
 		}
 		start--
 	}
-	return append(slices.Concat(c.earlier[start:]...), own...)
+	return start
+}
+
+// reads returns the ids of the events the first model call reads of the conversation.
+func (c *agentConversation) reads(system *genai.Content, own []*genai.Content) map[string]bool {
+	if c == nil {
+		return nil
+	}
+	ids := make(map[string]bool)
+	for _, id := range slices.Concat(c.ids[c.firstTurn(system, own):]...) {
+		ids[id] = true
+	}
+	return ids
 }
 
 // watched reports whether somebody is looking at the conversation, so the answer is worth streaming.

@@ -54,6 +54,7 @@ type workerHandlerRegistrationParams struct {
 	DataModelFromSQLHandlerFactory      *handlers.DataModelFromSQLHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
+	AgentMemoryHandlerFactory           *handlers.AgentMemoryHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
 	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
@@ -99,6 +100,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.DataModelFromSQLHandlerName, p.DataModelFromSQLHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
+	w.AddFactory(handlers.AgentMemoryHandlerName, p.AgentMemoryHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
@@ -144,6 +146,7 @@ var WorkerModule = fx.Module(
 		handlers.NewDataModelFromSQLHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
+		handlers.NewAgentMemoryHandlerFactory,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
 		handlers.NewApprovalPageHandlerFactory,

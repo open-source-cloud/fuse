@@ -392,6 +392,9 @@ type (
 		// Conversations is how long a conversation with an agent is kept after its last message
 		// (0 = forever). It is separate because a conversation outlives its executions (ADR-0072).
 		Conversations time.Duration `env:"CONVERSATION_RETENTION" envDefault:"0"`
+		// Memories is how long an agent remembers a message about a person or thing (0 = forever). It
+		// needs no use: each message goes when it is that old (ADR-0074).
+		Memories time.Duration `env:"AGENT_MEMORY_RETENTION" envDefault:"0"`
 	}
 
 	// HAConfig configuration for high availability mode
@@ -457,7 +460,7 @@ func (c *Config) Validate() error {
 const MinExecutionRetention = time.Hour
 
 func (r RetentionConfig) validate() error {
-	if r.Period == 0 && r.Conversations == 0 {
+	if r.Period == 0 && r.Conversations == 0 && r.Memories == 0 {
 		return nil
 	}
 	if r.Period != 0 && r.Period < MinExecutionRetention {
@@ -465,6 +468,9 @@ func (r RetentionConfig) validate() error {
 	}
 	if r.Conversations != 0 && r.Conversations < MinExecutionRetention {
 		return fmt.Errorf("CONVERSATION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.Memories != 0 && r.Memories < MinExecutionRetention {
+		return fmt.Errorf("AGENT_MEMORY_RETENTION must be 0 or at least %s", MinExecutionRetention)
 	}
 	if r.CleanupInterval < time.Minute {
 		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")

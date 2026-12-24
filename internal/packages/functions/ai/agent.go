@@ -70,6 +70,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages, of fuse/pkg/data and slow tools such as system/sleep are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
 				{Name: "conversation", Type: "string", Required: false, Description: "Optional id of the conversation this message belongs to, usually mapped from the trigger. The agent then remembers the earlier messages with the same id in this workflow and environment, within maxContextTokens (32000 when absent). Empty means no memory"},
+				{Name: "memory", Type: "string", Required: false, Description: "Optional id of the person or thing the agent remembers across conversations, such as a customer id, usually mapped from the trigger. Questions and answers are kept, the ones that fit the message are given to the model, and it can search for more. Whoever chooses the id can read the memory through the agent, so take it from a source you trust (ADR-0074)"},
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
@@ -143,7 +144,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			trace:            trace,
 		}
 		allowed, modelName := allowedToolSet(input), input.GetStr("model")
-		conversationID := input.GetStr("conversation")
+		conversationID, memoryID := input.GetStr("conversation"), input.GetStr("memory")
 
 		// Provider resolution and the reasoning loop run in their own goroutine and report back
 		// via Finish so the WorkflowFunc pool worker is freed immediately (mirrors ai/chat).
@@ -160,6 +161,12 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 				if err != nil {
 					return nil, err
 				}
+				known := executor.chat.reads(systemInstruction(executor.systemPrompt), userTurn(userInput))
+				executor.memory, err = openMemory(execInfo.Context(), opts.Agents, execInfo, memoryID, userInput, known)
+				if err != nil {
+					return nil, err
+				}
+				executor.addMemoryTool()
 				executor.addFunctionTools(tools.ListTools(), allowed)
 
 				ctx, cancel := context.WithTimeout(execInfo.Context(), timeout-run.worked)
@@ -191,6 +198,9 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 				log.Error().Err(err).Str("provider", providerName).Msg("ai/agent failed")
 				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: %v", err)))
 				return
+			}
+			if err := executor.memory.finish(execInfo.Context(), executor.saved); err != nil {
+				log.Error().Err(err).Str("workflowID", execInfo.WorkflowID.String()).Msg("ai/agent: could not remember the answer")
 			}
 			if err := executor.chat.finish(execInfo.Context()); err != nil {
 				// The answer is still worth giving, but the next message will not know about this one.
@@ -230,6 +240,7 @@ type agentExecutor struct {
 	trace        *agentTrace
 	saved        *agentRun
 	chat         *agentConversation // nil without a conversation
+	memory       *agentMemory       // nil without a memory
 
 	maxContextTokens int
 	contextStrategy  string
@@ -451,7 +462,7 @@ func (e *agentExecutor) setSystemPrompt(_ agent.Context, req *model.LLMRequest) 
 // adk-go keeps the whole session and builds the request from it every time, so the policy only
 // changes what this call sends.
 func (e *agentExecutor) applyContextPolicy(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
-	start := trimStart(systemInstruction(e.systemPrompt), req.Contents, e.maxContextTokens)
+	start := trimStart(systemInstruction(e.systemPrompt), req.Contents, e.memory.budget(e.maxContextTokens))
 	if dropped := start - headTurns; dropped > e.droppedTurns {
 		newlyDropped := req.Contents[headTurns+e.droppedTurns : start]
 		step := map[string]any{"context": "trimmed", "strategy": e.contextStrategy, "droppedTurns": len(newlyDropped)}
@@ -464,7 +475,7 @@ func (e *agentExecutor) applyContextPolicy(ctx agent.Context, req *model.LLMRequ
 	if e.droppedTurns > 0 {
 		req.Contents = append([]*genai.Content{e.taskTurn(req.Contents[0])}, req.Contents[headTurns+e.droppedTurns:]...)
 	}
-	req.Contents = e.chat.before(systemInstruction(e.systemPrompt), req.Contents)
+	req.Contents = e.chat.before(systemInstruction(e.systemPrompt), e.memory.before(req.Contents))
 	e.conversation = req.Contents
 	return nil, nil
 }
