@@ -97,7 +97,7 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 	}
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return workflow.NewFunctionResultError(fmt.Errorf("%s %s: %w", t.op.Method, t.op.Path, err))
+		return workflow.NewFunctionResultError(fmt.Errorf("%s %s: %w", t.op.Method, t.op.Path, withoutURL(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -121,6 +121,20 @@ func restTimeout(input *workflow.FunctionInput) time.Duration {
 		return defaultRESTTimeout
 	}
 	return min(time.Duration(secs)*time.Second, maxRESTTimeout)
+}
+
+var errInvalidURL = errors.New("the address is not a valid URL")
+
+// withoutURL removes the URL from a client error. The path of the operation is enough to find it.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return err
+	}
+	if urlErr.Op == "parse" {
+		return errInvalidURL // the parser quotes a part of the URL
+	}
+	return urlErr.Err
 }
 
 func (t *RESTFunctionTransport) buildRequest(ctx context.Context, input *workflow.FunctionInput) (*http.Request, error) {
@@ -160,7 +174,7 @@ func (t *RESTFunctionTransport) buildRequest(ctx context.Context, input *workflo
 
 	target, err := url.Parse(strings.TrimRight(base, "/") + path)
 	if err != nil {
-		return nil, fmt.Errorf("invalid URL: %w", err)
+		return nil, withoutURL(err)
 	}
 
 	body, contentType, err := buildRESTBody(ctx, t.files, op.Body, input)

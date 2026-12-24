@@ -1,6 +1,7 @@
 package di
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/secretstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
@@ -25,6 +27,7 @@ var SecretsModule = fx.Module(
 
 type secretStoreParams struct {
 	fx.In
+	LC     fx.Lifecycle
 	Config *config.Config
 	Pool   *pgxpool.Pool `optional:"true"`
 	MySQL  *sql.DB       `optional:"true"`
@@ -32,7 +35,8 @@ type secretStoreParams struct {
 
 // provideSecretStore selects the secret backend by SECRETS_DRIVER, mirroring the
 // object-store driver pattern. Postgres and MySQL encrypt at rest (AES-256-GCM); they
-// fall back to memory (with a warning) if no DB pool is available.
+// fall back to memory (with a warning) if no DB pool is available. The external
+// managers are read-only.
 func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 	switch p.Config.Secrets.Driver {
 	case "postgres":
@@ -57,8 +61,44 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 		}
 		log.Info().Str("environment", p.Config.Environment).Msg("using mysql (encrypted) secret store")
 		return mysql.NewSecretStore(p.MySQL, cipher), nil
+	case "vault", "infisical", "aws-secrets-manager", "aws-parameter-store", "gcp-secret-manager", "azure-key-vault":
+		ctx, cancel := context.WithCancel(context.Background())
+		p.LC.Append(fx.StopHook(cancel))
+		store, err := openExternalSecretStore(ctx, p.Config.Secrets)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		log.Info().Str("environment", p.Config.Environment).Str("driver", p.Config.Secrets.Driver).
+			Msg("using external (read-only) secret store")
+		// FUSE_SECRET_* values keep working for the names the manager does not have.
+		store = secretstore.WithFallback(store, secrets.NewMemorySecretStoreFromEnv(p.Config.Environment))
+		return secretstore.WithCache(store, p.Config.Secrets.CacheTTL), nil
 	default:
 		log.Debug().Str("environment", p.Config.Environment).Msg("using memory secret store")
 		return secrets.NewMemorySecretStoreFromEnv(p.Config.Environment), nil
+	}
+}
+
+// openExternalSecretStore creates the store of an external manager. ctx ends its background work.
+func openExternalSecretStore(ctx context.Context, cfg config.SecretsConfig) (secrets.SecretStore, error) {
+	switch cfg.Driver {
+	case "vault":
+		return secretstore.NewVault(secretstore.VaultConfig{
+			Mount: cfg.Vault.Mount, Prefix: cfg.Prefix, RoleID: cfg.Vault.RoleID, SecretID: cfg.Vault.SecretID,
+			KubernetesRole: cfg.Vault.KubernetesRole,
+		})
+	case "infisical":
+		return secretstore.NewInfisical(ctx, secretstore.InfisicalConfig(cfg.Infisical))
+	case "aws-secrets-manager":
+		return secretstore.NewAWSSecretsManager(ctx, cfg.Prefix)
+	case "aws-parameter-store":
+		return secretstore.NewAWSParameterStore(ctx, cfg.Prefix)
+	case "gcp-secret-manager":
+		return secretstore.NewGCPSecretManager(ctx, cfg.GCPProject, cfg.Prefix)
+	case "azure-key-vault":
+		return secretstore.NewAzureKeyVault(cfg.AzureVaultURL, cfg.Prefix)
+	default:
+		return nil, fmt.Errorf("unknown secret manager %q", cfg.Driver)
 	}
 }

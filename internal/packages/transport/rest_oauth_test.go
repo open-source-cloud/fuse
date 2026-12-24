@@ -93,3 +93,21 @@ func TestREST_ClientCredentials_Refused(t *testing.T) {
 	result, _ = fn.ExecuteSync(restExecInfo(t, map[string]any{"oauthClient": "only-id"}))
 	assert.Contains(t, result.Output.Data["error"], "client_id:client_secret")
 }
+
+func TestRESTOAuth_ErrorsLeaveOutTheAddress(t *testing.T) {
+	srv := httptest.NewServer(nil)
+	srv.Close()
+	for name, base := range map[string]string{
+		"no connection":               srv.URL + "/private",
+		"address that does not parse": "http://name:private#x@host",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := new(tokenCache).clientCredentialsToken(t.Context(), http.DefaultClient,
+				workflow.HTTPAuth{TokenURL: "oauth/token"}, base, "app:secret")
+
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "private")
+			assert.NotContains(t, err.Error(), "secret")
+		})
+	}
+}

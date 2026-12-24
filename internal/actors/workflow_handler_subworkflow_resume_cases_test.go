@@ -95,6 +95,33 @@ func countChildTriggers(process *subwfProcess) int {
 	return count
 }
 
+func TestWorkflowHandler_SubWorkflow_ChildReceivesInput(t *testing.T) {
+	// Arrange
+	workflowRepo := repositories.NewMemoryWorkflowRepository()
+	journalRepo := repositories.NewMemoryJournalRepository()
+	wf := internalworkflow.New(workflow.NewID(), subwfParentGraph(t), "default")
+	require.NoError(t, workflowRepo.Save(wf))
+	trigger, ok := wf.Trigger().(*workflowactions.RunFunctionAction)
+	require.True(t, ok)
+	wf.SetResultFor(trigger.FunctionExecID, &workflow.FunctionResult{
+		Output: workflow.NewFunctionSuccessOutput(map[string]any{}),
+	})
+	handler, process := subwfNewHandler(wf, workflowRepo, journalRepo)
+
+	// Act
+	handler.handleWorkflowAction(wf.Next(trigger.ThreadID))
+
+	// Assert
+	require.Equal(t, 1, countChildTriggers(process))
+	for _, sent := range process.sent {
+		if msg, isMsg := sent.message.(messaging.Message); isMsg && msg.Type == messaging.TriggerWorkflow {
+			child, isTrigger := msg.Args.(messaging.TriggerWorkflowMessage)
+			require.True(t, isTrigger)
+			assert.Equal(t, map[string]any{"section": "a"}, child.Input)
+		}
+	}
+}
+
 func TestWorkflowHandler_ResumeSubWorkflow_RunningChildKeepsParentAsleep(t *testing.T) {
 	// Arrange
 	workflowRepo := repositories.NewMemoryWorkflowRepository()
@@ -128,6 +155,7 @@ func TestWorkflowHandler_ResumeSubWorkflow_UnstartedChildIsTriggeredWithSameID(t
 			trigger, isTrigger := msg.Args.(messaging.TriggerWorkflowMessage)
 			require.True(t, isTrigger)
 			assert.Equal(t, childID, trigger.WorkflowID)
+			assert.Equal(t, map[string]any{"section": "a"}, trigger.Input)
 		}
 	}
 }
