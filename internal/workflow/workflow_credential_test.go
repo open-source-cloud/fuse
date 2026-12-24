@@ -28,7 +28,7 @@ func TestWorkflow_ResolveCredentialReferences(t *testing.T) {
 	assert.JSONEq(t, `"***"`, string(b))
 
 	// {{credential:id.field}} embedded in a schema string -> a SecretValue wrapping the whole value.
-	v, err := w.resolveSchemaValue("Bearer {{credential:openai-prod.apiKey}}")
+	v, err := w.ResolveSchemaValue("Bearer {{credential:openai-prod.apiKey}}")
 	require.NoError(t, err)
 	wrapped, ok := v.(secrets.SecretValue)
 	require.True(t, ok)

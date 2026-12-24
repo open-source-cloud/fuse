@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,10 +27,17 @@ const (
 	minScrubLen = 6
 )
 
+// bindingName is what providers accept as a tool name.
+var bindingName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // toolBinding is one entry of the agent's toolBindings input.
 type toolBinding struct {
 	Function string
 	Bind     map[string]any
+	// Name and Description are what the model reads. With a name, one function can be offered
+	// several times, for example one tool per sub-workflow.
+	Name        string
+	Description string
 }
 
 // boundTool is a resolved binding, ready to run.
@@ -58,15 +66,21 @@ func parseToolBindings(input *workflow.FunctionInput) ([]toolBinding, error) {
 		if strings.TrimSpace(fn) == "" {
 			return nil, fmt.Errorf("toolBindings[%d]: function is required", i)
 		}
-		if _, dup := seen[fn]; dup {
-			return nil, fmt.Errorf("toolBindings[%d]: %s is bound twice", i, fn)
+		name, _ := m["name"].(string)
+		if name != "" && !bindingName.MatchString(name) {
+			return nil, fmt.Errorf("toolBindings[%d]: name must have 1 to 64 letters, digits, _ or -", i)
 		}
-		seen[fn] = struct{}{}
+		description, _ := m["description"].(string)
+		key := cmp.Or(name, fn)
+		if _, dup := seen[key]; dup {
+			return nil, fmt.Errorf("toolBindings[%d]: %s is bound twice", i, key)
+		}
+		seen[key] = struct{}{}
 		bind, ok := m["bind"].(map[string]any)
 		if !ok || len(bind) == 0 {
 			return nil, fmt.Errorf("toolBindings[%d]: bind must be an object with at least one input", i)
 		}
-		out = append(out, toolBinding{Function: fn, Bind: bind})
+		out = append(out, toolBinding{Function: fn, Bind: bind, Name: name, Description: description})
 	}
 	return out, nil
 }
@@ -93,8 +107,20 @@ func (e *agentExecutor) loadBoundTools(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		e.addFunctionTool(desc)
-		e.bound[desc.FunctionID] = bt
+		if b.Name != "" {
+			desc.MangledName = b.Name
+		}
+		if b.Description != "" {
+			desc.Description = b.Description
+		}
+		t := e.addFunctionTool(desc)
+		if b.Name != "" {
+			t.id = b.Function + ":" + b.Name
+		}
+		if t.slow != nil {
+			t.slow.bound, t.slow.secrets = b.Bind, bt.secrets
+		}
+		e.bound[t.name] = bt
 	}
 	return nil
 }

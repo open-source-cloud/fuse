@@ -30,10 +30,68 @@ Tools are functions of the engine, functions with some inputs fixed by the node
 | Input | Default | Maximum | What it counts |
 | --- | --- | --- | --- |
 | `maxIterations` | 10 | 100 | Model answers. |
-| `timeout` | `5m` | `720h` | Working time. The time the engine was down does not count. |
+| `timeout` | `5m` | `720h` | Working time. The time the engine was down, or the agent waited for a slow tool, does not count. |
 
 Both cover the whole run, including what happened before a restart. The node's own execution timeout,
 if it has one, applies too.
+
+## Slow tools
+
+An agent can use tools that take minutes, or weeks. It stops, the engine runs the call, and the agent
+goes on when the outcome is there. Nothing runs in between, and a restart changes nothing.
+
+| Function | What the model fills in | What the node must bind |
+| --- | --- | --- |
+| `system/sleep` | `duration`, `reason` | |
+| `system/wait` | `timeout` | |
+| `system/subworkflow` | `input` | `schemaId` |
+| `fuse/pkg/approval/request` | `title`, `message`, `expiresIn` | `approvers`, and the e-mail or WhatsApp account |
+| `fuse/pkg/ocr/tesseract` | `file`, `pages`, `languages`, `layout` | |
+| `fuse/pkg/ocr/datalab`, `datalab-extract` | `file`, `pages`, `mode`, `schema` | `apiKey` |
+| `fuse/pkg/fiscal/read-any-xml` | `file` | |
+
+They are offered only when the node names them. The ones without a bound input go in `allowedTools`,
+the others in `toolBindings`:
+
+```json
+{
+  "source": "schema", "mapTo": "toolBindings",
+  "value": [
+    {
+      "function": "system/subworkflow",
+      "name": "issue_invoice",
+      "description": "Issue an invoice. input: customer (string), amount in cents (integer)",
+      "bind": { "schemaId": "issue-invoice" }
+    },
+    {
+      "function": "fuse/pkg/approval/request",
+      "name": "ask_finance",
+      "description": "Ask the finance team. Always do this before issuing an invoice above 1000.00",
+      "bind": {
+        "approvers": ["finance@example.com"],
+        "emailFrom": "fuse@example.com",
+        "emailHost": "smtp.example.com",
+        "emailUsername": "{{credential:smtp.username}}",
+        "emailPassword": "{{credential:smtp.password}}"
+      }
+    }
+  ]
+}
+```
+
+- `name` and `description` are what the model reads. With a name, the same function can be offered
+  several times.
+- The calls of one turn run in order. Calls after a slow one wait for it. Sub-workflows asked for in
+  one turn run side by side.
+- An approval that is rejected or expires is an answer the agent reads, not a failure, unless the node
+  binds `onReject` to `fail`. The prompt is not a safeguard: when an action must never happen without
+  approval, put the approval in the graph, or inside the sub-workflow that acts.
+- What `system/wait` waits for is listed at `GET /v1/workflows/{workflowID}/awakeables` and answered at
+  `POST /v1/awakeables/{awakeableID}/resolve`.
+- A sub-workflow that fails is an error the agent reads. Workflows can start other workflows at most 8
+  levels deep.
+
+The reasons are in [ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md).
 
 ## When the engine restarts
 

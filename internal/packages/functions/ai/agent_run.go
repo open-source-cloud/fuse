@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -24,9 +25,6 @@ import (
 const (
 	// agentRunUser owns the sessions that belong to one node execution.
 	agentRunUser = "run"
-	// outcomeUnknown is what the model reads about a call that was cut off.
-	outcomeUnknown = "the engine restarted while this call was running, so it may or may not have taken effect. " +
-		"It was not run again. If you can, check with another tool whether it happened, and say in your answer that it is not confirmed"
 	// repeatRefused is what the model reads when it asks for a cut off call again.
 	repeatRefused = "not run: the same call was cut off before and may already have taken effect"
 	// toolCrashed hides the panic text, which may hold anything the tool was working with.
@@ -50,6 +48,9 @@ type agentRun struct {
 	seen     map[string]int // how often a call id came up in this turn
 	recorded map[callKey]agents.ToolCall
 	unknown  map[string]struct{} // fingerprints of the calls that were cut off
+
+	open       []string // calls of this turn that have no outcome yet
+	sideBySide bool     // the open calls are all sub-workflows
 
 	// failure ends the run: its state could not be saved, or another executor has it.
 	failure error
@@ -109,6 +110,7 @@ func (r *agentRun) addUsage(ctx context.Context, usage llm.Usage) {
 // beginTurn starts the numbering of the calls the next model turn asks for.
 func (r *agentRun) beginTurn(turn int) {
 	r.turn = turn
+	r.open, r.sideBySide = nil, false
 	clear(r.seen)
 }
 
@@ -131,15 +133,28 @@ func (r *agentRun) call(ctx context.Context, t *agentTool, callID string, args m
 	}
 	if earlier, ok := r.recorded[callKey{record.Turn, record.CallID}]; ok {
 		if earlier.Status != agents.CallRunning {
-			return savedOutcome(earlier)
+			out := savedOutcome(earlier)
+			if t.slow != nil {
+				out = t.slow.scrub(out)
+			}
+			return out
+		}
+		if t.slow != nil {
+			return r.hold(t, record.CallID)
 		}
 		if !t.repeatable {
 			r.unknown[record.Fingerprint] = struct{}{}
-			return r.finish(ctx, record, agents.CallUnknown, toolOutcome{err: outcomeUnknown})
+			return r.finish(ctx, record, agents.CallUnknown, toolOutcome{err: agents.OutcomeUnknown})
 		}
 	} else {
+		if !r.startsBeside(t) {
+			return r.hold(t, record.CallID)
+		}
 		if _, cutOff := r.unknown[record.Fingerprint]; cutOff {
 			return toolOutcome{err: repeatRefused}
+		}
+		if t.slow != nil {
+			return r.request(ctx, t, record, args)
 		}
 		if err := r.store.StartCall(ctx, record); err != nil {
 			err = fmt.Errorf("save tool call: %w", err)
@@ -209,6 +224,7 @@ type agentHistory struct {
 	contents []*genai.Content
 	turns    int                   // model turns so far
 	pending  []*genai.FunctionCall // calls of the last turn without an answer
+	answered []string              // ids of the calls of the last turn with one
 	answer   *genai.Content        // the final answer, when the model already gave it
 }
 
@@ -230,16 +246,30 @@ func (r *agentRun) history(ctx context.Context) (*agentHistory, error) {
 		}
 		h.contents = append(h.contents, event.Content)
 		if event.Content.Role != genai.RoleModel {
-			h.pending = nil // adk-go stores the answers to all calls of a turn as one event
+			h.markAnswered(event.Content)
 			continue
 		}
 		h.turns++
-		h.pending = functionCalls(event.Content)
+		h.pending, h.answered = functionCalls(event.Content), nil
 		if len(h.pending) == 0 {
 			h.answer = event.Content
 		}
 	}
 	return h, nil
+}
+
+// markAnswered takes the calls that content answers off the pending ones.
+func (h *agentHistory) markAnswered(content *genai.Content) {
+	for _, p := range content.Parts {
+		if p == nil || p.FunctionResponse == nil {
+			continue
+		}
+		i := slices.IndexFunc(h.pending, func(call *genai.FunctionCall) bool { return call.ID == p.FunctionResponse.ID })
+		if i >= 0 {
+			h.pending = slices.Delete(slices.Clone(h.pending), i, i+1)
+			h.answered = append(h.answered, p.FunctionResponse.ID)
+		}
+	}
 }
 
 // trace rebuilds the steps earlier processes took.
@@ -262,18 +292,33 @@ func (h *agentHistory) trace(t *agentTrace, toolID func(name string) string) {
 	}
 }
 
-// answerPending answers the calls the last process left open, in the order the model asked.
-func (e *agentExecutor) answerPending(ctx context.Context, calls []*genai.FunctionCall) *genai.Content {
+// answerPending answers the calls the last process left open, in the order the model asked. It returns
+// errWaiting when some of them still have no outcome.
+func (e *agentExecutor) answerPending(ctx context.Context, history *agentHistory) (*genai.Content, error) {
+	e.saved.beginTurn(history.turns)
+	for _, id := range history.answered {
+		e.saved.uniqueID(id) // the numbering goes on after them
+	}
 	answers := &genai.Content{Role: genai.RoleUser}
-	for _, call := range calls {
+	for _, call := range history.pending {
 		var response map[string]any
 		if t := e.findTool(call.Name); t != nil {
-			response = t.respond(call.Args, e.saved.call(ctx, t, call.ID, call.Args))
+			out := e.saved.call(ctx, t, call.ID, call.Args)
+			if out.waiting {
+				continue
+			}
+			response = t.respond(call.Args, out)
 		} else {
 			response = map[string]any{"error": unknownTool(call.Name)}
 			e.trace.addError(call.Name, call.Args, unknownTool(call.Name))
 		}
 		answers.Parts = append(answers.Parts, &genai.Part{FunctionResponse: &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: response}})
 	}
-	return answers
+	if e.saved.failure != nil {
+		return nil, e.saved.failure
+	}
+	if len(e.saved.open) > 0 {
+		return nil, errWaiting
+	}
+	return answers, nil
 }

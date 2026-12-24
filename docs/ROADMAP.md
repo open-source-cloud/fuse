@@ -72,8 +72,8 @@ Built on the sessions, memory and sub-agents of adk-go.
 
 - [x] Agents that survive a restart without repeating an action
       ([ADR-0070](adr/0070-agent-runs-survive-a-restart.md)).
-- [ ] Agents that call slow tools without blocking
-      ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
+- [x] Agents that call slow tools without blocking
+      ([ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md)).
 - [ ] Agents that choose the next step, within limits
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
 - [ ] Memory across executions

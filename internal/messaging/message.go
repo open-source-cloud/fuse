@@ -35,6 +35,8 @@ const (
 	PublishGraphSchemaUpsert MessageType = "schema:publish-upsert"
 	// RetryNode message type - manually retry a specific failed node
 	RetryNode MessageType = "workflow:retry-node"
+	// AgentWaitDue message type - a slow tool call of an agent may have an outcome
+	AgentWaitDue MessageType = "workflow:agent:wait-due"
 )
 
 // Message defines the basic Message

@@ -90,10 +90,10 @@ func (w *Workflow) SetSecretResolver(r secrets.Resolver) {
 	w.secretResolver = r
 }
 
-// resolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
+// ResolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
 // in a schema string value, wrapping the whole result as a SecretValue so it is redacted in every
 // sink. Non-string or reference-free values pass through unchanged.
-func (w *Workflow) resolveSchemaValue(value any) (any, error) {
+func (w *Workflow) ResolveSchemaValue(value any) (any, error) {
 	s, ok := value.(string)
 	if !ok || (!secrets.HasSecretRef(s) && !secrets.HasCredentialRef(s)) {
 		return value, nil
@@ -880,7 +880,7 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 					Msg(logMsgFailedParamValidation)
 				continue
 			}
-			value, err := w.resolveSchemaValue(mapping.Value)
+			value, err := w.ResolveSchemaValue(mapping.Value)
 			if err != nil {
 				log.Error().Err(err).Str("edge", edge.ID()).Str("param", mapping.MapTo).
 					Msg("failed to resolve secret reference")

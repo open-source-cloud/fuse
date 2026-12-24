@@ -63,6 +63,7 @@ func (m *turnModel) GenerateContent(ctx context.Context, req *model.LLMRequest, 
 type agentLife struct {
 	store  *agents.MemoryStore
 	model  *turnModel
+	tools  ToolRegistry // the fast tools of countingTools when nil
 	input  map[string]any
 	execID workflow.ExecID
 	sends  atomic.Int32
@@ -83,8 +84,11 @@ func (l *agentLife) run() agents.RunKey { return agents.RunKey{WorkflowID: "wf-1
 // blocks, the process never answers, like one that was killed.
 func (l *agentLife) process(t *testing.T, store agents.Store) <-chan workflow.FunctionOutput {
 	t.Helper()
-	tools := &countingTools{life: l}
-	fn := makeAgentFunction(llm.NewStaticRegistry(map[string]llm.Provider{"stub": l.model}, "stub"), tools, NopUsageRecorder{}, Options{Agents: store})
+	var tools ToolRegistry = &countingTools{life: l}
+	if l.tools != nil {
+		tools = l.tools
+	}
+	fn := makeAgentFunction(llm.NewStaticRegistry(map[string]llm.Provider{"stub": l.model}, "stub"), tools, NopUsageRecorder{}, Options{Agents: store, Refs: fixedRefs{}})
 	input, err := workflow.NewFunctionInputWith(l.input)
 	require.NoError(t, err)
 	done := make(chan workflow.FunctionOutput, 1)
@@ -246,7 +250,7 @@ func TestAgentRun_CutOffActionIsReportedAndRefused(t *testing.T) {
 	assert.Equal(t, int32(2), l.sends.Load(), "ana once, bia once")
 	steps := out.Data["steps"].([]map[string]any)
 	require.Len(t, steps, 3)
-	assert.Equal(t, outcomeUnknown, steps[0]["error"])
+	assert.Equal(t, agents.OutcomeUnknown, steps[0]["error"])
 	assert.Equal(t, repeatRefused, steps[1]["error"])
 	assert.Equal(t, map[string]any{"sent": true}, steps[2]["result"])
 }

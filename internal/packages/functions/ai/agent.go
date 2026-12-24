@@ -67,11 +67,11 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "temperature", Type: "float", Required: false, Description: "Sampling temperature; if omitted the provider default is used"},
 				{Name: "maxIterations", Type: "int", Required: false, Default: defaultMaxIterations, Description: "Maximum reasoning iterations over the whole run, restarts included (clamped to [1, 100])"},
 				{Name: "timeout", Type: "string", Required: false, Default: defaultAgentTimeout.String(), Description: "Working time the whole run may take, restarts included, as a duration such as 90s, 30m or 12h (max 720h)"},
-				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages and of fuse/pkg/data are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
+				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages, of fuse/pkg/data and slow tools such as system/sleep are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
-				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. Offered even when allowedTools does not list them"},
+				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
 				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the final output is a validated object matching this schema (ADR-0030)"},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -171,6 +171,10 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 					Msg("ai/agent: stopped, because another executor continues this run")
 				return
 			}
+			if errors.Is(err, errWaiting) {
+				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionWaiting, nil))
+				return
+			}
 			if err != nil {
 				log.Error().Err(err).Str("provider", providerName).Msg("ai/agent failed")
 				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: %v", err)))
@@ -205,7 +209,7 @@ type agentExecutor struct {
 	mcp          MCPClient
 	refs         RefResolver
 	bindings     []toolBinding
-	bound        map[string]boundTool // function id -> bound inputs
+	bound        map[string]boundTool // tool name -> bound inputs
 	trace        *agentTrace
 	saved        *agentRun
 
@@ -270,10 +274,8 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 	case len(history.contents) == 0:
 		message = genai.NewContentFromText(task, genai.RoleUser)
 	case len(history.pending) > 0:
-		e.saved.beginTurn(history.turns)
-		message = e.answerPending(ctx, history.pending)
-		if e.saved.failure != nil {
-			return nil, e.saved.failure
+		if message, err = e.answerPending(ctx, history); err != nil {
+			return nil, err
 		}
 	}
 	e.saved.beginTurn(history.turns)
@@ -305,8 +307,25 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 	// Tools of one turn run in the order the model asked for them, since they may depend on each
 	// other's effects.
 	ctx = platform.WithTaskRunner(ctx, runInOrder)
+	for {
+		answer, err := e.converse(ctx, r, message)
+		if err != nil || answer != nil {
+			return answer, err
+		}
+		// adk-go stops after every turn that calls a slow tool, also when the call failed at once.
+		if message = nil; e.saved.turn >= e.maxIters {
+			return nil, errMaxIterations
+		}
+	}
+}
+
+// converse runs model turns until the final answer. It returns errWaiting when slow calls are open,
+// and no answer when adk-go stopped after a turn whose calls all have one.
+func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message *genai.Content) (*genai.Content, error) {
 	var answer *genai.Content
-	for event, err := range r.Run(ctx, e.saved.session.User, e.saved.session.ID, message, agent.RunConfig{MaxLLMCalls: e.maxIters - history.turns}) {
+	called := false
+	limits := agent.RunConfig{MaxLLMCalls: e.maxIters - e.saved.turn}
+	for event, err := range r.Run(ctx, e.saved.session.User, e.saved.session.ID, message, limits) {
 		if e.saved.failure != nil {
 			return nil, e.saved.failure
 		}
@@ -316,14 +335,25 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 		if err != nil {
 			return nil, fmt.Errorf("completion failed: %w", err)
 		}
+		if event.Content != nil && len(functionCalls(event.Content)) > 0 {
+			called, answer = true, nil
+			continue
+		}
+		if len(e.saved.open) > 0 {
+			break // the answers of the other calls are saved; adk-go would ask the model again
+		}
 		if event.IsFinalResponse() {
 			answer = event.Content
 		}
 	}
-	if answer == nil {
+	switch {
+	case len(e.saved.open) > 0:
+		return nil, errWaiting
+	case answer == nil && !called:
 		return nil, fmt.Errorf("completion failed: %w", errNoResponse)
+	default:
+		return answer, nil
 	}
-	return answer, nil
 }
 
 // runInOrder is an adk-go task runner without parallelism.

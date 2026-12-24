@@ -20,6 +20,8 @@ type toolOutcome struct {
 	data map[string]any
 	// err is the failure the model reads as the tool's result, so it can recover or report it.
 	err string
+	// waiting is true for a call without an outcome yet, or one held back until those have theirs.
+	waiting bool
 }
 
 // agentTool offers one Fuse function or MCP server tool to the model as an adk-go tool.
@@ -32,9 +34,11 @@ type agentTool struct {
 	// repeatable tools may run again when a restart cut them off, because they change nothing or
 	// running them twice has the effect of running them once.
 	repeatable bool
-	call       func(ctx context.Context, args map[string]any) toolOutcome
-	trace      *agentTrace
-	saved      *agentRun
+	// slow is set for a tool the engine runs while the agent is stopped.
+	slow  *slowCall
+	call  func(ctx context.Context, args map[string]any) toolOutcome
+	trace *agentTrace
+	saved *agentRun
 }
 
 // Name returns the name the model calls the tool by.
@@ -43,8 +47,11 @@ func (t *agentTool) Name() string { return t.name }
 // Description returns what the model reads about the tool.
 func (t *agentTool) Description() string { return t.description }
 
-// IsLongRunning is false: every agent tool answers within the turn (ADR-0007).
-func (t *agentTool) IsLongRunning() bool { return false }
+// IsLongRunning tells adk-go to stop the run after a turn that calls the tool.
+func (t *agentTool) IsLongRunning() bool { return t.slow != nil }
+
+// DefersResponse lets a call stay without an answer: a slow one, or one held back behind it.
+func (t *agentTool) DefersResponse() bool { return true }
 
 // Declaration describes the tool to the model.
 func (t *agentTool) Declaration() *genai.FunctionDeclaration {
@@ -60,7 +67,11 @@ func (t *agentTool) ProcessRequest(_ agent.Context, req *model.LLMRequest) error
 // error, so the run goes on.
 func (t *agentTool) Run(ctx agent.Context, input any) (map[string]any, error) {
 	args, _ := input.(map[string]any)
-	return t.respond(args, t.saved.call(ctx, t, ctx.FunctionCallID(), args)), nil
+	out := t.saved.call(ctx, t, ctx.FunctionCallID(), args)
+	if out.waiting {
+		return nil, nil
+	}
+	return t.respond(args, out), nil
 }
 
 // run calls the tool. A panic becomes a failure the model reads.
@@ -125,10 +136,10 @@ func (e *agentExecutor) onToolError(_ agent.Context, t tool.Tool, args map[strin
 
 // functionCall returns the call of a Fuse function. Bound inputs (issue #159) are merged after the
 // model wrote its arguments and never reach the step trace.
-func (e *agentExecutor) functionCall(id string) func(context.Context, map[string]any) toolOutcome {
+func (e *agentExecutor) functionCall(id, name string) func(context.Context, map[string]any) toolOutcome {
 	return func(_ context.Context, args map[string]any) toolOutcome {
 		callArgs := args
-		bt, isBound := e.bound[id]
+		bt, isBound := e.bound[name]
 		if isBound {
 			callArgs = bt.withBindings(args)
 		}
@@ -155,18 +166,23 @@ func (e *agentExecutor) functionCall(id string) func(context.Context, map[string
 }
 
 // addFunctionTool offers a Fuse function to the model, replacing an earlier offer of the same name.
-func (e *agentExecutor) addFunctionTool(d ToolDescriptor) {
+func (e *agentExecutor) addFunctionTool(d ToolDescriptor) *agentTool {
 	e.removeTool(d.MangledName)
-	e.offered = append(e.offered, &agentTool{
+	t := &agentTool{
 		name:        d.MangledName,
 		id:          d.FunctionID,
 		description: d.Description,
 		parameters:  d.Parameters,
 		repeatable:  d.Repeatable,
-		call:        e.functionCall(d.FunctionID),
+		call:        e.functionCall(d.FunctionID, d.MangledName),
 		trace:       e.trace,
 		saved:       e.saved,
-	})
+	}
+	if d.Slow {
+		t.slow = &slowCall{functionID: d.FunctionID, restartable: d.Restartable}
+	}
+	e.offered = append(e.offered, t)
+	return t
 }
 
 // addFunctionTools offers the eligible functions, optionally filtered by an allowlist of full
