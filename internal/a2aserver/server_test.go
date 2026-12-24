@@ -190,12 +190,12 @@ func (bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// connect opens the library's client for protocol 1.0, or 0.3 when legacy is set.
-func connect(t *testing.T, srv *httptest.Server, schemaID string, legacy bool) (*a2aclient.Client, *a2a.AgentCard) {
+// connect opens the library's client to the workflow "quotes" for protocol 1.0, or 0.3 when legacy is set.
+func connect(t *testing.T, srv *httptest.Server, legacy bool) (*a2aclient.Client, *a2a.AgentCard) {
 	t.Helper()
 	httpClient := &http.Client{Transport: bearer{}}
 	resolver := &agentcard.Resolver{Client: httpClient, CardParser: a2av0.NewAgentCardParser()}
-	card, err := resolver.Resolve(context.Background(), srv.URL+"/a2a/"+schemaID+"/.well-known/agent-card.json")
+	card, err := resolver.Resolve(context.Background(), srv.URL+"/a2a/quotes/.well-known/agent-card.json")
 	require.NoError(t, err)
 	option := a2aclient.WithJSONRPCTransport(httpClient)
 	if legacy {
@@ -221,7 +221,7 @@ func send(t *testing.T, client *a2aclient.Client, req *a2a.SendMessageRequest) *
 
 func TestCard(t *testing.T) {
 	srv := newEngine(t, schema("quotes", published())).serve(time.Second)
-	_, card := connect(t, srv, "quotes", false)
+	_, card := connect(t, srv, false)
 
 	assert.Equal(t, "Quotes", card.Name)
 	assert.Equal(t, "Gives quotes", card.Description)
@@ -254,7 +254,7 @@ func TestSendMessage_RunsTheWorkflow(t *testing.T) {
 			e.onStart = func(wf *workflow.Workflow) {
 				finish(wf, map[string]any{"start": map[string]any{"internal": "x"}, "answer": map[string]any{"text": "42", "tokens": 7}})
 			}
-			client, _ := connect(t, e.serve(5*time.Second), "quotes", legacy)
+			client, _ := connect(t, e.serve(5*time.Second), legacy)
 			req := say("How much?")
 			req.Message.ContextID = "ctx-1"
 			req.Message.Parts = append(req.Message.Parts, a2a.NewDataPart(map[string]any{"year": 2026}))
@@ -289,7 +289,7 @@ func TestSendMessage_WithoutAnOutputPath(t *testing.T) {
 	e.onStart = func(wf *workflow.Workflow) {
 		finish(wf, map[string]any{"start": map[string]any{"internal": "x"}, "answer": map[string]any{"total": 42.0}})
 	}
-	client, _ := connect(t, e.serve(5*time.Second), "quotes", false)
+	client, _ := connect(t, e.serve(5*time.Second), false)
 	task := send(t, client, say("go"))
 	require.Len(t, task.Artifacts, 1, "only the last node's output")
 	assert.Equal(t, map[string]any{"total": 42.0}, task.Artifacts[0].Parts[0].Data())
@@ -297,7 +297,7 @@ func TestSendMessage_WithoutAnOutputPath(t *testing.T) {
 
 func TestSendMessage_ReturnsAWorkingTaskAfterTheWait(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(100*time.Millisecond), "quotes", false)
+	client, _ := connect(t, e.serve(100*time.Millisecond), false)
 
 	task := send(t, client, say("go"))
 	assert.Equal(t, a2a.TaskStateWorking, task.Status.State)
@@ -315,7 +315,7 @@ func TestSendMessage_ReturnsAWorkingTaskAfterTheWait(t *testing.T) {
 
 func TestSendMessage_ReturnImmediately(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(time.Minute), "quotes", false)
+	client, _ := connect(t, e.serve(time.Minute), false)
 	req := say("go")
 	req.Config = &a2a.SendMessageConfig{ReturnImmediately: true}
 	began := time.Now()
@@ -337,7 +337,7 @@ func TestQuestion_IsAnsweredByTheNextMessage(t *testing.T) {
 	e.onResolve = func(data map[string]any) {
 		finish(wf, map[string]any{"answer": map[string]any{"text": "in " + data["message"].(string)}})
 	}
-	client, _ := connect(t, e.serve(5*time.Second), "quotes", false)
+	client, _ := connect(t, e.serve(5*time.Second), false)
 
 	task := send(t, client, say("go"))
 	require.Equal(t, a2a.TaskStateInputRequired, task.Status.State)
@@ -363,7 +363,7 @@ func TestQuestion_IsAnsweredByTheNextMessage(t *testing.T) {
 func TestQuestion_OtherWaitsStayHidden(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
 	e.onStart = func(wf *workflow.Workflow) { e.ask(wf, "ask") }
-	client, _ := connect(t, e.serve(100*time.Millisecond), "quotes", false)
+	client, _ := connect(t, e.serve(100*time.Millisecond), false)
 
 	task := send(t, client, say("go"))
 	assert.Equal(t, a2a.TaskStateWorking, task.Status.State)
@@ -379,7 +379,7 @@ func TestQuestion_OtherWaitsStayHidden(t *testing.T) {
 
 func TestCancelTask(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(0), "quotes", false)
+	client, _ := connect(t, e.serve(0), false)
 	task := send(t, client, say("go"))
 
 	canceled, err := client.CancelTask(context.Background(), &a2a.CancelTaskRequest{ID: task.ID})
@@ -393,7 +393,7 @@ func TestTasksOfOthersAreNotFound(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()), schema("other", published()))
 	otherSchema := e.run(pkgworkflow.NewID(), e.graphs.byID["other"], map[string]any{"contextId": "c"})
 	startedOverREST := e.run(pkgworkflow.NewID(), e.graphs.byID["quotes"], map[string]any{"customer": "x"})
-	client, _ := connect(t, e.serve(0), "quotes", false)
+	client, _ := connect(t, e.serve(0), false)
 
 	for _, id := range []string{otherSchema.ID().String(), startedOverREST.ID().String(), "missing"} {
 		_, err := client.GetTask(context.Background(), &a2a.GetTaskRequest{ID: a2a.TaskID(id)})
@@ -406,7 +406,7 @@ func TestTasksOfOthersAreNotFound(t *testing.T) {
 
 func TestSendMessage_Refusals(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(0), "quotes", false)
+	client, _ := connect(t, e.serve(0), false)
 	withPart := func(part *a2a.Part) *a2a.SendMessageRequest {
 		return &a2a.SendMessageRequest{Message: a2a.NewMessage(a2a.MessageRoleUser, part)}
 	}
@@ -432,7 +432,7 @@ func TestSendMessage_Refusals(t *testing.T) {
 
 func TestSendMessage_ErrorsOfTheAPI(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(0), "quotes", false)
+	client, _ := connect(t, e.serve(0), false)
 	for status, want := range map[int]error{
 		http.StatusForbidden:           a2a.ErrUnauthorized,
 		http.StatusInternalServerError: a2a.ErrInternalError,
@@ -446,7 +446,7 @@ func TestSendMessage_ErrorsOfTheAPI(t *testing.T) {
 
 func TestStreamingIsNotOffered(t *testing.T) {
 	e := newEngine(t, schema("quotes", published()))
-	client, _ := connect(t, e.serve(0), "quotes", false)
+	client, _ := connect(t, e.serve(0), false)
 	_, err := client.ListTasks(context.Background(), &a2a.ListTasksRequest{})
 	assert.ErrorIs(t, err, a2a.ErrUnsupportedOperation)
 
