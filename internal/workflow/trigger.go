@@ -137,11 +137,13 @@ type EventConfig struct {
 // QueueConfig defines queue trigger parameters (ADR-0041). Each message starts one workflow
 // whose trigger input is the message; the message is acked once the workflow is saved.
 type QueueConfig struct {
-	// Driver is "sqs", "pubsub" or "servicebus".
-	Driver string `json:"driver" validate:"required,oneof=sqs pubsub servicebus"`
-	// Queue is the SQS queue URL, or the Service Bus queue (or topic, with Subscription).
+	// Driver is "sqs", "pubsub", "servicebus", "kafka", "rabbitmq" or "nats".
+	Driver string `json:"driver" validate:"required,oneof=sqs pubsub servicebus kafka rabbitmq nats"`
+	// Queue is the SQS queue URL, the Service Bus queue (or topic, with Subscription), the Kafka
+	// topic, the RabbitMQ queue or the NATS stream.
 	Queue string `json:"queue,omitempty"`
-	// Subscription is the Pub/Sub subscription, or the Service Bus topic subscription.
+	// Subscription is the Pub/Sub subscription, the Service Bus topic subscription, the Kafka
+	// consumer group or the NATS durable consumer.
 	Subscription string `json:"subscription,omitempty"`
 	// Project is the GCP project (Pub/Sub).
 	Project string `json:"project,omitempty"`
@@ -149,7 +151,8 @@ type QueueConfig struct {
 	Region string `json:"region,omitempty"`
 	// Namespace is the Service Bus namespace host, used when the credential has no connection string.
 	Namespace string `json:"namespace,omitempty"`
-	// Endpoint overrides the service endpoint (LocalStack, emulators).
+	// Endpoint is the address of the Kafka, RabbitMQ or NATS servers. For the cloud services it
+	// overrides the service endpoint (LocalStack, emulators).
 	Endpoint string `json:"endpoint,omitempty"`
 	// Credential is the id of the credential that holds the driver keys (ADR-0031). Empty uses
 	// the SDK's default chain (instance roles, workload identity, environment).
