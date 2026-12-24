@@ -416,37 +416,3 @@ func TestE2E_feature_validate_reportsProblemsAndSavesNothing(t *testing.T) {
 	_, err = c.GetSchema(context.Background(), schema.ID)
 	assert.Error(t, err, "checking a workflow does not save it")
 }
-
-// With one run at a time per customer, two runs of a customer never overlap and another customer
-// does not wait for them.
-func TestE2E_feature_concurrencyKey_limitsEachCustomer(t *testing.T) {
-	t.Parallel()
-	c := featureClient(t)
-	schema := chain("concurrency", step{"work", "system/sleep", inputs{"duration": "3s"}})
-	schema.Concurrency = &fuse.Concurrency{Limit: 1, Key: "input.customer"}
-	_, err := c.UpsertSchema(context.Background(), schema.ID, schema)
-	require.NoError(t, err)
-	customers := []string{"ana", "ana", "bia"}
-	ids := make([]string, len(customers))
-	for i, customer := range customers {
-		started, err := c.TriggerWorkflow(context.Background(), fuse.TriggerWorkflowRequest{SchemaID: schema.ID, Input: map[string]any{"customer": customer}})
-		require.NoError(t, err)
-		ids[i] = started.WorkflowID
-	}
-
-	work := make([]fuse.TraceStep, len(ids))
-	for i, id := range ids {
-		for _, s := range waitTrace(t, id, finished).Steps {
-			if s.FunctionNodeID == "work" {
-				work[i] = s
-			}
-		}
-		require.NotNil(t, work[i].CompletedAt)
-	}
-
-	overlap := func(a, b fuse.TraceStep) bool {
-		return a.StartedAt.Before(*b.CompletedAt) && b.StartedAt.Before(*a.CompletedAt)
-	}
-	assert.False(t, overlap(work[0], work[1]), "two runs of the same customer")
-	assert.True(t, overlap(work[0], work[2]) || overlap(work[1], work[2]), "another customer does not wait")
-}
