@@ -105,6 +105,8 @@ curl -X POST http://localhost:9090/v1/schemas/daily-download/schedule/backfills 
   for and its workflow. The status is `waiting`, `starting`, `started`, `ended` or `skipped`.
 - `GET /v1/schemas/{schemaID}/schedule/backfills` lists the past periods.
 
+An AI agent connected to the [MCP server](../API.md#mcp-server) can do all of this too.
+
 ## Good to know
 
 - Each time runs once, however many replicas there are, when they share a PostgreSQL or MySQL database.

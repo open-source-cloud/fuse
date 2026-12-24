@@ -70,8 +70,8 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
-`create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
+`cancel_workflow`, `retry_workflow`, `pause_schedule`, `resume_schedule`, `backfill_schedule`,
+`cancel_backfill`, `resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -89,6 +89,13 @@ same machine, turn the keys on.
 | `list_workflows` | `GET /v1/workflows` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
 | `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
+| `list_schedules` | `GET /v1/schedules` |
+| `list_schedule_runs` | `GET /v1/schemas/{schemaID}/schedule/runs` |
+| `pause_schedule` | `POST /v1/schemas/{schemaID}/schedule/pause` |
+| `resume_schedule` | `POST /v1/schemas/{schemaID}/schedule/resume` |
+| `backfill_schedule` | `POST /v1/schemas/{schemaID}/schedule/backfills` |
+| `list_backfills` | `GET /v1/schemas/{schemaID}/schedule/backfills` |
+| `cancel_backfill` | `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
@@ -99,8 +106,8 @@ same machine, turn the keys on.
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
 `list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
-that a page stays small in the context of an agent. `cancel_workflow` is marked as destructive, and
-clients that follow the MCP hints ask the person before they call it.
+that a page stays small in the context of an agent. `cancel_workflow` and `cancel_backfill`
+are marked as destructive, and clients that follow the MCP hints ask the person before they call them.
 
 ---
 

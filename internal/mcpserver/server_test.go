@@ -77,6 +77,12 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
 	}).Methods(http.MethodGet)
+	schedules := func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	}
+	r.HandleFunc("/v1/schedules", schedules)
+	r.PathPrefix("/v1/schemas/{schemaID}/schedule").HandlerFunc(schedules)
 	r.HandleFunc("/v1/workflows/{workflowID}/{action:cancel|retry}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{}`))
@@ -137,10 +143,11 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package", "get_schema",
-		"get_workflow", "get_workflow_trace", "list_awakeables", "list_data_models", "list_packages",
-		"list_schemas", "list_workflows", "resolve_awakeable", "retry_workflow", "trigger_workflow",
-		"upsert_data_model", "upsert_schema", "validate_schema",
+		"backfill_schedule", "cancel_backfill", "cancel_workflow", "create_data_model_from_sql", "get_data_model",
+		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"list_backfills", "list_data_models", "list_packages", "list_schedule_runs", "list_schedules",
+		"list_schemas", "list_workflows", "pause_schedule", "resolve_awakeable", "resume_schedule",
+		"retry_workflow", "trigger_workflow", "upsert_data_model", "upsert_schema", "validate_schema",
 	}, names)
 }
 
