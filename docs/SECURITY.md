@@ -6,11 +6,13 @@ If you discover a security vulnerability in FUSE, please report it responsibly.
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Instead, please email security concerns to the maintainers via the [Uranus Technologies](https://uranus.com.br) contact page or open a private security advisory on GitHub:
+Report it privately on GitHub instead:
 
-1. Go to the [Security Advisories](https://github.com/open-source-cloud/fuse/security/advisories) page
-2. Click "New draft security advisory"
-3. Provide a description of the vulnerability and steps to reproduce
+1. Open [Report a vulnerability](https://github.com/open-source-cloud/fuse/security/advisories/new)
+2. Describe the vulnerability and the steps to reproduce it
+
+Only you and the maintainers can see the report. If you cannot use GitHub, use the contact page at
+[uranus.com.br](https://uranus.com.br/contact) and ask for a private channel, without the details.
 
 We will acknowledge receipt within 48 hours and provide a timeline for a fix.
 
@@ -18,11 +20,12 @@ We will acknowledge receipt within 48 hours and provide a timeline for a fix.
 
 | Version | Supported |
 | ------- | --------- |
-| Latest beta | Yes |
+| Latest release | Yes |
 
 ## Security Measures
 
 - Container images are scanned with [Trivy](https://github.com/aquasecurity/trivy) on every release
+- CodeQL scans the code, and Dependabot watches the dependencies
 - Production images use `alpine:3.25` with only Tesseract, CA certificates and time zones added, and run as a non-root user
 - Containers run as non-root user
 - Static binary with CGO disabled
