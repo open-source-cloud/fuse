@@ -1,7 +1,7 @@
 -- ADR-0070: agent runs that survive a restart. A session holds the turns of a conversation, a run
 -- what one node execution used, and a tool call is stored before the tool starts, so an action is
 -- never repeated without knowing it. Payloads are opaque bytes in the agent library's own
--- encoding; what Fuse reads has a column. Mirrors PostgreSQL migration 000030.
+-- encoding; what Fuse reads has a column. Mirrors PostgreSQL migration 000031.
 
 CREATE TABLE agent_sessions (
     id             BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
