@@ -16,11 +16,9 @@ package e2e
 //	docker compose --profile e2e up -d --wait
 //	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1
 //
-// Override the node URLs with E2E_NODE_URLS (comma separated, at least two) and the
-// engine database with E2E_DB_DSN (used to look up the awakeable ID).
+// Override the node URLs with E2E_NODE_URLS (comma separated, at least two).
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,14 +27,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
 
 const (
 	defaultNodeURLs     = "http://localhost:9091,http://localhost:9092,http://localhost:9093"
 	awakeableSchemaID   = "awakeable-test"
-	defaultE2EDBDSN     = "postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable&search_path=fuse_e2e"
 	signalResolveBudget = 30 * time.Second
 )
 
@@ -54,39 +50,6 @@ func multiNodeURLs(t *testing.T) []string {
 	}
 	require.GreaterOrEqual(t, len(urls), 2, "E2E_NODE_URLS needs at least two nodes")
 	return urls
-}
-
-// waitForAwakeableID returns the pending awakeable of a workflow. The HTTP API does not
-// expose awakeable IDs yet (they live only in the journal and the awakeables table), so the
-// test reads them straight from the engine's Postgres database.
-func waitForAwakeableID(t *testing.T, workflowID string, timeout time.Duration) (string, error) {
-	t.Helper()
-	dsn := os.Getenv("E2E_DB_DSN")
-	if dsn == "" {
-		dsn = defaultE2EDBDSN
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	conn, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		return "", fmt.Errorf("connect to E2E_DB_DSN: %w", err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
-
-	for {
-		var id string
-		err := conn.QueryRow(ctx,
-			`SELECT awakeable_id FROM awakeables WHERE workflow_id = $1 AND status = 'pending' LIMIT 1`,
-			workflowID).Scan(&id)
-		if err == nil {
-			return id, nil
-		}
-		select {
-		case <-ctx.Done():
-			return "", fmt.Errorf("no pending awakeable for %s within %s: %w", workflowID, timeout, err)
-		case <-time.After(StatusPollInterval):
-		}
-	}
 }
 
 // TestMultiNode_AwakeableResolvedOnNonOwnerNode triggers a waiting workflow on the first
@@ -109,7 +72,7 @@ func TestMultiNode_AwakeableResolvedOnNonOwnerNode(t *testing.T) {
 	_, err := WaitForWorkflowStatus(client, owner, wfID, "sleeping", DefaultStatusTimeout)
 	require.NoError(t, err, "workflow should wait for the awakeable")
 
-	awakeableID, err := waitForAwakeableID(t, wfID, DefaultStatusTimeout)
+	awakeableID, err := PendingAwakeableID(client, other, wfID)
 	require.NoError(t, err)
 
 	body, err := json.Marshal(map[string]any{"data": map[string]any{"approved": true}})

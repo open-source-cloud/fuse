@@ -147,6 +147,25 @@ func (r *AwakeableRepository) Resolve(id string, result map[string]any) error {
 	return nil
 }
 
+// Close ends a pending awakeable without a result.
+func (r *AwakeableRepository) Close(id string, status workflow.AwakeableStatus) error {
+	res, err := r.db.ExecContext(context.Background(), `
+		UPDATE awakeables SET status = ?, updated_at = NOW(6)
+		WHERE awakeable_id = ? AND status = 'pending'
+	`, string(status), id)
+	if err != nil {
+		return fmt.Errorf("mysql/awakeable: close: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("mysql/awakeable: close: %w", err)
+	}
+	if n == 0 {
+		return repositories.ErrAwakeableNotFound
+	}
+	return nil
+}
+
 func scanAwakeable(row rowScanner) (*workflow.Awakeable, *string, error) {
 	var (
 		a          workflow.Awakeable

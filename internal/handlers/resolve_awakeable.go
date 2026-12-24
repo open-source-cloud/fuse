@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 
 	"ergo.services/ergo/gen"
@@ -71,10 +73,13 @@ func (h *ResolveAwakeableHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r
 	}
 
 	if awakeable.Status != internalworkflow.AwakeablePending {
-		return h.SendBadRequest(w, nil, []string{"awakeable is not in pending status"})
+		return h.SendBadRequest(w, fmt.Errorf("awakeable is not pending: %s", awakeable.Status), EmptyFields)
 	}
 
 	if err := h.awakeableRepo.Resolve(awakeableID, req.Data); err != nil {
+		if errors.Is(err, repositories.ErrAwakeableNotFound) {
+			return h.SendBadRequest(w, errors.New("awakeable is not pending"), EmptyFields)
+		}
 		return h.SendInternalError(w, err)
 	}
 

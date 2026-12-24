@@ -111,7 +111,7 @@ func BuildExecutionSnapshot(
 
 		case JournalStateChanged:
 			snap.Status = e.State.String()
-			if isTerminal(e.State) {
+			if e.State.IsTerminal() {
 				ts := e.Timestamp
 				snap.FinishedAt = &ts
 			}
@@ -124,8 +124,4 @@ func BuildExecutionSnapshot(
 	}
 
 	return snap
-}
-
-func isTerminal(s State) bool {
-	return s == StateFinished || s == StateError || s == StateCancelled
 }

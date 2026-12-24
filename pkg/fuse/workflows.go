@@ -144,6 +144,16 @@ func (c *Client) SendAsyncResult(ctx context.Context, workflowID, execID string,
 	return &out, nil
 }
 
+// ListAwakeables returns what a workflow is waiting on, oldest first
+// (GET /v1/workflows/{workflowID}/awakeables).
+func (c *Client) ListAwakeables(ctx context.Context, workflowID string) (*AwakeableList, error) {
+	var out AwakeableList
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows", workflowID, "awakeables"), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResolveAwakeable resumes a workflow waiting on an awakeable
 // (POST /v1/awakeables/{awakeableID}/resolve).
 func (c *Client) ResolveAwakeable(ctx context.Context, awakeableID string, data map[string]any) (*ResolveAwakeableResponse, error) {

@@ -297,6 +297,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.ListAwakeablesHandlerName,
+				Pattern: "/v1/workflows/{workflowID}/awakeables",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ListAwakeablesHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.ResolveAwakeableHandlerName,
 				Pattern: "/v1/awakeables/{awakeableID}/resolve",
 				Methods: []string{"POST"},

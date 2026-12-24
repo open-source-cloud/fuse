@@ -301,6 +301,32 @@ func TestE2E_POST_v1_workflows_execs_asyncResult(t *testing.T) {
 	}
 }
 
+func TestE2E_listAndResolveAwakeable_finishesWorkflow(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	wfID := UpsertAndTriggerExampleWorkflow(t, client, base, WorkflowsDirForTests(t), "awakeable-test")
+	_, err := WaitForWorkflowStatus(client, base, wfID, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err)
+
+	// Act
+	awakeableID, err := PendingAwakeableID(client, base, wfID)
+	require.NoError(t, err)
+	url := fmt.Sprintf("%s/v1/awakeables/%s/resolve", base, awakeableID)
+	code, body, err := POSTJSON(client, url, []byte(`{"data":{"approved":true}}`))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code, "body=%s", string(body))
+
+	// Assert
+	resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+	require.NoError(t, err)
+	assert.Equal(t, "finished", resp.Status)
+	code, _, err = POSTJSON(client, url, []byte(`{"data":{}}`))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, code, "an answered awakeable cannot be answered again")
+}
+
 func TestE2E_POST_v1_awakeables_resolve_notFound(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)

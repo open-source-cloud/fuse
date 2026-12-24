@@ -111,8 +111,8 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_packages",
-		"list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
+		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"list_packages", "list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
 	}, names)
 }
 

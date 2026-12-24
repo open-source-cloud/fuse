@@ -99,6 +99,22 @@ type AsyncResultResponse struct {
 	Code       string `json:"code"`
 }
 
+// Awakeable is something a workflow waits on until ResolveAwakeable is called with its ID.
+type Awakeable struct {
+	AwakeableID string    `json:"awakeableId"`
+	WorkflowID  string    `json:"workflowId"`
+	NodeID      string    `json:"nodeId,omitempty"`
+	ExecID      string    `json:"execId"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// DeadlineAt is nil when the wait has no timeout.
+	DeadlineAt *time.Time `json:"deadlineAt,omitempty"`
+}
+
+// AwakeableList is the result of ListAwakeables.
+type AwakeableList struct {
+	Items []Awakeable `json:"items"`
+}
+
 // ResolveAwakeableResponse is the result of ResolveAwakeable.
 type ResolveAwakeableResponse struct {
 	WorkflowID  string `json:"workflowId"`

@@ -208,3 +208,26 @@ func WaitForWorkflowStatus(client *http.Client, baseURL, workflowID, targetStatu
 	}
 	return resp, fmt.Errorf("workflow %s still in status %q after %s (expected %q)", workflowID, resp.Status, timeout, targetStatus)
 }
+
+// PendingAwakeableID returns the ID of the only awakeable a workflow is waiting on.
+func PendingAwakeableID(client *http.Client, baseURL, workflowID string) (string, error) {
+	code, body, err := GET(client, fmt.Sprintf("%s/v1/workflows/%s/awakeables", baseURL, workflowID))
+	if err != nil {
+		return "", err
+	}
+	if code != http.StatusOK {
+		return "", fmt.Errorf("list awakeables: status %d, body=%s", code, string(body))
+	}
+	var resp struct {
+		Items []struct {
+			AwakeableID string `json:"awakeableId"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("decode awakeables: %w", err)
+	}
+	if len(resp.Items) != 1 {
+		return "", fmt.Errorf("want one pending awakeable, got body=%s", string(body))
+	}
+	return resp.Items[0].AwakeableID, nil
+}
