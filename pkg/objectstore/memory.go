@@ -2,6 +2,7 @@ package objectstore
 
 import (
 	"context"
+	"strings"
 	"sync"
 )
 
@@ -61,6 +62,22 @@ func (m *MemoryObjectStore) Delete(_ context.Context, key string) error {
 	defer m.mu.Unlock()
 
 	delete(m.objects, key)
+	return nil
+}
+
+// DeletePrefix removes every object under the prefix from memory.
+func (m *MemoryObjectStore) DeletePrefix(_ context.Context, prefix string) error {
+	if err := checkPrefix(prefix); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key := range m.objects {
+		if strings.HasPrefix(key, prefix) {
+			delete(m.objects, key)
+		}
+	}
 	return nil
 }
 
