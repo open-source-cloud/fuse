@@ -197,7 +197,7 @@ func TestListTools_NoMCPFunctions(t *testing.T) {
 func TestListTools_NoSQLFunctions(t *testing.T) {
 	t.Parallel()
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
-	reg.Register(sqlpkg.New(nil))
+	reg.Register(sqlpkg.New(nil, nil))
 
 	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
@@ -229,7 +229,7 @@ func TestListTools_NoWhatsAppFunctions(t *testing.T) {
 func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
 	t.Parallel()
 	reg := newTestRegistry(t)
-	reg.Register(sqlpkg.New(nil))
+	reg.Register(sqlpkg.New(nil, nil))
 	adapter := NewAgentToolRegistry(reg)
 	queryID := sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID
 
@@ -247,7 +247,7 @@ func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
 func TestBoundTool_Refusals(t *testing.T) {
 	t.Parallel()
 	reg := newTestRegistry(t)
-	reg.Register(sqlpkg.New(nil))
+	reg.Register(sqlpkg.New(nil, nil))
 	reg.Register(whatsapp.New(whatsapp.Options{}))
 	adapter := NewAgentToolRegistry(reg)
 

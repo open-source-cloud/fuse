@@ -82,6 +82,9 @@ type (
 	FilesConfig struct {
 		// MaxSizeMB is the largest file a function reads or downloads. The file is held in memory.
 		MaxSizeMB int `env:"FILES_MAX_SIZE_MB" envDefault:"100"`
+		// MaxStreamSizeMB is the largest file a function reads or writes in parts, such as a file of
+		// rows. It bounds storage and time, since these files are never held in memory.
+		MaxStreamSizeMB int `env:"FILES_MAX_STREAM_SIZE_MB" envDefault:"10240"`
 	}
 
 	// PDFConfig limits the pdf package (ADR-0045).

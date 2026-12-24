@@ -122,8 +122,12 @@ func headerNames(row []string) []string {
 // rowCollector builds the output of a read, one record at a time, so large files stop at limit
 // rows or maxCells cells, whichever comes first.
 type rowCollector struct {
-	header    bool
-	limit     int
+	header   bool
+	limit    int
+	maxCells int
+	// keep takes each row instead of rows, when it is set
+	keep      func(row any) error
+	count     int
 	columns   []string
 	rows      []any
 	cells     int
@@ -150,7 +154,7 @@ func (c *rowCollector) add(record []string) (bool, error) {
 		c.columns = headerNames(record)
 		return true, nil
 	}
-	if len(c.rows) >= c.limit {
+	if c.count >= c.limit {
 		c.truncated = true
 		return false, nil
 	}
@@ -165,8 +169,7 @@ func (c *rowCollector) add(record []string) (bool, error) {
 		for i, cell := range record {
 			row[i] = cell
 		}
-		c.rows = append(c.rows, row)
-		return true, nil
+		return true, c.take(row)
 	}
 	width := min(len(record), len(c.columns))
 	filled := 0
@@ -184,19 +187,27 @@ func (c *rowCollector) add(record []string) (bool, error) {
 			row[c.columns[i]] = cell
 		}
 	}
-	c.rows = append(c.rows, row)
-	return true, nil
+	return true, c.take(row)
 }
 
 // spend takes n cells (at least one) from the budget, or marks the read truncated.
 func (c *rowCollector) spend(n int) bool {
 	n = max(n, 1)
-	if c.cells+n > maxCells {
+	if c.cells+n > c.maxCells {
 		c.truncated = true
 		return false
 	}
 	c.cells += n
 	return true
+}
+
+func (c *rowCollector) take(row any) error {
+	c.count++
+	if c.keep != nil {
+		return c.keep(row)
+	}
+	c.rows = append(c.rows, row)
+	return nil
 }
 
 func (c *rowCollector) output() map[string]any {
@@ -208,7 +219,7 @@ func (c *rowCollector) output() map[string]any {
 	if columns == nil {
 		columns = []string{}
 	}
-	return map[string]any{"rows": rows, "columns": columns, "count": len(rows), "truncated": c.truncated}
+	return map[string]any{"rows": rows, "columns": columns, "count": c.count, "truncated": c.truncated}
 }
 
 // tableFrom turns the rows input into cells, with the header row first when header is true and

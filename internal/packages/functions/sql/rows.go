@@ -7,12 +7,14 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/open-source-cloud/fuse/internal/datamodel"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 )
 
 // functions are the workflow functions over the pools and the saved data models.
 type functions struct {
 	*Pools
 	models *datamodel.Registry
+	files  *files.Store
 }
 
 // model loads the data model rows are mapped to, nil when none is named.

@@ -1,9 +1,11 @@
 package objectstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -36,7 +38,12 @@ func (f *FilesystemObjectStore) fullPath(key string) string {
 }
 
 // Put stores data as a file on disk using atomic write (temp file + rename).
-func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) error {
+func (f *FilesystemObjectStore) Put(ctx context.Context, key string, data []byte) error {
+	return f.PutStream(ctx, key, bytes.NewReader(data))
+}
+
+// PutStream writes what r returns to a temp file and renames it when r is done.
+func (f *FilesystemObjectStore) PutStream(_ context.Context, key string, r io.Reader) error {
 	target := f.fullPath(key)
 	dir := filepath.Dir(target)
 
@@ -51,7 +58,7 @@ func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) 
 	}
 	tmpName := tmp.Name()
 
-	if _, err := tmp.Write(data); err != nil {
+	if _, err := io.Copy(tmp, r); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("objectstore/filesystem: write temp file: %w", err)
@@ -65,6 +72,22 @@ func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) 
 		return fmt.Errorf("objectstore/filesystem: rename %q -> %q: %w", tmpName, target, err)
 	}
 	return nil
+}
+
+// Open reads a file from the byte at offset on.
+func (f *FilesystemObjectStore) Open(_ context.Context, key string, offset int64) (io.ReadCloser, error) {
+	file, err := os.Open(f.fullPath(key))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrObjectNotFound
+		}
+		return nil, fmt.Errorf("objectstore/filesystem: open %q: %w", key, err)
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("objectstore/filesystem: seek %q: %w", key, err)
+	}
+	return file, nil
 }
 
 // Get reads a file from disk by key.

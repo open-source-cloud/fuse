@@ -1,8 +1,12 @@
 package objectstore_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"testing"
+	"testing/iotest"
 
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/stretchr/testify/assert"
@@ -37,6 +41,8 @@ func testObjectStore(t *testing.T, store objectstore.ObjectStore) {
 		// Assert
 		assert.ErrorIs(t, err, objectstore.ErrObjectNotFound)
 	})
+
+	t.Run("PutStream and Open", func(t *testing.T) { testStreamer(t, store) })
 
 	t.Run("Put overwrites existing key", func(t *testing.T) {
 		// Arrange
@@ -160,4 +166,36 @@ func testObjectStore(t *testing.T, store objectstore.ObjectStore) {
 		// Assert - second get should return the original data
 		assert.Equal(t, []byte("original"), got2)
 	})
+}
+
+func testStreamer(t *testing.T, store objectstore.ObjectStore) {
+	t.Helper()
+	ctx := context.Background()
+	streamer, ok := store.(objectstore.Streamer)
+	require.True(t, ok)
+	// Over two parts of an S3 upload
+	data := bytes.Repeat([]byte("0123456789abcdef"), 33<<20/16)
+	require.NoError(t, streamer.PutStream(ctx, "stream/a", bytes.NewReader(data)))
+
+	for _, offset := range []int64{0, 5, 20 << 20, int64(len(data)), int64(len(data)) + 1} {
+		body, err := streamer.Open(ctx, "stream/a", offset)
+		require.NoError(t, err, "offset %d", offset)
+		got, err := io.ReadAll(body)
+		require.NoError(t, err, "offset %d", offset)
+		require.NoError(t, body.Close())
+		assert.True(t, bytes.Equal(data[min(offset, int64(len(data))):], got), "offset %d", offset)
+	}
+
+	_, err := streamer.Open(ctx, "stream/missing", 0)
+	require.ErrorIs(t, err, objectstore.ErrObjectNotFound)
+
+	for name, failure := range map[string]error{"error": errors.New("broken"), "cut short": io.ErrUnexpectedEOF} {
+		for _, size := range []int{10, 20 << 20} {
+			broken := io.MultiReader(bytes.NewReader(data[:size]), iotest.ErrReader(failure))
+			require.Error(t, streamer.PutStream(ctx, "stream/a", broken), "%s after %d bytes", name, size)
+			got, err := store.Get(ctx, "stream/a")
+			require.NoError(t, err)
+			assert.Len(t, got, len(data), "%s after %d bytes: the old object stays", name, size)
+		}
+	}
 }

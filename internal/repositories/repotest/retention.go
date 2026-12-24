@@ -188,8 +188,12 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
 	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))
 
+	rows := "files/tmp/" + id + "/" + execID.String() + ".jsonl.gz"
+	require.NoError(t, s.objects.Put(context.Background(), rows, []byte("{}")))
+
 	return []string{
 		snapshot,
+		rows,
 		"workflows/" + id + "/output.json",
 		"workflows/" + id + "/journal/1/input.json",
 		"workflows/" + id + "/trace/" + execID.String() + "/input.json",

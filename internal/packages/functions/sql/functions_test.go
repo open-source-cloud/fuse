@@ -49,7 +49,7 @@ func TestQuery_InputErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out := run(t, sqlpkg.New(nil), tt.fn, tt.data)
+			out := run(t, sqlpkg.New(nil, nil), tt.fn, tt.data)
 
 			assert.Equal(t, workflow.FunctionError, out.Status)
 			assert.Equal(t, tt.want, out.Data["error"])
@@ -110,7 +110,7 @@ func TestQueryAndExec_RealDatabase(t *testing.T) {
 			// Arrange
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			table := fmt.Sprintf("fuse_sql_test_%d", time.Now().UnixNano())
 			conn := map[string]any{"driver": driver, "dsn": secrets.NewSecretValue(dsn)}
 			with := func(extra map[string]any) map[string]any {
@@ -164,7 +164,7 @@ func TestQuery_RefusesWrites(t *testing.T) {
 	for driver, dsn := range engines(t) {
 		t.Run(driver, func(t *testing.T) {
 			// Arrange
-			pkg := sqlpkg.New(nil)
+			pkg := sqlpkg.New(nil, nil)
 			table := fmt.Sprintf("fuse_sql_ro_%d", time.Now().UnixNano())
 			conn := func(query string) map[string]any {
 				return map[string]any{"driver": driver, "dsn": dsn, "sql": query}
@@ -216,7 +216,7 @@ func TestQuery_DSNCannotReopenMultiStatements(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			unsafe := dsn
 			if driver == sqlpkg.DriverMySQL {
 				unsafe += "&multiStatements=true&allowAllFiles=true"
@@ -256,7 +256,7 @@ func sep(dsn string) string {
 func TestPools_EvictIdleAndClose(t *testing.T) {
 	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	pools := sqlpkg.NewPoolsWithClock(func() time.Time { return now })
-	pkg := sqlpkg.NewWithPools(pools, nil)
+	pkg := sqlpkg.NewWithPools(pools, nil, nil)
 	dsnA := secrets.NewSecretValue("postgres://u:p@127.0.0.1:1/a?connect_timeout=1")
 	dsnB := secrets.NewSecretValue("postgres://u:p@127.0.0.1:1/b?connect_timeout=1")
 

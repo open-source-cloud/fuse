@@ -64,7 +64,8 @@ another `format` when a node that queries files needs it.
 Two optional interfaces, found by type assertion as `Sizer` is today: one opens an object for reading
 from an offset, the other writes from a reader. S3 uses a multipart upload, the filesystem a temporary
 file and a rename. The limit `FILES_MAX_SIZE_MB` protects nodes that hold a whole file, so it does
-not apply to these reads. A separate limit does.
+not apply to these reads. `FILES_MAX_STREAM_SIZE_MB` does. A read opens the file again where it
+stopped when the connection to the store drops.
 
 ### The nodes
 
@@ -72,8 +73,10 @@ not apply to these reads. A separate limit does.
 | --- | --- |
 | `sql/query` | `output: file` writes all rows of the query, read from a cursor |
 | `sheet/csv-read` | `output: file`, reading the CSV as a stream |
-| `http/download` | Writes to the store without holding the file |
+| `http/download` | Writes to the store without holding the file. `maxBytes` can go past `FILES_MAX_SIZE_MB` |
 | `sql/load-rows` | New. Reads a file of rows and saves them by key, in batches |
+
+The first three are built. `sql/load-rows` comes next, together with the continuation described below.
 
 The author chooses `output: file`. The default stays `values`: a node whose output changes shape by
 the number of rows would break mappings on the day the data grows.
@@ -142,7 +145,25 @@ Parquet, written with parquet-go and row groups of 32 MiB, was faster to read (0
 for the short rows) and used more memory to write (99 MB and 217 MB). Its file of documents was
 larger, 555 MB, with settings that were not tuned.
 
-Not measured: PostgreSQL, S3, a database with network delay, nested lists, two replicas.
+Not measured with the prototype: PostgreSQL, S3, a database with network delay, nested lists, two
+replicas.
+
+### The nodes that are built
+
+The engine on the same container, with MySQL 8.0 for its own data, a local S3 server (RustFS) and
+PostgreSQL 16 as the source of the query. One workflow downloads a CSV, turns it into a file of rows
+and writes a query to a second file.
+
+| Rows of the CSV and of the query | Download | CSV to file | Query to file | Peak memory of the engine |
+| --- | --- | --- | --- | --- |
+| 200,000 (16 MB) | 0.1 s | 0.8 s | 0.4 s | 161 MB, 125 MB at the start |
+| 1,000,000 (81 MB) | 0.5 s | 3.9 s | 2.0 s | 177 MB, 129 MB at the start |
+
+With two replicas, the one reading the CSV of 1,000,000 rows was stopped with `kill -9`. The other
+wrote the file again from the start and finished 11 s later. Both files had every row once.
+
+An upload to S3 that stops this way leaves its parts in the bucket, where they take space and are not
+listed as files. A bucket rule that removes incomplete uploads after some days clears them.
 
 ## Pros and Cons of the Options
 

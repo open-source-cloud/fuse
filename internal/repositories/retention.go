@@ -27,10 +27,11 @@ type RetentionRepository interface {
 	Delete(workflowID string, retention time.Duration) (bool, error)
 }
 
-// DeleteExecutionObjects removes the stored payloads of an execution and of its awakeables.
+// DeleteExecutionObjects removes the stored payloads of an execution and of its awakeables, and the
+// temporary files its nodes passed to each other (ADR-0090).
 func DeleteExecutionObjects(ctx context.Context, store objectstore.ObjectStore, workflowID string, awakeableIDs []string) error {
-	prefixes := make([]string, 0, 1+len(awakeableIDs))
-	prefixes = append(prefixes, fmt.Sprintf("workflows/%s/", workflowID))
+	prefixes := make([]string, 0, 2+len(awakeableIDs))
+	prefixes = append(prefixes, fmt.Sprintf("workflows/%s/", workflowID), fmt.Sprintf("files/tmp/%s/", workflowID))
 	for _, id := range awakeableIDs {
 		prefixes = append(prefixes, fmt.Sprintf("awakeables/%s/", id))
 	}

@@ -92,13 +92,14 @@ func provideInternalPackages(
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
-		ObjectStore: objects,
-		MaxFileSize: int64(cfg.Files.MaxSizeMB) << 20,
-		Credentials: credentials,
-		Secrets:     secretStore,
-		Approvals:   approvals,
-		DataModels:  dataModels,
-		PublicURL:   cfg.Server.PublicURL,
+		ObjectStore:   objects,
+		MaxFileSize:   int64(cfg.Files.MaxSizeMB) << 20,
+		MaxStreamSize: int64(cfg.Files.MaxStreamSizeMB) << 20,
+		Credentials:   credentials,
+		Secrets:       secretStore,
+		Approvals:     approvals,
+		DataModels:    dataModels,
+		PublicURL:     cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,

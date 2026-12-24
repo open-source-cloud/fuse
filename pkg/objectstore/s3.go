@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 
@@ -103,6 +104,59 @@ func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error 
 		return fmt.Errorf("objectstore/s3: put %q: %w", key, err)
 	}
 	return nil
+}
+
+var errCutShort = errors.New("the data ended before it was complete")
+
+// streamPartSize is the memory a PutStream holds. A multipart upload has up to 10,000 parts, so
+// this allows objects of 156 GiB. Without it minio-go would use parts of over 500 MiB.
+const streamPartSize = 16 << 20
+
+// PutStream uploads what r returns in parts. The object only appears when the last part is in.
+func (s *S3ObjectStore) PutStream(ctx context.Context, key string, r io.Reader) error {
+	_, err := s.client.PutObject(ctx, s.bucket, key, wholeReader{r}, -1, minio.PutObjectOptions{
+		ContentType: "application/octet-stream",
+		PartSize:    streamPartSize,
+	})
+	if err != nil {
+		return fmt.Errorf("objectstore/s3: put %q: %w", key, err)
+	}
+	return nil
+}
+
+// wholeReader hides io.ErrUnexpectedEOF, which minio-go takes for the end of the last part: it
+// would store a cut file as if it were complete.
+type wholeReader struct{ r io.Reader }
+
+func (w wholeReader) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = errCutShort
+	}
+	return n, err
+}
+
+// Open reads an object from the byte at offset on.
+func (s *S3ObjectStore) Open(ctx context.Context, key string, offset int64) (io.ReadCloser, error) {
+	// S3 refuses a range that starts at the end of the object, which is an empty read here.
+	size, err := s.Size(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if offset >= size {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	var opts minio.GetObjectOptions
+	if offset > 0 {
+		if err := opts.SetRange(offset, 0); err != nil {
+			return nil, fmt.Errorf("objectstore/s3: open %q: %w", key, err)
+		}
+	}
+	obj, err := s.client.GetObject(ctx, s.bucket, key, opts)
+	if err != nil {
+		return nil, fmt.Errorf("objectstore/s3: open %q: %w", key, err)
+	}
+	return obj, nil
 }
 
 // Get retrieves data from the S3 bucket by key.
