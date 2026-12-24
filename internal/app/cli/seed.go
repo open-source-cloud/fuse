@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app/di"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -17,13 +16,6 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 )
-
-// noopSchemaUpsertPublisher satisfies GraphService for CLI-only upserts without ergo replication.
-type noopSchemaUpsertPublisher struct{}
-
-func (noopSchemaUpsertPublisher) PublishLocalUpsert(string, *workflow.GraphSchema) {}
-
-func (noopSchemaUpsertPublisher) BindNode(gen.Node) {}
 
 var (
 	seedExamplesDir           string
@@ -106,9 +98,6 @@ func seedExamplesModules() fx.Option {
 		di.ObjectStoreModule,
 		di.RepoModule,
 		fx.Provide(
-			func() services.SchemaUpsertPublisher {
-				return noopSchemaUpsertPublisher{}
-			},
 			services.NewGraphService,
 			services.NewPackageService,
 		),

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/cluster"
+
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
@@ -171,6 +173,7 @@ func (a *WorkflowSupervisor) cancelElsewhere(msg messaging.CancelWorkflowMessage
 	sig, err := signals.NewCancel(msg.WorkflowID, msg.Reason)
 	if err == nil {
 		_, err = a.signalStore.Enqueue(sig)
+		tellPeers(a, cluster.NoticeSignalStored)
 	}
 	if err != nil {
 		a.Log().Error("failed to pass on the cancel of workflow %s: %s", msg.WorkflowID, err)

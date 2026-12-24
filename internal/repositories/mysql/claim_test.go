@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -174,4 +175,20 @@ func TestWorkflowRepository_SaveOfAnEndedWorkflowFreesItsClaim(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, free, taken, state)
 	}
+}
+
+func TestClaimRepository_LiveNodesAreTheRecentOnesWithAPort(t *testing.T) {
+	db := openTestDB(t)
+	repo := mysql.NewClaimRepository(db, time.Hour)
+	require.NoError(t, repo.Heartbeat("node-a", "10.0.0.1", 65000))
+	require.NoError(t, repo.Heartbeat("node-b", "no-port", 0))
+
+	live, err := repo.LiveNodes(time.Hour)
+	require.NoError(t, err)
+	time.Sleep(5 * time.Millisecond)
+	late, err := repo.LiveNodes(time.Millisecond)
+	require.NoError(t, err)
+
+	assert.Equal(t, []repositories.NodeAddress{{Host: "10.0.0.1", Port: 65000}}, live)
+	assert.Empty(t, late)
 }

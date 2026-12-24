@@ -24,6 +24,9 @@ func NewPackageSyncFactory(cfg *config.Config, packageService services.PackageSe
 
 type packageSyncTick struct{}
 
+// packageSyncNowMsg says that another node saved a package.
+type packageSyncNowMsg struct{}
+
 // PackageSync keeps the packages registered here in step with the ones other replicas save.
 type PackageSync struct {
 	act.Actor
@@ -43,14 +46,17 @@ func (a *PackageSync) Init(_ ...any) error {
 
 // HandleMessage loads the changed packages, unless the engine is idle (ADR-0051).
 func (a *PackageSync) HandleMessage(_ gen.PID, message any) error {
-	if _, ok := message.(packageSyncTick); !ok {
-		a.Log().Warning("unknown message type: %T", message)
-		return nil
-	}
-	if !a.tracker.Skip(a.lastSync) {
+	switch message.(type) {
+	case packageSyncNowMsg:
 		a.sync()
+	case packageSyncTick:
+		if !a.tracker.Skip(a.lastSync) {
+			a.sync()
+		}
+		a.schedule()
+	default:
+		a.Log().Warning("unknown message type: %T", message)
 	}
-	a.schedule()
 	return nil
 }
 

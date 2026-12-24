@@ -120,6 +120,28 @@ func (r *ClaimRepository) Heartbeat(nodeID string, host string, port int) error 
 	return err
 }
 
+// LiveNodes returns where to reach the nodes that sent a heartbeat within timeout.
+func (r *ClaimRepository) LiveNodes(timeout time.Duration) ([]repositories.NodeAddress, error) {
+	rows, err := r.pool.Query(context.Background(), `
+		SELECT host, port FROM node_heartbeats
+		WHERE port > 0 AND last_seen >= NOW() - INTERVAL '1 second' * $1
+	`, timeout.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var nodes []repositories.NodeAddress
+	for rows.Next() {
+		var node repositories.NodeAddress
+		if scanErr := rows.Scan(&node.Host, &node.Port); scanErr != nil {
+			return nil, scanErr
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, rows.Err()
+}
+
 // FindStaleNodes returns node IDs whose last heartbeat is older than the given timeout.
 func (r *ClaimRepository) FindStaleNodes(timeout time.Duration) ([]string, error) {
 	ctx := context.Background()

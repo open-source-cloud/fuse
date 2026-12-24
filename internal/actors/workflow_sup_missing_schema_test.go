@@ -15,7 +15,7 @@ import (
 // Going on to StartChild panics here, since this supervisor was never initialized.
 func TestWorkflowSupervisor_HandleTrigger_DropsMissingSchema(t *testing.T) {
 	a := &WorkflowSupervisor{
-		graphService:   services.NewGraphService(repositories.NewMemoryGraphRepository(), nil, nil),
+		graphService:   services.NewGraphService(repositories.NewMemoryGraphRepository(), nil),
 		workflowActors: map[workflow.ID]gen.PID{},
 		releaseMap:     map[workflow.ID]func(){},
 		queuedTriggers: map[workflow.ID]struct{}{"wf-1": {}},

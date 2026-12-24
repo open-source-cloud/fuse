@@ -1,24 +1,12 @@
 package di
 
 import (
-	"context"
-
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"go.uber.org/fx"
 )
-
-func bindSchemaReplicationPublisher(lc fx.Lifecycle, node gen.Node, pub *services.ErgoSchemaUpsertPublisher) {
-	lc.Append(fx.Hook{
-		OnStart: func(_ context.Context) error {
-			pub.BindNode(node)
-			return nil
-		},
-	})
-}
 
 // provideTelegramWebhookSync sets Telegram webhooks when schemas are saved (issue #158).
 func provideTelegramWebhookSync(cfg *config.Config, store secrets.SecretStore) services.TelegramWebhookSync {
@@ -29,11 +17,6 @@ func provideTelegramWebhookSync(cfg *config.Config, store secrets.SecretStore) s
 var ServicesModule = fx.Module(
 	"services",
 	fx.Provide(
-		services.NewErgoSchemaUpsertPublisher,
-		fx.Annotate(
-			func(p *services.ErgoSchemaUpsertPublisher) services.SchemaUpsertPublisher { return p },
-			fx.As(new(services.SchemaUpsertPublisher)),
-		),
 		services.NewGraphService,
 		services.NewPackageService,
 		services.NewOpenAPIImportService,
@@ -42,5 +25,4 @@ var ServicesModule = fx.Module(
 		services.NewAPIKeyService,
 		provideTelegramWebhookSync,
 	),
-	fx.Invoke(bindSchemaReplicationPublisher),
 )

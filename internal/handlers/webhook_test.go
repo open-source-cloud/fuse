@@ -28,7 +28,7 @@ func newWebhookHandler(t *testing.T, cfg *internalworkflow.WebhookConfig) *Webho
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
 		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	graphService := services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry, nil)
+	graphService := services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry)
 
 	schema := mocks.SmallTestGraphSchema()
 	schema.TriggerConfig = &internalworkflow.TriggerConfig{Type: internalworkflow.TriggerWebhook, Webhook: cfg}

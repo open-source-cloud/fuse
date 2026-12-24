@@ -144,7 +144,7 @@ var ActorModule = fx.Module(
 		actors.NewWorkflowHandlerFactory,
 		actors.NewWorkflowFuncPoolFactory,
 		actors.NewWorkflowFuncFactory,
-		actors.NewSchemaReplicationActorFactory,
+		actors.NewPeerNoticesFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
 		actors.NewPackageSyncFactory,

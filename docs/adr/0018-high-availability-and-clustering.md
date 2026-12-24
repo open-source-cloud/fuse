@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-01
 - Deciders: FUSE maintainers
+- Changed by: [ADR-0065](0065-node-discovery-is-optional-and-only-carries-notices.md) (discovery modes; the schema replication is removed)
 
 > Backfill ADR: records a foundational decision already implemented.
 
@@ -98,7 +99,7 @@ infrastructure.** Three mechanisms:
 
 - Code: `internal/repositories/claim.go` (+ `postgres/claim.go`),
   `internal/actors/workflow_claim_actor.go`, `internal/actors/pg_listener_actor.go`,
-  `internal/repositories/postgres/listener.go`, `internal/actors/schema_replication_actor.go`,
+  `internal/repositories/postgres/listener.go`,
   `internal/app/fuse.go` (ergo cluster + etcd registrar). Config: `HAConfig`, `ClusterConfig`
   (`internal/app/config/config.go`).
 - Related: [ADR-0002](0002-ergo-actor-model-for-workflow-execution.md),
