@@ -25,6 +25,8 @@ them, for example `fuse/pkg/data/join`.
 | `compare` | Finds what was added, removed or changed | `before`, `after`, `by`, `fields` |
 | `concat` | Puts lists one after the other | `first`, `second`, or `lists` |
 | `merge` | Combines objects into one | `first`, `second`, or `objects` |
+| `validate` | Checks a list or value against a data model | `dataModel`, `items` or `data`, `shape` |
+| `model` | Returns the JSON Schema of a data model | `dataModel` |
 
 Functions that return a list put it in `items`, with its size in `count`. So the `rows` of
 `sheet/csv-read` or `sql/query` go into `items`, and the result goes into the next function,
@@ -57,7 +59,7 @@ limited in time and size, see [Limits](#limits).
 
 ## When an item fails
 
-`map`, `filter` and `convert` stop at the first item that fails, and the error names it
+`map`, `filter`, `convert` and `validate` stop at the first item that fails, and the error names it
 (`item 3: ...`, counting from 0). With `"onError": "skip"` the item is left out and listed in
 `errors` (the first 100) and `errorCount`, so good rows go on and bad ones can be reported.
 
@@ -111,6 +113,22 @@ and the other from a database. The outputs `matched`, `leftOnly` and `rightOnly`
 
 Useful to sync two systems: compare the list from yesterday with the one from today, then insert
 `added`, update `changed` and delete `removed`. Every item needs its own value in `by`.
+
+## validate
+
+Checks data against a saved [data model](../DATA-MODELS.md), named as `customer` (the latest version)
+or `customer@2`. Give `items` to check each entry of a list, or `data` for one value, which comes back
+in `result`.
+
+Types must match exactly: the text `"1"` is not a number. For flat rows, such as those of a CSV, set
+`shape` to true. Text is then read as the type of its field and `address.city` goes into `address`,
+[as with SQL rows](../DATA-MODELS.md#map-rows-to-objects). Use `convert` first when numbers have a
+decimal comma or dates are written like `31/12/2026`.
+
+## model
+
+Returns `schema`, `name` and `version` of a data model. Map `schema` to the `jsonSchema` input of
+`ai/extract` to make a model's answer fit it. A `$ref` to another data model is not replaced.
 
 ## Limits
 
