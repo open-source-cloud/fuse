@@ -738,12 +738,23 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		a.Log().Info("scheduling retry attempt %d for exec %s in %s",
 			retryAction.Attempt, retryAction.FunctionExecID, retryAction.Delay)
 		workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-		retryMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), &retryAction.RunFunctionAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+		retryMsg := a.executeFunctionMessage(&retryAction.RunFunctionAction)
 		if _, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay); err != nil {
 			a.Log().Error("failed to schedule retry: %s", err)
 		}
 		a.workflow.SetState(internalworkflow.StateRunning)
 	}
+}
+
+// executeFunctionMessage builds the message that runs a function of this workflow on the pool.
+func (a *WorkflowHandler) executeFunctionMessage(action *workflowactions.RunFunctionAction) messaging.Message {
+	schema := a.workflow.Schema()
+	return messaging.NewExecuteFunctionMessage(messaging.ExecutingWorkflow{
+		ID:          a.workflow.ID(),
+		SchemaID:    schema.ID,
+		Environment: a.workflow.Environment(),
+		SpendLimit:  schema.SpendLimit,
+	}, action, a.tracingProvider.InjectCarrier(a.spanCtx))
 }
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
@@ -774,7 +785,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 		}
 	}
 
-	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), execAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+	execFnMsg := a.executeFunctionMessage(execAction)
 	err := a.Send(workflowPool, execFnMsg)
 	if err != nil {
 		a.Log().Error("failed to send execute function message to %s: %s", workflowPool, err)
@@ -1318,7 +1329,7 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
 
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), runAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+	execFnMsg := a.executeFunctionMessage(runAction)
 	if err := a.Send(workflowPool, execFnMsg); err != nil {
 		a.Log().Error("foreach: failed to dispatch iteration %d: %s", batchIndex, err)
 	}

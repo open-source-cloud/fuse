@@ -11,6 +11,7 @@ type Schema struct {
 	Tags          map[string]string `json:"tags,omitempty"`
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
+	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 }
 
@@ -58,6 +59,14 @@ type Merge struct {
 type Concurrency struct {
 	Limit int    `json:"limit"`
 	Key   string `json:"key,omitempty"`
+}
+
+// SpendLimit caps what the AI nodes of a schema may spend, in US dollars: per run, per day and per
+// calendar month (UTC). A nil limit does not apply.
+type SpendLimit struct {
+	RunUSD   *float64 `json:"runUsd,omitempty"`
+	DayUSD   *float64 `json:"dayUsd,omitempty"`
+	MonthUSD *float64 `json:"monthUsd,omitempty"`
 }
 
 // Edge connects two nodes, optionally with a condition and input mappings.
