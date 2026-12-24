@@ -60,7 +60,15 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		Failure     FailureConfig
 		A2A         A2AConfig
+	}
+
+	// FailureConfig configures the notices about failed workflows (ADR-0057).
+	FailureConfig struct {
+		// Notify is who to tell when a workflow without its own onFailure fails: a JSON list, as in
+		// onFailure.notify. References resolve in FUSE_ENVIRONMENT.
+		Notify string `env:"FAILURE_NOTIFY"`
 	}
 
 	// SQLConfig configures the sql package.
@@ -256,6 +264,20 @@ type (
 		Ollama          LLMProviderConfig `envPrefix:"LLM_OLLAMA_"`
 		Gemini          LLMProviderConfig `envPrefix:"LLM_GEMINI_"`
 		Anthropic       LLMProviderConfig `envPrefix:"LLM_ANTHROPIC_"`
+		SpendLimit      LLMSpendLimitConfig
+		// Prices lists what models cost in US dollars per million prompt and completion tokens, as
+		// "provider/model=prompt:completion", for example "openai/gpt-4o=2.50:10".
+		Prices []string `env:"LLM_PRICES" envSeparator:","`
+	}
+
+	// LLMSpendLimitConfig caps what AI nodes may spend, in US dollars (ADR-0058). 0 is no limit.
+	// A workflow can set its own limits too, and every limit applies.
+	LLMSpendLimitConfig struct {
+		// RunUSD caps each run of every workflow.
+		RunUSD float64 `env:"LLM_SPEND_LIMIT_RUN_USD" envDefault:"0"`
+		// DayUSD and MonthUSD cap all workflows together, per day and calendar month in UTC.
+		DayUSD   float64 `env:"LLM_SPEND_LIMIT_DAY_USD" envDefault:"0"`
+		MonthUSD float64 `env:"LLM_SPEND_LIMIT_MONTH_USD" envDefault:"0"`
 	}
 
 	// LLMProviderConfig configures a single LLM provider connection.
