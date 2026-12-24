@@ -6,8 +6,6 @@ import (
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/messaging"
-	"github.com/open-source-cloud/fuse/internal/repositories"
-	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 )
@@ -29,7 +27,7 @@ func TestWorkflowSupervisor_RetryStart_KeepsTheTriggerUntilTheLastAttempt(t *tes
 	process := &retryProcess{subwfProcess: subwfProcess{log: &subwfLog{}}}
 	a := &WorkflowSupervisor{queuedTriggers: map[workflow.ID]struct{}{}}
 	a.Process = process
-	trigger := requeuedTrigger{message: messaging.NewTriggerWorkflowMessage("schema", "wf-1"), slotKey: "customer"}
+	trigger := requeuedTrigger{message: messaging.NewTriggerWorkflowMessage("schema", "wf-1")}
 
 	a.retryStart("wf-1", trigger)
 
@@ -40,22 +38,4 @@ func TestWorkflowSupervisor_RetryStart_KeepsTheTriggerUntilTheLastAttempt(t *tes
 	trigger.failedStarts = maxStartAttempts - 1
 	a.retryStart("wf-1", trigger)
 	assert.Len(t, process.later, 1, "it gives up in the end")
-}
-
-// The recovery and the claim sweep send a trigger without the input the key is read from.
-func TestWorkflowSupervisor_SlotKey_ReadsTheSavedInput(t *testing.T) {
-	journals := repositories.NewMemoryJournalRepository()
-	assert.NoError(t, journals.Append("wf-1", internalworkflow.JournalEntry{
-		Sequence: 1, Type: internalworkflow.JournalStateChanged, State: internalworkflow.StateUntriggered,
-		Input: map[string]any{"customer": "acme"},
-	}))
-	a := &WorkflowSupervisor{journalRepository: journals}
-	a.Process = &subwfProcess{log: &subwfLog{}}
-
-	key := a.slotKey("input.customer", messaging.TriggerWorkflowMessage{WorkflowID: "wf-1"}, nil)
-
-	want, err := internalworkflow.ConcurrencyKey("input.customer", map[string]any{"customer": "acme"})
-	assert.NoError(t, err)
-	assert.NotEmpty(t, want)
-	assert.Equal(t, want, key)
 }

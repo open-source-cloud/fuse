@@ -91,6 +91,7 @@ copying [`template.md`](template.md).
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
+| 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |
 | 0087 | [Query data tables with POST and the HTTP QUERY method](0087-query-data-tables.md) | Accepted | 2026-12-24 |
 

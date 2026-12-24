@@ -62,11 +62,16 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 //   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 //     that should have started it was lost, so the sweep re-sends it (a running instance
 //     ignores the duplicate spawn).
+//
+// A workflow that waits for a concurrency slot is left to the queue (ADR-0084).
 func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
 	lease := r.leaseTimeout.Microseconds()
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, workflow_id, schema_id, state FROM workflows
 		WHERE state IN ('untriggered', 'running', 'sleeping')
+		  AND NOT EXISTS (
+		      SELECT 1 FROM concurrency_slots s
+		      WHERE s.workflow_id = workflows.workflow_id AND s.acquired_at IS NULL)
 		  AND (
 		        (claimed_by IS NULL
 		         AND (state <> 'untriggered' OR created_at < NOW(6) - INTERVAL ? MICROSECOND))
@@ -80,7 +85,7 @@ func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID
 		  )
 		ORDER BY id
 		LIMIT ?
-		FOR UPDATE SKIP LOCKED
+		FOR UPDATE OF workflows SKIP LOCKED
 	`, lease, nodeID, lease, lease, nodeID, lease, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mysql/claim: select candidates: %w", err)
