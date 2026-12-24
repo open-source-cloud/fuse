@@ -3,18 +3,21 @@
 A [data model](DATA-MODELS.md) can become a table in your own database, and rows that fit the model
 can be saved to it by key. With these nodes one workflow downloads a file, reads it, checks each row,
 creates the table and saves the rows, and can run again without repeating any. See
-[ADR-0086](adr/0086-tables-from-data-models.md) for the reasons behind the design.
+[ADR-0086](adr/0086-tables-from-data-models.md) and [ADR-0087](adr/0087-query-data-tables.md) for the
+reasons behind the design.
 
 Tables live in the database of the credential you give, on MySQL or PostgreSQL, never in the engine's
 own. The database user needs rights to create tables for `create-table`, and only to read and write
-rows for `save-rows`. Set `readOnly` in the credential to refuse both.
+rows for `save-rows`. Reading needs no more than `SELECT`. Set `readOnly` in the credential to refuse
+the two nodes that write.
 
 | Function | What it does |
 | --- | --- |
 | `fuse/pkg/sql/create-table` | Makes the table of a data model, or says what an existing one lacks |
 | `fuse/pkg/sql/save-rows` | Inserts rows whose key is new and updates the others |
+| `fuse/pkg/sql/find-rows` | Reads the rows that fit a filter, page by page |
 
-Both take `driver`, `dsn`, `timeout` and `readOnly` as [the other SQL nodes](packages/sql.md#inputs), and:
+They take `driver`, `dsn`, `timeout` and `readOnly` as [the other SQL nodes](packages/sql.md#inputs), and:
 
 | Input | Type | Notes |
 | --- | --- | --- |
@@ -107,9 +110,146 @@ The workflow runs these nodes one after the other:
 `errors` of `data/validate` lists the rows left out. With `validFrom` in the key, a new rate is a new
 row and the old one stays, so you can tell what was valid on a day.
 
-To look a code up, use `sql/query` in another workflow:
+To look a code up, use [`sql/find-rows`](#find-rows) in another workflow, or [the API](#query-rows).
 
-```sql
-SELECT code, description, rate, validFrom FROM tariff_codes
-WHERE code = ? AND validFrom <= ? ORDER BY validFrom DESC LIMIT 1
+## Query rows
+
+Rows can be read over HTTP once the table is saved as a data table. This says where it is and does not
+make or change the table:
+
+```bash
+curl -X PUT http://localhost:9090/v1/data-tables/tariff-codes \
+  -H "Authorization: Bearer $FUSE_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "dataModel": "tariff-code",
+    "table": "tariff_codes",
+    "key": ["code", "validFrom"],
+    "driver": "mysql",
+    "credential": "catalog"
+  }'
 ```
+
+`credential` names a stored credential with the connection string in its `dsn` field (`catalog.url` for
+another field), or use `secret`. `environment` says where to read it from. Then ask for rows:
+
+```bash
+curl -X POST http://localhost:9090/v1/data-tables/tariff-codes/query \
+  -H "Authorization: Bearer $FUSE_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "where": {
+      "validFrom": { "lte": "2026-12-31" },
+      "or": [
+        { "code": { "startsWith": "8471" } },
+        { "description": { "containsIgnoreCase": "notebook" }, "rate": { "gt": "5" } }
+      ]
+    },
+    "select": ["code", "description", "rate"],
+    "sort": [{ "field": "rate", "desc": true }],
+    "limit": 50
+  }'
+```
+
+```json
+{
+  "rows": [{ "code": "84713012", "description": "Notebook", "rate": "12.50" }],
+  "nextCursor": "eyJzIjoi..."
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/data-tables` | Lists the data tables |
+| `GET /v1/data-tables/{table}` | Returns one |
+| `PUT /v1/data-tables/{table}` | Saves one, or replaces it |
+| `DELETE /v1/data-tables/{table}` | Takes it off the list. The table in the database stays |
+| `POST /v1/data-tables/{table}/query` | Reads rows |
+| `QUERY /v1/data-tables/{table}/query` | The same, with the HTTP `QUERY` method |
+
+A query needs an API key with the `read` scope, and saving a data table needs `write`.
+
+### POST or QUERY
+
+Both take the same body and give the same answer. `QUERY`
+([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)) tells clients and proxies that the request
+only reads, so it is safe to send again. Use `POST` when something on the way does not know `QUERY`.
+`QUERY` needs the header `Content-Type: application/json`.
+
+```bash
+curl -X QUERY http://localhost:9090/v1/data-tables/tariff-codes/query \
+  -H "Authorization: Bearer $FUSE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"where": {"code": "84713012"}}'
+```
+
+### The body
+
+| Field | Notes |
+| --- | --- |
+| `where` | The filter. Every row when it is missing |
+| `select` | Fields, objects (`address`) and lists (`tags`) to return. All of them when it is missing |
+| `sort` | List of `{"field": "rate", "desc": true}`, up to 10. The key comes last by itself, so the order is always the same. Rows without a value are last |
+| `limit` | Rows of a page: 100, up to 1,000 |
+| `cursor` | `nextCursor` of the page before, with the same `where` and `sort`. There is no `nextCursor` on the last page |
+| `total` | `true` also counts all rows that fit, which takes longer on a large table |
+
+### Filters
+
+A filter names fields of the data model. All its entries must fit. `{"code": "84713012"}` is short for
+`{"code": {"eq": "84713012"}}`, and a field may have more than one operator:
+`{"rate": {"gte": "5", "lt": "10"}}`.
+
+| Operator | Fits when the value |
+| --- | --- |
+| `eq`, `ne` | is, or is not, the one given. `null` works too |
+| `in`, `notIn` | is, or is not, in the list |
+| `gt`, `gte`, `lt`, `lte` | is greater, greater or equal, less, or less or equal |
+| `startsWith`, `endsWith`, `contains` | has the text at its start, at its end or anywhere |
+| `containsIgnoreCase` | has the text anywhere, in upper or lower case |
+| `isNull` | is null (`true`) or is not (`false`) |
+
+| Group | Fits when |
+| --- | --- |
+| `"and": [...]` | all filters of the list fit |
+| `"or": [...]` | at least one fits |
+| `"not": {...}` | the filter does not fit |
+| `"tags": {"some": {"eq": "new"}}` | an item of the list fits. For a list of objects: `"prices": {"some": {"amount": {"gt": 10}}}` |
+
+- A field of an object is `{"address.city": "Rome"}` or `{"address": {"city": "Rome"}}`.
+- Dates are `2026-12-31`, and dates with a time are `2026-12-31T10:00:00Z`. Exact numbers may be text or
+  numbers. Write whole numbers of more than 15 digits as text if your client rounds them.
+- `not`, `ne` and `notIn` also return the rows without a value, which SQL would leave out.
+- `startsWith` can use an index. `contains` and `endsWith` read the whole table.
+- Whether `eq`, `contains` and the others tell upper from lower case is up to the database: text in the
+  key does, other text does on PostgreSQL and usually does not on MySQL.
+- A filter holds up to 500 conditions and 5,000 values.
+- A field called `and`, `or` or `not` cannot be filtered.
+
+### Rows
+
+Rows are objects of the data model, with nested objects and lists, and dates with a time in UTC. A value
+that is null in the database is left out when the model does not accept null, and so is an object
+without any value.
+
+### Errors
+
+| Status | When |
+| --- | --- |
+| `400` | The body is not JSON or has an unknown field, or `QUERY` came without a `Content-Type` |
+| `404` | No data table has the name |
+| `409` | The data table cannot be used as it is set up: its model or credential is gone, for example |
+| `415` | `QUERY` came with a body that is not JSON |
+| `422` | The filter, sort or page is wrong. The message names the field |
+| `502` | The database failed or took more than 30 seconds. The log of the server says why |
+
+## find-rows
+
+Reads rows inside a workflow. It takes `where`, `select`, `sort`, `limit`, `cursor` and `total` as in
+[the body](#the-body) of the API, and no data table has to be saved. The output has `rows`, `count`,
+`nextCursor` and `total`.
+
+`where` can come from the flow, since its values are always bound and its fields are checked against the
+model. Build it with [`data/map`](packages/data.md) when part of it is fixed.
+
+## Agents
+
+Over [MCP](API.md#mcp-server), `list_data_tables` and `query_data_table` read the tables you saved, and
+`upsert_data_table` saves one.

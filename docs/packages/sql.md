@@ -12,6 +12,7 @@ Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
 | `fuse/pkg/sql/exec` | Runs a statement that changes data and returns rows affected |
 | `fuse/pkg/sql/create-table` | Makes the table of a [data model](../DATA-TABLES.md) |
 | `fuse/pkg/sql/save-rows` | Inserts and updates [rows by key](../DATA-TABLES.md#save-rows) |
+| `fuse/pkg/sql/find-rows` | Reads rows with a [filter](../DATA-TABLES.md#find-rows) instead of SQL |
 
 ### Inputs
 
@@ -68,7 +69,7 @@ describes, and a row that does not fit fails the node.
   schemas, runs, credentials or API keys.
 - `SQL_ALLOWED_DATABASES` lets workflows use other MySQL databases on the engine's own server, for
   a small installation with one server. See [below](#a-database-on-the-engines-server).
-- `exec`, `create-table` and `save-rows` are never offered to `ai/agent` as tools. `query` is offered only when the agent node
+- `exec`, `create-table`, `save-rows` and `find-rows` are never offered to `ai/agent` as tools. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
   `multiStatements` and `allowAllFiles`, and the Postgres simple protocol (queries always use

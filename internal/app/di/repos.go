@@ -33,6 +33,7 @@ var RepoModule = fx.Module(
 		provideApprovalRepository,
 		provideDataModelRepository,
 		provideDataModelRegistry,
+		provideDataTableRepository,
 		provideFailureRepository,
 		provideRetentionRepository,
 	),
@@ -222,6 +223,19 @@ func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
 	}
 	log.Debug().Msg("using memory data model repository")
 	return repositories.NewMemoryDataModelRepository()
+}
+
+func provideDataTableRepository(p repoParams) repositories.DataTableRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres data table repository")
+		return postgres.NewDataTableRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql data table repository")
+		return mysql.NewDataTableRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory data table repository")
+	return repositories.NewMemoryDataTableRepository()
 }
 
 func provideDataModelRegistry(repo repositories.DataModelRepository) *datamodel.Registry {
