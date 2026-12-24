@@ -18,13 +18,14 @@ import (
 // PackageRepository implements PackageRepository backed by MySQL + ObjectStore.
 type PackageRepository struct {
 	repositories.PackageRepository
-	db    *sql.DB
-	store objectstore.ObjectStore
+	db          *sql.DB
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewPackageRepository creates a new MySQL-backed PackageRepository.
 func NewPackageRepository(db *sql.DB, store objectstore.ObjectStore) repositories.PackageRepository {
-	return &PackageRepository{db: db, store: store}
+	return &PackageRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 const fusePkgPrefix = "fuse/pkg/"
@@ -43,23 +44,20 @@ func packageObjectKey(id string) string {
 func (r *PackageRepository) FindByID(id string) (*workflow.Package, error) {
 	ctx := context.Background()
 
-	var defRef string
+	var def repositories.DefinitionRef
 	err := r.db.QueryRowContext(ctx,
-		`SELECT definition_ref FROM packages WHERE package_id = ?`, id,
-	).Scan(&defRef)
+		`SELECT definition_ref, updated_at FROM packages WHERE package_id = ?`, id,
+	).Scan(&def.Key, &def.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, repositories.ErrPackageNotFound
 		}
 		return nil, fmt.Errorf("mysql/package: find by id: %w", err)
 	}
-	return r.loadPackage(ctx, id, defRef)
-}
 
-func (r *PackageRepository) loadPackage(ctx context.Context, id, defRef string) (*workflow.Package, error) {
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, def.Key, def.UpdatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("mysql/package: get object %q: %w", defRef, err)
+		return nil, fmt.Errorf("mysql/package: get object %q: %w", def.Key, err)
 	}
 	pkg, err := workflow.DecodePackage(data)
 	if err != nil {
@@ -73,36 +71,24 @@ func (r *PackageRepository) loadPackage(ctx context.Context, id, defRef string) 
 func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 	ctx := context.Background()
 
-	rows, err := r.db.QueryContext(ctx, `SELECT package_id, definition_ref FROM packages ORDER BY id`)
+	ids, defs, err := r.definitionRefs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("mysql/package: find all: %w", err)
-	}
-	type ref struct{ id, defRef string }
-	var refs []ref
-	for rows.Next() {
-		var rr ref
-		if err := rows.Scan(&rr.id, &rr.defRef); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("mysql/package: scan row: %w", err)
-		}
-		refs = append(refs, rr)
-	}
-	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	definitions, err := r.definitions.GetAll(ctx, defs)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/package: %w", err)
 	}
 
-	pkgs := make([]*workflow.Package, 0, len(refs))
-	for _, rr := range refs {
-		pkg, err := r.loadPackage(ctx, rr.id, rr.defRef)
-		if errors.Is(err, objectstore.ErrObjectNotFound) {
-			log.Error().Err(err).Str("package", rr.id).Msg("package left out of the list: its definition is missing")
+	pkgs := make([]*workflow.Package, 0, len(ids))
+	for i, data := range definitions {
+		if data == nil {
+			log.Error().Str("package", ids[i]).Str("key", defs[i].Key).Msg("package left out of the list: its definition is missing")
 			continue
 		}
+		pkg, err := workflow.DecodePackage(data)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("mysql/package: decode package %q: %w", ids[i], err)
 		}
 		pkgs = append(pkgs, pkg)
 	}
@@ -127,6 +113,26 @@ func (r *PackageRepository) UpdatedAt() (map[string]time.Time, error) {
 		updated[id] = at
 	}
 	return updated, rows.Err()
+}
+
+// definitionRefs returns the id of every package and where its definition is.
+func (r *PackageRepository) definitionRefs(ctx context.Context) (ids []string, defs []repositories.DefinitionRef, err error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT package_id, definition_ref, updated_at FROM packages ORDER BY id`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("mysql/package: find all: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var id string
+		var def repositories.DefinitionRef
+		if err := rows.Scan(&id, &def.Key, &def.UpdatedAt); err != nil {
+			return nil, nil, fmt.Errorf("mysql/package: scan row: %w", err)
+		}
+		ids = append(ids, id)
+		defs = append(defs, def)
+	}
+	return ids, defs, rows.Err()
 }
 
 // Save persists a package definition to the object store and metadata to MySQL.
