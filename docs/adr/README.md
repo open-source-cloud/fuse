@@ -76,7 +76,7 @@ copying [`template.md`](template.md).
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
 | 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
 | 0049 | [Fiscal notes are read by code, and a model only points at fields](0049-fiscal-notes-read-by-code.md) | Accepted | 2026-12-23 |
-| 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
+| 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Accepted | 2026-12-23 |
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
