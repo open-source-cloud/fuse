@@ -192,7 +192,9 @@ type (
 		// postgres and mysql drivers.
 		EncryptionKey string `env:"SECRETS_ENCRYPTION_KEY"`
 		// CacheTTL is how long a value read from an external manager is kept in memory (0 = never).
-		CacheTTL  time.Duration `env:"SECRETS_CACHE_TTL" envDefault:"30s"`
+		CacheTTL time.Duration `env:"SECRETS_CACHE_TTL" envDefault:"30s"`
+		// Prefix starts the name of every secret in an external manager, before the environment.
+		Prefix    string `env:"SECRETS_PREFIX" envDefault:"fuse"`
 		Vault     VaultSecretsConfig
 		Infisical InfisicalSecretsConfig
 	}
@@ -202,8 +204,6 @@ type (
 	VaultSecretsConfig struct {
 		// Mount is the path of the KV version 2 engine.
 		Mount string `env:"SECRETS_VAULT_MOUNT" envDefault:"secret"`
-		// Prefix is the folder that holds one folder per environment.
-		Prefix string `env:"SECRETS_VAULT_PREFIX" envDefault:"fuse"`
 		// RoleID and SecretID sign in with AppRole.
 		RoleID   string `env:"SECRETS_VAULT_ROLE_ID"`
 		SecretID string `env:"SECRETS_VAULT_SECRET_ID"`

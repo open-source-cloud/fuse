@@ -138,7 +138,7 @@ The token needs only `read` on `<mount>/data/<prefix>/*`.
 | `SECRETS_VAULT_ROLE_ID`, `SECRETS_VAULT_SECRET_ID` | Sign in with AppRole |
 | `SECRETS_VAULT_KUBERNETES_ROLE` | Sign in with the service account of the pod |
 | `SECRETS_VAULT_MOUNT` | `secret` by default |
-| `SECRETS_VAULT_PREFIX` | `fuse` by default |
+| `SECRETS_PREFIX` | `fuse` by default |
 
 ### Infisical
 

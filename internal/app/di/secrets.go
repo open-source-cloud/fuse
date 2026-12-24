@@ -62,7 +62,11 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 		log.Info().Str("environment", p.Config.Environment).Msg("using mysql (encrypted) secret store")
 		return mysql.NewSecretStore(p.MySQL, cipher), nil
 	case "vault":
-		store, err := secretstore.NewVault(secretstore.VaultConfig(p.Config.Secrets.Vault))
+		store, err := secretstore.NewVault(secretstore.VaultConfig{
+			Mount: p.Config.Secrets.Vault.Mount, Prefix: p.Config.Secrets.Prefix,
+			RoleID: p.Config.Secrets.Vault.RoleID, SecretID: p.Config.Secrets.Vault.SecretID,
+			KubernetesRole: p.Config.Secrets.Vault.KubernetesRole,
+		})
 		if err != nil {
 			return nil, err
 		}
