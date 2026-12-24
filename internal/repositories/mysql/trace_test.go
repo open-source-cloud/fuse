@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 func TestTraceRepository_SaveAndQuery(t *testing.T) {
@@ -46,4 +47,27 @@ func TestTraceRepository_SaveAndQuery(t *testing.T) {
 	require.NoError(t, repo.Delete("wf-t"))
 	_, err = repo.FindByWorkflowID("wf-t")
 	assert.ErrorIs(t, err, repositories.ErrTraceNotFound)
+}
+
+func TestTraceRepository_StepWithoutItsPayload(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	repo := mysql.NewTraceRepository(db, store)
+	saveWorkflow(t, db, store, "wf-lost")
+	require.NoError(t, repo.Save(&workflow.ExecutionTrace{
+		WorkflowID: "wf-lost", SchemaID: "schema-t", Status: workflow.StateFinished, TriggeredAt: time.Now().UTC(),
+		Steps: []workflow.ExecutionStepTrace{{
+			ExecID: "exec-1", FunctionNodeID: "node-a", StartedAt: time.Now().UTC(),
+			Input: map[string]any{"a": "b"}, Output: &pkgwf.FunctionOutput{Status: pkgwf.FunctionSuccess}, Status: "completed", Attempt: 1,
+		}},
+	}))
+	afterRestart := mysql.NewTraceRepository(db, objectstore.NewMemoryObjectStore())
+
+	found, err := afterRestart.FindByWorkflowID("wf-lost")
+
+	require.NoError(t, err)
+	require.Len(t, found.Steps, 1)
+	assert.Equal(t, "completed", found.Steps[0].Status)
+	assert.Nil(t, found.Steps[0].Input)
+	assert.Nil(t, found.Steps[0].Output)
 }

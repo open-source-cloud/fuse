@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/rs/zerolog/log"
 )
 
 func graphVersionObjectKey(id string, version int) string {
@@ -304,6 +306,10 @@ func (r *GraphRepository) ListVersions(schemaID string) ([]workflow.SchemaVersio
 		}
 
 		data, err := r.store.Get(ctx, defRef)
+		if errors.Is(err, objectstore.ErrObjectNotFound) {
+			log.Error().Err(err).Str("schema", schemaID).Msg("version left out of the list: its definition is missing")
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("postgres/graph: get version object %q: %w", defRef, err)
 		}

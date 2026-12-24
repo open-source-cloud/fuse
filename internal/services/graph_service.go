@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/rs/zerolog/log"
 )
 
@@ -204,7 +205,14 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 		if errors.Is(err, repositories.ErrGraphNotFound) {
 			return gs.createVersioned(schema)
 		}
-		return nil, err
+		if !errors.Is(err, objectstore.ErrObjectNotFound) {
+			return nil, err
+		}
+		// The schema is known but its definition is gone. Saving it again repairs it, as its next version.
+		log.Warn().Err(err).Str("schema", schema.ID).Msg("saving over a schema whose definition is missing")
+		if graph, err = workflow.NewGraph(schema); err != nil {
+			return nil, err
+		}
 	}
 
 	if graph == nil {

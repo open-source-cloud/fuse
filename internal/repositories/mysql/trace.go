@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
-	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 // TraceRepository implements TraceRepository backed by MySQL + ObjectStore.
@@ -244,19 +245,28 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 
 		if inputRef != nil {
 			var m map[string]any
-			if err := getJSON(ctx, r.store, *inputRef, &m); err != nil {
+			if err := r.stepPayload(ctx, *inputRef, &m); err != nil {
 				return nil, fmt.Errorf("mysql/trace: fetch step input: %w", err)
 			}
 			s.Input = m
 		}
 		if outputRef != nil {
-			var out pkgwf.FunctionOutput
-			if err := getJSON(ctx, r.store, *outputRef, &out); err != nil {
+			if err := r.stepPayload(ctx, *outputRef, &s.Output); err != nil {
 				return nil, fmt.Errorf("mysql/trace: fetch step output: %w", err)
 			}
-			s.Output = &out
 		}
 		steps = append(steps, s)
 	}
 	return steps, rows.Err()
+}
+
+// stepPayload reads the input or output of a step. One that is gone from the object store stays
+// empty, so the rest of the trace can still be read.
+func (r *TraceRepository) stepPayload(ctx context.Context, key string, dst any) error {
+	err := getJSON(ctx, r.store, key, dst)
+	if errors.Is(err, objectstore.ErrObjectNotFound) {
+		log.Warn().Err(err).Msg("trace step shown without a payload that is missing")
+		return nil
+	}
+	return err
 }

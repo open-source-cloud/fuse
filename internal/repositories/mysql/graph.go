@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -281,6 +283,10 @@ func (r *GraphRepository) ListVersions(schemaID string) ([]workflow.SchemaVersio
 			return nil, fmt.Errorf("mysql/graph: scan version row: %w", err)
 		}
 		schema, err := loadSchemaObject(ctx, r.store, defRef)
+		if errors.Is(err, objectstore.ErrObjectNotFound) {
+			log.Error().Err(err).Str("schema", schemaID).Msg("version left out of the list: its definition is missing")
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("mysql/graph: version %d: %w", sv.Version, err)
 		}

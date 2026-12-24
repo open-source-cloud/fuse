@@ -11,8 +11,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/internal/mocks"
+	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/transport"
@@ -202,6 +206,36 @@ func TestPostgresPackageRepository_FindAll_LeavesOutAPackageWithoutDefinition(t 
 	require.NoError(t, err)
 	require.Len(t, all, 1)
 	require.Equal(t, "kept", all[0].ID)
+}
+
+func TestPostgresGraphService_Upsert_RepairsASchemaWithoutDefinition(t *testing.T) {
+	pool := setupTestPool(t)
+	_, err := pool.Exec(context.Background(), "TRUNCATE TABLE graph_schemas CASCADE")
+	require.NoError(t, err)
+	serviceOn := func(store objectstore.ObjectStore) services.GraphService {
+		registry := packages.NewPackageRegistry()
+		internal := packages.NewInternal(llm.NewRegistry(nil, ""), registry, nil)
+		packageService := services.NewPackageService(repositories.NewMemoryPackageRepository(), registry, internal)
+		require.NoError(t, packageService.RegisterInternalPackages())
+		return services.NewGraphService(postgres.NewGraphRepository(pool, store), registry, nil)
+	}
+	schema := mocks.SmallTestGraphSchema()
+	_, err = serviceOn(objectstore.NewMemoryObjectStore()).Upsert(schema.ID, schema)
+	require.NoError(t, err)
+
+	afterRestart := serviceOn(objectstore.NewMemoryObjectStore())
+	_, err = afterRestart.FindByID(schema.ID)
+	require.ErrorIs(t, err, objectstore.ErrObjectNotFound)
+	_, err = afterRestart.Upsert(schema.ID, schema)
+	require.NoError(t, err)
+
+	graph, err := afterRestart.FindByID(schema.ID)
+	require.NoError(t, err)
+	require.Equal(t, schema.ID, graph.ID())
+	versions, err := afterRestart.ListVersions(schema.ID)
+	require.NoError(t, err)
+	require.Len(t, versions, 1)
+	require.Equal(t, 2, versions[0].Version)
 }
 
 // --- Postgres Environment Repository ---
