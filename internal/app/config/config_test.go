@@ -174,3 +174,14 @@ func TestConfigValidate_Retention(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
+	for ttl, valid := range map[string]bool{"": true, "5m": true, "1h": true, "10m": false} {
+		cfg := config.Config{LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), ttl)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "LLM_ANTHROPIC_PROMPT_CACHE", ttl)
+		}
+	}
+}

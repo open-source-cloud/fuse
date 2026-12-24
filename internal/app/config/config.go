@@ -251,7 +251,10 @@ type (
 		Ollama          LLMProviderConfig `envPrefix:"LLM_OLLAMA_"`
 		Gemini          LLMProviderConfig `envPrefix:"LLM_GEMINI_"`
 		Anthropic       LLMProviderConfig `envPrefix:"LLM_ANTHROPIC_"`
-		SpendLimit      LLMSpendLimitConfig
+		// AnthropicPromptCache is how long Anthropic keeps the start of a prompt: "5m", "1h" or empty
+		// for no cache.
+		AnthropicPromptCache string `env:"LLM_ANTHROPIC_PROMPT_CACHE"`
+		SpendLimit           LLMSpendLimitConfig
 		// Prices lists what models cost in US dollars per million prompt and completion tokens, as
 		// "provider/model=prompt:completion", for example "openai/gpt-4o=2.50:10".
 		Prices []string `env:"LLM_PRICES" envSeparator:","`
@@ -277,6 +280,9 @@ type (
 		// provider's apiKey is taken from that credential's apiKey field (resolved per environment).
 		Credential  string  `env:"CREDENTIAL"`
 		Temperature float32 `env:"TEMPERATURE" envDefault:"0.7"`
+		// JSONSchemaOutput asks for structured answers through the provider's JSON output instead of
+		// a forced tool call (ADR-0030). Its models must support it.
+		JSONSchemaOutput bool `env:"JSON_SCHEMA_OUTPUT" envDefault:"false"`
 	}
 
 	// ParamsConfig configuration parameters
@@ -451,6 +457,11 @@ func (c *Config) Validate() error {
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
+	}
+	switch c.LLM.AnthropicPromptCache {
+	case "", "5m", "1h":
+	default:
+		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
 	}
 	return c.Retention.validate()
 }
