@@ -143,7 +143,7 @@ func (t *tools) register(s *mcp.Server) {
 		Name: "validate_schema",
 		Description: "Check a workflow schema without saving it. Returns every problem at once with its path in the JSON. " +
 			"An error makes upsert_schema fail. A warning can be saved, but the workflow will not run as written, " +
-			"for example because an input has the wrong type and is dropped. Use it before upsert_schema.",
+			"for example because an input has the wrong type and its node fails. Use it before upsert_schema.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in validateSchemaInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/schemas/"+url.PathEscape(in.SchemaID)+"/validate", in.Schema)
