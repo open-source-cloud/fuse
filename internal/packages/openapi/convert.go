@@ -325,6 +325,12 @@ func (d *document) parameters(item, op map[string]any) ([]map[string]any, error)
 	return merged, nil
 }
 
+// Fuse parameter types used in more than one place.
+const (
+	typeAny    = "any"
+	typeObject = "map[string]any"
+)
+
 const multipartFormData = "multipart/form-data"
 
 const fileInputHelp = "A file: its key, or an object with file, content or contentBase64, and optionally filename and contentType."
@@ -333,7 +339,7 @@ const fileInputHelp = "A file: its key, or an object with file, content or conte
 // encoding in 3.1.
 func isBinary(schema map[string]any) bool {
 	return asString(schema["format"]) == "binary" ||
-		(asString(schema["contentMediaType"]) != "" && asString(schema["contentEncoding"]) == "" && fuseType(schema) != "map[string]any")
+		(asString(schema["contentMediaType"]) != "" && asString(schema["contentEncoding"]) == "" && fuseType(schema) != typeObject)
 }
 
 func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.HTTPRequestBody, error) {
@@ -374,7 +380,7 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 			}
 			isFile := mediaType == multipartFormData && (isBinary(prop) || isBinary(d.resolve(prop["items"])))
 			if isFile {
-				field.Type, field.Description = "any", strings.TrimSpace(fileInputHelp+" "+asString(field.Description))
+				field.Type, field.Description = typeAny, strings.TrimSpace(fileInputHelp+" "+asString(field.Description))
 			}
 			input := b.add(name, "", field)
 			if d.err != nil {
@@ -395,7 +401,7 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 	}
 	if isBinary(schema) || (len(schema) == 0 && mediaType == "application/octet-stream") {
 		spec.File = true
-		whole.Type, whole.Description = "any", strings.TrimSpace(fileInputHelp+" "+whole.Description)
+		whole.Type, whole.Description = typeAny, strings.TrimSpace(fileInputHelp+" "+whole.Description)
 	}
 	spec.Input = b.add("body", "request", whole)
 	return spec, nil
@@ -504,7 +510,7 @@ func securityAuth(scheme map[string]any) (workflow.HTTPAuth, string) {
 }
 
 func (d *document) outputParameters(op map[string]any) []workflow.ParameterSchema {
-	bodyType, bodyDesc := "any", "Response body: parsed JSON, or text"
+	bodyType, bodyDesc := typeAny, "Response body: parsed JSON, or text"
 	responses := asMap(op["responses"])
 	for _, code := range []string{"200", "201", "202", "203", "2XX", "default"} {
 		resp := d.resolve(responses[code])
@@ -825,12 +831,12 @@ func fuseType(schema map[string]any) string {
 	case "array":
 		return "[]any"
 	case "object":
-		return "map[string]any"
+		return typeObject
 	}
 	if schema["properties"] != nil {
-		return "map[string]any"
+		return typeObject
 	}
-	return "any"
+	return typeAny
 }
 
 func slug(s string) string {

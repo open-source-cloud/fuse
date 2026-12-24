@@ -18,7 +18,7 @@ const (
 	HTTPAuthAPIKey = "apiKey"
 	// HTTPAuthClientCredentials trades the input, "client_id:client_secret", for an access token at
 	// TokenURL (OAuth 2.0 client credentials) and sends that as a bearer token.
-	HTTPAuthClientCredentials = "oauth2ClientCredentials"
+	HTTPAuthClientCredentials = "oauth2ClientCredentials" //nolint:gosec // the name of a scheme, not a credential
 )
 
 type (
