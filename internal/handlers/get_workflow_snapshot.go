@@ -76,7 +76,7 @@ func (h *GetWorkflowSnapshotHandler) HandleGet(_ gen.PID, w http.ResponseWriter,
 		if getErr == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data)
+			_, _ = w.Write(data) //nolint:gosec // sent as application/json
 			return nil
 		}
 		// Fall through to live build if object store read fails

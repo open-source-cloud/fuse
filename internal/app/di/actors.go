@@ -155,6 +155,7 @@ var ActorModule = fx.Module(
 		actors.NewEmailReceiverFactory,
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
+		actors.NewExecutionCleanerFactory,
 	),
 )
 
