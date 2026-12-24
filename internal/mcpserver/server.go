@@ -51,7 +51,8 @@ func NewServer(api http.Handler) *mcp.Server {
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
 			"that call package functions. Use list_packages and get_package to see the functions " +
-			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
+			"a node can use, validate_schema to check a schema and fix all of its problems, upsert_schema " +
+			"to save it, trigger_workflow to run it, and " +
 			"get_workflow or get_workflow_trace to follow the run. A sleeping workflow may wait for an " +
 			"answer: list_awakeables gives the id that resolve_awakeable needs.",
 	})
@@ -68,6 +69,12 @@ type (
 	upsertSchemaInput struct {
 		SchemaID string               `json:"schemaId" jsonschema:"the workflow schema id; must match schema.id"`
 		Schema   workflow.GraphSchema `json:"schema" jsonschema:"the graph schema: id, name, nodes and edges"`
+	}
+	validateSchemaInput struct {
+		SchemaID string `json:"schemaId" jsonschema:"the id the workflow schema will be saved with"`
+		// Not typed as a GraphSchema: the SDK would refuse the first wrong field, and the point is
+		// to report every one.
+		Schema map[string]any `json:"schema" jsonschema:"the graph schema, as in upsert_schema: id, name, nodes and edges"`
 	}
 	workflowRef struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
@@ -119,6 +126,16 @@ func (t *tools) register(s *mcp.Server) {
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaRef) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/schemas/"+url.PathEscape(in.SchemaID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "validate_schema",
+		Description: "Check a workflow schema without saving it. Returns every problem at once with its path in the JSON. " +
+			"An error makes upsert_schema fail. A warning can be saved, but the workflow will not run as written, " +
+			"for example because an input has the wrong type and its node fails. Use it before upsert_schema.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in validateSchemaInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/schemas/"+url.PathEscape(in.SchemaID)+"/validate", in.Schema)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
