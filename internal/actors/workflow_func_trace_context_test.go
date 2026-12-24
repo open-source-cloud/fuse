@@ -271,7 +271,7 @@ func traceCtxReachTraceFrom(provider *tracing.Provider, info any) traceCtxReach 
 	if info == nil {
 		return reach
 	}
-	if v := reflect.ValueOf(info); v.Kind() != reflect.Ptr || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+	if v := reflect.ValueOf(info); v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return reach
 	}
 
@@ -349,7 +349,7 @@ func traceCtxTraceIDsOf(provider *tracing.Provider, value reflect.Value) (string
 		return "", "", false
 	}
 	switch value.Kind() {
-	case reflect.Interface, reflect.Map, reflect.Ptr, reflect.Func, reflect.Slice:
+	case reflect.Interface, reflect.Map, reflect.Pointer, reflect.Func, reflect.Slice:
 		if value.IsNil() {
 			return "", "", false
 		}

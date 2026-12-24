@@ -15,7 +15,7 @@ func absExistingDir(path string) (abs string, err error) {
 	if err != nil {
 		return "", err
 	}
-	st, statErr := os.Stat(abs)
+	st, statErr := os.Stat(abs) //nolint:gosec // the path comes from whoever runs the tests
 	if statErr != nil {
 		return abs, statErr
 	}

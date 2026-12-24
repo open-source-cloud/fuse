@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -42,6 +43,7 @@ type (
 		ObjectStore ObjectStoreConfig
 		HA          HAConfig
 		Idle        IdleConfig
+		Retention   RetentionConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -332,6 +334,14 @@ type (
 		CheckInterval time.Duration `env:"IDLE_CHECK_INTERVAL" envDefault:"1h"`
 	}
 
+	// RetentionConfig configures the deletion of ended executions (ADR-0056). It needs a database.
+	RetentionConfig struct {
+		// Period is how long a finished, failed or cancelled execution is kept (0 = forever).
+		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
+		// CleanupInterval is how often expired executions are looked for.
+		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
+	}
+
 	// HAConfig configuration for high availability mode
 	HAConfig struct {
 		Enabled            bool          `env:"HA_ENABLED" envDefault:"false"`
@@ -386,6 +396,23 @@ func (c *Config) Validate() error {
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
+	}
+	return c.Retention.validate()
+}
+
+// MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
+// still being written, and a queue may deliver its message again.
+const MinExecutionRetention = time.Hour
+
+func (r RetentionConfig) validate() error {
+	if r.Period == 0 {
+		return nil
+	}
+	if r.Period < MinExecutionRetention {
+		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.CleanupInterval < time.Minute {
+		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")
 	}
 	return nil
 }
