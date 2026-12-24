@@ -35,6 +35,8 @@ const (
 	PublishGraphSchemaUpsert MessageType = "schema:publish-upsert"
 	// RetryNode message type - manually retry a specific failed node
 	RetryNode MessageType = "workflow:retry-node"
+	// RunReplays tells the replay runner that there may be a new batch of replays
+	RunReplays MessageType = "replays:run"
 )
 
 // Message defines the basic Message

@@ -56,6 +56,8 @@ type TriggerWorkflowResponse struct {
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// ReplayOf is the execution this one replays, if any.
+	ReplayOf string `json:"replayOf,omitempty"`
 }
 
 // CancelWorkflowResponse is the result of CancelWorkflow.

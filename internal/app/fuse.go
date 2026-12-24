@@ -40,6 +40,7 @@ func NewApp(
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	executionCleaner *actors.ExecutionCleanerFactory,
+	replayRunner *actors.ReplayRunnerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -65,6 +66,7 @@ func NewApp(
 		pgListenerActor:      pgListenerActor,
 		signalDispatcher:     signalDispatcher,
 		executionCleaner:     executionCleaner,
+		replayRunner:         replayRunner,
 		cronScheduler:        cronScheduler,
 		eventTrigger:         eventTrigger,
 		queueTrigger:         queueTrigger,
@@ -174,6 +176,7 @@ type Fuse struct {
 	pgListenerActor      *actors.PgListenerActorFactory
 	signalDispatcher     *actors.SignalDispatcherActorFactory
 	executionCleaner     *actors.ExecutionCleanerFactory
+	replayRunner         *actors.ReplayRunnerFactory
 	cronScheduler        *actors.CronSchedulerFactory
 	eventTrigger         *actors.EventTriggerFactory
 	queueTrigger         *actors.QueueTriggerFactory
@@ -206,6 +209,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.SchemaReplicationActorName,
 			Factory: app.schemaReplicationSup.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.ReplayRunnerName,
+			Factory: app.replayRunner.Factory,
 			Options: opts,
 		},
 		{

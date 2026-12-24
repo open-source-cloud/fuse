@@ -45,6 +45,7 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 			Enabled:       true,
 			DiscoveryMode: config.ClusterDiscoveryModeEtcd,
 		},
+		Replay: config.ReplayConfig{Concurrency: 5},
 	}
 	assert.Error(t, c.Validate())
 
@@ -53,7 +54,7 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 }
 
 func TestConfigValidate_APIAuthAdminKeyLength(t *testing.T) {
-	c := &config.Config{}
+	c := &config.Config{Replay: config.ReplayConfig{Concurrency: 5}}
 	c.APIAuth.AdminKey = "short"
 	assert.Error(t, c.Validate())
 
@@ -162,7 +163,10 @@ func TestConfigValidate_Retention(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := config.Config{Retention: config.RetentionConfig{Period: tt.period, CleanupInterval: tt.interval}}
+			cfg := config.Config{
+				Retention: config.RetentionConfig{Period: tt.period, CleanupInterval: tt.interval},
+				Replay:    config.ReplayConfig{Concurrency: 5},
+			}
 
 			err := cfg.Validate()
 
@@ -173,4 +177,9 @@ func TestConfigValidate_Retention(t *testing.T) {
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func TestConfigValidate_ReplayConcurrency(t *testing.T) {
+	assert.NoError(t, (&config.Config{Replay: config.ReplayConfig{Concurrency: 1}}).Validate())
+	assert.ErrorContains(t, (&config.Config{}).Validate(), "REPLAY_CONCURRENCY")
 }

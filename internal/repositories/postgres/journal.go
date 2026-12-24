@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
@@ -40,58 +41,64 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	for _, entry := range entries {
-		// Store payloads in object store
-		var inputRef, resultRef, dataRef *string
-
-		if entry.Input != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put input: %w", err)
-			}
-			inputRef = &ref
-		}
-
-		if entry.Result != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put result: %w", err)
-			}
-			resultRef = &ref
-		}
-
-		if entry.Data != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put data: %w", err)
-			}
-			dataRef = &ref
-		}
-
-		// Nullable state column
-		var state *string
-		if entry.State != "" {
-			s := entry.State.String()
-			state = &s
-		}
-
-		_, err = tx.Exec(ctx, `
-			INSERT INTO journal_entries (
-				workflow_id, sequence, entry_type, thread_id,
-				function_node_id, exec_id, state, parent_threads,
-				input_ref, result_ref, data_ref, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		`,
-			workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
-			nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID),
-			state, int16Slice(entry.ParentThreads),
-			inputRef, resultRef, dataRef, entry.Timestamp,
-		)
-		if err != nil {
-			return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
+		if err := r.appendEntry(ctx, tx, workflowID, entry); err != nil {
+			return err
 		}
 	}
-
 	return tx.Commit(ctx)
+}
+
+func (r *JournalRepository) appendEntry(ctx context.Context, tx pgx.Tx, workflowID string, entry workflow.JournalEntry) error {
+	// Store payloads in object store
+	var inputRef, resultRef, dataRef *string
+
+	if entry.Input != nil {
+		ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input)
+		if err != nil {
+			return fmt.Errorf("postgres/journal: put input: %w", err)
+		}
+		inputRef = &ref
+	}
+
+	if entry.Result != nil {
+		ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result)
+		if err != nil {
+			return fmt.Errorf("postgres/journal: put result: %w", err)
+		}
+		resultRef = &ref
+	}
+
+	if entry.Data != nil {
+		ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data)
+		if err != nil {
+			return fmt.Errorf("postgres/journal: put data: %w", err)
+		}
+		dataRef = &ref
+	}
+
+	// Nullable state column
+	var state *string
+	if entry.State != "" {
+		s := entry.State.String()
+		state = &s
+	}
+
+	_, err := tx.Exec(ctx, `
+		INSERT INTO journal_entries (
+			workflow_id, sequence, entry_type, thread_id,
+			function_node_id, exec_id, state, parent_threads,
+			input_ref, result_ref, data_ref, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`,
+		workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
+		nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID),
+		state, int16Slice(entry.ParentThreads),
+		inputRef, resultRef, dataRef, entry.Timestamp,
+	)
+	if err != nil {
+		return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
+	}
+	return nil
 }
 
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.

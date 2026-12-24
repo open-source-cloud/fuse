@@ -87,6 +87,7 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			graph_schema_tags,
 			package_functions,
 			package_tags,
+			replay_batches,
 			workflows,
 			graph_schemas,
 			packages

@@ -40,6 +40,7 @@ var ServicesModule = fx.Module(
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
+		services.NewReplayService,
 		provideTelegramWebhookSync,
 	),
 	fx.Invoke(bindSchemaReplicationPublisher),

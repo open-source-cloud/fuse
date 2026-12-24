@@ -187,8 +187,9 @@ func (a *WorkflowHandler) start(args ...any) error {
 		a.startRootSpan()
 		var action workflowactions.Action
 		if a.workflow.State() == internalworkflow.StateUntriggered {
-			action = a.workflow.Trigger()
-			a.persistJournal()
+			if action = a.startSaved(); action == nil {
+				return gen.TerminateReasonPanic
+			}
 		} else {
 			// Load journal from persistence for replay
 			entries, loadErr := a.journalRepo.LoadAll(initArgs.workflowID.String())
@@ -251,6 +252,22 @@ func (a *WorkflowHandler) start(args ...any) error {
 	// (status accuracy + recovery + lease reclaim) (ADR-0018).
 	a.persistWorkflowState()
 	return nil
+}
+
+// startSaved starts a workflow that was saved but never ran: a replay, whose journal has what it
+// takes from another execution (ADR-0080), or one whose node stopped too early. It returns nil when
+// the journal cannot be read, because a replay must not run without it.
+func (a *WorkflowHandler) startSaved() workflowactions.Action {
+	entries, err := a.journalRepo.LoadAll(a.workflow.ID().String())
+	if err != nil {
+		a.Log().Error("failed to load journal for workflow %s: %s", a.workflow.ID(), err)
+		return nil
+	}
+	a.workflow.Journal().LoadFrom(entries)
+	action := a.workflow.Start()
+	a.persistJournal()
+	a.startWorkflowTimeout()
+	return action
 }
 
 // newSecretResolver builds a secret resolver scoped to the workflow's environment, falling
@@ -744,6 +761,16 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+
+	if next, reused := a.workflow.CompleteReused(execAction.FunctionExecID); reused {
+		a.persistJournal()
+		if next == nil {
+			a.completeWithError()
+			return
+		}
+		a.advance(execAction.ThreadID, next)
+		return
+	}
 
 	// Intercept system functions — they are handled directly, not dispatched to the pool
 	switch execAction.FunctionID {

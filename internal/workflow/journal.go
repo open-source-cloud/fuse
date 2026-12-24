@@ -47,7 +47,18 @@ const (
 	JournalForEachIterationCompleted JournalEntryType = "foreach:iteration:completed"
 	// JournalForEachCompleted all foreach iterations have completed
 	JournalForEachCompleted JournalEntryType = "foreach:completed"
+	// JournalReplayInput has the trigger input of a replay
+	JournalReplayInput JournalEntryType = "replay:input"
+	// JournalReplayStart names a step a replay starts from, with the input fields it replaces
+	JournalReplayStart JournalEntryType = "replay:start"
+	// JournalReplayResult has a step result that a replay uses again instead of running the step
+	JournalReplayResult JournalEntryType = "replay:result"
 )
+
+// isReplay reports whether the entry was written when a replay was created, before it ran.
+func (t JournalEntryType) isReplay() bool {
+	return t == JournalReplayInput || t == JournalReplayStart || t == JournalReplayResult
+}
 
 // JournalEntry is a single recorded event in the execution journal
 type JournalEntry struct {

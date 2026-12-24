@@ -40,5 +40,8 @@ const SignalDispatcherActorName = "signal_dispatcher"
 // ExecutionCleanerName is the actor that deletes ended executions after their retention period.
 const ExecutionCleanerName = "execution_cleaner"
 
+// ReplayRunnerName is the actor that starts the replays of batches.
+const ReplayRunnerName = "replay_runner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"

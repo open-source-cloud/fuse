@@ -74,6 +74,40 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/workflows/wf-1/retry-node", wantBody: `{"execId":"exec-9"}`,
 		},
 		{
+			name: "ReplayWorkflow",
+			call: func(c *fuse.Client) error {
+				_, err := c.ReplayWorkflow(context.Background(), "wf-1", fuse.ReplayWorkflowRequest{
+					ReplayOptions: fuse.ReplayOptions{FromNode: "tax", Input: map[string]any{"rate": 2}, KeepResults: []string{"email"}, Version: fuse.ReplayVersionOriginal},
+				})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/workflows/wf-1/replay",
+			wantBody: `{"fromNode":"tax","input":{"rate":2},"keepResults":["email"],"version":"original"}`,
+			status:   http.StatusAccepted,
+		},
+		{
+			name: "CreateReplayBatch",
+			call: func(c *fuse.Client) error {
+				_, err := c.CreateReplayBatch(context.Background(), fuse.ReplayBatchRequest{
+					ReplayOptions: fuse.ReplayOptions{FromFailed: true}, SchemaID: "orders", Status: fuse.StateError, From: from,
+				})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/replays",
+			wantBody: `{"fromFailed":true,"schemaId":"orders","status":"error","from":"2026-12-01T00:00:00Z"}`,
+			status:   http.StatusAccepted,
+		},
+		{
+			name:   "GetReplayBatch",
+			call:   func(c *fuse.Client) error { _, err := c.GetReplayBatch(context.Background(), "b-1", 100); return err },
+			method: http.MethodGet, path: "/v1/replays/b-1", query: "after=100",
+		},
+		{
+			name:   "CancelReplayBatch",
+			call:   func(c *fuse.Client) error { _, err := c.CancelReplayBatch(context.Background(), "b-1"); return err },
+			method: http.MethodPost, path: "/v1/replays/b-1/cancel",
+		},
+		{
 			name: "SendAsyncResult",
 			call: func(c *fuse.Client) error {
 				_, err := c.SendAsyncResult(context.Background(), "wf-1", "exec-9", fuse.FunctionOutput{Status: fuse.OutputSuccess, Data: map[string]any{"ok": true}})

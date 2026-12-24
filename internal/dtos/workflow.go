@@ -62,6 +62,8 @@ type CancelWorkflowResponse struct {
 type GetWorkflowResponse struct {
 	WorkflowID string `json:"workflowId" example:"550e8400-e29b-41d4-a716-446655440000"`
 	Status     string `json:"status" example:"finished"`
+	// ReplayOf is the execution this one replays, if any.
+	ReplayOf string `json:"replayOf,omitempty" example:"660e9500-f39c-52e5-b827-557766551111"`
 }
 
 // AwakeableDTO is an awakeable a workflow is waiting on

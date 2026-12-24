@@ -84,6 +84,7 @@ copying [`template.md`](template.md).
 | 0054 | [Cloudflare packages over its REST API](0054-cloudflare-over-its-rest-api.md) | Accepted | 2026-12-24 |
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
+| 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

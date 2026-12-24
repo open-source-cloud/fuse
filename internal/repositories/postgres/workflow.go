@@ -48,10 +48,14 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 
 	var schemaID, state, environment string
 	var outputRef *string
+	var pinnedVersion int
+	// Only a replay is tied to the version it was made for (ADR-0080).
 	err := r.pool.QueryRow(ctx, `
-		SELECT schema_id, state, output_ref, environment
-		FROM workflows WHERE workflow_id = $1
-	`, id).Scan(&schemaID, &state, &outputRef, &environment)
+		SELECT w.schema_id, w.state, w.output_ref, w.environment,
+		       CASE WHEN e.workflow_id IS NULL THEN 0 ELSE COALESCE(w.schema_version, 0) END
+		FROM workflows w LEFT JOIN execution_replays e ON e.workflow_id = w.workflow_id
+		WHERE w.workflow_id = $1
+	`, id).Scan(&schemaID, &state, &outputRef, &environment, &pinnedVersion)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
@@ -60,7 +64,7 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	}
 
 	// Load graph schema from DB + object store
-	graph, err := r.loadGraph(ctx, schemaID)
+	graph, err := r.loadGraph(ctx, schemaID, pinnedVersion)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/workflow: load graph for %q: %w", schemaID, err)
 	}
@@ -133,8 +137,8 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 		outputRef = &key
 	}
 	tag, err := r.pool.Exec(ctx, `
-		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+		INSERT INTO workflows (workflow_id, schema_id, schema_version, state, output_ref, environment, created_at, updated_at)
+		VALUES ($1, $2::varchar, (SELECT active_version FROM graph_schemas WHERE schema_id = $2::varchar), $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO NOTHING
 	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {
@@ -299,11 +303,13 @@ func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflo
 }
 
 // loadGraph fetches the graph schema definition from the object store and constructs a Graph.
-func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string) (*workflow.Graph, error) {
+func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string, version int) (*workflow.Graph, error) {
+	query, args := `SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, []any{schemaID}
+	if version > 0 {
+		query, args = `SELECT definition_ref FROM graph_schema_versions WHERE schema_id = $1 AND version = $2`, []any{schemaID, version}
+	}
 	var defRef string
-	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, schemaID,
-	).Scan(&defRef)
+	err := r.pool.QueryRow(ctx, query, args...).Scan(&defRef)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("graph schema %q not found", schemaID)

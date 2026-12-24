@@ -461,6 +461,20 @@ A step that waits for a person ([approvals](#approvals)) refuses this call with 
 
 ---
 
+## Replays
+
+Run an ended execution again from any step, or many of them. [REPLAY.md](REPLAY.md) explains which steps
+run and which effects are repeated.
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/workflows/{workflowID}/replay` | Replays one execution. `202` with the new `workflowId` |
+| `POST /v1/replays` | Replays many executions of a schema. `202` with a `batchId` |
+| `GET /v1/replays/{batchID}` | Progress of a batch, and its executions, 100 at a time |
+| `POST /v1/replays/{batchID}/cancel` | Stops the batch from starting more |
+
+---
+
 ## Approvals
 
 **`GET /v1/workflows/{workflowID}/approvals`**
