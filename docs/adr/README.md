@@ -75,6 +75,7 @@ copying [`template.md`](template.md).
 | 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Proposed | 2026-12-23 |
 | 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
+| 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

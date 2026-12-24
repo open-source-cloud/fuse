@@ -66,7 +66,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. Offered even when allowedTools does not list them"},
-				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields; when set the final output is a validated object matching this schema (ADR-0030)"},
+				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the final output is a validated object matching this schema (ADR-0030)"},
 			},
 			Edges: workflow.InputEdgeMetadata{
 				Count:      0,
@@ -173,7 +173,7 @@ type agentExecutor struct {
 	execID       workflow.ExecID
 	environment  string
 	nodeCtx      context.Context // node span context, passed on to tool calls
-	outputSchema []workflow.ParameterSchema
+	outputSchema []field
 	mcpServers   []mcpServerConfig
 	mcp          MCPClient
 	refs         RefResolver

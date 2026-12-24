@@ -25,7 +25,7 @@ const transformSystemPrompt = "You transform a record into a target schema. Map,
 func TransformFunctionMetadata() workflow.FunctionMetadata {
 	params := append([]workflow.ParameterSchema{
 		{Name: "input", Type: "any", Required: true, Description: "The record to transform: an object, a list or text"},
-		{Name: "outputSchema", Type: "array", Required: true, Description: "Target fields: a list of {name, type, description, required}. Types: string, int, float, bool, array, map, any"},
+		{Name: "outputSchema", Type: "array", Required: true, Description: "Target fields: a list of {name, type, description, required}. Types: string, int, float, bool, array, map, any. An object or array may list its own fields, an array of values names their type in items, and a text may have an enum or a format (date, date-time, decimal)"},
 	}, commonDataParameters()...)
 	return workflow.FunctionMetadata{
 		Transport: transport.Internal,
@@ -51,7 +51,6 @@ func makeTransformFunction(providers llm.Registry, usage UsageRecorder) workflow
 
 		return runDataFunction(execInfo, providers, usage, structuredCall{
 			Function:    TransformFunctionID,
-			Model:       input.GetStr("model"),
 			Temperature: dataTemperatureFrom(input),
 			Schema:      target,
 			System:      systemPrompt(transformSystemPrompt, input),

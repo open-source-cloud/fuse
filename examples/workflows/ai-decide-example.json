@@ -1,0 +1,64 @@
+{
+  "id": "ai-decide-example",
+  "name": "AI Decide example",
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "decide", "function": "fuse/pkg/ai/decide" },
+    { "id": "refund", "function": "fuse/pkg/debug/nil" },
+    { "id": "person", "function": "fuse/pkg/debug/nil" }
+  ],
+  "edges": [
+    {
+      "id": "0197a1c0-0001-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "decide",
+      "input": [
+        {
+          "source": "schema",
+          "value": "The package arrived two weeks late and the box was crushed. I want my money back.",
+          "mapTo": "input"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "name": "refund",
+              "question": "Is the customer asking for a refund?",
+              "minProbability": 0.8
+            },
+            {
+              "name": "team",
+              "type": "choice",
+              "question": "Which team should answer?",
+              "options": {
+                "shipping": "Late, lost or damaged packages",
+                "billing": "Charges, invoices and payment methods"
+              }
+            }
+          ],
+          "mapTo": "questions"
+        }
+      ]
+    },
+    {
+      "id": "0197a1c0-0001-7000-a001-000000000002",
+      "from": "decide",
+      "to": "refund",
+      "conditional": {
+        "name": "refund",
+        "type": "expression",
+        "expression": "output.output.refund.answer == true"
+      }
+    },
+    {
+      "id": "0197a1c0-0001-7000-a001-000000000003",
+      "from": "decide",
+      "to": "person",
+      "conditional": {
+        "name": "not-sure-or-no",
+        "type": "expression",
+        "expression": "output.output.refund.answer != true"
+      }
+    }
+  ]
+}

@@ -62,7 +62,7 @@ func ChatFunctionMetadata() workflow.FunctionMetadata {
 					Name:        "outputSchema",
 					Type:        "array",
 					Required:    false,
-					Description: "Optional list of {name,type,required,description} fields; when set the output is a validated object matching this schema (ADR-0030)",
+					Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the output is a validated object matching this schema (ADR-0030)",
 				},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -77,6 +77,12 @@ func ChatFunctionMetadata() workflow.FunctionMetadata {
 					Type:        "string",
 					Required:    true,
 					Description: "The model's text response",
+				},
+				{
+					Name:        "model",
+					Type:        "string",
+					Required:    false,
+					Description: "The model that answered",
 				},
 				{
 					Name:        "usage",
@@ -102,9 +108,9 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 		}
 
 		providerName := input.GetStr("provider")
+		modelName := input.GetStr("model")
 		call := structuredCall{
 			Function:    ChatFunctionID,
-			Model:       input.GetStr("model"),
 			System:      input.GetStr("systemPrompt"),
 			Contents:    userTurn(userInput),
 			Schema:      parseOutputSchema(input),
@@ -119,7 +125,7 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 			ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
 			defer cancel()
 
-			m, err := openModel(ctx, providers, usage, ChatFunctionID, execInfo.Environment, providerName, call.Model)
+			m, err := openModel(ctx, providers, usage, ChatFunctionID, execInfo.Environment, providerName, modelName)
 			if err != nil {
 				execInfo.Finish(errorOutput(err.Error()))
 				return
@@ -130,7 +136,7 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 				execInfo.Finish(errorOutput(err.Error()))
 				return
 			}
-			execInfo.Finish(outputWithUsage(output, m.usage()))
+			execInfo.Finish(outputWithUsage(output, m.Name(), m.usage()))
 		}()
 
 		return workflow.NewFunctionResultAsync(), nil

@@ -38,7 +38,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Awakeables** — Durable sleep and wait-for-event primitives
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
-- **AI nodes**: LLM chat, agents with tools, structured output, classification and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`)
+- **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`, `ai/classify`, `ai/decide`)
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
 - **Runs anywhere**: static binary and a slim Debian image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 
