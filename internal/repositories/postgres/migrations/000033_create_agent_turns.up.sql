@@ -1,6 +1,6 @@
 -- ADR-0072: conversations with an agent. A conversation is a session that no workflow owns, and a
 -- turn is one message being answered by one agent run. The events of a turn join the conversation
--- when it ends, so messages answered at the same time do not mix. Mirrors MySQL migration 000022.
+-- when it ends, so messages answered at the same time do not mix. Mirrors MySQL migration 000023.
 
 CREATE TABLE agent_turns (
     id                BIGSERIAL    PRIMARY KEY,
