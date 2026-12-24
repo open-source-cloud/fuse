@@ -174,6 +174,26 @@ type (
 	}
 )
 
+// Accept sets the data the trigger delivered and writes it to the journal, so a workflow that is
+// saved before it starts can be started by any node, at any time, with Start.
+func (w *Workflow) Accept(input map[string]any) {
+	w.triggerInput = input
+	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
+}
+
+// Start starts a saved workflow from its journal. When the node that started it stopped before it
+// saved the new state, the journal already has the first step, and the workflow resumes from it.
+func (w *Workflow) Start() workflowactions.Action {
+	entries := w.journal.Entries()
+	if _, started := TriggerInput(entries); started {
+		return w.Resume()
+	}
+	if input, accepted := AcceptedInput(entries); accepted {
+		w.triggerInput = input
+	}
+	return w.Trigger()
+}
+
 // Trigger triggers a new workflow, results in an Action to be acted upon by the responsible actor
 func (w *Workflow) Trigger() workflowactions.Action {
 	execID := workflow.NewExecID(0)
@@ -217,6 +237,38 @@ func (w *Workflow) Resume() workflowactions.Action {
 
 	lastCompletedThreadIDs := w.replayJournalEntries(entries)
 	return w.buildResumeAction(entries, lastCompletedThreadIDs)
+}
+
+// ReplayEnded rebuilds a workflow whose journal already has its end, so it can be stored as ended.
+// It changes nothing and returns false when the workflow has not ended.
+func (w *Workflow) ReplayEnded() bool {
+	entries := w.journal.Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Type != JournalStateChanged {
+			continue
+		}
+		if !entries[i].State.IsTerminal() {
+			return false
+		}
+		w.replayJournalEntries(entries)
+		return true
+	}
+	return false
+}
+
+// LastFailure returns the last step that failed and its result, nil when none did. Replay leaves
+// the result of a failed step out of the audit log.
+func (w *Workflow) LastFailure() (nodeID string, result *workflow.FunctionResult) {
+	for _, entry := range w.journal.Entries() {
+		if entry.Type != JournalStepFailed {
+			continue
+		}
+		nodeID, result = entry.FunctionNodeID, entry.Result
+		if step, exists := w.auditLog.Get(entry.ExecID); exists {
+			nodeID = step.FunctionNodeID
+		}
+	}
+	return nodeID, result
 }
 
 // replayJournalEntries replays journal entries to reconstruct workflow state.

@@ -168,10 +168,10 @@ livenessProbe:
   timeoutSeconds: 3
   failureThreshold: 3
 
-# -- Readiness probe configuration
+# -- Readiness probe configuration. /readyz answers 503 until the node can start workflows
 readinessProbe:
   httpGet:
-    path: /health
+    path: /readyz
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10
