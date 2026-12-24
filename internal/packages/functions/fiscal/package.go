@@ -48,7 +48,7 @@ func New(store *files.Store, providers llm.Registry, usage ai.UsageRecorder) *wo
 	return workflow.NewPackage(
 		PackageID,
 		workflow.NewFunction(ReadXMLFunctionID, readXMLMetadata(), f.readXML),
-		workflow.NewFunction(ReadAnyXMLFunctionID, readAnyXMLMetadata(), f.readAnyXML),
+		workflow.NewFunction(ReadAnyXMLFunctionID, readAnyXMLMetadata(), f.readAnyXML).Resumable(),
 	).Repeatable()
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -94,7 +95,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			package_tags,
 			workflows,
 			graph_schemas,
-			packages
+			packages,
+			data_models
 		CASCADE
 	`)
 	require.NoError(t, err)
@@ -302,4 +304,9 @@ func TestPostgresAwakeableRepository_Contract(t *testing.T) {
 	contractTestAwakeableRepository(t, func() repositories.AwakeableRepository {
 		return postgres.NewAwakeableRepository(pool, store)
 	}, wfRepo, graphRepo)
+}
+
+func TestPostgresDataModelRepository_Contract(t *testing.T) {
+	pool := setupTestPool(t)
+	repotest.DataModels(t, postgres.NewDataModelRepository(pool, objectstore.NewMemoryObjectStore()))
 }
