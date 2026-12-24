@@ -126,6 +126,7 @@ func (p *tracectxProcess) Log() gen.Log { return p.log }
 // tracectxRegistry is an isolated packages.Registry holding exactly one package, so the test never
 // touches the process-wide singleton returned by packages.NewPackageRegistry().
 type tracectxRegistry struct {
+	packages.Registry
 	pkg *packages.LoadedPackage
 }
 

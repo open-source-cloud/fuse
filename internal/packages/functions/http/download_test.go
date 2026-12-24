@@ -83,6 +83,8 @@ func TestDownload_FailsWithoutSaving(t *testing.T) {
 		{name: "too large while reading", input: map[string]any{"url": srv.URL + "/chunked", "maxBytes": 15}, wantErr: "too large"},
 		{name: "other scheme", input: map[string]any{"url": "file:///etc/passwd"}, wantErr: "http or https"},
 		{name: "relative url", input: map[string]any{"url": "/a.pdf"}, wantErr: "http or https"},
+		{name: "no file and no text", input: map[string]any{"url": srv.URL, "file": ""}, wantErr: "set file"},
+		{name: "file and text", input: map[string]any{"url": srv.URL, "asText": true}, wantErr: "not both"},
 		{name: "key outside the files", input: map[string]any{"url": srv.URL, "file": "../a.pdf"}, wantErr: "invalid file key"},
 	}
 	for _, tt := range tests {
@@ -161,4 +163,57 @@ func TestDownload_LimitIsTheOneOfTheStore(t *testing.T) {
 			assert.Equal(t, tt.want, out.Status, "%v", out.Data)
 		})
 	}
+}
+
+type countingStore struct {
+	objectstore.ObjectStore
+	puts int
+}
+
+func (c *countingStore) Put(ctx context.Context, key string, data []byte) error {
+	c.puts++
+	return c.ObjectStore.Put(ctx, key, data)
+}
+
+func TestDownload_AsTextReturnsThePageAndSavesNothing(t *testing.T) {
+	for name, tt := range map[string]struct{ contentType, body string }{
+		"UTF-8":                        {contentType: "text/html", body: "<p>Edição</p>"},
+		"charset of the header":        {contentType: "text/html; charset=iso-8859-1", body: "<p>Edi\xe7\xe3o</p>"},
+		"other charset, not in header": {contentType: "text/html", body: "<p>Edi\xe7\xe3o</p>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tt.contentType)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+			objects := &countingStore{ObjectStore: objectstore.NewMemoryObjectStore()}
+
+			out := download(t, files.New(objects), map[string]any{"url": srv.URL + "/list", "asText": true})
+
+			require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
+			assert.Equal(t, "<p>Edição</p>", out.Data["text"])
+			assert.NotContains(t, out.Data, "file")
+			assert.Zero(t, objects.puts)
+		})
+	}
+}
+
+func TestDownload_AsTextRefusesWhatDoesNotFitTheOutput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/binary" {
+			_, _ = w.Write([]byte("PK\x03\x04\x00\x00"))
+			return
+		}
+		_, _ = w.Write([]byte(strings.Repeat("x", 1<<20+1)))
+	}))
+	defer srv.Close()
+
+	big := download(t, newStore(), map[string]any{"url": srv.URL + "/big", "asText": true})
+	allowed := download(t, newStore(), map[string]any{"url": srv.URL + "/big", "asText": true, "maxBytes": 2 << 20})
+	binary := download(t, newStore(), map[string]any{"url": srv.URL + "/binary", "asText": true})
+
+	assert.Contains(t, big.Data["error"], "too large")
+	assert.Equal(t, workflow.FunctionSuccess, allowed.Status, "%v", allowed.Data)
+	assert.Contains(t, binary.Data["error"], "not text")
 }

@@ -47,3 +47,9 @@ func NewFunctionResultAsync() FunctionResult {
 		Output: NewFunctionOutput(FunctionSuccess, nil),
 	}
 }
+
+// IsAccepted reports whether the result only says that the function started and will deliver its
+// output later.
+func (r FunctionResult) IsAccepted() bool {
+	return r.Async && r.Output.Status == FunctionSuccess && len(r.Output.Data) == 0
+}

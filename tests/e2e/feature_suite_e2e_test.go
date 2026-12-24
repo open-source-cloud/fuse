@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -254,6 +255,67 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+// The condition node returns true. Whatever branches match have to run and meet again at the join.
+func TestE2E_feature_branches_runAndJoin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		id          string
+		left, right *fuse.EdgeCondition
+		wantRight   int
+	}{
+		{"without-condition", nil, &fuse.EdgeCondition{Name: "yes", Value: true}, 1},
+		{"two-names", &fuse.EdgeCondition{Name: "yes", Value: true}, &fuse.EdgeCondition{Name: "also", Value: true}, 1},
+		{"either-or", &fuse.EdgeCondition{Name: "result", Value: true}, &fuse.EdgeCondition{Name: "result", Value: false}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			t.Parallel()
+			schema := chain("branches-"+tt.id, step{"check", "fuse/pkg/logic/if", inputs{"expression": "1 < 2"}})
+			schema.Nodes = append(schema.Nodes, fuse.Node{ID: "left", Function: fnNil},
+				fuse.Node{ID: "right", Function: fnNil}, fuse.Node{ID: "join", Function: fnNil})
+			left, right := edge("check", "left", nil), edge("check", "right", nil)
+			left.Conditional, right.Conditional = tt.left, tt.right
+			schema.Edges = append(schema.Edges, left, right, edge("left", "join", nil), edge("right", "join", nil))
+
+			trace := run(t, schema)
+
+			assert.Len(t, outputs(trace, "left"), 1)
+			assert.Len(t, outputs(trace, "right"), tt.wantRight)
+			assert.Len(t, outputs(trace, "join"), 1)
+		})
+	}
+}
+
+func TestE2E_feature_dataModel_shapesRows(t *testing.T) {
+	t.Parallel()
+	hc, base := RequireE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	schema := `{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"active":{"type":"boolean"},` +
+		`"address":{"type":["object","null"],"properties":{"city":{"type":"string"}}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/v1/data-models/e2e-customer", strings.NewReader(schema))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	trace := run(t, chain("data-model",
+		step{"check", "fuse/pkg/data/validate", inputs{
+			"dataModel": "e2e-customer", "shape": true, "onError": "skip",
+			"items": []any{
+				map[string]any{"id": "7", "active": 1, "address.city": "Curitiba"},
+				map[string]any{"id": "seven"},
+			},
+		}},
+	))
+
+	out := output(t, trace, "check")
+	assert.Equal(t, []any{map[string]any{"id": 7.0, "active": true, "address": map[string]any{"city": "Curitiba"}}}, out["items"])
+	assert.EqualValues(t, 1, out["errorCount"])
+}
+
 func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	t.Parallel()
 	hc, base := RequireE2E(t)
@@ -336,9 +398,10 @@ func TestE2E_feature_network_downloadsAFileAndCallsBrasilAPI(t *testing.T) {
 	requireEnv(t, "E2E_NETWORK")
 
 	trace := run(t, chain("network",
+		// A plain text file: some object stores refuse HTML, and the README starts with it.
 		step{"file", "fuse/pkg/http/download", inputs{
-			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/README.md",
-			"file": "e2e/feature/readme.md",
+			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/LICENSE",
+			"file": "e2e/feature/license.txt",
 		}},
 		step{"cep", "fuse/pkg/brasilapi/cep-v1", inputs{"cep": "01001000"}},
 	))
