@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
@@ -51,6 +52,7 @@ func NewWorkflowHandlerFactory(
 	claimRepo repositories.ClaimRepository,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
+	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
@@ -71,6 +73,7 @@ func NewWorkflowHandlerFactory(
 				claimRepo:          claimRepo,
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
+				signalStore:        signalStore,
 				startSlots:         startSlots,
 				failureNotifier:    failureNotifier,
 			}
@@ -99,6 +102,7 @@ type (
 		tracked            bool // counted by tracker as running
 		startSlots         chan struct{}
 		approvalRepo       repositories.ApprovalRepository
+		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
 		// failedNode and failReason say why the workflow ended in error.
 		failedNode, failReason string
@@ -649,6 +653,11 @@ func (a *WorkflowHandler) handleMsgRetryNode(msg messaging.Message) error {
 	}
 
 	a.Log().Info("manual retry requested for exec %s in workflow %s", retryMsg.ExecID, retryMsg.WorkflowID)
+	// The claim ended with the workflow. Without it another replica could run it again, or already
+	// does, for a second retry request.
+	if !a.claimForThisNode(retryMsg.WorkflowID) {
+		return nil
+	}
 
 	action, retryErr := a.workflow.RetryNode(retryMsg.ExecID)
 	if retryErr != nil {
@@ -1132,8 +1141,21 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 		a.workflow.State().String(),
 		a.workflow.AggregatedOutputSnapshot(),
 	)
-	if err := a.Send(gen.Atom(parentHandlerName), subCompletedMsg); err != nil {
-		a.Log().Error("failed to notify parent workflow %s: %s", ref.ParentWorkflowID, err)
+	sendErr := a.Send(gen.Atom(parentHandlerName), subCompletedMsg)
+	if sendErr == nil {
+		return
+	}
+	// After a failover the parent can run on another replica, or on none yet.
+	if a.signalStore == nil {
+		a.Log().Error("failed to notify parent workflow %s: %s", ref.ParentWorkflowID, sendErr)
+		return
+	}
+	sig, err := signals.NewSubWorkflowCompleted(subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
+	if err == nil {
+		_, err = a.signalStore.Enqueue(sig)
+	}
+	if err != nil {
+		a.Log().Error("failed to store the result for parent workflow %s: %s", ref.ParentWorkflowID, err)
 	}
 }
 

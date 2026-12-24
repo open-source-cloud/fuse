@@ -161,12 +161,15 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 
 	// environment is set once at create and intentionally excluded from the DO UPDATE clause:
 	// later saves happen on every state change and must not clobber the original scope (ADR-0031).
+	// A workflow that ended belongs to no node, so any node can take a retry of it.
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO UPDATE SET
 			state = EXCLUDED.state,
 			output_ref = EXCLUDED.output_ref,
+			claimed_by = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
+			claimed_at = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
 			updated_at = NOW()
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {

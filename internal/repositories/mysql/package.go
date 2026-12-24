@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -92,6 +93,26 @@ func (r *PackageRepository) FindAll() ([]*workflow.Package, error) {
 		pkgs = append(pkgs, pkg)
 	}
 	return pkgs, nil
+}
+
+// UpdatedAt returns when each package was last saved.
+func (r *PackageRepository) UpdatedAt() (map[string]time.Time, error) {
+	rows, err := r.db.QueryContext(context.Background(), `SELECT package_id, updated_at FROM packages`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/package: updated at: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	updated := make(map[string]time.Time)
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, fmt.Errorf("mysql/package: updated at scan: %w", err)
+		}
+		updated[id] = at
+	}
+	return updated, rows.Err()
 }
 
 // definitionRefs returns the id of every package and where its definition is.
