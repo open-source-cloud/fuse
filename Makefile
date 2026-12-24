@@ -37,7 +37,7 @@ test-mysql: install-gotestsum
 # The sql package against a real server. Needs a user that can create databases and users.
 FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
-	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
+	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' DB_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
 
 # Queue triggers against local RabbitMQ and NATS servers (start them with `make brokers-up`). Kafka
 # runs on a fake server in `make test`; set FUSE_TEST_KAFKA=host:9092 to use a real one too.
