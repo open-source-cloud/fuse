@@ -92,3 +92,9 @@ func NewFunction(id string, metadata FunctionMetadata, fn Function) *PackagedFun
 		Function: fn,
 	}
 }
+
+// Resumable marks the function as resumable and returns it.
+func (f *PackagedFunction) Resumable() *PackagedFunction {
+	f.Metadata.Resumable = true
+	return f
+}

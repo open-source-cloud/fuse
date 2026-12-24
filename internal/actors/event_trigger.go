@@ -8,9 +8,9 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
-	"github.com/expr-lang/expr"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/condition"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -125,15 +125,7 @@ func buildEventIdempotencyKey(schemaID string, event events.Event) string {
 }
 
 func evaluateFilter(filter string, data map[string]any) (bool, error) {
-	program, err := expr.Compile(filter, expr.Env(data), expr.AsBool())
-	if err != nil {
-		return false, err
-	}
-	result, err := expr.Run(program, data)
-	if err != nil {
-		return false, err
-	}
-	return result.(bool), nil
+	return condition.EvalBool(filter, data)
 }
 
 // HandleMessage handles messages sent to the EventTrigger
