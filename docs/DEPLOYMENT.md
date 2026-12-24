@@ -103,6 +103,57 @@ Probes (defaults in `values.yaml`):
 
 Tune `initialDelaySeconds`, `resources`, and `affinity` for your SLOs.
 
+## Secrets
+
+`SECRETS_DRIVER` picks where `{{secret:NAME}}` and credentials are read from
+([ADR-0031](adr/0031-settings-secrets-and-environments.md)):
+
+| Driver | Where the values live |
+| --- | --- |
+| `memory` (default) | The process, seeded from `FUSE_SECRET_<NAME>` variables. For development |
+| `postgres`, `mysql` | The Fuse database, encrypted with `SECRETS_ENCRYPTION_KEY` (a base64 key of 32 bytes) |
+| `vault` | HashiCorp Vault or OpenBao, in a KV version 2 engine. Read-only |
+| `infisical` | An Infisical project. Read-only |
+
+With the last two, you create and rotate values in the external service, and Fuse only reads them. A
+value is kept in memory for `SECRETS_CACHE_TTL` (`30s`), so a rotated secret reaches new runs within
+that time. When the service cannot be reached and the value is not in memory, the workflow step that needs it fails.
+
+### Vault
+
+A secret is at `<mount>/<prefix>/<environment>/<NAME>` under the key `value`. A credential is one
+secret at `<mount>/<prefix>/<environment>/cred/<id>`, with one key per field:
+
+```bash
+vault kv put secret/fuse/production/API_KEY value=...
+vault kv put secret/fuse/production/cred/smtp host=... user=... password=...
+```
+
+The token needs only `read` on `<mount>/data/<prefix>/*`.
+
+| Variable | Value |
+| --- | --- |
+| `VAULT_ADDR`, `VAULT_NAMESPACE`, `VAULT_CACERT` | Read by the Vault client as usual |
+| `VAULT_TOKEN` | A fixed token. Fuse does not renew it, so prefer one of the next two |
+| `SECRETS_VAULT_ROLE_ID`, `SECRETS_VAULT_SECRET_ID` | Sign in with AppRole |
+| `SECRETS_VAULT_KUBERNETES_ROLE` | Sign in with the service account of the pod |
+| `SECRETS_VAULT_MOUNT` | `secret` by default |
+| `SECRETS_PREFIX` | `fuse` by default |
+
+### Infisical
+
+Create a machine identity with Universal Auth and give it read access to the project. A secret is in
+the folder `SECRETS_INFISICAL_PATH`, and a credential is the folder `cred/<id>` inside it, with one
+secret per field.
+
+| Variable | Value |
+| --- | --- |
+| `SECRETS_INFISICAL_PROJECT_ID` | The project |
+| `SECRETS_INFISICAL_CLIENT_ID`, `SECRETS_INFISICAL_CLIENT_SECRET` | The machine identity |
+| `SECRETS_INFISICAL_PATH` | `/` by default |
+| `SECRETS_INFISICAL_ENVIRONMENTS` | Which Infisical environment each Fuse environment reads, as in `default:prod,production:prod`. One that is not listed has the same name in both |
+| `SECRETS_INFISICAL_SITE_URL` | Only for a self-hosted server |
+
 ## Service
 
 Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with Ingress, Gateway API, or a cloud LB as you would for any HTTP service.
@@ -111,7 +162,9 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
-3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions.
+3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
+   each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
+   `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
 4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ## Sending traces and metrics
