@@ -5,22 +5,10 @@ import (
 	"fmt"
 
 	"github.com/open-source-cloud/fuse/internal/app/config"
-	"github.com/open-source-cloud/fuse/internal/llm/providers/anthropic"
-	"github.com/open-source-cloud/fuse/internal/llm/providers/openaicompat"
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
-)
-
-// Provider registry keys. These are the names agents reference via the
-// "provider" input, and the values matched against LLM_DEFAULT_PROVIDER.
-const (
-	providerOpenAI     = "openai"
-	providerOpenRouter = "openrouter"
-	providerOllama     = "ollama"
-	providerGemini     = "gemini"
-	providerAnthropic  = "anthropic"
 )
 
 // LLMModule provides the LLM provider registry built from configuration.
@@ -34,9 +22,6 @@ type llmProvider struct {
 	conf config.LLMProviderConfig
 }
 
-// providerBuilder constructs a provider from already-resolved connection values.
-type providerBuilder func(name, apiKey, baseURL, model string) llm.Provider
-
 // provideLLMRegistry builds an llm.Registry of per-provider factories from configuration. A
 // provider's APIKey / BaseURL may be a {{secret:NAME}} reference (ADR-0031), in which case its
 // factory resolves the reference from the SecretStore against the running workflow's environment
@@ -45,36 +30,23 @@ type providerBuilder func(name, apiKey, baseURL, model string) llm.Provider
 func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore) llm.Registry {
 	factories := make(map[string]llm.ProviderFactory)
 
-	openAICompatBuild := func(name, apiKey, baseURL, model string) llm.Provider {
-		return openaicompat.New(openaicompat.Config{Name: name, APIKey: apiKey, BaseURL: baseURL, Model: model})
+	providers := []llmProvider{
+		{name: llm.ProviderOpenAI, conf: cfg.LLM.OpenAI},
+		{name: llm.ProviderOpenRouter, conf: cfg.LLM.OpenRouter},
+		{name: llm.ProviderOllama, conf: cfg.LLM.Ollama},
+		{name: llm.ProviderGemini, conf: cfg.LLM.Gemini},
+		{name: llm.ProviderAnthropic, conf: cfg.LLM.Anthropic},
 	}
-	anthropicBuild := func(name, apiKey, baseURL, model string) llm.Provider {
-		return anthropic.New(anthropic.Config{Name: name, APIKey: apiKey, BaseURL: baseURL, Model: model})
-	}
-
-	// OpenAI-compatible providers share one implementation, differing only by base URL + key.
-	openAICompat := []llmProvider{
-		{name: providerOpenAI, conf: cfg.LLM.OpenAI},
-		{name: providerOpenRouter, conf: cfg.LLM.OpenRouter},
-		{name: providerOllama, conf: cfg.LLM.Ollama},
-		{name: providerGemini, conf: cfg.LLM.Gemini},
-	}
-	for _, p := range openAICompat {
+	for _, p := range providers {
 		if !p.conf.Enabled {
 			continue
 		}
-		factories[p.name] = newProviderFactory(p.name, p.conf, openAICompatBuild, secretStore, cfg.Environment)
+		factories[p.name] = newProviderFactory(p.name, p.conf, secretStore, cfg.Environment)
 		log.Info().Str("provider", p.name).Str("model", p.conf.Model).Msg("LLM provider registered")
 	}
 
-	// Anthropic uses its own native protocol, so it has a separate implementation.
-	if cfg.LLM.Anthropic.Enabled {
-		factories[providerAnthropic] = newProviderFactory(providerAnthropic, cfg.LLM.Anthropic, anthropicBuild, secretStore, cfg.Environment)
-		log.Info().Str("provider", providerAnthropic).Str("model", cfg.LLM.Anthropic.Model).Msg("LLM provider registered")
-	}
-
 	if len(factories) == 0 {
-		log.Info().Msg("no LLM providers enabled; ai/chat and ai/agent nodes will be unavailable")
+		log.Info().Msg("no LLM providers enabled; ai nodes will be unavailable")
 	}
 
 	return llm.NewRegistry(factories, cfg.LLM.DefaultProvider)
@@ -85,7 +57,7 @@ func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore) llm
 // singleton (preserving the previous static behavior). Otherwise the factory resolves the
 // references per call against the given environment (falling back to defaultEnv when empty) and
 // builds a fresh provider.
-func newProviderFactory(name string, conf config.LLMProviderConfig, build providerBuilder, store secrets.SecretStore, defaultEnv string) llm.ProviderFactory {
+func newProviderFactory(name string, conf config.LLMProviderConfig, store secrets.SecretStore, defaultEnv string) llm.ProviderFactory {
 	// A configured credential id supplies the apiKey as a credential reference (ADR-0031) when the
 	// key is not set explicitly; it then resolves like any other reference, per environment. Only
 	// apiKey is mapped automatically — a base URL is provider-specific and rarely part of a
@@ -95,7 +67,7 @@ func newProviderFactory(name string, conf config.LLMProviderConfig, build provid
 	}
 
 	if !hasAnyRef(conf.APIKey) && !hasAnyRef(conf.BaseURL) {
-		p := build(name, conf.APIKey, conf.BaseURL, conf.Model)
+		p := llm.NewProvider(llm.Config{Name: name, APIKey: conf.APIKey, BaseURL: conf.BaseURL, Model: conf.Model})
 		return func(_ context.Context, _ string) (llm.Provider, error) { return p, nil }
 	}
 
@@ -119,7 +91,7 @@ func newProviderFactory(name string, conf config.LLMProviderConfig, build provid
 		if err != nil {
 			return nil, fmt.Errorf("llm[%s]: resolve base url for environment %q: %w", name, env, err)
 		}
-		return build(name, apiKey, baseURL, conf.Model), nil
+		return llm.NewProvider(llm.Config{Name: name, APIKey: apiKey, BaseURL: baseURL, Model: conf.Model}), nil
 	}
 }
 

@@ -3,9 +3,10 @@ package ai
 import (
 	"testing"
 
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 var contactSchema = []any{
@@ -15,26 +16,26 @@ var contactSchema = []any{
 }
 
 func TestTransform_MapsRecordToTargetSchema(t *testing.T) {
-	prov := &respondingProvider{replies: []string{`{"fullName":"Ana Souza","email":"ana@example.com","country":"BR"}`}}
+	prov := &fakeModel{replies: respond(`{"fullName":"Ana Souza","email":"ana@example.com","country":"BR"}`)}
 
-	res, out := runDataFn(t, makeTransformFunction, prov, map[string]any{
+	async, out := runDataFn(t, makeTransformFunction, prov, map[string]any{
 		"input":        map[string]any{"first": "Ana", "last": "Souza", "mail": "ANA@example.com", "pais": "Brasil"},
 		"outputSchema": contactSchema,
 		"temperature":  0.3,
 	})
 
-	assert.True(t, res.Async)
+	assert.True(t, async)
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Equal(t, map[string]any{"fullName": "Ana Souza", "email": "ana@example.com", "country": "BR"}, out.Data["output"])
 
 	req := prov.requests[0]
-	assert.Contains(t, req.Messages[1].Content, `"pais":"Brasil"`, "a record is sent as JSON")
-	require.NotNil(t, req.Temperature)
-	assert.InDelta(t, 0.3, *req.Temperature, 0.0001)
+	assert.Contains(t, req.lastText(), `"pais":"Brasil"`, "a record is sent as JSON")
+	require.NotNil(t, req.temperature)
+	assert.InDelta(t, 0.3, *req.temperature, 0.0001)
 }
 
 func TestTransform_TextRecordIsSentAsIs(t *testing.T) {
-	prov := &respondingProvider{replies: []string{`{"fullName":"Ana","email":"a@b.c"}`}}
+	prov := &fakeModel{replies: respond(`{"fullName":"Ana","email":"a@b.c"}`)}
 
 	_, out := runDataFn(t, makeTransformFunction, prov, map[string]any{
 		"input":        "Ana <a@b.c>",
@@ -42,7 +43,7 @@ func TestTransform_TextRecordIsSentAsIs(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
-	assert.Equal(t, "Record:\nAna <a@b.c>", prov.requests[0].Messages[1].Content)
+	assert.Equal(t, "Record:\nAna <a@b.c>", prov.requests[0].lastText())
 }
 
 func TestTransform_InvalidInputIsASyncError(t *testing.T) {
@@ -56,12 +57,12 @@ func TestTransform_InvalidInputIsASyncError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			prov := &respondingProvider{}
+			prov := &fakeModel{}
 
-			res, _ := runDataFn(t, makeTransformFunction, prov, tt.input)
+			async, out := runDataFn(t, makeTransformFunction, prov, tt.input)
 
-			assert.False(t, res.Async)
-			assert.Equal(t, workflow.FunctionError, res.Output.Status)
+			assert.False(t, async)
+			assert.Equal(t, workflow.FunctionError, out.Status)
 			assert.Empty(t, prov.requests)
 		})
 	}

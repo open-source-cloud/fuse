@@ -1,49 +1,18 @@
 package ai
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 // --- test doubles -----------------------------------------------------------
-
-// scriptedProvider returns a sequence of canned responses and records requests.
-type scriptedProvider struct {
-	name      string
-	responses []llm.ChatResponse
-	err       error
-	errOnCall int // call index (0-based) on which to return err
-	repeat    bool
-	requests  []llm.ChatRequest
-	calls     int
-}
-
-func (s *scriptedProvider) Name() string { return s.name }
-
-func (s *scriptedProvider) Chat(_ context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
-	s.requests = append(s.requests, req)
-	i := s.calls
-	s.calls++
-	if s.err != nil && i == s.errOnCall {
-		return llm.ChatResponse{}, s.err
-	}
-	if i < len(s.responses) {
-		return s.responses[i], nil
-	}
-	if s.repeat && len(s.responses) > 0 {
-		return s.responses[len(s.responses)-1], nil
-	}
-	return finalAnswer("fallback"), nil
-}
 
 type fakeToolRegistry struct {
 	descriptors []ToolDescriptor
@@ -77,25 +46,6 @@ func (f *fakeToolRegistry) InvokeTool(id string, e *workflow.ExecutionInfo) (wor
 
 // --- helpers ----------------------------------------------------------------
 
-func finalAnswer(text string) llm.ChatResponse {
-	return llm.ChatResponse{
-		Message:      llm.Message{Role: llm.RoleAssistant, Content: text},
-		FinishReason: "stop",
-		Usage:        llm.Usage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2},
-	}
-}
-
-func toolCallResponse(callID, mangledName, argsJSON string) llm.ChatResponse {
-	return llm.ChatResponse{
-		Message: llm.Message{
-			Role:      llm.RoleAssistant,
-			ToolCalls: []llm.ToolCall{{ID: callID, Name: mangledName, Arguments: json.RawMessage(argsJSON)}},
-		},
-		FinishReason: "tool_calls",
-		Usage:        llm.Usage{PromptTokens: 2, CompletionTokens: 2, TotalTokens: 4},
-	}
-}
-
 var sumDescriptor = ToolDescriptor{
 	FunctionID:  "fuse/pkg/logic/sum",
 	MangledName: "fuse__pkg__logic__sum",
@@ -110,53 +60,21 @@ var randDescriptor = ToolDescriptor{
 	Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 }
 
-func registryWith(prov llm.Provider) llm.Registry {
-	return llm.NewStaticRegistry(map[string]llm.Provider{prov.Name(): prov}, prov.Name())
-}
-
-func runAgent(t *testing.T, providers llm.Registry, tools ToolRegistry, input map[string]any) (workflow.FunctionResult, workflow.FunctionOutput) {
+func runAgent(t *testing.T, providers llm.Registry, tools ToolRegistry, input map[string]any) (bool, workflow.FunctionOutput) {
 	t.Helper()
 	return runAgentWith(t, providers, tools, Options{}, input)
 }
 
-func runAgentWith(t *testing.T, providers llm.Registry, tools ToolRegistry, opts Options, input map[string]any) (workflow.FunctionResult, workflow.FunctionOutput) {
+func runAgentWith(t *testing.T, providers llm.Registry, tools ToolRegistry, opts Options, input map[string]any) (bool, workflow.FunctionOutput) {
 	t.Helper()
-	fnInput, err := workflow.NewFunctionInputWith(input)
-	require.NoError(t, err)
-
-	done := make(chan workflow.FunctionOutput, 1)
-	execInfo := workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", fnInput)
-	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
-
-	res, err := makeAgentFunction(providers, tools, NopUsageRecorder{}, opts)(execInfo)
-	require.NoError(t, err)
-	if !res.Async {
-		return res, workflow.FunctionOutput{}
-	}
-	select {
-	case out := <-done:
-		return res, out
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for async Finish")
-		return res, workflow.FunctionOutput{}
-	}
-}
-
-func findToolMessage(msgs []llm.Message) (llm.Message, bool) {
-	for _, m := range msgs {
-		if m.Role == llm.RoleTool {
-			return m, true
-		}
-	}
-	return llm.Message{}, false
+	return runFunction(t, makeAgentFunction(providers, tools, NopUsageRecorder{}, opts), "", input)
 }
 
 // --- tests ------------------------------------------------------------------
 
 func TestAgent_HappyPathSingleToolCall(t *testing.T) {
-	prov := &scriptedProvider{
-		name: "stub",
-		responses: []llm.ChatResponse{
+	prov := &fakeModel{
+		replies: []reply{
 			toolCallResponse("call-1", "fuse__pkg__logic__sum", `{"values":[2,3]}`),
 			finalAnswer("the sum is 5"),
 		},
@@ -168,9 +86,9 @@ func TestAgent_HappyPathSingleToolCall(t *testing.T) {
 		},
 	}
 
-	res, out := runAgent(t, registryWith(prov), tools, map[string]any{"input": "add 2 and 3"})
+	async, out := runAgent(t, registryWith(prov), tools, map[string]any{"input": "add 2 and 3"})
 
-	require.True(t, res.Async)
+	require.True(t, async)
 	assert.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Equal(t, "the sum is 5", out.Data["output"])
 
@@ -179,15 +97,14 @@ func TestAgent_HappyPathSingleToolCall(t *testing.T) {
 
 	// the first request advertised the sum tool
 	require.Len(t, prov.requests, 2)
-	require.Len(t, prov.requests[0].Tools, 1)
-	assert.Equal(t, "fuse__pkg__logic__sum", prov.requests[0].Tools[0].Name)
-	assert.Equal(t, "auto", prov.requests[0].ToolChoice)
+	require.Len(t, prov.requests[0].tools, 1)
+	assert.Equal(t, "fuse__pkg__logic__sum", prov.requests[0].tools[0].Name)
+	assert.Empty(t, prov.requests[0].mode, "the model decides whether to call a tool")
 
-	// the second request fed the tool result back, threaded by ToolCallID
-	toolMsg, ok := findToolMessage(prov.requests[1].Messages)
-	require.True(t, ok, "second request should include a tool-result message")
-	assert.Equal(t, "call-1", toolMsg.ToolCallID)
-	assert.Contains(t, toolMsg.Content, "5")
+	// the second request fed the tool result back, threaded by the call id
+	result := prov.requests[1].toolResult(t)
+	assert.Equal(t, "call-1", result.ID)
+	assert.Equal(t, map[string]any{"sum": float64(5)}, result.Response)
 
 	// usage aggregated across both calls
 	usage, ok := out.Data["usage"].(map[string]any)
@@ -204,7 +121,7 @@ func TestAgent_HappyPathSingleToolCall(t *testing.T) {
 }
 
 func TestAgent_DirectAnswerNoTools(t *testing.T) {
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("hello there")}}
+	prov := &fakeModel{replies: []reply{finalAnswer("hello there")}}
 	tools := &fakeToolRegistry{}
 
 	_, out := runAgent(t, registryWith(prov), tools, map[string]any{"input": "say hello"})
@@ -218,25 +135,24 @@ func TestAgent_DirectAnswerNoTools(t *testing.T) {
 }
 
 func TestAgent_MissingInputReturnsSyncError(t *testing.T) {
-	prov := &scriptedProvider{name: "stub"}
-	res, _ := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": ""})
-	assert.False(t, res.Async)
-	assert.Equal(t, workflow.FunctionError, res.Output.Status)
+	prov := &fakeModel{}
+	async, out := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": ""})
+	assert.False(t, async)
+	assert.Equal(t, workflow.FunctionError, out.Status)
 }
 
 func TestAgent_UnknownProviderDeliveredAsErrorOutput(t *testing.T) {
 	// Provider resolution happens inside the async goroutine (it may hit the secret store for
 	// per-context keys), so an unknown provider surfaces as an async FunctionError, not a sync one.
-	prov := &scriptedProvider{name: "stub"}
-	res, out := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": "hi", "provider": "nope"})
-	assert.True(t, res.Async)
+	prov := &fakeModel{}
+	async, out := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": "hi", "provider": "nope"})
+	assert.True(t, async)
 	assert.Equal(t, workflow.FunctionError, out.Status)
 }
 
 func TestAgent_UnknownToolFedBackAndContinues(t *testing.T) {
-	prov := &scriptedProvider{
-		name: "stub",
-		responses: []llm.ChatResponse{
+	prov := &fakeModel{
+		replies: []reply{
 			toolCallResponse("c1", "bogus__tool", `{}`),
 			finalAnswer("recovered"),
 		},
@@ -254,16 +170,13 @@ func TestAgent_UnknownToolFedBackAndContinues(t *testing.T) {
 	assert.Equal(t, "bogus__tool", steps[0]["tool"])
 	assert.Contains(t, steps[0]["error"], "unknown or disallowed tool")
 
-	toolMsg, ok := findToolMessage(prov.requests[1].Messages)
-	require.True(t, ok)
-	assert.Contains(t, toolMsg.Content, "error")
+	assert.Contains(t, prov.requests[1].toolResult(t).Response, "error")
 }
 
 func TestAgent_MaxIterationsReached(t *testing.T) {
-	prov := &scriptedProvider{
-		name:      "stub",
-		responses: []llm.ChatResponse{toolCallResponse("c1", "fuse__pkg__logic__sum", `{}`)},
-		repeat:    true,
+	prov := &fakeModel{
+		replies: []reply{toolCallResponse("c1", "fuse__pkg__logic__sum", `{}`)},
+		repeat:  true,
 	}
 	tools := &fakeToolRegistry{
 		descriptors: []ToolDescriptor{sumDescriptor},
@@ -276,13 +189,12 @@ func TestAgent_MaxIterationsReached(t *testing.T) {
 
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Contains(t, out.Data["error"], "max iterations")
-	assert.Equal(t, 3, prov.calls, "should stop exactly at the iteration limit")
+	assert.Len(t, prov.requests, 3, "should stop exactly at the iteration limit")
 }
 
 func TestAgent_ToolErrorSurfacedAndContinues(t *testing.T) {
-	prov := &scriptedProvider{
-		name: "stub",
-		responses: []llm.ChatResponse{
+	prov := &fakeModel{
+		replies: []reply{
 			toolCallResponse("c1", "fuse__pkg__logic__sum", `{}`),
 			finalAnswer("ok"),
 		},
@@ -303,9 +215,8 @@ func TestAgent_ToolErrorSurfacedAndContinues(t *testing.T) {
 }
 
 func TestAgent_AsyncToolUnsupported(t *testing.T) {
-	prov := &scriptedProvider{
-		name: "stub",
-		responses: []llm.ChatResponse{
+	prov := &fakeModel{
+		replies: []reply{
 			toolCallResponse("c1", "fuse__pkg__logic__sum", `{}`),
 			finalAnswer("done"),
 		},
@@ -326,7 +237,7 @@ func TestAgent_AsyncToolUnsupported(t *testing.T) {
 }
 
 func TestAgent_AllowedToolsFilter(t *testing.T) {
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+	prov := &fakeModel{replies: []reply{finalAnswer("ok")}}
 	tools := &fakeToolRegistry{descriptors: []ToolDescriptor{sumDescriptor, randDescriptor}}
 
 	_, out := runAgent(t, registryWith(prov), tools, map[string]any{
@@ -336,8 +247,8 @@ func TestAgent_AllowedToolsFilter(t *testing.T) {
 
 	assert.Equal(t, workflow.FunctionSuccess, out.Status)
 	require.Len(t, prov.requests, 1)
-	require.Len(t, prov.requests[0].Tools, 1, "only the allowlisted tool should be offered")
-	assert.Equal(t, "fuse__pkg__logic__sum", prov.requests[0].Tools[0].Name)
+	require.Len(t, prov.requests[0].tools, 1, "only the allowlisted tool should be offered")
+	assert.Equal(t, "fuse__pkg__logic__sum", prov.requests[0].tools[0].Name)
 }
 
 func TestAgent_OptInToolsNeedAllowedTools(t *testing.T) {
@@ -356,7 +267,7 @@ func TestAgent_OptInToolsNeedAllowedTools(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+			prov := &fakeModel{replies: []reply{finalAnswer("ok")}}
 			tools := &fakeToolRegistry{descriptors: []ToolDescriptor{sumDescriptor, restTool}}
 			input := map[string]any{"input": "do it"}
 			if tt.allowed != nil {
@@ -367,17 +278,13 @@ func TestAgent_OptInToolsNeedAllowedTools(t *testing.T) {
 
 			assert.Equal(t, workflow.FunctionSuccess, out.Status)
 			require.Len(t, prov.requests, 1)
-			names := make([]string, 0, len(prov.requests[0].Tools))
-			for _, tool := range prov.requests[0].Tools {
-				names = append(names, tool.Name)
-			}
-			assert.Equal(t, tt.wantTools, names)
+			assert.Equal(t, tt.wantTools, prov.requests[0].toolNames())
 		})
 	}
 }
 
 func TestAgent_ProviderErrorDeliveredAsErrorOutput(t *testing.T) {
-	prov := &scriptedProvider{name: "stub", err: errors.New("upstream boom"), errOnCall: 0}
+	prov := &fakeModel{replies: []reply{{err: errors.New("upstream boom")}}}
 	_, out := runAgent(t, registryWith(prov), &fakeToolRegistry{}, map[string]any{"input": "hi"})
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Contains(t, out.Data["error"], "boom")

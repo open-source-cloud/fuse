@@ -2,19 +2,21 @@ package llm_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/adk/v2/model"
 )
 
 // stubProvider is a minimal Provider for registry tests.
 type stubProvider struct{ name string }
 
 func (s stubProvider) Name() string { return s.name }
-func (s stubProvider) Chat(_ context.Context, _ llm.ChatRequest) (llm.ChatResponse, error) {
-	return llm.ChatResponse{}, nil
+func (s stubProvider) Model(context.Context, string) (model.LLM, error) {
+	return nil, errors.New("not used")
 }
 
 func TestRegistry_GetAndDefault(t *testing.T) {

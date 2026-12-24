@@ -3,7 +3,7 @@
 package ai
 
 import (
-	"github.com/open-source-cloud/fuse/pkg/llm"
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 

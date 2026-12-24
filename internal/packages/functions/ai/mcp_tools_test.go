@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -67,17 +66,9 @@ func githubSetup() (*fakeMCP, fakeRefs) {
 	return mcp, refs
 }
 
-func toolNames(tools []llm.Tool) []string {
-	names := make([]string, 0, len(tools))
-	for _, tl := range tools {
-		names = append(names, tl.Name)
-	}
-	return names
-}
-
 func TestAgent_MCPServerToolsAreOfferedAndCalled(t *testing.T) {
 	mcp, refs := githubSetup()
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{
+	prov := &fakeModel{replies: []reply{
 		toolCallResponse("c1", "mcp__github__search_issues", `{"q":"bug"}`),
 		finalAnswer("there are 42 issues"),
 	}}
@@ -89,9 +80,9 @@ func TestAgent_MCPServerToolsAreOfferedAndCalled(t *testing.T) {
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "there are 42 issues", out.Data["output"])
-	assert.Equal(t, []string{"mcp__github__search_issues"}, toolNames(prov.requests[0].Tools), "only allowlisted tools are offered")
-	assert.Equal(t, "object", prov.requests[0].Tools[0].Parameters["type"])
-	assert.Contains(t, prov.requests[0].Tools[0].Description, "github MCP server")
+	assert.Equal(t, []string{"mcp__github__search_issues"}, prov.requests[0].toolNames(), "only allowlisted tools are offered")
+	assert.Equal(t, "object", prov.requests[0].parameters(0)["type"])
+	assert.Contains(t, prov.requests[0].tools[0].Description, "github MCP server")
 
 	require.Len(t, mcp.calls, 1)
 	assert.Equal(t, "search_issues", mcp.calls[0].tool)
@@ -99,9 +90,7 @@ func TestAgent_MCPServerToolsAreOfferedAndCalled(t *testing.T) {
 	assert.Equal(t, "tok-123", mcp.calls[0].conn.Token, "the token comes from the credential")
 
 	for _, req := range prov.requests {
-		for _, m := range req.Messages {
-			assert.NotContains(t, m.Content, "tok-123", "the model never sees the token")
-		}
+		assert.NotContains(t, req.text(t), "tok-123", "the model never sees the token")
 	}
 	steps := out.Data["steps"].([]map[string]any)
 	assert.Equal(t, "mcp:github/search_issues", steps[0]["tool"])
@@ -109,7 +98,7 @@ func TestAgent_MCPServerToolsAreOfferedAndCalled(t *testing.T) {
 
 func TestAgent_MCPServerWithoutAllowlistOffersAllTools(t *testing.T) {
 	mcp, refs := githubSetup()
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+	prov := &fakeModel{replies: []reply{finalAnswer("ok")}}
 
 	_, out := runAgentWith(t, registryWith(prov), &fakeToolRegistry{descriptors: []ToolDescriptor{sumDescriptor}}, Options{MCP: mcp, Refs: refs}, map[string]any{
 		"input":      "hi",
@@ -117,14 +106,14 @@ func TestAgent_MCPServerWithoutAllowlistOffersAllTools(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
-	assert.ElementsMatch(t, []string{"fuse__pkg__logic__sum", "mcp__github__search_issues", "mcp__github__delete_repo"}, toolNames(prov.requests[0].Tools))
-	assert.Equal(t, map[string]any{"type": "object", "properties": map[string]any{}}, prov.requests[0].Tools[2].Parameters, "a tool without a schema gets an empty object schema")
+	assert.ElementsMatch(t, []string{"fuse__pkg__logic__sum", "mcp__github__search_issues", "mcp__github__delete_repo"}, prov.requests[0].toolNames())
+	assert.Equal(t, map[string]any{"type": "object", "properties": map[string]any{}}, prov.requests[0].parameters(2), "a tool without a schema gets an empty object schema")
 }
 
 func TestAgent_MCPToolErrorsGoBackToTheModelWithoutSecrets(t *testing.T) {
 	mcp, refs := githubSetup()
 	mcp.callErr = errors.New(`Post "https://mcp.example.com/mcp": bearer tok-123 rejected`)
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{
+	prov := &fakeModel{replies: []reply{
 		toolCallResponse("c1", "mcp__github__search_issues", `{}`),
 		finalAnswer("could not search"),
 	}}
@@ -135,11 +124,10 @@ func TestAgent_MCPToolErrorsGoBackToTheModelWithoutSecrets(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
-	toolMsg, ok := findToolMessage(prov.requests[1].Messages)
-	require.True(t, ok)
-	assert.Contains(t, toolMsg.Content, "[redacted]")
-	assert.NotContains(t, toolMsg.Content, "tok-123")
-	assert.NotContains(t, toolMsg.Content, "mcp.example.com")
+	result := prov.requests[1].text(t)
+	assert.Contains(t, result, "[redacted]")
+	assert.NotContains(t, result, "tok-123")
+	assert.NotContains(t, result, "mcp.example.com")
 }
 
 func TestAgent_MCPConfigErrors(t *testing.T) {
@@ -168,14 +156,11 @@ func TestAgent_MCPConfigErrors(t *testing.T) {
 			if tt.opts != nil {
 				opts = tt.opts(mcp, refs)
 			}
-			prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+			prov := &fakeModel{replies: []reply{finalAnswer("ok")}}
 
-			res, out := runAgentWith(t, registryWith(prov), &fakeToolRegistry{}, opts, map[string]any{"input": "x", "mcpServers": tt.servers})
+			_, out := runAgentWith(t, registryWith(prov), &fakeToolRegistry{}, opts, map[string]any{"input": "x", "mcpServers": tt.servers})
 
 			msg := fmt.Sprint(out.Data["error"])
-			if !res.Async {
-				msg = fmt.Sprint(res.Output.Data["error"])
-			}
 			assert.Contains(t, msg, tt.want)
 			assert.Empty(t, prov.requests, "the model is not called with a broken config")
 		})
@@ -185,7 +170,7 @@ func TestAgent_MCPConfigErrors(t *testing.T) {
 func TestAgent_MCPListErrorIsScrubbed(t *testing.T) {
 	mcp, refs := githubSetup()
 	mcp.listErr = errors.New("connect https://mcp.example.com/mcp failed")
-	prov := &scriptedProvider{name: "stub"}
+	prov := &fakeModel{}
 
 	_, out := runAgentWith(t, registryWith(prov), &fakeToolRegistry{}, Options{MCP: mcp, Refs: refs}, map[string]any{
 		"input":      "x",

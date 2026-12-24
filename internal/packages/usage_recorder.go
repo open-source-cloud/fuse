@@ -1,9 +1,9 @@
 package packages
 
 import (
+	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
-	"github.com/open-source-cloud/fuse/pkg/llm"
 )
 
 // metricsUsageRecorder adapts *metrics.FuseMetrics to ai.UsageRecorder, keeping the ai package

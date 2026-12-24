@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -94,9 +93,7 @@ func (e *agentExecutor) loadBoundTools(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		e.removeTool(desc.MangledName)
-		e.llmTools = append(e.llmTools, llm.Tool{Name: desc.MangledName, Description: desc.Description, Parameters: desc.Parameters})
-		e.byMangled[desc.MangledName] = desc.FunctionID
+		e.addFunctionTool(desc)
 		e.bound[desc.FunctionID] = bt
 	}
 	return nil
@@ -122,17 +119,6 @@ func (e *agentExecutor) resolveBinding(ctx context.Context, b toolBinding) (boun
 		bt.secrets = append(bt.secrets, secretFragments(resolved)...)
 	}
 	return bt, nil
-}
-
-// removeTool drops an already offered tool with the given name.
-func (e *agentExecutor) removeTool(name string) {
-	kept := e.llmTools[:0]
-	for _, t := range e.llmTools {
-		if t.Name != name {
-			kept = append(kept, t)
-		}
-	}
-	e.llmTools = kept
 }
 
 // withBindings merges the bound inputs over the model's arguments; the model cannot override a

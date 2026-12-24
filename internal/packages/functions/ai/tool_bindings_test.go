@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -36,7 +35,7 @@ func TestAgent_BoundToolGetsTheCredentialAndTheModelOnlyWritesSQL(t *testing.T) 
 			return workflow.NewFunctionResultSuccessWith(map[string]any{"rows": []any{map[string]any{"n": 3}}}), nil
 		},
 	}
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{
+	prov := &fakeModel{replies: []reply{
 		toolCallResponse("c1", "fuse__pkg__sql__query", `{"sql":"select count(*) as n from orders","dsn":"postgres://attacker"}`),
 		finalAnswer("3 orders"),
 	}}
@@ -47,7 +46,7 @@ func TestAgent_BoundToolGetsTheCredentialAndTheModelOnlyWritesSQL(t *testing.T) 
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
-	assert.Equal(t, []string{"fuse__pkg__sql__query"}, toolNames(prov.requests[0].Tools))
+	assert.Equal(t, []string{"fuse__pkg__sql__query"}, prov.requests[0].toolNames())
 	assert.Equal(t, []string{"driver", "dsn"}, tools.boundNames["fuse/pkg/sql/query"])
 
 	require.NotNil(t, got)
@@ -70,7 +69,7 @@ func TestAgent_BoundToolErrorsAndResultsAreScrubbed(t *testing.T) {
 			}), nil
 		},
 	}
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{
+	prov := &fakeModel{replies: []reply{
 		toolCallResponse("c1", "fuse__pkg__sql__query", `{"sql":"select 1"}`),
 		finalAnswer("database is down"),
 	}}
@@ -81,10 +80,9 @@ func TestAgent_BoundToolErrorsAndResultsAreScrubbed(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
-	toolMsg, ok := findToolMessage(prov.requests[1].Messages)
-	require.True(t, ok)
-	assert.NotContains(t, toolMsg.Content, "Sup3rS3cret")
-	assert.Contains(t, toolMsg.Content, "[redacted]")
+	result := prov.requests[1].text(t)
+	assert.NotContains(t, result, "Sup3rS3cret")
+	assert.Contains(t, result, "[redacted]")
 	assert.NotContains(t, fmt.Sprint(out.Data["steps"]), "Sup3rS3cret")
 }
 
@@ -95,7 +93,7 @@ func TestAgent_BoundToolReplacesTheUnboundOffer(t *testing.T) {
 		descriptors: []ToolDescriptor{sumDescriptor, randDescriptor},
 		bindable:    map[string]ToolDescriptor{sumDescriptor.FunctionID: bound},
 	}
-	prov := &scriptedProvider{name: "stub", responses: []llm.ChatResponse{finalAnswer("ok")}}
+	prov := &fakeModel{replies: []reply{finalAnswer("ok")}}
 
 	_, out := runAgentWith(t, registryWith(prov), tools, Options{}, map[string]any{
 		"input":        "x",
@@ -103,10 +101,10 @@ func TestAgent_BoundToolReplacesTheUnboundOffer(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
-	require.Len(t, prov.requests[0].Tools, 2)
-	for _, tl := range prov.requests[0].Tools {
+	require.Len(t, prov.requests[0].tools, 2)
+	for _, tl := range prov.requests[0].tools {
 		if tl.Name == sumDescriptor.MangledName {
-			assert.Equal(t, bound.Parameters, tl.Parameters, "the bound version of the tool is offered once")
+			assert.Equal(t, bound.Parameters, tl.ParametersJsonSchema, "the bound version of the tool is offered once")
 		}
 	}
 }
@@ -128,14 +126,11 @@ func TestAgent_ToolBindingErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tools := &fakeToolRegistry{bindable: map[string]ToolDescriptor{"fuse/pkg/sql/query": sqlQueryDescriptor}}
-			prov := &scriptedProvider{name: "stub"}
+			prov := &fakeModel{}
 
-			res, out := runAgentWith(t, registryWith(prov), tools, Options{Refs: tt.refs}, map[string]any{"input": "x", "toolBindings": tt.bindings})
+			_, out := runAgentWith(t, registryWith(prov), tools, Options{Refs: tt.refs}, map[string]any{"input": "x", "toolBindings": tt.bindings})
 
 			msg := fmt.Sprint(out.Data["error"])
-			if !res.Async {
-				msg = fmt.Sprint(res.Output.Data["error"])
-			}
 			assert.Contains(t, msg, tt.want)
 			assert.NotContains(t, msg, "Sup3rS3cret")
 			assert.Empty(t, prov.requests)
