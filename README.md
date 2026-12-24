@@ -62,7 +62,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Quick start
 
-**Prerequisites:** Go 1.26+, Make
+**Prerequisites:** Go 1.27+, Make
 
 ```bash
 # Clone
@@ -208,7 +208,7 @@ FUSE also runs on [Laravel Cloud](https://cloud.laravel.com) as a Go application
 
 | Component | Technology |
 | --------- | ---------- |
-| Language | Go 1.26 |
+| Language | Go 1.27 |
 | Actor model | [ergo.services](https://docs.ergo.services/) |
 | Dependency injection | [uber-go/fx](https://github.com/uber-go/fx) |
 | CLI | [cobra](https://github.com/spf13/cobra) |

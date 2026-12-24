@@ -100,14 +100,14 @@ clean:
 	rm -rf bin/
 
 # golangci-lint must be built with Go >= the "go" line in go.mod (golangci-lint refuses older toolchains).
-# GOTOOLCHAIN makes `go install` use that SDK even when the host `go` is older (e.g. gvm go1.24 + go.mod 1.26).
+# GOTOOLCHAIN makes `go install` use that SDK even when the host `go` is older (e.g. gvm go1.24 + go.mod 1.27).
 GOMOD_GOVER := $(shell sed -n 's/^go //p' go.mod | head -1 | tr -d ' \t\r')
-# "go 1.26" needs the go1.26.0 toolchain; "go 1.26.0" already names one.
+# "go 1.27" needs the go1.27.0 toolchain; "go 1.27.5" already names one.
 GOMOD_TOOLCHAIN := go$(GOMOD_GOVER)$(if $(word 3,$(subst ., ,$(GOMOD_GOVER))),,.0)
 
 # Install golangci-lint into GOPATH/bin (same path as GOLANGCI_LINT)
 install-lint:
-	GOTOOLCHAIN=$(GOMOD_TOOLCHAIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0
+	GOTOOLCHAIN=$(GOMOD_TOOLCHAIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # Run linter
 lint: install-lint

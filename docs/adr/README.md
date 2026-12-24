@@ -80,6 +80,7 @@ copying [`template.md`](template.md).
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
+| 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)

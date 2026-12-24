@@ -146,7 +146,7 @@ func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *wo
 		case workflow.HTTPInHeader:
 			header.Set(p.Name, stringValue(value))
 		case workflow.HTTPInCookie:
-			cookies = append(cookies, &http.Cookie{Name: p.Name, Value: stringValue(value)})
+			cookies = append(cookies, &http.Cookie{Name: p.Name, Value: stringValue(value)}) //nolint:gosec // a request cookie has no attributes
 		}
 	}
 
@@ -182,7 +182,7 @@ func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *wo
 			case workflow.HTTPInQuery:
 				query.Set(a.Name, secret)
 			case workflow.HTTPInCookie:
-				cookies = append(cookies, &http.Cookie{Name: a.Name, Value: secret})
+				cookies = append(cookies, &http.Cookie{Name: a.Name, Value: secret}) //nolint:gosec // a request cookie has no attributes
 			default:
 				header.Set(a.Name, secret)
 			}
