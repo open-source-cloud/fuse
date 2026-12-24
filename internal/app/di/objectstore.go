@@ -36,6 +36,10 @@ func provideObjectStore(cfg *config.Config) (objectstore.ObjectStore, error) {
 		})
 
 	default: // "memory"
+		if cfg.Database.Driver == config.DBDriverPostgres || cfg.Database.Driver == config.DBDriverMySQL {
+			log.Error().Msg("OBJECT_STORE_DRIVER is memory: workflow and package definitions are lost at " +
+				"every restart, while the database keeps their rows. Set it to s3 or filesystem")
+		}
 		log.Debug().Msg("using memory object store")
 		return objectstore.NewMemoryObjectStore(), nil
 	}

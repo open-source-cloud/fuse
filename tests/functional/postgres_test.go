@@ -15,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/require"
 )
@@ -182,6 +183,25 @@ func TestPostgresPackageRepository_Contract(t *testing.T) {
 			"TRUNCATE TABLE package_functions, package_tags, packages CASCADE")
 		require.NoError(t, err)
 	})
+}
+
+func TestPostgresPackageRepository_FindAll_LeavesOutAPackageWithoutDefinition(t *testing.T) {
+	pool := setupTestPool(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, "TRUNCATE TABLE package_functions, package_tags, packages CASCADE")
+	require.NoError(t, err)
+	store := objectstore.NewMemoryObjectStore()
+	repo := postgres.NewPackageRepository(pool, store)
+	for _, id := range []string{"lost", "kept"} {
+		require.NoError(t, repo.Save(workflow.NewPackage(id, workflow.NewFunction("fn", workflow.FunctionMetadata{Transport: transport.HTTP}, nil))))
+	}
+	require.NoError(t, store.Delete(ctx, "packages/lost/definition.json"))
+
+	all, err := repo.FindAll()
+
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, "kept", all[0].ID)
 }
 
 // --- Postgres Environment Repository ---
