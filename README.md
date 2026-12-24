@@ -106,6 +106,7 @@ make ha-down    # Tear down
 | `GET` | `/health` | Health check |
 | `POST` | `/v1/workflows/trigger` | Start a workflow instance |
 | `PUT` | `/v1/schemas/{schemaID}` | Create or update a workflow schema |
+| `POST` | `/v1/schemas/{schemaID}/validate` | Check a workflow schema without saving it |
 | `GET` | `/v1/schemas/{schemaID}` | Get a workflow schema |
 | `GET` | `/v1/packages` | List function packages |
 | `GET` | `/v1/packages/{packageID}` | Get a package |

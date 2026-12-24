@@ -164,16 +164,8 @@ func diffSchedules(current, desired map[string]string) (add, remove []string) {
 	return add, remove
 }
 
-// cronSpec applies the schema timezone with robfig/cron's CRON_TZ prefix.
-func cronSpec(cfg *internalworkflow.CronConfig) string {
-	if cfg.Timezone == "" {
-		return cfg.Expression
-	}
-	return "CRON_TZ=" + cfg.Timezone + " " + cfg.Expression
-}
-
 func (a *CronScheduler) registerCronTrigger(schemaID string, cfg *internalworkflow.CronConfig) {
-	entryID, err := a.cronEngine.AddFunc(cronSpec(cfg), func() {
+	entryID, err := a.cronEngine.AddFunc(cfg.Spec(), func() {
 		// Build a deterministic idempotency key from schema ID + time bucket.
 		// Truncate to the minute to handle small scheduling jitter across nodes.
 		timeBucket := time.Now().Truncate(time.Minute).Format(time.RFC3339)
@@ -199,7 +191,7 @@ func (a *CronScheduler) registerCronTrigger(schemaID string, cfg *internalworkfl
 		return
 	}
 	a.entries[schemaID] = cronEntry{id: entryID, signature: cronSignature(cfg)}
-	a.Log().Info("registered cron schedule %q for schema %s", cronSpec(cfg), schemaID)
+	a.Log().Info("registered cron schedule %q for schema %s", cfg.Spec(), schemaID)
 }
 
 // HandleMessage re-reads the schemas on each resync tick

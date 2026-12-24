@@ -28,6 +28,9 @@ type (
 		GetVersionHistory(schemaID string) (*workflow.SchemaVersionHistory, error)
 		// Upsert creates or updates a schema, always creating a new version.
 		Upsert(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error)
+		// ValidateSchema checks the JSON of a schema without saving it, and returns every problem.
+		// schemaID, when set, replaces the id in the JSON, as Upsert does.
+		ValidateSchema(schemaID string, schemaJSON []byte) ([]workflow.SchemaProblem, error)
 		// SetActiveVersion activates a specific existing version of a schema.
 		SetActiveVersion(schemaID string, version int) error
 		// Rollback creates a new version with the content of an older version and activates it.
@@ -119,6 +122,23 @@ func (gs *DefaultGraphService) Upsert(schemaID string, schema *workflow.GraphSch
 		gs.publisher.PublishLocalUpsert(pubSchema.ID, &pubSchema)
 	}
 	return g, nil
+}
+
+// ValidateSchema checks the JSON of a schema without saving it.
+func (gs *DefaultGraphService) ValidateSchema(schemaID string, schemaJSON []byte) ([]workflow.SchemaProblem, error) {
+	lookups := workflow.SchemaLookups{SchemaExists: gs.schemaExists}
+	if gs.packageRegistry != nil {
+		lookups.Function = FunctionLookup(gs.packageRegistry)
+	}
+	return workflow.CheckSchema(schemaID, schemaJSON, lookups)
+}
+
+func (gs *DefaultGraphService) schemaExists(schemaID string) (bool, error) {
+	_, err := gs.graphRepo.FindByID(schemaID)
+	if errors.Is(err, repositories.ErrGraphNotFound) || errors.Is(err, objectstore.ErrObjectNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // SetActiveVersion activates a specific existing version of a schema.
@@ -319,25 +339,11 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 		nodes = schema.Nodes
 	}
 
+	functionMetadata := FunctionLookup(gs.packageRegistry)
 	for _, node := range nodes {
 		log.Info().Msgf("populating node metadata for node %s", node.ID)
 
-		lastIndexOfSlash := strings.LastIndex(node.Function, "/")
-		if lastIndexOfSlash == -1 {
-			log.Error().Msgf("invalid function format '%s': must contain '/' to separate package and function", node.Function)
-			return nodeFunctionError(node, workflow.ErrInvalidFunctionFormat)
-		}
-		pkgID := node.Function[:lastIndexOfSlash]
-		if pkgID == "" {
-			log.Error().Msgf("invalid function format '%s': must contain '/' to separate package and function", node.Function)
-			return nodeFunctionError(node, workflow.ErrInvalidFunctionFormat)
-		}
-		pkg, err := gs.packageRegistry.Get(pkgID)
-		if err != nil {
-			log.Error().Err(err).Msgf("failed to get package %s metadata for node %s", pkgID, node.ID)
-			return nodeFunctionError(node, err)
-		}
-		pkgFnMetadata, err := pkg.GetFunctionMetadata(node.Function)
+		pkgFnMetadata, err := functionMetadata(node.Function)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to get function %s metadata for node %s", node.Function, node.ID)
 			return nodeFunctionError(node, err)
@@ -353,6 +359,22 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 	log.Info().Msgf("populated node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	return nil
+}
+
+// FunctionLookup returns a function that finds the metadata of a registered function by its full
+// id, "<package id>/<function>".
+func FunctionLookup(registry packages.Registry) func(functionID string) (*packages.FunctionMetadata, error) {
+	return func(functionID string) (*packages.FunctionMetadata, error) {
+		slash := strings.LastIndex(functionID, "/")
+		if slash <= 0 {
+			return nil, workflow.ErrInvalidFunctionFormat
+		}
+		pkg, err := registry.Get(functionID[:slash])
+		if err != nil {
+			return nil, err
+		}
+		return pkg.GetFunctionMetadata(functionID)
+	}
 }
 
 // nodeFunctionError names the node and function that could not be resolved.
