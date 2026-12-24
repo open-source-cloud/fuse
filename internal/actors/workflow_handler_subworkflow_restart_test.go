@@ -128,6 +128,7 @@ func subwfParentGraph(t *testing.T) *internalworkflow.Graph {
 				To:   "n2",
 				Input: []internalworkflow.InputMapping{
 					{Source: internalworkflow.SourceSchema, Value: subwfChildSchemaID, MapTo: "schemaId"},
+					{Source: internalworkflow.SourceSchema, Value: map[string]any{"section": "a"}, MapTo: "input"},
 				},
 			},
 		},
@@ -140,6 +141,7 @@ func subwfParentGraph(t *testing.T) *internalworkflow.Graph {
 		Input: packages.FunctionInputMetadata{
 			Parameters: map[string]workflow.ParameterSchema{
 				"schemaId": {Name: "schemaId", Type: "string", Required: true},
+				"input":    {Name: "input", Type: "map"},
 			},
 		},
 	}))

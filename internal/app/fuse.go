@@ -45,6 +45,7 @@ func NewApp(
 	queueTrigger *actors.QueueTriggerFactory,
 	emailReceiver *actors.EmailReceiverFactory,
 	packageSync *actors.PackageSyncFactory,
+	idempotencyCleaner *actors.IdempotencyCleanerFactory,
 	tracingProvider *tracing.Provider,
 	_ PackagesReady,
 	readinessFlag *readiness.Flag,
@@ -71,6 +72,7 @@ func NewApp(
 		queueTrigger:         queueTrigger,
 		emailReceiver:        emailReceiver,
 		packageSync:          packageSync,
+		idempotencyCleaner:   idempotencyCleaner,
 		tracingProvider:      tracingProvider,
 		readinessFlag:        readinessFlag,
 	})
@@ -181,6 +183,7 @@ type Fuse struct {
 	queueTrigger         *actors.QueueTriggerFactory
 	emailReceiver        *actors.EmailReceiverFactory
 	packageSync          *actors.PackageSyncFactory
+	idempotencyCleaner   *actors.IdempotencyCleanerFactory
 	tracingProvider      *tracing.Provider
 	readinessFlag        *readiness.Flag
 	node                 gen.Node
@@ -231,6 +234,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Factory: app.emailReceiver.Factory,
 			Options: opts,
 		},
+	}
+	if app.idempotencyCleaner.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.IdempotencyCleanerName,
+			Factory: app.idempotencyCleaner.Factory,
+			Options: opts,
+		})
 	}
 	if app.signalDispatcher.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{

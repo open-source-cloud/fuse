@@ -6,6 +6,8 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/spend"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
@@ -26,8 +28,9 @@ type llmProvider struct {
 // provider's APIKey / BaseURL may be a {{secret:NAME}} reference (ADR-0031), in which case its
 // factory resolves the reference from the SecretStore against the running workflow's environment
 // on each call; providers with fully-static config are built once (fast path). All providers are
-// disabled by default; only enabled ones are registered.
-func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore) llm.Registry {
+// disabled by default; only enabled ones are registered. Every provider is guarded by the spending
+// limits (ADR-0058).
+func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore, spent repositories.SpendRepository) (llm.Registry, error) {
 	factories := make(map[string]llm.ProviderFactory)
 
 	providers := []llmProvider{
@@ -49,7 +52,16 @@ func provideLLMRegistry(cfg *config.Config, secretStore secrets.SecretStore) llm
 		log.Info().Msg("no LLM providers enabled; ai nodes will be unavailable")
 	}
 
-	return llm.NewRegistry(factories, cfg.LLM.DefaultProvider)
+	prices, err := spend.ParsePrices(cfg.LLM.Prices)
+	if err != nil {
+		return nil, fmt.Errorf("LLM_PRICES: %w", err)
+	}
+	limit := cfg.LLM.SpendLimit
+	guard, err := spend.NewGuard(spent, limit.RunUSD, limit.DayUSD, limit.MonthUSD, prices)
+	if err != nil {
+		return nil, fmt.Errorf("LLM_SPEND_LIMIT: %w", err)
+	}
+	return spend.NewRegistry(llm.NewRegistry(factories, cfg.LLM.DefaultProvider), guard), nil
 }
 
 // newProviderFactory returns a factory for one provider. When the config has no {{secret:NAME}} or
