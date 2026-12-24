@@ -209,6 +209,15 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
    A cron schedule also keeps its runs in the database, see [Cron triggers](triggers/schedule.md).
 5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
+### Limits of simultaneous runs
+
+The `concurrency` of a workflow ([API.md](API.md#limit-simultaneous-runs)) counts across all replicas
+that share a database. It needs no other service. A slot freed on a replica is given out at once by
+that replica. The others look every `CONCURRENCY_POLL_INTERVAL` (default `1s`), which matters when a
+replica dies: its executions go on elsewhere after `HA_LEASE_TIMEOUT`, with their slots.
+
+Upgrade note: while old and new replicas run together, the old ones still count on their own.
+
 ## Sending traces and metrics
 
 | Variable | Value |

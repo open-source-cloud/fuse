@@ -108,6 +108,14 @@ func (p *Pools) request(input *workflow.FunctionInput) (request, error) {
 	default:
 		return r, ErrBadArgs
 	}
+	c, err := p.connection(input)
+	r.db, r.timeout = c.db, c.timeout
+	return r, err
+}
+
+// connection reads the inputs every function has: the database and the timeout.
+func (p *Pools) connection(input *workflow.FunctionInput) (request, error) {
+	var r request
 	secs := input.GetInt("timeout")
 	if secs == 0 {
 		secs = defaultTimeoutSeconds
