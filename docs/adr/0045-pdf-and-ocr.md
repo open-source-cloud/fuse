@@ -42,7 +42,8 @@ plain lines, mount the server's whole file system in the sandbox and set no limi
 stdin, with a fixed argument list and a clean environment. **Datalab** is the hosted option, and the
 only one on servers without the program.
 
-The image changes from distroless static to `debian:12-slim`, because Tesseract needs shared
+The image changes from distroless static to `debian:12-slim` (`alpine:3.25` since
+[ADR-0053](0053-alpine-runtime-image.md)), because Tesseract needs shared
 libraries and language data.
 
 ### Consequences
