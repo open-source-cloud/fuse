@@ -413,7 +413,7 @@ How an operation becomes a function:
 - The function id is the `operationId` (or `<method>-<path>` when there is none).
 - Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
 - A JSON, form or multipart body with properties becomes one input per top-level property; any other body is one `body` input.
-- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/files.md), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
+- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/sheet.md#files), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
 - An OAuth scheme with the `clientCredentials` flow gets a second input, `<scheme>Client`. Fill it with `"{{credential:ID.clientId}}:{{credential:ID.clientSecret}}"` and Fuse gets the access token, keeps it until it expires and gets a new one when the API refuses it. An access token in the first input wins.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).

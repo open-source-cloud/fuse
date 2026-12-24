@@ -21,6 +21,7 @@
 #   fuse-1 → localhost:9091   fuse-2 → localhost:9092   fuse-3 → localhost:9093
 #   MySQL → localhost:3306
 #   Mail (e2e) → localhost:8025, SMTP receiver of fuse-e2e-1 → localhost:2525
+#   Kafka (e2e) → localhost:9094   RabbitMQ → localhost:5672   NATS → localhost:4222
 #   AWS emulator → localhost:4566   GCP → localhost:4588   Azure → localhost:4577
 #   nginx LB (ha) → localhost:9090  (round-robins across the 3 ha nodes)
 
@@ -86,6 +87,19 @@ x-fuse-env-e2e: &fuse-env-e2e
   EMAIL_SMTP_ADDR: ":2525"
   SQL_ALLOWED_DATABASES: "shop"
   OBJECT_STORE_S3_REJECT_HTML: "true"
+  # Two model providers that are a server of the test, on the machine that runs it.
+  LLM_OPENAI_ENABLED: "true"
+  LLM_OPENAI_API_KEY: "test"
+  LLM_OPENAI_BASE_URL: "http://host.docker.internal:18080/v1"
+  LLM_OPENAI_MODEL: "stub"
+  LLM_OPENAI_JSON_SCHEMA_OUTPUT: "true"
+  LLM_ANTHROPIC_ENABLED: "true"
+  LLM_ANTHROPIC_API_KEY: "test"
+  LLM_ANTHROPIC_BASE_URL: "http://host.docker.internal:18080"
+  LLM_ANTHROPIC_MODEL: "stub"
+  LLM_ANTHROPIC_JSON_SCHEMA_OUTPUT: "true"
+  LLM_ANTHROPIC_PROMPT_CACHE: "1h"
+  LLM_PRICES: "openai/*=1000:1000,anthropic/*=1000:1000"
 
 # Rehearsal of a production deployment: two copies behind a load balancer with a shared database and
 # bucket, no cluster between them, API keys enforced and HTML refused by the bucket.
@@ -137,6 +151,8 @@ x-fuse-ha-service: &fuse-ha-service
 x-fuse-e2e-service: &fuse-e2e-service
   image: fuse-app:test
   restart: "no"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   networks:
     - fuse-network
   depends_on:
@@ -275,6 +291,59 @@ services:
       - fuse-network
       - copy-1
       - copy-2
+
+  # ─── Message brokers ────────────────────────────────────────────────────
+
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: fuse-kafka
+    profiles: ["e2e", "e2e-mysql"]
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENERS: "INSIDE://:19092,HOST://:9094,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INSIDE://kafka:19092,HOST://localhost:9094"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INSIDE:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INSIDE"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms384m"
+    networks:
+      - fuse-network
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9094"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: public.ecr.aws/docker/library/rabbitmq:4
+    container_name: fuse-rabbitmq
+    profiles: ["e2e", "e2e-mysql"]
+    ports:
+      - "5672:5672"
+    networks:
+      - fuse-network
+    # Not rabbitmq-diagnostics: run too early, it leaves a cookie file of root and the server stops.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/5672"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  nats:
+    image: public.ecr.aws/docker/library/nats:2
+    container_name: fuse-nats
+    profiles: ["e2e", "e2e-mysql"]
+    command: ["-js", "--user", "fuse", "--pass", "fuse"]
+    ports:
+      - "4222:4222"
+    networks:
+      - fuse-network
 
   # ─── Cloud emulators ────────────────────────────────────────────────────
   # Floci: MIT, no account and no token, so a pull request from a fork can run them.

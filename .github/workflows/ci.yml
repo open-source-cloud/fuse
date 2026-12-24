@@ -213,6 +213,9 @@ jobs:
       - name: Run E2E tests
         run: make e2e-test
 
+      - name: Sweep of payloads without an execution
+        run: make e2e-orphans
+
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode
 

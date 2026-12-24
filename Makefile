@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -75,8 +75,16 @@ E2E_SQL_DSN = $(if $(filter mysql,$(E2E_DB_DRIVER)),shop:shop-password@tcp(mysql
 e2e-test:
 	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 E2E_A2A_SELF_URL=http://localhost:9091 \
 		E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 E2E_SQL_DSN='$(E2E_SQL_DSN)' \
-		E2E_REJECT_HTML=1 E2E_TESSERACT=1 \
+		E2E_REJECT_HTML=1 E2E_TESSERACT=1 E2E_BROKERS=1 E2E_HOST=host.docker.internal E2E_MODEL_ADDR=:18080 \
 		go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
+
+# The sweep of payloads without an execution, on the bucket server and the database of the running
+# e2e stack. It needs the executions that e2e-test leaves there.
+E2E_ORPHANS_DSN = $(if $(filter mysql,$(E2E_DB_DRIVER)),fuse:fuse@tcp(127.0.0.1:3306)/fuse,postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable&search_path=fuse_e2e)
+e2e-orphans: docs/docs.go
+	FUSE_TEST_ORPHANS_DSN='$(E2E_ORPHANS_DSN)' FUSE_TEST_S3_ENDPOINT=http://localhost:9000 \
+		FUSE_TEST_S3_ACCESS_KEY=rustfsadmin FUSE_TEST_S3_SECRET_KEY=rustfsadmin \
+		go test ./internal/actors ./pkg/objectstore -run 'TestOrphanCleaner_Real|TestS3ObjectStore_Contract' -v -count=1
 
 # Build the image, start the stack, run every E2E test, tear down.
 e2e-local:
