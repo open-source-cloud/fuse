@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -52,7 +53,8 @@ func NewServer(api http.Handler) *mcp.Server {
 		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
 			"that call package functions. Use list_packages and get_package to see the functions " +
 			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
-			"get_workflow or get_workflow_trace to follow the run. A sleeping workflow may wait for an " +
+			"get_workflow or get_workflow_trace to follow the run. list_workflows finds past and current runs, for example " +
+			"the ones that failed; cancel_workflow stops one, and retry_workflow continues a failed one. A sleeping workflow may wait for an " +
 			"answer: list_awakeables gives the id that resolve_awakeable needs.",
 	})
 	t := &tools{api: api}
@@ -71,6 +73,22 @@ type (
 	}
 	workflowRef struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
+	}
+	listWorkflowsInput struct {
+		SchemaID string `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
+		Status   string `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
+		From     string `json:"from,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, for example 2026-01-31T00:00:00Z"`
+		To       string `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
+		Page     int    `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
+		Size     int    `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
+	}
+	cancelWorkflowInput struct {
+		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from trigger_workflow or list_workflows"`
+		Reason     string `json:"reason,omitempty" jsonschema:"why the run is cancelled"`
+	}
+	retryWorkflowInput struct {
+		WorkflowID string `json:"workflowId" jsonschema:"the id of a workflow instance in the error state"`
+		ExecID     string `json:"execId,omitempty" jsonschema:"the failed step to run again, from get_workflow_trace; the last one that failed when left out"`
 	}
 	packageRef struct {
 		PackageID string `json:"packageId" jsonschema:"the package id, for example fuse/pkg/logic"`
@@ -100,6 +118,41 @@ func upsertSchemaInputSchema() *jsonschema.Schema {
 		panic(fmt.Sprintf("mcpserver: upsert_schema input schema: %v", err)) // fixed Go type: only a programming error gets here
 	}
 	return schema
+}
+
+// maxListedWorkflows keeps a page of list_workflows small enough for an agent's context.
+const maxListedWorkflows = 50
+
+// listWorkflowsInputSchema is the inferred input schema with the states and the page limits, so
+// that an agent sees them before it calls.
+func listWorkflowsInputSchema() *jsonschema.Schema {
+	schema, err := jsonschema.For[listWorkflowsInput](nil)
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: list_workflows input schema: %v", err)) // fixed Go type: only a programming error gets here
+	}
+	schema.Properties["status"].Enum = []any{
+		workflow.StateUntriggered.String(), workflow.StateRunning.String(), workflow.StateSleeping.String(),
+		workflow.StateFinished.String(), workflow.StateError.String(), workflow.StateCancelled.String(),
+	}
+	schema.Properties["page"].Minimum = ptr(1.0)
+	schema.Properties["size"].Minimum = ptr(1.0)
+	schema.Properties["size"].Maximum = ptr(float64(maxListedWorkflows))
+	return schema
+}
+
+func (in listWorkflowsInput) query() string {
+	q := url.Values{}
+	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To} {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	for key, value := range map[string]int{"page": in.Page, "size": in.Size} {
+		if value > 0 {
+			q.Set(key, strconv.Itoa(value))
+		}
+	}
+	return q.Encode()
 }
 
 func (t *tools) register(s *mcp.Server) {
@@ -154,6 +207,8 @@ func (t *tools) register(s *mcp.Server) {
 		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/trace", nil)
 	})
 
+	t.registerRuns(s, readOnly)
+
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_packages",
 		Description: "List the function packages a workflow node can use.",
@@ -186,6 +241,39 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveAwakeableInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/"+url.PathEscape(in.AwakeableID)+"/resolve",
 			dtos.ResolveAwakeableRequest{Data: in.Data})
+	})
+}
+
+// registerRuns adds the tools that find, stop and continue workflow runs.
+func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_workflows",
+		Description: "List workflow runs, newest first, with their id, schema, state and times. Filter by schema, state " +
+			"and creation time, and read total before asking for more pages. Use get_workflow_trace to see why one failed.",
+		InputSchema: listWorkflowsInputSchema(),
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in listWorkflowsInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/workflows?"+in.query(), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "cancel_workflow",
+		Description: "Cancel a running or sleeping workflow and its sub-workflows. It cannot be undone, and what the " +
+			"finished steps did stays done. The engine stops the run after it answers: check with get_workflow.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelWorkflowInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/cancel",
+			dtos.CancelWorkflowRequest{Reason: in.Reason})
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "retry_workflow",
+		Description: "Continue a workflow in the error state from the step that failed, under the same id. The step runs " +
+			"again with the input it had, so anything it did before failing may happen twice. The state can still read error for about a second after the answer.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in retryWorkflowInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/retry",
+			dtos.RetryWorkflowRequest{Strategy: "from-failed", ExecID: in.ExecID})
 	})
 }
 

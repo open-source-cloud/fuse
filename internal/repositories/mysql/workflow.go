@@ -329,8 +329,12 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 	}
 	offset := (page - 1) * size
 
-	conds := []string{"schema_id = ?"}
-	args := []any{filter.SchemaID}
+	var conds []string
+	var args []any
+	if filter.SchemaID != "" {
+		conds = append(conds, "schema_id = ?")
+		args = append(args, filter.SchemaID)
+	}
 	if filter.Status != "" {
 		conds = append(conds, "state = ?")
 		args = append(args, filter.Status)
@@ -343,7 +347,10 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 		conds = append(conds, "created_at <= ?")
 		args = append(args, filter.To.UTC())
 	}
-	where := "WHERE " + strings.Join(conds, " AND ")
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
 
 	var total int
 	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM workflows "+where, args...).Scan(&total); err != nil {

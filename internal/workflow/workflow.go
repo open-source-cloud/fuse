@@ -29,6 +29,15 @@ func (s State) String() string {
 	return string(s)
 }
 
+// IsValid reports whether this is one of the states a workflow can be in.
+func (s State) IsValid() bool {
+	switch s {
+	case StateUntriggered, StateRunning, StateSleeping, StateFinished, StateError, StateCancelled:
+		return true
+	}
+	return false
+}
+
 // IsTerminal reports whether a workflow in this state has ended.
 func (s State) IsTerminal() bool {
 	return s == StateFinished || s == StateError || s == StateCancelled
