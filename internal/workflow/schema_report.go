@@ -29,6 +29,7 @@ const (
 	ProblemUnknownNode       = "unknown_node"
 	ProblemUnknownFunction   = "unknown_function"
 	ProblemInputNotAllowed   = "input_not_allowed"
+	ProblemInvalidA2A        = "invalid_a2a"
 	ProblemInvalidGraph      = "invalid_graph"
 	ProblemUnreachableNode   = "unreachable_node"
 	ProblemInvalidMapping    = "invalid_mapping"
@@ -94,6 +95,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkEdgeEnds()
 	c.checkFunctions()
 	c.checkStaticInputs()
+	c.checkA2A()
 	if !HasSchemaErrors(c.problems) {
 		// The same call a save makes, so a rule added there is never missed here.
 		if _, err := NewGraph(c.schema); err != nil {
