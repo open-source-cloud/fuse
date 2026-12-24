@@ -17,9 +17,9 @@ func TestS3Config(t *testing.T) {
 	}
 	explicit := map[string]string{
 		"OBJECT_STORE_S3_BUCKET": "own", "OBJECT_STORE_S3_ENDPOINT": "localhost:9000", "OBJECT_STORE_S3_REGION": "sa-east-1",
-		"OBJECT_STORE_S3_ACCESS_KEY": "own-key", "OBJECT_STORE_S3_SECRET_KEY": "own$secret",
+		"OBJECT_STORE_S3_ACCESS_KEY": "own-key", "OBJECT_STORE_S3_SECRET_KEY": "own$secret", "OBJECT_STORE_S3_REJECT_HTML": "true",
 	}
-	own := objectstore.S3Config{Bucket: "own", Endpoint: "localhost:9000", Region: "sa-east-1", AccessKey: "own-key", SecretKey: "own$secret"}
+	own := objectstore.S3Config{Bucket: "own", Endpoint: "localhost:9000", Region: "sa-east-1", AccessKey: "own-key", SecretKey: "own$secret", RejectHTML: true}
 	tests := []struct {
 		name string
 		envs []map[string]string
