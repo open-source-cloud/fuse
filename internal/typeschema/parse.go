@@ -31,6 +31,15 @@ func ParseValue(typeStr string, val any) (any, error) {
 		"bool":           handleBool,
 		"[]byte":         handleByte,
 		"map[string]any": handleMapStringAny,
+		// Names function metadata uses for the types above, and for values of any type.
+		"integer": handleInt,
+		"float":   handleFloat,
+		"number":  handleFloat,
+		"boolean": handleBool,
+		"map":     handleObject,
+		"object":  handleObject,
+		"array":   handleArray,
+		"any":     handleAny,
 	}
 
 	parseFunc, ok := mapOfTypes[typeStr]
@@ -44,21 +53,13 @@ func ParseValue(typeStr string, val any) (any, error) {
 // mapSlice maps a slice type to the actual element type
 func handleSlice(typeStr string, val any) (any, error) {
 	elemType := typeStr[2:]
-	var valSlice []any
-	switch v := val.(type) {
-	case []any:
-		valSlice = v
-	default:
-		// Try to convert common slice types to []any, or wrap standalone value
-		rv := reflect.ValueOf(val)
-		if rv.Kind() == reflect.Slice {
-			valSlice = make([]any, rv.Len())
-			for i := 0; i < rv.Len(); i++ {
-				valSlice[i] = rv.Index(i).Interface()
-			}
-		} else {
-			valSlice = []any{val}
-		}
+	if elemType == "any" && val == nil {
+		// A missing value stays missing. It must not become a list with one null.
+		return nil, nil
+	}
+	valSlice := toAnySlice(val)
+	if elemType == "any" {
+		return valSlice, nil
 	}
 
 	// Recursively convert items, then use reflection to create the actual slice type
@@ -86,6 +87,8 @@ func handleSlice(typeStr string, val any) (any, error) {
 			elemTypeVal = reflect.TypeOf(float64(0))
 		case "bool":
 			elemTypeVal = reflect.TypeOf(false)
+		case "map", "object", "map[string]any":
+			elemTypeVal = reflect.TypeOf(map[string]any{})
 		default:
 			return nil, fmt.Errorf("cannot determine array element type for %q", elemType)
 		}
@@ -98,6 +101,43 @@ func handleSlice(typeStr string, val any) (any, error) {
 	}
 
 	return resultSlice.Interface(), nil
+}
+
+// toAnySlice returns the items of a slice, or val as the only item when it is not one.
+func toAnySlice(val any) []any {
+	if v, ok := val.([]any); ok {
+		return v[:len(v):len(v)] // an append by the caller must not write into this slice
+	}
+	rv := reflect.ValueOf(val)
+	if rv.Kind() != reflect.Slice {
+		return []any{val}
+	}
+	items := make([]any, rv.Len())
+	for i := range items {
+		items[i] = rv.Index(i).Interface()
+	}
+	return items
+}
+
+// handleAny accepts every value as it is
+func handleAny(_ string, val any) (any, error) {
+	return val, nil
+}
+
+// handleObject accepts every map with text keys, and an object written as JSON text
+func handleObject(typeStr string, val any) (any, error) {
+	if t := reflect.TypeOf(val); t != nil && t.Kind() == reflect.Map && t.Key().Kind() == reflect.String {
+		return val, nil
+	}
+	return handleMapStringAny(typeStr, val)
+}
+
+// handleArray accepts a slice as it is. Unlike a "[]" type it does not wrap other values.
+func handleArray(typeStr string, val any) (any, error) {
+	if val != nil && reflect.ValueOf(val).Kind() != reflect.Slice {
+		return nil, fmt.Errorf("cannot convert %T to %s", val, typeStr)
+	}
+	return val, nil
 }
 
 // mapString maps a string to the actual type
