@@ -195,22 +195,104 @@ func (r *AgentRepository) AddUsage(ctx context.Context, key agents.RunKey, usage
 // StartCall stores a call as running.
 func (r *AgentRepository) StartCall(ctx context.Context, call agents.ToolCall) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		runID, err := agentRunID(ctx, tx, call.Run)
+		_, err := insertToolCall(ctx, tx, call)
+		return err
+	})
+}
+
+func insertToolCall(ctx context.Context, tx pgx.Tx, call agents.ToolCall) (int64, error) {
+	runID, err := agentRunID(ctx, tx, call.Run)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = tx.QueryRow(ctx, `
+		INSERT INTO agent_tool_calls (agent_run_id, turn, call_id, tool, fingerprint, started_at, error)
+		VALUES ($1, $2, $3, $4, $5, $6, '') RETURNING id
+	`, runID, call.Turn, call.CallID, call.Tool, call.Fingerprint, call.StartedAt.UTC()).Scan(&id)
+	if isUniqueViolation(err) {
+		return 0, agents.ErrConflict
+	}
+	if err != nil {
+		return 0, fmt.Errorf("postgres/agent: start call: %w", err)
+	}
+	return id, nil
+}
+
+// StartWait stores a slow call as running together with its wait.
+func (r *AgentRepository) StartWait(ctx context.Context, w agents.Wait) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		callID, err := insertToolCall(ctx, tx, w.Call)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `
-			INSERT INTO agent_tool_calls (agent_run_id, turn, call_id, tool, fingerprint, started_at, error)
-			VALUES ($1, $2, $3, $4, $5, $6, '')
-		`, runID, call.Turn, call.CallID, call.Tool, call.Fingerprint, call.StartedAt.UTC())
-		if isUniqueViolation(err) {
-			return agents.ErrConflict
-		}
-		if err != nil {
-			return fmt.Errorf("postgres/agent: start call: %w", err)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO agent_tool_waits (agent_tool_call_id, exec_id, function_id, state, restartable, reference, wake_at, input, bound_input)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, callID, w.ExecID.String(), w.FunctionID, string(w.State), w.Restartable, w.Reference, w.WakeAt, w.Input, w.Bound); err != nil {
+			return fmt.Errorf("postgres/agent: start wait: %w", err)
 		}
 		return nil
 	})
+}
+
+// SetWaitState changes how far the engine got with a wait.
+func (r *AgentRepository) SetWaitState(ctx context.Context, execID workflow.ExecID, state agents.WaitState) error {
+	if _, err := r.pool.Exec(ctx, `UPDATE agent_tool_waits SET state = $1 WHERE exec_id = $2`, string(state), execID.String()); err != nil {
+		return fmt.Errorf("postgres/agent: set wait state: %w", err)
+	}
+	return nil
+}
+
+const agentWaitQuery = `
+	SELECT r.exec_id, c.turn, c.call_id, c.tool, c.fingerprint, c.started_at,
+		w.exec_id, w.function_id, w.state, w.restartable, w.reference, w.wake_at, w.input, w.bound_input
+	FROM agent_tool_waits w
+	JOIN agent_tool_calls c ON c.id = w.agent_tool_call_id
+	JOIN agent_runs r ON r.id = c.agent_run_id
+	WHERE c.status = 'running' AND r.workflow_id = $1`
+
+// Waits returns the open waits of a run in the order the model asked for them.
+func (r *AgentRepository) Waits(ctx context.Context, key agents.RunKey) ([]agents.Wait, error) {
+	return r.findWaits(ctx, key.WorkflowID, agentWaitQuery+` AND r.exec_id = $2 ORDER BY c.id`, key.ExecID.String())
+}
+
+// FindWait returns the open wait of a workflow with the given execution id.
+func (r *AgentRepository) FindWait(ctx context.Context, id workflow.ID, execID workflow.ExecID) (*agents.Wait, error) {
+	found, err := r.findWaits(ctx, id, agentWaitQuery+` AND w.exec_id = $2`, execID.String())
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, agents.ErrWaitNotFound
+	}
+	return &found[0], nil
+}
+
+func (r *AgentRepository) findWaits(ctx context.Context, id workflow.ID, query, execID string) ([]agents.Wait, error) {
+	rows, err := r.pool.Query(ctx, query, id.String(), execID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/agent: waits: %w", err)
+	}
+	defer rows.Close()
+	var found []agents.Wait
+	for rows.Next() {
+		var w agents.Wait
+		var runExec, execID, state string
+		if err := rows.Scan(&runExec, &w.Call.Turn, &w.Call.CallID, &w.Call.Tool, &w.Call.Fingerprint, &w.Call.StartedAt,
+			&execID, &w.FunctionID, &state, &w.Restartable, &w.Reference, &w.WakeAt, &w.Input, &w.Bound); err != nil {
+			return nil, fmt.Errorf("postgres/agent: scan wait: %w", err)
+		}
+		w.Call.Run = agents.RunKey{WorkflowID: id, ExecID: workflow.ExecID(runExec)}
+		w.Call.Status, w.State, w.ExecID = agents.CallRunning, agents.WaitState(state), workflow.ExecID(execID)
+		w.Call.StartedAt = w.Call.StartedAt.UTC()
+		if w.WakeAt != nil {
+			at := w.WakeAt.UTC()
+			w.WakeAt = &at
+		}
+		found = append(found, w)
+	}
+	return found, rows.Err()
 }
 
 // FinishCall stores the outcome of a running call.

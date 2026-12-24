@@ -21,6 +21,8 @@ var (
 	ErrConflict = errors.New("another executor is running this agent")
 	// ErrRunNotFound is returned when a node execution has no agent run.
 	ErrRunNotFound = errors.New("agent run not found")
+	// ErrWaitNotFound is returned when no open tool call waits under an execution id.
+	ErrWaitNotFound = errors.New("agent tool wait not found")
 )
 
 // SessionKey identifies a session.
@@ -148,6 +150,43 @@ type ToolCall struct {
 	Error string
 }
 
+// OutcomeUnknown is what the model reads about a call that was cut off.
+const OutcomeUnknown = "the engine restarted while this call was running, so it may or may not have taken effect. " +
+	"It was not run again. If you can, check with another tool whether it happened, and say in your answer that it is not confirmed"
+
+// WaitState says how far the engine got with a tool call it runs for an agent.
+type WaitState string
+
+const (
+	// WaitRequested is a call the agent asked for and the engine has not started.
+	WaitRequested WaitState = "requested"
+	// WaitStarted is a call the engine started.
+	WaitStarted WaitState = "started"
+	// WaitAccepted is a call whose function answered that its result comes later.
+	WaitAccepted WaitState = "accepted"
+)
+
+// Wait is a slow tool call. The agent stops after asking for it, the engine runs it, and the agent
+// goes on once all its waits have an outcome. A wait is open while its call is running.
+type Wait struct {
+	// Call identifies the tool call.
+	Call ToolCall
+	// ExecID is the execution id the call runs under, so its result does not count as the agent's.
+	ExecID     workflow.ExecID
+	FunctionID string
+	State      WaitState
+	// Restartable calls may be started again with the same execution id after a restart.
+	Restartable bool
+	// Reference is the id of what the call waits for: a sub-workflow or an awakeable.
+	Reference string
+	// WakeAt is when a sleep ends or a wait for an event gives up.
+	WakeAt *time.Time
+	// Input holds the arguments the model wrote. Bound holds the inputs fixed on the node, where
+	// credentials are still references. Both are encoded objects.
+	Input []byte
+	Bound []byte
+}
+
 // RunStore keeps agent runs and their tool calls.
 type RunStore interface {
 	// StartRun stores the run, or returns the stored one when the node execution already has it.
@@ -156,6 +195,15 @@ type RunStore interface {
 	AddUsage(ctx context.Context, key RunKey, usage llm.Usage, worked time.Duration) error
 	// StartCall stores a call as running. It returns ErrConflict when the call is already stored.
 	StartCall(ctx context.Context, call ToolCall) error
+	// StartWait stores a slow call as running together with its wait, all or nothing. It returns
+	// ErrConflict when the call is already stored.
+	StartWait(ctx context.Context, w Wait) error
+	// SetWaitState changes how far the engine got with a wait.
+	SetWaitState(ctx context.Context, execID workflow.ExecID, state WaitState) error
+	// Waits returns the open waits of a run in the order the model asked for them.
+	Waits(ctx context.Context, key RunKey) ([]Wait, error)
+	// FindWait returns the open wait of a workflow with the given execution id, or ErrWaitNotFound.
+	FindWait(ctx context.Context, id workflow.ID, execID workflow.ExecID) (*Wait, error)
 	// FinishCall stores the outcome of a running call: its status, end, result and error. It returns
 	// ErrConflict when the call is not running anymore.
 	FinishCall(ctx context.Context, call ToolCall) error

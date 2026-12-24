@@ -116,4 +116,42 @@ func Agents(t *testing.T, repo repositories.AgentRepository, newWorkflow func(t 
 		require.NoError(t, err)
 		assert.Equal(t, []agents.ToolCall{first, second}, calls)
 	})
+
+	t.Run("a wait is open until its call ends", func(t *testing.T) {
+		run := newRun(t)
+		wake := now.Add(time.Hour)
+		newWait := func(callID string) agents.Wait {
+			return agents.Wait{
+				Call:   agents.ToolCall{Run: run, Turn: 1, CallID: callID, Tool: "t", Fingerprint: "f", StartedAt: now, Status: agents.CallRunning},
+				ExecID: workflow.NewExecID(1), FunctionID: "fuse/pkg/system/sleep", State: agents.WaitRequested,
+				Input: []byte(`{"duration":"1h"}`), Bound: []byte(`{}`),
+			}
+		}
+		first, second := newWait("a"), newWait("b")
+		first.WakeAt, first.Restartable, first.Reference = &wake, true, "ref"
+		require.NoError(t, repo.StartWait(ctx, first))
+		require.NoError(t, repo.StartWait(ctx, second))
+		assert.ErrorIs(t, repo.StartWait(ctx, newWait("a")), agents.ErrConflict)
+		require.NoError(t, repo.SetWaitState(ctx, second.ExecID, agents.WaitAccepted))
+		second.State = agents.WaitAccepted
+
+		open, err := repo.Waits(ctx, run)
+		require.NoError(t, err)
+		assert.Equal(t, []agents.Wait{first, second}, open)
+		found, err := repo.FindWait(ctx, run.WorkflowID, second.ExecID)
+		require.NoError(t, err)
+		assert.Equal(t, &second, found)
+		_, err = repo.FindWait(ctx, newWorkflow(t), second.ExecID)
+		assert.ErrorIs(t, err, agents.ErrWaitNotFound, "waits of another workflow")
+
+		end := now.Add(time.Second)
+		done := first.Call
+		done.Status, done.FinishedAt, done.Result = agents.CallSucceeded, &end, []byte(`{}`)
+		require.NoError(t, repo.FinishCall(ctx, done))
+		open, err = repo.Waits(ctx, run)
+		require.NoError(t, err)
+		assert.Equal(t, []agents.Wait{second}, open)
+		_, err = repo.FindWait(ctx, run.WorkflowID, first.ExecID)
+		assert.ErrorIs(t, err, agents.ErrWaitNotFound)
+	})
 }

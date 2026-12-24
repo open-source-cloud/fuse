@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 // MemoryStore is the in-memory Store. It loses everything on a restart, like every memory
@@ -28,6 +29,7 @@ type memorySession struct {
 type memoryRun struct {
 	run   Run
 	calls []ToolCall
+	waits []Wait
 }
 
 // stateKey is where a state value lives: user and session are empty for wider scopes.
@@ -169,6 +171,11 @@ func (r *MemoryStore) AddUsage(_ context.Context, key RunKey, usage llm.Usage, w
 func (r *MemoryStore) StartCall(_ context.Context, call ToolCall) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.startCall(call)
+}
+
+// startCall stores a call. The caller holds the lock.
+func (r *MemoryStore) startCall(call ToolCall) error {
 	stored, ok := r.runs[call.Run]
 	if !ok {
 		return ErrRunNotFound
@@ -179,6 +186,64 @@ func (r *MemoryStore) StartCall(_ context.Context, call ToolCall) error {
 	call.Status = CallRunning
 	stored.calls = append(stored.calls, call)
 	return nil
+}
+
+// StartWait stores a slow call with its wait.
+func (r *MemoryStore) StartWait(_ context.Context, w Wait) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.startCall(w.Call); err != nil {
+		return err
+	}
+	w.Call.Status = CallRunning
+	stored := r.runs[w.Call.Run]
+	stored.waits = append(stored.waits, w)
+	return nil
+}
+
+// SetWaitState changes how far the engine got with a wait.
+func (r *MemoryStore) SetWaitState(_ context.Context, execID workflow.ExecID, state WaitState) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, run := range r.runs {
+		for i := range run.waits {
+			if run.waits[i].ExecID == execID {
+				run.waits[i].State = state
+			}
+		}
+	}
+	return nil
+}
+
+// Waits returns the open waits of a run.
+func (r *MemoryStore) Waits(_ context.Context, key RunKey) ([]Wait, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	run, ok := r.runs[key]
+	if !ok {
+		return nil, nil
+	}
+	var open []Wait
+	for _, w := range run.waits {
+		if run.find(w.Call).Status == CallRunning {
+			open = append(open, w)
+		}
+	}
+	return open, nil
+}
+
+// FindWait returns the open wait with the given execution id.
+func (r *MemoryStore) FindWait(_ context.Context, id workflow.ID, execID workflow.ExecID) (*Wait, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for key, run := range r.runs {
+		for _, w := range run.waits {
+			if key.WorkflowID == id && w.ExecID == execID && run.find(w.Call).Status == CallRunning {
+				return &w, nil
+			}
+		}
+	}
+	return nil, ErrWaitNotFound
 }
 
 // FinishCall stores the outcome of a running call.
