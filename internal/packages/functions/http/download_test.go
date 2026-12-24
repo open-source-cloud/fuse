@@ -2,6 +2,8 @@ package http_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,7 +51,8 @@ func TestDownload_SavesTheBodyUnderTheKey(t *testing.T) {
 	})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
-	assert.Equal(t, map[string]any{"file": "in/a.pdf", "size": len(body), "contentType": "application/pdf", "status": 200}, out.Data)
+	assert.Equal(t, map[string]any{"file": "in/a.pdf", "size": len(body), "contentType": "application/pdf", "status": 200,
+		"sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}, out.Data)
 	saved, err := store.Get(context.Background(), "in/a.pdf")
 	require.NoError(t, err)
 	assert.Equal(t, body, string(saved))
@@ -138,4 +141,24 @@ func TestDownload_ErrorHidesTheURL(t *testing.T) {
 
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.NotContains(t, out.Data["error"], "secret")
+}
+
+func TestDownload_LimitIsTheOneOfTheStore(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 16)))
+	}))
+	defer srv.Close()
+	for name, tt := range map[string]struct {
+		limit int64
+		want  workflow.FunctionOutputStatus
+	}{
+		"fits":      {limit: 16, want: workflow.FunctionSuccess},
+		"too large": {limit: 15, want: workflow.FunctionError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := download(t, newStore().WithMaxSize(tt.limit), map[string]any{"url": srv.URL, "file": "a", "maxBytes": 1 << 30})
+
+			assert.Equal(t, tt.want, out.Status, "%v", out.Data)
+		})
+	}
 }

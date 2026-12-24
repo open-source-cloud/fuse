@@ -31,7 +31,8 @@ var (
 	ErrTooLarge = errors.New("file is too large")
 )
 
-// DefaultMaxSize is the largest file a function reads, from the store or inline.
+// DefaultMaxSize is the largest file a function reads, from the store or inline, unless
+// FILES_MAX_SIZE_MB sets another limit.
 const DefaultMaxSize int64 = 100 << 20
 
 // Store reads and writes user files. A nil *Store or one without an object store only supports
@@ -53,7 +54,8 @@ func (s *Store) WithMaxSize(n int64) *Store {
 	return &c
 }
 
-func (s *Store) limit() int64 {
+// MaxSize returns the size limit in bytes.
+func (s *Store) MaxSize() int64 {
 	if s == nil || s.maxSize <= 0 {
 		return DefaultMaxSize
 	}
@@ -61,8 +63,8 @@ func (s *Store) limit() int64 {
 }
 
 func (s *Store) tooLarge(size int64) error {
-	if size > s.limit() {
-		return fmt.Errorf("%w: %d bytes, limit %d", ErrTooLarge, size, s.limit())
+	if size > s.MaxSize() {
+		return fmt.Errorf("%w: %d bytes, limit %d", ErrTooLarge, size, s.MaxSize())
 	}
 	return nil
 }

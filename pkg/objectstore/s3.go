@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/url"
 	"strings"
 
@@ -113,16 +112,22 @@ func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
 	}
 	defer func() { _ = obj.Close() }()
 
-	data, err := io.ReadAll(obj)
+	// Reading into a buffer of the object's size avoids the copies of a growing one.
+	var data bytes.Buffer
+	info, err := obj.Stat()
+	if err == nil {
+		data.Grow(int(info.Size) + bytes.MinRead)
+		_, err = data.ReadFrom(obj)
+	}
 	if err != nil {
-		// MinIO client returns an error on Read when the object doesn't exist.
+		// MinIO client returns an error when the object doesn't exist.
 		errResp := minio.ToErrorResponse(err)
 		if errResp.Code == s3NoSuchKey {
 			return nil, ErrObjectNotFound
 		}
 		return nil, fmt.Errorf("objectstore/s3: read %q: %w", key, err)
 	}
-	return data, nil
+	return data.Bytes(), nil
 }
 
 // Delete removes an object from the S3 bucket by key.
