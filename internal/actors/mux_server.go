@@ -142,14 +142,12 @@ func (m *muxServer) Init(_ ...any) error {
 	m.Log().Info("swagger documentation available at /docs or /docs/index.html")
 
 	// create and spawn a web server meta-process
-	// nolint:gosec // port is validated by the config
-	port, err := strconv.Atoi(m.config.Server.Port)
+	port, err := strconv.ParseUint(m.config.Server.Port, 10, 16)
 	if err != nil {
-		m.Log().Error("unable to convert port to int: %s", err)
+		m.Log().Error("server port must be a number up to 65535: %s", err)
 		return err
 	}
 
-	// nolint:gosec // port is validated by the config
 	serverOptions := meta.WebServerOptions{
 		Port:        uint16(port),
 		Host:        m.config.Server.Host,

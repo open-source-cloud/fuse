@@ -53,6 +53,16 @@ func (a *AuditLog) Get(functionExecID string) (*AuditLogEntry, bool) {
 	return entry, true
 }
 
+// LastFor returns the latest entry of a node.
+func (a *AuditLog) LastFor(functionNodeID string) (*AuditLogEntry, bool) {
+	for pair := a.log.Newest(); pair != nil; pair = pair.Prev() {
+		if pair.Value.FunctionNodeID == functionNodeID {
+			return pair.Value, true
+		}
+	}
+	return nil, false
+}
+
 // MarshalJSON transforms an AuditLog into JSON
 func (a *AuditLog) MarshalJSON() ([]byte, error) {
 	return a.log.MarshalJSON()
