@@ -363,3 +363,34 @@ func TestPlanReplay_Refuses(t *testing.T) {
 		})
 	}
 }
+
+// A mapping gives sum a value of the wrong type (ADR-0064). The replay repairs the input, or keeps
+// the result the step had on an earlier version.
+func TestReplay_InputOfTheWrongType(t *testing.T) {
+	source := inputErrorWorkflow(t, fromStartOut("count"), false)
+	action := runToSum(t, source, map[string]any{"out": "five"})
+	require.NotEmpty(t, source.InputError(action.FunctionExecID))
+	journal := source.Journal().Entries()
+
+	next := func(entries []JournalEntry, opts ReplayOptions) (*Workflow, *workflowactions.RunFunctionAction) {
+		plan, err := PlanReplay(source.Graph(), entries, opts)
+		require.NoError(t, err)
+		wf := newReplay(source.Graph(), plan)
+		start := wf.Start().(*workflowactions.RunFunctionAction)
+		sum, reused := wf.CompleteReused(start.FunctionExecID)
+		require.True(t, reused)
+		return wf, sum.(*workflowactions.RunFunctionAction)
+	}
+
+	wf, sum := next(journal, ReplayOptions{FromNode: "sum", Input: map[string]any{"count": 5}})
+	assert.Empty(t, wf.InputError(sum.FunctionExecID))
+	assert.Equal(t, 5, sum.Args["count"])
+
+	wf, sum = next(journal, ReplayOptions{FromNode: "sum", Input: map[string]any{"name": "x"}})
+	assert.NotEmpty(t, wf.InputError(sum.FunctionExecID), "another input does not repair it")
+
+	result := workflow.NewFunctionResultSuccessWith(nil)
+	source.SetResultFor(action.FunctionExecID, &result)
+	wf, sum = next(source.Journal().Entries(), ReplayOptions{FromNode: "rescue"})
+	assert.Empty(t, wf.InputError(sum.FunctionExecID), "a step that does not run needs no input")
+}

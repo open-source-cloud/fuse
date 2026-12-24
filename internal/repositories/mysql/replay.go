@@ -217,9 +217,10 @@ func (r *ReplayRepository) FindRunningBatches() ([]repositories.ReplayBatch, err
 
 func (r *ReplayRepository) findBatches(where string, args ...any) ([]repositories.ReplayBatch, error) {
 	ctx := context.Background()
+	//nolint:gosec // where is a constant of this file
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT batch_id, schema_id, COALESCE(schema_version, 0), from_node, from_failed, input_ref, state, created_at, ended_at
-		FROM replay_batches WHERE `+where+` ORDER BY id`, args...) //nolint:gosec // where is a constant of this file
+		FROM replay_batches WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/replay: find batches: %w", err)
 	}

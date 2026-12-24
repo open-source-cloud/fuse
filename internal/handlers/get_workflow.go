@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 type (
@@ -14,6 +16,7 @@ type (
 		Handler
 		workflowRepo repositories.WorkflowRepository
 		replayRepo   repositories.ReplayRepository
+		failures     repositories.FailureRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -27,12 +30,17 @@ const (
 )
 
 // NewGetWorkflowHandlerFactory creates a new GetWorkflowHandlerFactory
-func NewGetWorkflowHandlerFactory(workflowRepo repositories.WorkflowRepository, replayRepo repositories.ReplayRepository) *GetWorkflowHandlerFactory {
+func NewGetWorkflowHandlerFactory(
+	workflowRepo repositories.WorkflowRepository,
+	replayRepo repositories.ReplayRepository,
+	failures repositories.FailureRepository,
+) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &GetWorkflowHandler{
 				workflowRepo: workflowRepo,
 				replayRepo:   replayRepo,
+				failures:     failures,
 			}
 		},
 	}
@@ -66,9 +74,13 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendInternalError(w, err)
 	}
 
-	return h.SendJSON(w, http.StatusOK, dtos.GetWorkflowResponse{
-		WorkflowID: workflowID,
-		Status:     wf.State().String(),
-		ReplayOf:   replayOf,
-	})
+	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf}
+	if wf.State() == internalworkflow.StateError {
+		f, findErr := h.failures.FindByWorkflow(workflowID)
+		if findErr != nil && !errors.Is(findErr, repositories.ErrFailureNotFound) {
+			return h.SendInternalError(w, findErr)
+		}
+		resp.FailureNotices = dtos.ToFailureNotices(f)
+	}
+	return h.SendJSON(w, http.StatusOK, resp)
 }

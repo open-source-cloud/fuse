@@ -1,6 +1,7 @@
 package repotest
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func (s *replaySuite) graph(t *testing.T, schemaID string, version int) *workflo
 	t.Helper()
 	schema := mocks.SmallTestGraphSchema()
 	schema.ID = schemaID
-	schema.Name = "v" + string(rune('0'+version))
+	schema.Name = fmt.Sprintf("v%d", version)
 	graph, err := workflow.NewGraph(schema)
 	require.NoError(t, err)
 	require.NoError(t, s.Graphs.Save(graph))
@@ -82,10 +83,10 @@ func (s *replaySuite) execution(t *testing.T, graph *workflow.Graph, state workf
 	return wf.ID().String()
 }
 
-func (s *replaySuite) replay(t *testing.T, graph *workflow.Graph, id, sourceID string, version int) {
+func (s *replaySuite) replay(t *testing.T, graph *workflow.Graph, id, sourceID string) {
 	t.Helper()
 	wf := workflow.New(pkgwf.ID(id), graph, "staging")
-	require.NoError(t, s.Replays.Create(wf, sourceID, version, []workflow.JournalEntry{
+	require.NoError(t, s.Replays.Create(wf, sourceID, 1, []workflow.JournalEntry{
 		{Sequence: 1, Timestamp: time.Now(), Type: workflow.JournalReplayInput, Input: map[string]any{"day": "monday"}},
 		{Sequence: 2, Timestamp: time.Now(), Type: workflow.JournalReplayStart, FunctionNodeID: "logic-sum"},
 	}))
@@ -95,7 +96,7 @@ func (s *replaySuite) savesReplay(t *testing.T) {
 	graph := s.graph(t, "test", 1)
 	source := s.execution(t, graph, workflow.StateFinished)
 	id := uuid.NewString()
-	s.replay(t, graph, id, source, 1)
+	s.replay(t, graph, id, source)
 
 	saved, err := s.Workflows.Get(id)
 	require.NoError(t, err)
@@ -121,7 +122,7 @@ func (s *replaySuite) keepsVersion(t *testing.T) {
 	first := s.graph(t, "test", 1)
 	source := s.execution(t, first, workflow.StateFinished)
 	replay := uuid.NewString()
-	s.replay(t, first, replay, source, 1)
+	s.replay(t, first, replay, source)
 	s.graph(t, "test", 2)
 
 	saved, err := s.Workflows.Get(replay)
@@ -166,7 +167,7 @@ func (s *replaySuite) findsSources(t *testing.T) {
 		ChildWorkflowID: pkgwf.ID(child), ChildSchemaID: "test",
 	}))
 	replay := uuid.NewString()
-	s.replay(t, graph, replay, finished, 1)
+	s.replay(t, graph, replay, finished)
 	ended := workflow.New(pkgwf.ID(replay), graph, "staging")
 	ended.SetState(workflow.StateFinished)
 	require.NoError(t, s.Workflows.Save(ended))
@@ -255,7 +256,7 @@ func (s *replaySuite) limitsRunning(t *testing.T) {
 	assert.NotEmpty(t, claimed[0].WorkflowID)
 	assert.Empty(t, s.claim(t, id, 2), "claimed items count")
 
-	s.replay(t, graph, claimed[0].WorkflowID, "one", 1)
+	s.replay(t, graph, claimed[0].WorkflowID, "one")
 	require.NoError(t, s.Replays.EndItem(id, 1, repositories.ReplayItemStarted, ""))
 	assert.Empty(t, s.claim(t, id, 2), "a replay that has not ended counts")
 
@@ -380,7 +381,7 @@ func (s *replaySuite) deletesOldBatches(t *testing.T) {
 func (s *replaySuite) deletesReplay(t *testing.T) {
 	graph := s.graph(t, "test", 1)
 	id := uuid.NewString()
-	s.replay(t, graph, id, "deleted-before", 1)
+	s.replay(t, graph, id, "deleted-before")
 	ended := workflow.New(pkgwf.ID(id), graph, "staging")
 	ended.SetState(workflow.StateFinished)
 	require.NoError(t, s.Workflows.Save(ended))

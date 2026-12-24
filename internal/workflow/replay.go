@@ -468,18 +468,22 @@ func (w *Workflow) loadReplayEntry(entry JournalEntry) {
 	}
 }
 
-// startStep notes that a step starts and returns its input, with the fields a replay replaces.
-func (r *replayState) startStep(nodeID string, input map[string]any) map[string]any {
+// startStep notes that a step starts and returns its input with the fields a replay replaces, and
+// what is still wrong with it. Nothing is wrong for a step that does not run.
+func (r *replayState) startStep(nodeID string, input map[string]any, inputErr error) (map[string]any, error) {
 	if r == nil {
-		return input
+		return input, inputErr
 	}
 	changes, isStart := r.inputs[nodeID]
 	if !isStart {
-		return input
+		if _, reused := r.results[nodeID]; reused {
+			return input, nil
+		}
+		return input, inputErr
 	}
 	delete(r.inputs, nodeID)
 	maps.DeleteFunc(r.results, func(_ string, saved savedResult) bool { return saved.untilStart })
-	return mergedInput(input, changes)
+	return mergedInput(input, changes), withoutInputs(inputErr, changes)
 }
 
 // CompleteReused ends a step of a replay with the result saved by the execution it replays, so its

@@ -58,6 +58,17 @@ type WorkflowStatus struct {
 	Status     string `json:"status"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty"`
+	// FailureNotices are the notices about the failure of the workflow, when it has any.
+	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+}
+
+// FailureNotice is a notice that a workflow failed, sent to one destination.
+type FailureNotice struct {
+	Channel  string     `json:"channel"` // email, telegram, whatsapp or webhook
+	Status   string     `json:"status"`  // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // CancelWorkflowResponse is the result of CancelWorkflow.
@@ -294,6 +305,32 @@ type SchemaList struct {
 type UpsertSchemaResponse struct {
 	SchemaID        string                 `json:"schemaId"`
 	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
+}
+
+// Severities of a SchemaProblem.
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// ValidateSchemaResponse is the result of ValidateSchema. Valid is true when a save would accept
+// the schema; Problems can still hold warnings.
+type ValidateSchemaResponse struct {
+	SchemaID string          `json:"schemaId"`
+	Valid    bool            `json:"valid"`
+	Problems []SchemaProblem `json:"problems"`
+}
+
+// SchemaProblem is one thing wrong with a schema. Path is its place in the JSON, for example
+// "edges[0].input[1].mapTo". Severity is one of the Severity* constants: an error makes a save
+// fail, a warning is accepted but the workflow will not run as written.
+type SchemaProblem struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Path     string `json:"path"`
+	Node     string `json:"node,omitempty"`
+	Edge     string `json:"edge,omitempty"`
+	Message  string `json:"message"`
 }
 
 // TelegramWebhookResult says what the engine did with a Telegram bot's webhook after a save or

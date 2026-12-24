@@ -3,6 +3,7 @@ package dtos
 import (
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/failure"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -64,6 +65,29 @@ type GetWorkflowResponse struct {
 	Status     string `json:"status" example:"finished"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty" example:"660e9500-f39c-52e5-b827-557766551111"`
+	// FailureNotices are the notices about the failure of the workflow, when it has any (ADR-0057).
+	FailureNotices []FailureNoticeDTO `json:"failureNotices,omitempty"`
+}
+
+// FailureNoticeDTO is a notice that a workflow failed, sent to one destination.
+type FailureNoticeDTO struct {
+	Channel  string     `json:"channel" example:"email"`
+	Status   string     `json:"status" example:"sent"` // pending, sent or failed
+	Attempts int        `json:"attempts" example:"1"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
+}
+
+// ToFailureNotices converts the notices of a failure. f may be nil.
+func ToFailureNotices(f *failure.Failure) []FailureNoticeDTO {
+	if f == nil {
+		return nil
+	}
+	out := make([]FailureNoticeDTO, len(f.Notices))
+	for i, n := range f.Notices {
+		out[i] = FailureNoticeDTO{Channel: n.Channel, Status: string(n.Status), Attempts: n.Attempts, SentAt: n.SentAt, Error: n.Error}
+	}
+	return out
 }
 
 // AwakeableDTO is an awakeable a workflow is waiting on

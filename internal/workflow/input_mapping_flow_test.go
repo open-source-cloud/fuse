@@ -56,7 +56,8 @@ func TestInputMapping_SourceFlow_sliceDestinationValidatesUpstreamScalar(t *test
 	out.Set(testVarLogicRand1Rand, 42)
 
 	wf := &Workflow{aggregatedOutput: out}
-	args := wf.inputMapping(edge, edge.Input())
+	args, err := wf.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
 
 	val, ok := args["values"].([]float64)
 	require.True(t, ok, "got %T", args["values"])
@@ -116,7 +117,8 @@ func TestResolveJoinInputs_parallelRandToSum_mergesFloat64Slice(t *testing.T) {
 	out.Set("logic-rand-2.rand", 32)
 
 	wf := &Workflow{aggregatedOutput: out}
-	merged := wf.resolveJoinInputs(sumNode)
+	merged, err := wf.resolveJoinInputs(sumNode)
+	require.NoError(t, err)
 
 	val, ok := merged["values"].([]float64)
 	require.True(t, ok, "got %T", merged["values"])
@@ -161,7 +163,8 @@ func TestInputMapping_SourceFlow_listOfAny(t *testing.T) {
 	wf := &Workflow{aggregatedOutput: out}
 
 	edge := rowsEdge("read.rows", "read.more")
-	args := wf.inputMapping(edge, edge.Input())
+	args, err := wf.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
 
 	require.Equal(t, []any{map[string]any{"name": "Ana"}, "text", 3, "last"}, args["items"])
 	require.Nil(t, rows[:4][3], "the upstream output must not change")
@@ -173,10 +176,14 @@ func TestInputMapping_SourceFlow_missingListStaysMissing(t *testing.T) {
 	wf := &Workflow{aggregatedOutput: out}
 
 	edge := rowsEdge("read.rows")
-	require.NotContains(t, wf.inputMapping(edge, edge.Input()), "items")
+	args, err := wf.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
+	require.NotContains(t, args, "items")
 
 	edge = rowsEdge("read.more", "read.rows")
-	require.Equal(t, []any{1}, wf.inputMapping(edge, edge.Input())["items"])
+	args, err = wf.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
+	require.Equal(t, []any{1}, args["items"])
 }
 
 func TestInputMapping_SourceFlow_readsANodeBeforeThePreviousOne(t *testing.T) {
@@ -200,5 +207,7 @@ func TestInputMapping_SourceFlow_readsANodeBeforeThePreviousOne(t *testing.T) {
 	w := New(pkgworkflow.NewID(), graph, "default")
 	w.aggregatedOutput.Set("write.file", "report.pdf")
 
-	require.Equal(t, map[string]any{"file": "report.pdf"}, w.inputMapping(edge, edge.Input()))
+	args, err := w.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"file": "report.pdf"}, args)
 }
