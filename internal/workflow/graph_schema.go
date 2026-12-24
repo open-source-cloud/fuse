@@ -27,6 +27,8 @@ type GraphSchema struct {
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
 	Concurrency   *pkgworkflow.ConcurrencyConfig `json:"concurrency,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
+	// A2A publishes the workflow as an agent (ADR-0063)
+	A2A *A2AConfig `json:"a2a,omitempty"`
 }
 
 // NewGraphSchemaFromJSON creates a new graph schema from a JSON specification
@@ -69,6 +71,7 @@ func (f *GraphSchema) Clone() GraphSchema {
 		Metadata: maps.Clone(f.Metadata),
 		Tags:     maps.Clone(f.Tags),
 		Timeout:  f.Timeout,
+		A2A:      f.A2A.Clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency

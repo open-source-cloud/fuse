@@ -80,6 +80,7 @@ same machine, turn the keys on.
 | --- | --- |
 | `list_schemas` | `GET /v1/schemas` |
 | `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
@@ -92,6 +93,66 @@ same machine, turn the keys on.
 | `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+---
+
+## Publish a workflow as an agent (A2A)
+
+Other agents can call a workflow over the [Agent2Agent](https://a2a-protocol.org) protocol. A workflow is
+only published when its schema says so:
+
+```json
+{
+  "id": "quotes",
+  "name": "Quotes",
+  "nodes": [],
+  "edges": [],
+  "a2a": {
+    "enabled": true,
+    "description": "Gives a price for a list of products",
+    "output": "answer.text",
+    "questions": [{ "node": "ask-year", "prompt": "Which year is this for?" }]
+  }
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `enabled` | `true` publishes the workflow. Off without it |
+| `description` | Required. Tells other agents what this one does |
+| `output` | What the caller gets, `node` or `node.field`. Without it, the whole output of the nodes with nothing after them |
+| `questions` | The `system/wait` nodes that the caller answers, and the question it sees |
+| `environment` | Where the executions run. Without it, the engine's default |
+
+The agent is at `/a2a/{schemaID}` and its card at `/a2a/{schemaID}/.well-known/agent-card.json`. With
+`API_AUTH_ENABLED=true` both need a key: `read` for the card and for reading a task, `write` to send a
+message or cancel. **Turn the keys on before publishing on the internet.** The same key also works on the
+REST API, so give it only to callers you would let use that.
+
+A message starts an execution, and the task id is the workflow id. The trigger input is:
+
+| Field | Value |
+| --- | --- |
+| `message` | The text of the message |
+| `data` | The structured parts of the message, as one object |
+| `contextId` | The conversation. Generated when the caller sends none |
+| `messageId` | The id of the message. The same id sent again does not run the workflow twice |
+
+The answer comes when the execution ends or needs an answer, or after `A2A_MAX_WAIT` with the task still
+`working`. The caller then reads the task again until it ends. A wait that is not in `questions`, a timer and
+a human approval all show as `working`. The answer to a question is the output of the wait node, for example
+`ask-year.data.message`.
+
+A failed task does not say why. The reason is in the execution's trace.
+
+Files, streaming, push notifications and the list of tasks are not supported. Clients of protocol 1.0 and 0.3
+both work.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `A2A_ENABLED` | `true` | `false` turns off every published agent |
+| `A2A_MAX_WAIT` | `15s` | Keep it under the time after which a proxy in front cuts requests |
+| `PUBLIC_URL` | empty | The address in the agent card. Without it, the address of the request |
 
 Example client config (Claude Code, Cursor and others use the same shape):
 
@@ -207,13 +268,63 @@ Minimal example:
   "id": "smallest-test",
   "name": "Smallest test",
   "nodes": [
-    { "id": "n1", "function": "fuse/pkg/debug/nil" }
+    { "id": "n1", "function": "fuse/pkg/debug/nil" },
+    { "id": "n2", "function": "fuse/pkg/debug/nil" }
   ],
-  "edges": []
+  "edges": [
+    { "id": "e1", "from": "n1", "to": "n2" }
+  ]
 }
 ```
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
+
+### Validate schema
+
+**`POST /v1/schemas/{schemaID}/validate`**
+
+Checks a schema and saves nothing. The body is the one of the upsert. The answer is 200 with every
+problem at once, also when the body is not valid JSON:
+
+```json
+{
+  "schemaId": "my-workflow",
+  "valid": true,
+  "problems": [
+    {
+      "severity": "warning",
+      "code": "input_type_mismatch",
+      "path": "edges[0].input[0].value",
+      "edge": "start-to-sum",
+      "message": "the value is dropped: parameter \"values\": expected []float64, got string"
+    }
+  ]
+}
+```
+
+| Severity | Meaning |
+| --- | --- |
+| `error` | A save refuses the schema. `valid` is `false`. |
+| `warning` | A save accepts it, but the workflow will not run as written. |
+
+Warnings cover what a run gets wrong without failing: unknown fields and inputs, values of the wrong
+type, outputs that do not exist or are not ready yet, conditions that are ignored or never match,
+nodes that no path reaches, loops without an `each` edge, sub-workflows that are not saved, and
+triggers that never start. The [codes](../internal/workflow/schema_report.go) do not change with the
+text of the messages.
+
+It does not check secrets, credentials or environments, the payload of the trigger, or the values
+inside an input. Like the upsert, it needs a key with the `write` scope.
+
+The same check from the command line, for one file or many:
+
+```bash
+fuse workflow validate examples/workflows/*.json
+```
+
+It runs offline with the built-in packages, and exits with an error when a file has one. `--strict`
+fails on warnings too. `--server https://fuse.example.com` asks a running engine, which also knows
+its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 
 ### Get schema
 

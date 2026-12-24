@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
@@ -247,6 +248,10 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 		return false
 	}
 	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) || isSSHFunction(fullID) {
+		return false
+	}
+	// a2a functions are async and take the address and token of an agent.
+	if strings.HasPrefix(fullID, a2a.PackageID+"/") {
 		return false
 	}
 	// An approval is async, takes credentials, and must not be asked by the model it controls.
