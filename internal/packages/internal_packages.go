@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
@@ -69,7 +70,7 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// MaxFileSize caps the files functions read, in bytes. 0 means files.DefaultMaxSize.
 	MaxFileSize int64
-	// Cloud configures the aws, gcp and azure packages
+	// Cloud configures the aws, gcp, azure and cloudflare packages
 	Cloud cloud.Options
 	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
 	SSH ssh.Options
@@ -132,7 +133,7 @@ type DefaultInternalPackages struct {
 func (p *DefaultInternalPackages) List() []*workflow.Package {
 	emailPkg := email.New(email.Options{Files: p.files})
 	whatsappPkg := whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials})
-	return []*workflow.Package{
+	list := []*workflow.Package{
 		debug.New(),
 		logic.New(),
 		http.New(p.files),
@@ -165,6 +166,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
 		}),
 	}
+	return append(list, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud})...)
 }
 
 // functionOf returns a function of a package, so another package can reuse it.
