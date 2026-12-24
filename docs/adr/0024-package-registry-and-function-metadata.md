@@ -54,9 +54,9 @@ from `Input.Parameters` ([ADR-0007](0007-agent-reasoning-loop-and-tools-from-fun
 - Good: per-function execution policy (concurrency/rate limit — [ADR-0016](0016-concurrency-and-rate-limiting.md))
   travels with the metadata.
 - Bad: authoring a function means authoring its metadata too (more boilerplate than a bare func).
-- Neutral: today functions register **in-process** at startup; out-of-process/remote functions
-  await an HTTP/gRPC transport implementation (the transport interface exists with `Internal` built
-  and `HTTP`/`gRPC` stubbed — a separate future decision).
+- Neutral: built-in functions register in-process at startup. Functions outside the engine came later on
+  the same transport interface: package workers over HTTP ([ADR-0037](0037-package-workers-over-http.md))
+  and REST APIs described by an OpenAPI document ([ADR-0039](0039-openapi-packages-with-rest-transport.md)).
 
 ## Pros and Cons of the Options
 
@@ -74,8 +74,8 @@ from `Input.Parameters` ([ADR-0007](0007-agent-reasoning-loop-and-tools-from-fun
 ### External RPC/plugin contract for all functions
 
 - Good: language-agnostic, strong isolation.
-- Bad: heavy for built-ins; network hop and operational cost for every call; overkill now (kept as
-  a future option behind the transport seam).
+- Bad: heavy for built-ins; network hop and operational cost for every call; overkill for all of
+  them. Package workers ([ADR-0037](0037-package-workers-over-http.md)) offer it where it helps.
 
 ## More Information
 
