@@ -38,6 +38,7 @@ data:
   {{- end }}
   OBJECT_STORE_S3_REGION: {{ .Values.objectStore.s3Region | quote }}
   OBJECT_STORE_S3_USE_SSL: {{ .Values.objectStore.s3UseSSL | quote }}
+  OBJECT_STORE_S3_REJECT_HTML: {{ .Values.objectStore.s3RejectHTML | quote }}
   # HA
   HA_ENABLED: {{ .Values.ha.enabled | quote }}
   {{- if .Values.ha.nodeID }}

@@ -290,6 +290,8 @@ type (
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// S3RejectHTML refuses to upload HTML files, which some providers delete or forbid.
+		S3RejectHTML bool `env:"OBJECT_STORE_S3_REJECT_HTML" envDefault:"false"`
 		// Platform holds the variables managed platforms inject when a bucket is attached.
 		Platform PlatformBucketConfig
 	}

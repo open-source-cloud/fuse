@@ -12,6 +12,7 @@ Inputs: `url`, `file` (the key to save to, see [files](sheet.md#files)), `header
 the [file limit](sheet.md#files), 100 MiB unless `FILES_MAX_SIZE_MB` changes it). An existing file under the key is replaced.
 
 Output: `file`, `size`, `sha256` (in hexadecimal), `contentType` and `status`. The next node reads the file by its key.
+A bucket that [refuses HTML](sheet.md#files) makes the step fail when the answer is a web page.
 
 For a site behind a login form, set `loginUrl` (where the form is sent), `loginUser` and `loginPassword`.
 The node sends the form, keeps the cookies of the session while it downloads, and then forgets them.

@@ -53,6 +53,7 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `HA_ENABLED` | `true` | Workflow claims, heartbeats and failover through Postgres ([ADR-0018](../../docs/adr/0018-high-availability-and-clustering.md)) |
 | `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0051](../../docs/adr/0051-idle-engine-stops-polling-the-database.md)) |
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
+| `OBJECT_STORE_S3_REJECT_HTML` | `true` | Laravel Cloud buckets [do not accept `.html` or `.htm` files](https://cloud.laravel.com/docs/resources/object-storage#restricted-file-types) and delete them. A step that tries to save a web page fails with a clear error instead of uploading it |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
 | `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials |
