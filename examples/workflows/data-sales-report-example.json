@@ -1,0 +1,151 @@
+{
+  "id": "data-sales-report-example",
+  "name": "Sales per customer from a CSV, with the data package",
+  "nodes": [
+    {
+      "id": "trigger",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "read",
+      "function": "fuse/pkg/sheet/csv-read"
+    },
+    {
+      "id": "convert",
+      "function": "fuse/pkg/data/convert"
+    },
+    {
+      "id": "total",
+      "function": "fuse/pkg/data/map"
+    },
+    {
+      "id": "group",
+      "function": "fuse/pkg/data/aggregate"
+    },
+    {
+      "id": "sort",
+      "function": "fuse/pkg/data/sort"
+    }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "read",
+      "input": [
+        {
+          "source": "schema",
+          "value": "customer;price;quantity\nAna;1.234,56;2\nBia;10,10;1\nBia;20,20;1\n",
+          "mapTo": "content"
+        },
+        {
+          "source": "schema",
+          "value": ";",
+          "mapTo": "delimiter"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000002",
+      "from": "read",
+      "to": "convert",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "read.rows",
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "field": "price",
+              "type": "number",
+              "decimal": ","
+            },
+            {
+              "field": "quantity",
+              "type": "int"
+            }
+          ],
+          "mapTo": "fields"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000003",
+      "from": "convert",
+      "to": "total",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "convert.items",
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": {
+            "total": "round(item.price * item.quantity * 100) / 100"
+          },
+          "mapTo": "fields"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000004",
+      "from": "total",
+      "to": "group",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "total.items",
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "customer"
+          ],
+          "mapTo": "groupBy"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "op": "sum",
+              "field": "total",
+              "as": "total"
+            },
+            {
+              "op": "count",
+              "as": "orders"
+            }
+          ],
+          "mapTo": "values"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-3333-7000-a001-000000000005",
+      "from": "group",
+      "to": "sort",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "group.items",
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "field": "total",
+              "order": "desc"
+            }
+          ],
+          "mapTo": "by"
+        }
+      ]
+    }
+  ]
+}
