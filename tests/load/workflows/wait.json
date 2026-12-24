@@ -23,7 +23,7 @@
       "input": [
         {
           "source": "schema",
-          "value": "3m",
+          "value": "2m",
           "mapTo": "duration"
         }
       ]

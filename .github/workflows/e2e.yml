@@ -1,20 +1,27 @@
 name: E2E
 
+# Pull requests run on their own event, with a read-only token. workflow_run has the privileges of
+# main, so it runs only for main and checks out main, never the code of a pull request.
 on:
+  pull_request:
+    branches: [main]
   workflow_run:
     workflows: ["CI"]
     types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   e2e-fast:
-    name: "E2E (fast tier)"
+    name: "E2E (fast tier)" # PostgreSQL. MySQL runs in ci.yml, also on pull requests.
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          repository: ${{ github.event.workflow_run.head_repository.full_name }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -36,19 +43,19 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
 
       - name: Start infrastructure
-        run: docker compose --profile e2e up -d --wait --wait-timeout 120
+        run: make e2e-up
 
       - name: Health check
         run: curl -sf --retry 10 --retry-delay 3 --retry-connrefused http://localhost:9091/health
 
       - name: Run E2E fast tests
-        run: go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
-        env:
-          E2E_API_URL: http://localhost:9091
-          E2E_A2A_SELF_URL: http://127.0.0.1:9090
+        run: make e2e-test
 
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode
+
+      - name: Run E2E restart tests
+        run: make e2e-restart
 
       - name: Dump container logs on failure
         if: failure()
@@ -62,14 +69,11 @@ jobs:
     name: "E2E (slow tier)"
     runs-on: ubuntu-latest
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main'
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     needs: e2e-fast
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          repository: ${{ github.event.workflow_run.head_repository.full_name }}
 
       - name: Set up Go
         uses: actions/setup-go@v5

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 )
 
 func TestIdempotencyStore_CheckAndSet(t *testing.T) {
@@ -34,4 +35,8 @@ func TestIdempotencyStore_CheckAndSet(t *testing.T) {
 	require.NoError(t, store.Delete("key-1"))
 	_, found = store.Check("key-1")
 	assert.False(t, found)
+}
+
+func TestIdempotencyStore_DeleteExpired(t *testing.T) {
+	repotest.IdempotencyDeleteExpired(t, mysql.NewIdempotencyStore(openTestDB(t)))
 }

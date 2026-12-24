@@ -24,6 +24,7 @@ type workerHandlerRegistrationParams struct {
 	AsyncFunctionResultHandlerFactory   *handlers.AsyncFunctionResultHandlerFactory
 	WorkflowSchemaHandlerFactory        *handlers.WorkflowSchemaHandlerFactory
 	ListSchemasHandlerFactory           *handlers.ListSchemasHandlerFactory
+	ValidateSchemaHandlerFactory        *handlers.ValidateSchemaHandlerFactory
 	TriggerWorkflowHandlerFactory       *handlers.TriggerWorkflowHandlerFactory
 	PackagesHandlerFactory              *handlers.PackagesHandlerFactory
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
@@ -45,6 +46,10 @@ type workerHandlerRegistrationParams struct {
 	RollbackSchemaHandlerFactory        *handlers.RollbackSchemaHandlerFactory
 	EnvironmentsHandlerFactory          *handlers.EnvironmentsHandlerFactory
 	EnvironmentHandlerFactory           *handlers.EnvironmentHandlerFactory
+	DataModelsHandlerFactory            *handlers.DataModelsHandlerFactory
+	DataModelHandlerFactory             *handlers.DataModelHandlerFactory
+	DataModelVersionsHandlerFactory     *handlers.DataModelVersionsHandlerFactory
+	DataModelFromSQLHandlerFactory      *handlers.DataModelFromSQLHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
@@ -64,6 +69,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.AsyncFunctionResultHandlerName, p.AsyncFunctionResultHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowSchemaHandlerName, p.WorkflowSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.ListSchemasHandlerName, p.ListSchemasHandlerFactory.Factory)
+	w.AddFactory(handlers.ValidateSchemaHandlerName, p.ValidateSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.TriggerWorkflowHandlerName, p.TriggerWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.PackagesHandlerName, p.PackagesHandlerFactory.Factory)
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
@@ -85,6 +91,10 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RollbackSchemaHandlerName, p.RollbackSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.EnvironmentsHandlerName, p.EnvironmentsHandlerFactory.Factory)
 	w.AddFactory(handlers.EnvironmentHandlerName, p.EnvironmentHandlerFactory.Factory)
+	w.AddFactory(handlers.DataModelsHandlerName, p.DataModelsHandlerFactory.Factory)
+	w.AddFactory(handlers.DataModelHandlerName, p.DataModelHandlerFactory.Factory)
+	w.AddFactory(handlers.DataModelVersionsHandlerName, p.DataModelVersionsHandlerFactory.Factory)
+	w.AddFactory(handlers.DataModelFromSQLHandlerName, p.DataModelFromSQLHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
@@ -101,6 +111,7 @@ var WorkerModule = fx.Module(
 		handlers.NewAsyncFunctionResultHandlerFactory,
 		handlers.NewWorkflowSchemaHandlerFactory,
 		handlers.NewListSchemasHandlerFactory,
+		handlers.NewValidateSchemaHandlerFactory,
 		handlers.NewTriggerWorkflowHandlerFactory,
 		handlers.NewHealthCheckHandler,
 		handlers.NewLivenessHandler,
@@ -125,6 +136,10 @@ var WorkerModule = fx.Module(
 		handlers.NewRollbackSchemaHandlerFactory,
 		handlers.NewEnvironmentsHandler,
 		handlers.NewEnvironmentHandler,
+		handlers.NewDataModelsHandler,
+		handlers.NewDataModelHandler,
+		handlers.NewDataModelVersionsHandler,
+		handlers.NewDataModelFromSQLHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,
@@ -151,9 +166,11 @@ var ActorModule = fx.Module(
 		actors.NewSchemaReplicationActorFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
+		actors.NewPackageSyncFactory,
 		actors.NewEventTriggerFactory,
 		actors.NewQueueTriggerFactory,
 		actors.NewEmailReceiverFactory,
+		actors.NewIdempotencyCleanerFactory,
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,

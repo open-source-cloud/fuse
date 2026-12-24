@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -18,6 +19,10 @@ const (
 	KindAsyncResult Kind = "async_result"
 	// KindAwakeableResolved carries the data an awakeable was resolved with.
 	KindAwakeableResolved Kind = "awakeable_resolved"
+	// KindCancel asks for the workflow to be cancelled.
+	KindCancel Kind = "cancel"
+	// KindSubWorkflowCompleted tells a parent workflow how its child ended.
+	KindSubWorkflowCompleted Kind = "subworkflow_completed"
 )
 
 // Signal is a durable message for one workflow. Key identifies it: the same key is stored
@@ -42,6 +47,18 @@ type awakeablePayload struct {
 	Data        map[string]any  `json:"data"`
 }
 
+type cancelPayload struct {
+	Reason string `json:"reason"`
+}
+
+type subWorkflowPayload struct {
+	ExecID          workflow.ExecID `json:"execId"`
+	ThreadID        uint16          `json:"threadId"`
+	ChildWorkflowID workflow.ID     `json:"childWorkflowId"`
+	State           string          `json:"state"`
+	Output          map[string]any  `json:"output"`
+}
+
 // NewAsyncResult builds the signal for an async function result. One result per execution.
 func NewAsyncResult(workflowID workflow.ID, execID workflow.ExecID, output workflow.FunctionOutput) (*Signal, error) {
 	return newSignal(fmt.Sprintf("async:%s:%s", workflowID, execID), workflowID, KindAsyncResult,
@@ -52,6 +69,22 @@ func NewAsyncResult(workflowID workflow.ID, execID workflow.ExecID, output workf
 func NewAwakeableResolved(workflowID workflow.ID, awakeableID string, execID workflow.ExecID, threadID uint16, data map[string]any) (*Signal, error) {
 	return newSignal("awakeable:"+awakeableID, workflowID, KindAwakeableResolved,
 		awakeablePayload{AwakeableID: awakeableID, ExecID: execID, ThreadID: threadID, Data: data})
+}
+
+// NewCancel builds the signal that cancels a workflow. Each request is its own signal: a workflow
+// that ended and was retried can be cancelled again.
+func NewCancel(workflowID workflow.ID, reason string) (*Signal, error) {
+	return newSignal(fmt.Sprintf("cancel:%s:%s", workflowID, uuid.NewString()), workflowID, KindCancel,
+		cancelPayload{Reason: reason})
+}
+
+// NewSubWorkflowCompleted builds the signal for a child that ended. A child reports once.
+func NewSubWorkflowCompleted(msg messaging.SubWorkflowCompletedMessage) (*Signal, error) {
+	return newSignal("subworkflow:"+msg.ChildWorkflowID.String(), msg.ParentWorkflowID, KindSubWorkflowCompleted,
+		subWorkflowPayload{
+			ExecID: msg.ParentExecID, ThreadID: msg.ParentThreadID,
+			ChildWorkflowID: msg.ChildWorkflowID, State: msg.ChildFinalState, Output: msg.ChildOutput,
+		})
 }
 
 func newSignal(key string, workflowID workflow.ID, kind Kind, payload any) (*Signal, error) {
@@ -77,6 +110,19 @@ func (s *Signal) Message() (messaging.Message, error) {
 			return messaging.Message{}, fmt.Errorf("signals: decode %s: %w", s.Kind, err)
 		}
 		return messaging.NewAwakeableResolvedMessage(s.WorkflowID, p.AwakeableID, p.ExecID, p.ThreadID, p.Data), nil
+	case KindCancel:
+		var p cancelPayload
+		if err := json.Unmarshal(s.Payload, &p); err != nil {
+			return messaging.Message{}, fmt.Errorf("signals: decode %s: %w", s.Kind, err)
+		}
+		return messaging.NewCancelWorkflowMessage(s.WorkflowID, p.Reason), nil
+	case KindSubWorkflowCompleted:
+		var p subWorkflowPayload
+		if err := json.Unmarshal(s.Payload, &p); err != nil {
+			return messaging.Message{}, fmt.Errorf("signals: decode %s: %w", s.Kind, err)
+		}
+		return messaging.NewSubWorkflowCompletedMessage(
+			s.WorkflowID, p.ThreadID, p.ExecID, p.ChildWorkflowID, p.State, p.Output), nil
 	default:
 		return messaging.Message{}, fmt.Errorf("signals: unknown kind %q", s.Kind)
 	}

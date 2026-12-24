@@ -33,40 +33,25 @@ func journalObjectKey(workflowID string, sequence uint64, suffix string) string 
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
 	ctx := context.Background()
 
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(r.store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return fmt.Errorf("postgres/journal: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("postgres/journal: store payloads: %w", err)
+	}
+
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres/journal: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	for _, entry := range entries {
-		// Store payloads in object store
-		var inputRef, resultRef, dataRef *string
-
-		if entry.Input != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put input: %w", err)
-			}
-			inputRef = &ref
-		}
-
-		if entry.Result != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put result: %w", err)
-			}
-			resultRef = &ref
-		}
-
-		if entry.Data != nil {
-			ref, err := r.putJSON(ctx, journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data)
-			if err != nil {
-				return fmt.Errorf("postgres/journal: put data: %w", err)
-			}
-			dataRef = &ref
-		}
-
+	for i, entry := range entries {
 		// Nullable state column
 		var state *string
 		if entry.State != "" {
@@ -84,7 +69,7 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 			workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
 			nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID),
 			state, int16Slice(entry.ParentThreads),
-			inputRef, resultRef, dataRef, entry.Timestamp,
+			refs[i].input, refs[i].result, refs[i].data, entry.Timestamp,
 		)
 		if err != nil {
 			return fmt.Errorf("postgres/journal: insert entry seq=%d: %w", entry.Sequence, err)
@@ -92,6 +77,30 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	}
 
 	return tx.Commit(ctx)
+}
+
+// journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
+type journalRefs struct {
+	input, result, data *string
+}
+
+func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, entry workflow.JournalEntry) (refs journalRefs, err error) {
+	if entry.Input != nil {
+		if refs.input, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input); err != nil {
+			return refs, err
+		}
+	}
+	if entry.Result != nil {
+		if refs.result, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result); err != nil {
+			return refs, err
+		}
+	}
+	if entry.Data != nil {
+		if refs.data, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data); err != nil {
+			return refs, err
+		}
+	}
+	return refs, nil
 }
 
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.
@@ -225,18 +234,6 @@ func (r *JournalRepository) LastSequence(workflowID string) (uint64, error) {
 		return 0, nil
 	}
 	return safeInt64ToUint64(*seq), nil
-}
-
-// putJSON marshals v to JSON and stores it in the object store, returning the key.
-func (r *JournalRepository) putJSON(ctx context.Context, key string, v any) (string, error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return "", fmt.Errorf("marshal: %w", err)
-	}
-	if err := r.store.Put(ctx, key, data); err != nil {
-		return "", fmt.Errorf("put %q: %w", key, err)
-	}
-	return key, nil
 }
 
 // getJSON fetches a JSON object from the store and unmarshals it into dst.

@@ -95,6 +95,7 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | --- | --- |
 | Understand how Fuse works inside | [Architecture](https://docs.uranus.com.br/fuse/architecture/) |
 | Write a workflow | [Workflow guide](https://docs.uranus.com.br/fuse/guides/workflows/) |
+| Describe your data and map SQL rows to it | [Data models](docs/DATA-MODELS.md) |
 | Call it from your code | [HTTP API](docs/API.md) and [Go SDK](https://docs.uranus.com.br/fuse/guides/go-sdk/) |
 | Connect Claude or another AI agent | [Agents and MCP](https://docs.uranus.com.br/fuse/agents/) |
 | Put it in production | [Kubernetes](docs/DEPLOYMENT.md), [Docker](https://docs.uranus.com.br/fuse/deploy/docker/) or [Laravel Cloud](deploy/laravel-cloud/README.md) |

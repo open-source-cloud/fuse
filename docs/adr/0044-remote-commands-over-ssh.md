@@ -1,6 +1,6 @@
 # 0044. Remote commands over SSH, off by default
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: Gustavo Bertoi
 

@@ -80,7 +80,8 @@ func TestWorkflowTrigger_InputIsReadableDownstream(t *testing.T) {
 	start, err := g.FindNode("start")
 	require.NoError(t, err)
 	edge := start.OutputEdges()[0]
-	args := w.inputMapping(edge, edge.Input())
+	args, err := w.inputMapping(edge, edge.Input())
+	require.NoError(t, err)
 
 	assert.Equal(t, "42", args["orderId"])
 	assert.Equal(t, "Ana", args["customer"])

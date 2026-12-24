@@ -1,6 +1,6 @@
 # 0043. Rules for outgoing SSH connections
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: Gustavo Bertoi
 

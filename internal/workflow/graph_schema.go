@@ -26,7 +26,9 @@ type GraphSchema struct {
 	Tags          map[string]string              `json:"tags,omitempty"`
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
 	Concurrency   *pkgworkflow.ConcurrencyConfig `json:"concurrency,omitempty"`
+	SpendLimit    *pkgworkflow.SpendLimitConfig  `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
+	OnFailure     *OnFailureConfig               `json:"onFailure,omitempty"`
 	// A2A publishes the workflow as an agent (ADR-0063)
 	A2A *A2AConfig `json:"a2a,omitempty"`
 }
@@ -47,7 +49,13 @@ func NewGraphSchemaFromJSON(jsonSpec []byte) (*GraphSchema, error) {
 // Validate validates the graph schema
 func (f *GraphSchema) Validate() error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
-	return validate.Struct(f)
+	if err := validate.Struct(f); err != nil {
+		return err
+	}
+	if f.OnFailure != nil {
+		return ValidateFailureNotify(f.OnFailure.Notify)
+	}
+	return nil
 }
 
 // Clone clones the graph schema and returns a new instance
@@ -64,18 +72,23 @@ func (f *GraphSchema) Clone() GraphSchema {
 	}
 
 	clone := GraphSchema{
-		ID:       f.ID,
-		Name:     f.Name,
-		Nodes:    nodes,
-		Edges:    edges,
-		Metadata: maps.Clone(f.Metadata),
-		Tags:     maps.Clone(f.Tags),
-		Timeout:  f.Timeout,
-		A2A:      f.A2A.Clone(),
+		ID:        f.ID,
+		Name:      f.Name,
+		Nodes:     nodes,
+		Edges:     edges,
+		Metadata:  maps.Clone(f.Metadata),
+		Tags:      maps.Clone(f.Tags),
+		Timeout:   f.Timeout,
+		OnFailure: f.OnFailure.clone(),
+		A2A:       f.A2A.Clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency
 		clone.Concurrency = &cc
+	}
+	if f.SpendLimit != nil {
+		sl := *f.SpendLimit
+		clone.SpendLimit = &sl
 	}
 	if f.TriggerConfig != nil {
 		tc := *f.TriggerConfig

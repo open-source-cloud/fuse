@@ -51,6 +51,30 @@ func contractTestClaimRepository(
 		require.NoError(t, repo.Heartbeat("node-hb-1", "10.0.0.2", 9091))
 	})
 
+	t.Run("Save of an ended workflow frees its claim", func(t *testing.T) {
+		for state, free := range map[internalworkflow.State]bool{
+			internalworkflow.StateSleeping: false, internalworkflow.StateFinished: true,
+			internalworkflow.StateError: true, internalworkflow.StateCancelled: true,
+		} {
+			reset()
+			repo := newClaimRepo()
+			wf := newTestWorkflow(t)
+			wf.SetState(internalworkflow.StateRunning)
+			require.NoError(t, graphRepo.Save(wf.Graph()))
+			require.NoError(t, wfRepo.Save(wf))
+			owned, err := repo.ClaimWorkflow("node-a", wf.ID().String())
+			require.NoError(t, err)
+			require.True(t, owned)
+
+			wf.SetState(state)
+			require.NoError(t, wfRepo.Save(wf))
+
+			taken, err := repo.ClaimWorkflow("node-b", wf.ID().String())
+			require.NoError(t, err)
+			assert.Equal(t, free, taken, state)
+		}
+	})
+
 	t.Run("CanIdle needs a single node and no open workflow", func(t *testing.T) {
 		reset()
 		_, err := pool.Exec(context.Background(), `DELETE FROM node_heartbeats`)

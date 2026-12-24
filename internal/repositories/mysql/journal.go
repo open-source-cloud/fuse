@@ -34,10 +34,21 @@ func journalObjectKey(workflowID string, sequence uint64, suffix string) string 
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
 	ctx := context.Background()
 
-	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(r.store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return fmt.Errorf("mysql/journal: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("mysql/journal: store payloads: %w", err)
+	}
 
-		for _, entry := range entries {
-			if err := r.appendEntry(ctx, tx, workflowID, entry); err != nil {
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		for i, entry := range entries {
+			if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
 				return err
 			}
 		}
@@ -45,27 +56,38 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	})
 }
 
-func (r *JournalRepository) appendEntry(ctx context.Context, tx *sql.Tx, workflowID string, entry workflow.JournalEntry) error {
-	inputRef, err := r.putOptional(ctx, workflowID, entry.Sequence, "input.json", entry.Input != nil, entry.Input)
-	if err != nil {
-		return err
-	}
-	resultRef, err := r.putOptional(ctx, workflowID, entry.Sequence, "result.json", entry.Result != nil, entry.Result)
-	if err != nil {
-		return err
-	}
-	dataRef, err := r.putOptional(ctx, workflowID, entry.Sequence, "data.json", entry.Data != nil, entry.Data)
-	if err != nil {
-		return err
-	}
+// journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
+type journalRefs struct {
+	input, result, data *string
+}
 
+func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, entry workflow.JournalEntry) (refs journalRefs, err error) {
+	if entry.Input != nil {
+		if refs.input, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input); err != nil {
+			return refs, err
+		}
+	}
+	if entry.Result != nil {
+		if refs.result, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result); err != nil {
+			return refs, err
+		}
+	}
+	if entry.Data != nil {
+		if refs.data, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data); err != nil {
+			return refs, err
+		}
+	}
+	return refs, nil
+}
+
+func appendEntry(ctx context.Context, tx *sql.Tx, workflowID string, entry workflow.JournalEntry, refs journalRefs) error {
 	var state *string
 	if entry.State != "" {
 		s := entry.State.String()
 		state = &s
 	}
 
-	_, err = tx.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO journal_entries (
 			workflow_id, sequence, entry_type, thread_id,
 			function_node_id, exec_id, state,
@@ -74,7 +96,7 @@ func (r *JournalRepository) appendEntry(ctx context.Context, tx *sql.Tx, workflo
 	`,
 		workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
 		nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID), state,
-		inputRef, resultRef, dataRef, entry.Timestamp.UTC(),
+		refs.input, refs.result, refs.data, entry.Timestamp.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("mysql/journal: insert entry seq=%d: %w", entry.Sequence, err)
@@ -90,17 +112,6 @@ func (r *JournalRepository) appendEntry(ctx context.Context, tx *sql.Tx, workflo
 		}
 	}
 	return nil
-}
-
-func (r *JournalRepository) putOptional(ctx context.Context, workflowID string, seq uint64, suffix string, present bool, v any) (*string, error) {
-	if !present {
-		return nil, nil
-	}
-	ref, err := putJSON(ctx, r.store, journalObjectKey(workflowID, seq, suffix), v)
-	if err != nil {
-		return nil, fmt.Errorf("mysql/journal: put %s: %w", suffix, err)
-	}
-	return &ref, nil
 }
 
 type journalRow struct {
