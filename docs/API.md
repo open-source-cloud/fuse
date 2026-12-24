@@ -245,6 +245,9 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
 
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
+the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
 ---
 
 ## Workflow schema
@@ -255,7 +258,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`.
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
 
 Minimal example:
 
@@ -586,7 +589,7 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`.
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
 

@@ -131,3 +131,10 @@ func (c *schemaChecker) checkStaticInputs() {
 		}
 	}
 }
+
+// checkA2A reports the a2a block that CheckA2A refuses.
+func (c *schemaChecker) checkA2A() {
+	if err := c.schema.CheckA2A(); err != nil {
+		c.fail(ProblemInvalidA2A, "a2a", "%s", err)
+	}
+}

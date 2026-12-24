@@ -72,7 +72,7 @@ func TestWorkflowHandler_TerminalStateIsSavedAfterTraceAndSnapshot(t *testing.T)
 	}{
 		{
 			name: "error",
-			end:  func(h *WorkflowHandler) error { h.completeWithError(); return nil },
+			end:  func(h *WorkflowHandler) error { h.completeWithError("", "boom"); return nil },
 			want: internalworkflow.StateError,
 		},
 		{
