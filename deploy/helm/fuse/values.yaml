@@ -95,6 +95,8 @@ objectStore:
   s3SecretKey: ""
   # -- Use SSL for S3
   s3UseSSL: false
+  # -- Once a day, delete payloads whose execution is not in the database when older than this (0 = never; at least 24h). Not when another Fuse with its own database uses the same bucket, whatever keyPrefix says
+  orphanAge: "0"
 
 ha:
   # -- Enable HA mode (claim-based workflow distribution across nodes)

@@ -48,6 +48,7 @@ data:
   HA_LEASE_TIMEOUT: {{ .Values.ha.leaseTimeout | quote }}
   IDLE_AFTER: {{ .Values.idle.after | quote }}
   IDLE_CHECK_INTERVAL: {{ .Values.idle.checkInterval | quote }}
+  OBJECT_STORE_ORPHAN_AGE: {{ .Values.objectStore.orphanAge | quote }}
   EXECUTION_RETENTION: {{ .Values.executions.retention | quote }}
   EXECUTION_CLEANUP_INTERVAL: {{ .Values.executions.cleanupInterval | quote }}
   {{- if eq .Values.mode "cluster" }}

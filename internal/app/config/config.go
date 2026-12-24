@@ -292,6 +292,9 @@ type (
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// OrphanAge deletes payloads of executions that are not in the database once they are this
+		// old (0 = never). It needs a database, and a bucket no other database uses.
+		OrphanAge time.Duration `env:"OBJECT_STORE_ORPHAN_AGE" envDefault:"0"`
 		// Platform holds the variables managed platforms inject when a bucket is attached.
 		Platform PlatformBucketConfig
 	}
@@ -392,8 +395,14 @@ func (c *Config) Validate() error {
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
 	}
+	if age := c.ObjectStore.OrphanAge; age != 0 && age < MinOrphanAge {
+		return fmt.Errorf("OBJECT_STORE_ORPHAN_AGE must be 0 or at least %s", MinOrphanAge)
+	}
 	return c.Retention.validate()
 }
+
+// MinOrphanAge is the shortest OBJECT_STORE_ORPHAN_AGE. A payload is written before its row.
+const MinOrphanAge = 24 * time.Hour
 
 // MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
 // still being written, and a queue may deliver its message again.
