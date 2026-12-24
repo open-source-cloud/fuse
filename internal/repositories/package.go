@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -18,6 +19,8 @@ type (
 	PackageRepository interface {
 		FindByID(id string) (*workflow.Package, error)
 		FindAll() ([]*workflow.Package, error)
+		// UpdatedAt returns when each package was last saved, by package ID.
+		UpdatedAt() (map[string]time.Time, error)
 		Save(pkg *workflow.Package) error
 		Delete(id string) error
 	}

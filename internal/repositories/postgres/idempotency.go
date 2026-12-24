@@ -85,6 +85,21 @@ func (s *IdempotencyStore) CheckAndSet(key string, workflowID string, ttl time.D
 	return current, true
 }
 
+// DeleteExpired deletes up to limit expired keys and returns how many it deleted. It passes over a
+// key that is being taken over.
+func (s *IdempotencyStore) DeleteExpired(limit int) (int, error) {
+	tag, err := s.pool.Exec(context.Background(), `
+		DELETE FROM idempotency_keys WHERE id IN (
+			SELECT id FROM idempotency_keys WHERE expires_at <= NOW()
+			ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED
+		)
+	`, limit)
+	if err != nil {
+		return 0, fmt.Errorf("postgres/idempotency: delete expired: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 func interval(d time.Duration) string {
 	return fmt.Sprintf("%d microseconds", d.Microseconds())
 }

@@ -1,6 +1,6 @@
 # 0042. Agent tool credentials bound on the node
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Deciders: Gustavo Bertoi
 

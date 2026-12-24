@@ -13,7 +13,6 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -27,6 +26,7 @@ type (
 	WebhookHandler struct {
 		Handler
 		graphService       services.GraphService
+		acceptor           services.WorkflowAcceptor
 		secretStore        secrets.SecretStore
 		defaultEnvironment string
 		workflows          workflowExister
@@ -49,11 +49,12 @@ const (
 
 // NewWebhookHandlerFactory creates a new WebhookHandlerFactory. The secret store resolves
 // {{secret:NAME}} and {{credential:ID.FIELD}} references in a webhook's secret and challenge token.
-func NewWebhookHandlerFactory(graphService services.GraphService, secretStore secrets.SecretStore, workflowRepo repositories.WorkflowRepository, cfg *config.Config) *WebhookHandlerFactory {
+func NewWebhookHandlerFactory(graphService services.GraphService, acceptor services.WorkflowAcceptor, secretStore secrets.SecretStore, workflowRepo repositories.WorkflowRepository, cfg *config.Config) *WebhookHandlerFactory {
 	return &WebhookHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &WebhookHandler{
 				graphService:       graphService,
+				acceptor:           acceptor,
 				secretStore:        secretStore,
 				defaultEnvironment: cfg.Environment,
 				workflows:          workflowRepo,
@@ -113,10 +114,10 @@ func (h *WebhookHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Re
 	input = markFailureNotice(input, r.Header)
 
 	workflowID := workflow.NewID()
-	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schemaID, workflowID, input, environment)
-	if sendErr := h.Send(WorkflowSupervisorName, triggerMsg); sendErr != nil {
-		return h.SendInternalError(w, sendErr)
+	if err := h.acceptor.Accept(schemaID, workflowID, input, environment); err != nil {
+		return h.SendInternalError(w, err)
 	}
+	h.startAccepted(schemaID, workflowID, input, environment)
 
 	if resp := webhookCfg.Response; resp != nil {
 		return writeWebhookResponse(w, resp)

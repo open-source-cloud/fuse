@@ -13,6 +13,8 @@ type (
 		Output      FunctionOutputMetadata      `json:"output"`
 		Concurrency *workflow.ConcurrencyConfig `json:"concurrency,omitempty"`
 		RateLimit   *workflow.RateLimitConfig   `json:"rateLimit,omitempty"`
+		// Resumable functions run again when a restart cut them off (workflow.FunctionMetadata).
+		Resumable bool `json:"resumable,omitempty"`
 	}
 
 	// FunctionInputMetadata input metadata for a registered function

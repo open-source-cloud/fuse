@@ -3,7 +3,7 @@
 | Function | What it does |
 | --- | --- |
 | `request` | Calls an API and returns the body inline |
-| `download` | Saves a URL to a file key, for files too large to pass between nodes |
+| `download` | Saves a URL to a file key, for files too large to pass between nodes, or returns a web page as text |
 
 ## download
 
@@ -12,6 +12,12 @@ Inputs: `url`, `file` (the key to save to, see [files](sheet.md#files)), `header
 the [file limit](sheet.md#files), 100 MiB unless `FILES_MAX_SIZE_MB` changes it). An existing file under the key is replaced.
 
 Output: `file`, `size`, `sha256` (in hexadecimal), `contentType` and `status`. The next node reads the file by its key.
+A bucket that [refuses HTML](sheet.md#files) makes the step fail when the answer is a web page.
+
+To read a web page, set `asText` to `true` instead of `file`. The body comes in the output `text`, in
+UTF-8, and no file is saved: some buckets, such as those of Laravel Cloud, do not accept HTML files.
+The text is stored with the execution, so `maxBytes` is 1 MiB by default and at most 10 MiB here.
+A binary body fails the node.
 
 For a site behind a login form, set `loginUrl` (where the form is sent), `loginUser` and `loginPassword`.
 The node sends the form, keeps the cookies of the session while it downloads, and then forgets them.

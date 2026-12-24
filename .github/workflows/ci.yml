@@ -6,12 +6,22 @@ on:
   pull_request:
     branches: [main, "release/**"]
 
+permissions:
+  contents: read
+
 jobs:
   # Stage 1: Lint, build, unit tests (no external dependencies)
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check that a release has its notes
+        # See docs/releases/README.md. The CD workflow publishes the file.
+        if: github.base_ref == 'main' && startsWith(github.head_ref, 'release/v')
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: test -s "docs/releases/${HEAD_REF#release/}.md" || { echo "::error::docs/releases/${HEAD_REF#release/}.md is missing"; exit 1; }
 
       - name: Set up Go
         uses: actions/setup-go@v5
