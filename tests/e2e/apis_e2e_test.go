@@ -290,28 +290,24 @@ func TestE2E_concurrencyKey_limitsEachValue(t *testing.T) {
 	cancel(onlyB)
 }
 
-func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
+func TestE2E_POST_v1_workflows_cancel_tellsWhenThereIsNothingToCancel(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
+	UpsertSchema(t, client, base, WorkflowsDirForTests(t), "smallest-test")
+	finishedID, _ := TriggerAndWaitTerminal(t, client, base, "smallest-test", DefaultStatusTimeout)
 
-	// Arrange
-	wfID := uuid.New().String()
-	url := fmt.Sprintf("%s/v1/workflows/%s/cancel", base, wfID)
-	body := []byte(`{"reason":"e2e"}`)
+	for name, tt := range map[string]struct {
+		workflowID string
+		wantCode   int
+	}{
+		"unknown workflow": {uuid.New().String(), http.StatusNotFound},
+		"ended workflow":   {finishedID, http.StatusConflict},
+	} {
+		code, body, err := POSTJSON(client, fmt.Sprintf("%s/v1/workflows/%s/cancel", base, tt.workflowID), []byte(`{"reason":"e2e"}`))
 
-	// Act
-	code, respBody, err := POSTJSON(client, url, body)
-
-	// Assert
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, code)
-	var resp struct {
-		WorkflowID string `json:"workflowId"`
-		Status     string `json:"status"`
+		require.NoError(t, err, name)
+		assert.Equal(t, tt.wantCode, code, "%s: body=%s", name, string(body))
 	}
-	require.NoError(t, json.Unmarshal(respBody, &resp))
-	assert.Equal(t, wfID, resp.WorkflowID)
-	assert.Equal(t, "cancelled", resp.Status)
 }
 
 func TestE2E_cancelSleepingWorkflow_staysCancelled(t *testing.T) {
