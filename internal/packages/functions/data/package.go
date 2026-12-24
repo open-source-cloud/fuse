@@ -1,10 +1,12 @@
 // Package data shapes the records a workflow moves between nodes: map, filter, sort, join,
-// aggregate, convert and so on. Every function is deterministic and runs in process, with no
-// model, network or file access. Expressions use expr-lang, as edge conditions do (ADR-0015),
+// aggregate, convert and so on. Every function is deterministic and runs in process, with no AI
+// model, network or file access; validate and model only read the data models saved in the engine
+// (ADR-0060). Expressions use expr-lang, as edge conditions do (ADR-0015),
 // under the limits in expression.go.
 package data
 
 import (
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -27,10 +29,13 @@ const (
 	CompareFunctionID   = "compare"
 	ConcatFunctionID    = "concat"
 	MergeFunctionID     = "merge"
+	ValidateFunctionID  = "validate"
+	ModelFunctionID     = "model"
 )
 
-// New creates the data package.
-func New() *workflow.Package {
+// New creates the data package. validate and model find data models in registry, which may be nil.
+func New(registry *datamodel.Registry) *workflow.Package {
+	saved := models{registry: registry}
 	return workflow.NewPackage(
 		PackageID,
 		workflow.NewFunction(MapFunctionID, mapMetadata(), handler(mapItems)),
@@ -46,6 +51,8 @@ func New() *workflow.Package {
 		workflow.NewFunction(CompareFunctionID, compareMetadata(), handler(compareItems)),
 		workflow.NewFunction(ConcatFunctionID, concatMetadata(), handler(concatItems)),
 		workflow.NewFunction(MergeFunctionID, mergeMetadata(), handler(mergeObjects)),
+		workflow.NewFunction(ValidateFunctionID, validateMetadata(), handler(saved.validate)),
+		workflow.NewFunction(ModelFunctionID, modelMetadata(), handler(saved.describe)),
 	)
 }
 
