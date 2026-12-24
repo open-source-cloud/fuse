@@ -6,7 +6,7 @@
 CREATE TABLE agent_sessions (
     id             BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
     app_name       VARCHAR(100)     NOT NULL,
-    user_id        VARCHAR(200)     NOT NULL,
+    user_id        VARCHAR(260)     NOT NULL,
     session_id     VARCHAR(200)     NOT NULL,
     workflow_id    VARCHAR(36),
     last_sequence  BIGINT UNSIGNED  NOT NULL DEFAULT 0,
@@ -47,7 +47,7 @@ CREATE TABLE agent_session_state (
 CREATE TABLE agent_shared_state (
     id        BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
     app_name  VARCHAR(100)     NOT NULL,
-    user_id   VARCHAR(200)     NOT NULL DEFAULT '',
+    user_id   VARCHAR(260)     NOT NULL DEFAULT '',
     name      VARCHAR(200)     NOT NULL,
     value     LONGBLOB         NOT NULL,
 
