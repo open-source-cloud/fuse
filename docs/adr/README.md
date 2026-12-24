@@ -84,6 +84,7 @@ copying [`template.md`](template.md).
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0056 | [Ended executions are deleted after a retention period](0056-execution-retention.md) | Accepted | 2026-12-24 |
 | 0057 | [Failure notices sent by the engine](0057-failure-notices.md) | Accepted | 2026-12-24 |
+| 0058 | [Spending limits for AI nodes](0058-ai-spending-limits.md) | Accepted | 2026-12-24 |
 | 0059 | [Schema validation with errors and warnings, without saving](0059-schema-validation-without-saving.md) | Accepted | 2026-12-24 |
 | 0060 | [Data models as versioned JSON Schemas](0060-data-models.md) | Accepted | 2026-12-24 |
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
