@@ -219,8 +219,10 @@ func (w *Workflow) Resume() workflowactions.Action {
 // Returns the IDs of threads that completed during replay.
 func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 	var lastCompletedThreadIDs []uint16
+	loops := iterationThreads{}
 
 	for _, entry := range entries {
+		onIteration := loops.track(entry)
 		switch entry.Type {
 		case JournalThreadCreated:
 			execID := workflow.ExecID(entry.ExecID)
@@ -235,6 +237,9 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 		case JournalStepCompleted:
 			w.SetResultFor(workflow.ExecID(entry.ExecID), entry.Result)
 		case JournalThreadDone:
+			if onIteration {
+				continue
+			}
 			t := w.threads.Get(entry.ThreadID)
 			if t != nil {
 				t.SetState(ThreadFinished)
@@ -292,14 +297,36 @@ type pendingThread struct {
 	input          map[string]any
 }
 
+// iterationThreads holds the IDs of the threads that run ForEach iterations while a journal is
+// read. A resumed loop starts again from its first item, so the steps of its earlier iterations
+// must not be resumed on their own.
+type iterationThreads map[uint16]bool
+
+// track follows the journal one entry at a time and reports whether the entry belongs to an
+// iteration. A regular thread may later reuse the ID of a finished iteration.
+func (it iterationThreads) track(entry JournalEntry) bool {
+	switch entry.Type {
+	case JournalForEachIterationStarted:
+		it[entry.ThreadID] = true
+	case JournalThreadCreated:
+		delete(it, entry.ThreadID)
+	}
+	return it[entry.ThreadID]
+}
+
 // findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed.
 func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 	started := make(map[string]pendingThread) // execID -> pendingThread
 	completed := make(map[string]bool)        // execID -> completed
+	loops := iterationThreads{}
 
 	for _, entry := range entries {
+		onIteration := loops.track(entry)
 		switch entry.Type {
 		case JournalStepStarted:
+			if onIteration {
+				continue
+			}
 			started[entry.ExecID] = pendingThread{
 				threadID:       entry.ThreadID,
 				functionNodeID: entry.FunctionNodeID,

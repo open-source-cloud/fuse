@@ -1363,9 +1363,9 @@ func (a *WorkflowHandler) handleForEachIterationComplete(threadID uint16) bool {
 		})
 
 		a.workflow.CompleteForEach(state.ExecID, state.Results)
-		a.persistJournal()
-
 		action := a.workflow.Next(state.ThreadID)
+		// Stored together: a completed loop without its next step would not advance after a restart.
+		a.persistJournal()
 		if action.Type() == workflowactions.ActionNoop {
 			a.checkWorkflowCompletion()
 			return true
@@ -1385,9 +1385,8 @@ func (a *WorkflowHandler) handleForEachIterationComplete(threadID uint16) bool {
 // the foreach result to empty and following the "done" edge.
 func (a *WorkflowHandler) completeForEachImmediate(action *workflowactions.RunFunctionAction, items []any) {
 	a.workflow.CompleteForEach(action.FunctionExecID, items)
-	a.persistJournal()
-
 	nextAction := a.workflow.Next(action.ThreadID)
+	a.persistJournal()
 	if nextAction.Type() == workflowactions.ActionNoop {
 		a.checkWorkflowCompletion()
 		return

@@ -51,6 +51,44 @@ func contractTestJournalRepository(t *testing.T, newRepo func() repositories.Jou
 		assert.Equal(t, internalworkflow.JournalStepCompleted, loaded[2].Type)
 	})
 
+	t.Run("Append stores every entry type", func(t *testing.T) {
+		repo := newRepo()
+		wfID := workflow.NewID().String()
+		seedWf(t, wfID)
+		types := []internalworkflow.JournalEntryType{
+			internalworkflow.JournalStepStarted,
+			internalworkflow.JournalStepCompleted,
+			internalworkflow.JournalStepFailed,
+			internalworkflow.JournalStepRetrying,
+			internalworkflow.JournalThreadCreated,
+			internalworkflow.JournalThreadDone,
+			internalworkflow.JournalStateChanged,
+			internalworkflow.JournalSleepStarted,
+			internalworkflow.JournalSleepCompleted,
+			internalworkflow.JournalAwakeableCreated,
+			internalworkflow.JournalAwakeableResolved,
+			internalworkflow.JournalSubWorkflowStarted,
+			internalworkflow.JournalSubWorkflowCompleted,
+			internalworkflow.JournalStepManualRetry,
+			internalworkflow.JournalForEachStarted,
+			internalworkflow.JournalForEachIterationStarted,
+			internalworkflow.JournalForEachIterationCompleted,
+			internalworkflow.JournalForEachCompleted,
+		}
+
+		for i, entryType := range types {
+			require.NoError(t, repo.Append(wfID, internalworkflow.JournalEntry{Sequence: uint64(i + 1), Type: entryType}),
+				"type %s", entryType)
+		}
+
+		loaded, err := repo.LoadAll(wfID)
+		require.NoError(t, err)
+		require.Len(t, loaded, len(types))
+		for i, entryType := range types {
+			assert.Equal(t, entryType, loaded[i].Type)
+		}
+	})
+
 	t.Run("LoadAll returns empty for nonexistent workflow", func(t *testing.T) {
 		repo := newRepo()
 		loaded, err := repo.LoadAll("nonexistent-wf")
