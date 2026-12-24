@@ -33,7 +33,7 @@ infrastructure — in a way that's reproducible for contributors and operators.
 Chosen option: **a fully automated GitHub Actions pipeline producing a distroless image and an
 OCI Helm chart, with a profile-based docker-compose mirror for local dev and E2E.**
 
-- **CI** (`.github/workflows/ci.yml`): on push/PR — Go 1.26, `make swagger/lint/build/test`
+- **CI** (`.github/workflows/ci.yml`): on push/PR — Go 1.27, `make swagger/lint/build/test`
   (golangci-lint v2, gotestsum) + benchmarks, `helm lint`/`template` validation, then functional
   tests against a real Postgres 17 service; PRs additionally build and push a `pr-<n>` image
   (DockerHub, gated by `environment: prod`).
@@ -45,7 +45,7 @@ OCI Helm chart, with a profile-based docker-compose mirror for local dev and E2E
   `:latest`/`:<version>`, Trivy-scans (SARIF → GitHub Security), and **publishes the Helm chart
   to a separate OCI repo** (`fuse-chart`) after bumping its version. App image and chart are
   distinct repositories.
-- **Image** (`Dockerfile`): multi-stage — `golang:1.26` builds a static `CGO_ENABLED=0` binary
+- **Image** (`Dockerfile`): multi-stage — `golang:1.27` builds a static `CGO_ENABLED=0` binary
   (with swagger gen); runtime is `gcr.io/distroless/static-debian12` (`debian:12-slim` since
   [ADR-0045](0045-pdf-and-ocr.md)), non-root, `EXPOSE 9090`.
 - **Helm chart** (`deploy/helm/fuse/`): `mode: standalone` → Deployment, `mode: cluster` →

@@ -120,7 +120,7 @@ func (m *muxServer) Init(_ ...any) error {
 		if prefix == "" {
 			prefix = configuredBasePath
 		}
-		http.Redirect(w, r, prefix+"/docs/index.html", http.StatusMovedPermanently)
+		http.Redirect(w, r, prefix+"/docs/index.html", http.StatusMovedPermanently) //nolint:gosec // the prefix comes from the reverse proxy
 	})
 	// The UI loads its spec relatively ("doc.json" resolves under <prefix>/docs/) so it works
 	// behind any prefix; a configured base path makes it explicit/absolute.
