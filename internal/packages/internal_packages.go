@@ -16,6 +16,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
+	pdfpkg "github.com/open-source-cloud/fuse/internal/packages/functions/pdf"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sftp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -23,6 +25,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
+	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/pkg/llm"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -68,6 +71,10 @@ type InternalOptions struct {
 	Credentials whatsapp.CredentialSaver
 	// Secrets resolves credentials an ai/agent node names for its tools (ADR-0031)
 	Secrets secrets.SecretStore
+	// PDF holds the limits for reading PDFs (ADR-0045)
+	PDF pdf.Options
+	// OCR configures the ocr package. Its Files and Engine are filled in here.
+	OCR ocr.Options
 }
 
 // NewInternalWithOptions is NewInternal with the given engine services.
@@ -77,11 +84,15 @@ func NewInternalWithOptions(
 	fuseMetrics *metrics.FuseMetrics,
 	opts InternalOptions,
 ) InternalPackages {
+	store, engine := files.New(opts.ObjectStore), pdf.New(opts.PDF)
+	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{
 		providers:   providers,
 		tools:       NewAgentToolRegistry(registry),
 		usage:       newUsageRecorder(fuseMetrics),
-		files:       files.New(opts.ObjectStore),
+		files:       store,
+		pdf:         engine,
+		ocr:         opts.OCR,
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
@@ -95,6 +106,8 @@ type DefaultInternalPackages struct {
 	tools       ai.ToolRegistry
 	usage       ai.UsageRecorder
 	files       *files.Store
+	pdf         *pdf.Engine
+	ocr         ocr.Options
 	cloud       cloud.Options
 	ssh         ssh.Options
 	credentials whatsapp.CredentialSaver
@@ -114,6 +127,8 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		brasilapi.New(),
 		sheet.New(p.files),
 		data.New(),
+		pdfpkg.New(p.files, p.pdf),
+		ocr.New(p.ocr),
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),

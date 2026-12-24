@@ -23,7 +23,7 @@ We will acknowledge receipt within 48 hours and provide a timeline for a fix.
 ## Security Measures
 
 - Container images are scanned with [Trivy](https://github.com/aquasecurity/trivy) on every release
-- Production images use distroless base (gcr.io/distroless/static-debian12)
+- Production images use `debian:12-slim` with only Tesseract, CA certificates and time zones added, and run as a non-root user
 - Containers run as non-root user
 - Static binary with CGO disabled
 - Code quality enforced via golangci-lint v2

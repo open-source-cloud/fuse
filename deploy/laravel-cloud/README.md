@@ -41,6 +41,10 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 | Object storage bucket | Later | For externalized payloads ([ADR-0019](../../docs/adr/0019-object-store-payload-externalization.md)). Map the injected `AWS_*` variables to `OBJECT_STORE_S3_*`. |
 | Valkey | No | Not used by the engine yet. |
 
+`ocr/tesseract` is not available on Laravel Cloud, since the program it runs is only in the container
+image. The PDF functions work, and `ocr/datalab` covers scans
+([OCR package](../../docs/packages/ocr.md)).
+
 ## Environment variables
 
 | Variable | Value | Why |

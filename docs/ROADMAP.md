@@ -81,6 +81,6 @@ This phase starts only if a real use needs it.
 - `ai/classify`, `ai/extract` and `ai/transform`
   ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
 - MySQL as a second database, next to PostgreSQL.
-- Packages for browser automation, spreadsheets, SQL, e-mail, WhatsApp, Telegram, MCP,
+- Packages for browser automation, spreadsheets, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Queue, e-mail and webhook triggers.

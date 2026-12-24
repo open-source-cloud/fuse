@@ -49,10 +49,32 @@ type (
 		Cloud       CloudConfig
 		SSH         SSHConfig
 		Email       EmailConfig
+		PDF         PDFConfig
+		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// PDFConfig limits the pdf package (ADR-0045).
+	PDFConfig struct {
+		// Timeout bounds the work on one file.
+		Timeout time.Duration `env:"PDF_TIMEOUT" envDefault:"5m"`
+		// MaxMemoryMB caps the memory of the sandbox one file is read in.
+		MaxMemoryMB int `env:"PDF_MAX_MEMORY_MB" envDefault:"512"`
+		// MaxConcurrent caps the files open at the same time.
+		MaxConcurrent int `env:"PDF_MAX_CONCURRENT" envDefault:"2"`
+	}
+
+	// OCRConfig configures the ocr package (ADR-0045).
+	OCRConfig struct {
+		// TesseractPath is the program ocr/tesseract runs, looked up in PATH.
+		TesseractPath string `env:"OCR_TESSERACT_PATH" envDefault:"tesseract"`
+		// Timeout bounds one ocr node, Datalab jobs included.
+		Timeout time.Duration `env:"OCR_TIMEOUT" envDefault:"30m"`
+		// MaxConcurrent caps the Tesseract processes running at the same time. Each uses one CPU.
+		MaxConcurrent int `env:"OCR_MAX_CONCURRENT" envDefault:"2"`
 	}
 
 	// EmailConfig configures the built-in SMTP receiver that feeds e-mail

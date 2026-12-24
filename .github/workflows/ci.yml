@@ -47,6 +47,10 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Install Tesseract
+        # The ocr package has a test that reads a scan with the real program.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+
       - name: Run tests
         run: make test
 

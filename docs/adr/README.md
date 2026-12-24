@@ -73,6 +73,7 @@ copying [`template.md`](template.md).
 | 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
 | 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Proposed | 2026-12-23 |
 | 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Proposed | 2026-12-23 |
+| 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 
