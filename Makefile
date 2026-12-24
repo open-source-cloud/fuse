@@ -10,7 +10,7 @@ SWAG_VERSION ?= v2.0.0
 # Parse API packages explicitly. With multiple -d entries, -g is relative to the first dir (cmd/fuse).
 SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow
 
-run:
+run: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go
 	./bin/fuse server -o -p 9090 -l debug
 
@@ -18,12 +18,12 @@ run:
 install-gotestsum:
 	go install gotest.tools/gotestsum@latest
 
-test: install-gotestsum
+test: install-gotestsum docs/docs.go
 	$(GOTESTSUM) --junitfile test-report.xml --format testdox -- ./pkg/... ./internal/... ./tests/...
 
 # Functional tests against a real PostgreSQL instance (requires DB_POSTGRES_DSN).
 # Pipeline order: CI (lint+build+test) → Functional → E2E → Load Testing → Release
-test-functional: install-gotestsum
+test-functional: install-gotestsum docs/docs.go
 	$(GOTESTSUM) --junitfile functional-report.xml --format testdox -- -tags=functional -count=1 ./tests/functional/...
 
 # MySQL repository integration tests (requires a MySQL 8 server, e.g. `make mysql-up`).
@@ -36,7 +36,7 @@ FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
 	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
 
-test-benchmark:
+test-benchmark: docs/docs.go
 	go test -bench=. -benchmem ./...
 
 # E2E on the 3-node compose stack, with PostgreSQL or with E2E_DB_DRIVER=mysql.
@@ -84,13 +84,13 @@ test-cloud:
 e2e-k8s:
 	E2E_API_URL=http://localhost:9091 go test -tags=e2e ./tests/e2e -v -count=1 -timeout 5m
 
-build:
+build: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go
 
 build-browser:
 	go build -o bin/fuse-browser ./cmd/fuse-browser
 
-build-debug:
+build-debug: docs/docs.go
 	go build -tags pprof -o bin/fuse cmd/fuse/main.go
 
 run-debug: build-debug
@@ -110,11 +110,11 @@ install-lint:
 	GOTOOLCHAIN=$(GOMOD_TOOLCHAIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # Run linter
-lint: install-lint
+lint: install-lint docs/docs.go
 	$(GOLANGCI_LINT) run ./... --timeout=5m
 
 # Run linter with auto-fix
-lint-fix: install-lint
+lint-fix: install-lint docs/docs.go
 	$(GOLANGCI_LINT) run ./... --fix --timeout=5m
 
 format:
@@ -128,6 +128,11 @@ format-data-json:
 # Install swag CLI v2 into GOPATH/bin (same path as SWAG)
 install-swag:
 	GOTOOLCHAIN=$(GOMOD_TOOLCHAIN) go install github.com/swaggo/swag/v2/cmd/swag@latest
+
+# The server imports the generated docs package, which is not committed, so a fresh clone does not
+# compile without it. Generated only when missing: run `make swagger` after an API change.
+docs/docs.go:
+	$(MAKE) swagger
 
 # Generate Swagger 2.0 docs under docs/ (default swag v2; avoid --v3.1 — OpenAPI 3.1 breaks many UIs/validators)
 swagger: install-swag

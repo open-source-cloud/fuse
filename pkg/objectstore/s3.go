@@ -3,6 +3,7 @@ package objectstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -135,6 +136,43 @@ func (s *S3ObjectStore) Delete(ctx context.Context, key string) error {
 	err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 	if err != nil {
 		return fmt.Errorf("objectstore/s3: delete %q: %w", key, err)
+	}
+	return nil
+}
+
+// DeletePrefix lists the objects under the prefix and removes them in batches. Besides deleting,
+// the access key needs permission to list the bucket.
+func (s *S3ObjectStore) DeletePrefix(ctx context.Context, prefix string) error {
+	if err := checkPrefix(prefix); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var listErr error
+	found := make(chan minio.ObjectInfo)
+	go func() {
+		defer close(found)
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+			if obj.Err != nil {
+				listErr = obj.Err
+				return
+			}
+			select {
+			case found <- obj:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	var removeErr error
+	for failed := range s.client.RemoveObjects(ctx, s.bucket, found, minio.RemoveObjectsOptions{}) {
+		removeErr = fmt.Errorf("remove %q: %w", failed.ObjectName, failed.Err)
+	}
+	// The result channel closes only after found did, so listErr is set by now.
+	if err := errors.Join(listErr, removeErr); err != nil {
+		return fmt.Errorf("objectstore/s3: delete prefix %q: %w", prefix, err)
 	}
 	return nil
 }

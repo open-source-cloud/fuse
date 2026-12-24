@@ -48,6 +48,8 @@ data:
   HA_LEASE_TIMEOUT: {{ .Values.ha.leaseTimeout | quote }}
   IDLE_AFTER: {{ .Values.idle.after | quote }}
   IDLE_CHECK_INTERVAL: {{ .Values.idle.checkInterval | quote }}
+  EXECUTION_RETENTION: {{ .Values.executions.retention | quote }}
+  EXECUTION_CLEANUP_INTERVAL: {{ .Values.executions.cleanupInterval | quote }}
   {{- if eq .Values.mode "cluster" }}
   CLUSTER_ENABLED: "true"
   CLUSTER_ACCEPTOR_PORT: {{ .Values.cluster.acceptorPort | quote }}
