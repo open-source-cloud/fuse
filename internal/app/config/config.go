@@ -58,6 +58,7 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		A2A         A2AConfig
 	}
 
 	// SQLConfig configures the sql package.
@@ -128,6 +129,19 @@ type (
 	MCPConfig struct {
 		// Enabled serves the MCP endpoint. It uses the same API keys as the HTTP API.
 		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
+	}
+
+	// A2AConfig configures the Agent2Agent protocol (ADR-0063).
+	A2AConfig struct {
+		// Enabled serves the workflows whose schema publishes them as an agent, at
+		// /a2a/{schemaID}. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"A2A_ENABLED" envDefault:"true"`
+		// MaxWait is how long a message waits for the workflow to end before the caller gets the
+		// task as it is. Keep it under the time after which a proxy in front cuts requests.
+		MaxWait time.Duration `env:"A2A_MAX_WAIT" envDefault:"15s"`
+		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
+		// where a2a nodes may call an agent. Empty means public addresses only.
+		AllowedPrivateNetworks []netip.Prefix `env:"A2A_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
 	}
 
 	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).
