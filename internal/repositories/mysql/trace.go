@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
@@ -44,6 +45,11 @@ func utcPtr(t *time.Time) *time.Time {
 func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 	ctx := context.Background()
 
+	refs, err := r.storeSteps(ctx, trace)
+	if err != nil {
+		return fmt.Errorf("mysql/trace: store payloads: %w", err)
+	}
+
 	return withTx(ctx, r.db, func(tx *sql.Tx) error {
 		var err error
 
@@ -72,8 +78,8 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 			return fmt.Errorf("mysql/trace: delete steps: %w", err)
 		}
 
-		for _, step := range trace.Steps {
-			if err := r.insertStep(ctx, tx, trace.WorkflowID, step); err != nil {
+		for i, step := range trace.Steps {
+			if err := insertStep(ctx, tx, trace.WorkflowID, step, refs[i]); err != nil {
 				return err
 			}
 		}
@@ -81,23 +87,31 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 	})
 }
 
-func (r *TraceRepository) insertStep(ctx context.Context, tx *sql.Tx, workflowID string, step workflow.ExecutionStepTrace) error {
-	var inputRef, outputRef *string
-	if step.Input != nil {
-		ref, err := putJSON(ctx, r.store, traceObjectKey(workflowID, step.ExecID, "input.json"), step.Input)
-		if err != nil {
-			return fmt.Errorf("mysql/trace: put step input: %w", err)
-		}
-		inputRef = &ref
-	}
-	if step.Output != nil {
-		ref, err := putJSON(ctx, r.store, traceObjectKey(workflowID, step.ExecID, "output.json"), step.Output)
-		if err != nil {
-			return fmt.Errorf("mysql/trace: put step output: %w", err)
-		}
-		outputRef = &ref
-	}
+// traceRefs are the object store keys of a step's payloads, nil for the ones it does not have.
+type traceRefs struct {
+	input, output *string
+}
 
+func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.ExecutionTrace) ([]traceRefs, error) {
+	refs := make([]traceRefs, len(trace.Steps))
+	batch := repositories.NewPayloadBatch(r.store)
+	for i, step := range trace.Steps {
+		var err error
+		if step.Input != nil {
+			if refs[i].input, err = batch.Add(traceObjectKey(trace.WorkflowID, step.ExecID, "input.json"), step.Input); err != nil {
+				return nil, err
+			}
+		}
+		if step.Output != nil {
+			if refs[i].output, err = batch.Add(traceObjectKey(trace.WorkflowID, step.ExecID, "output.json"), step.Output); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return refs, batch.Store(ctx)
+}
+
+func insertStep(ctx context.Context, tx *sql.Tx, workflowID string, step workflow.ExecutionStepTrace, refs traceRefs) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO execution_trace_steps (
 			workflow_id, exec_id, thread_id, function_node_id,
@@ -107,7 +121,7 @@ func (r *TraceRepository) insertStep(ctx context.Context, tx *sql.Tx, workflowID
 	`,
 		workflowID, step.ExecID, step.ThreadID, step.FunctionNodeID,
 		step.StartedAt.UTC(), utcPtr(step.CompletedAt), step.Duration,
-		inputRef, outputRef, step.Status, step.Attempt, step.Error,
+		refs.input, refs.output, step.Status, step.Attempt, step.Error,
 	)
 	if err != nil {
 		return fmt.Errorf("mysql/trace: insert step %s: %w", step.ExecID, err)
@@ -231,33 +245,50 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 	defer func() { _ = rows.Close() }()
 
 	steps := []workflow.ExecutionStepTrace{}
+	var refs []traceRefs
 	for rows.Next() {
 		var s workflow.ExecutionStepTrace
-		var inputRef, outputRef *string
+		var ref traceRefs
 		if err := rows.Scan(
 			&s.ExecID, &s.ThreadID, &s.FunctionNodeID,
 			&s.StartedAt, &s.CompletedAt, &s.Duration,
-			&inputRef, &outputRef,
+			&ref.input, &ref.output,
 			&s.Status, &s.Attempt, &s.Error,
 		); err != nil {
 			return nil, fmt.Errorf("mysql/trace: scan step: %w", err)
 		}
-
-		if inputRef != nil {
-			var m map[string]any
-			if err := r.stepPayload(ctx, *inputRef, &m); err != nil {
-				return nil, fmt.Errorf("mysql/trace: fetch step input: %w", err)
-			}
-			s.Input = m
-		}
-		if outputRef != nil {
-			if err := r.stepPayload(ctx, *outputRef, &s.Output); err != nil {
-				return nil, fmt.Errorf("mysql/trace: fetch step output: %w", err)
-			}
-		}
 		steps = append(steps, s)
+		refs = append(refs, ref)
 	}
-	return steps, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql/trace: steps: %w", err)
+	}
+	return steps, r.loadStepPayloads(ctx, steps, refs)
+}
+
+// loadStepPayloads fills the inputs and outputs of steps, reading several at once.
+func (r *TraceRepository) loadStepPayloads(ctx context.Context, steps []workflow.ExecutionStepTrace, refs []traceRefs) error {
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(repositories.ObjectStoreParallelism)
+	for i, ref := range refs {
+		if ref.input != nil {
+			g.Go(func() error {
+				if err := r.stepPayload(gctx, *ref.input, &steps[i].Input); err != nil {
+					return fmt.Errorf("mysql/trace: fetch step input: %w", err)
+				}
+				return nil
+			})
+		}
+		if ref.output != nil {
+			g.Go(func() error {
+				if err := r.stepPayload(gctx, *ref.output, &steps[i].Output); err != nil {
+					return fmt.Errorf("mysql/trace: fetch step output: %w", err)
+				}
+				return nil
+			})
+		}
+	}
+	return g.Wait()
 }
 
 // stepPayload reads the input or output of a step. One that is gone from the object store stays
