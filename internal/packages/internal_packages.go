@@ -12,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/gdrive"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -118,6 +119,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		azure.New(p.files, p.cloud),
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
+		gdrive.New(p.files, gdrive.Options{}),
 		email.New(email.Options{Files: p.files}),
 		telegram.New(p.files),
 		whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials}),
