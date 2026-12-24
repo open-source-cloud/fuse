@@ -25,10 +25,7 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-const (
-	emailRoutesResync      = 30 * time.Second
-	emailIdempotencyWindow = 24 * time.Hour
-)
+const emailRoutesResync = 30 * time.Second
 
 type emailResync struct{}
 
@@ -47,7 +44,7 @@ func NewEmailReceiverFactory(
 		Factory: func() gen.ProcessBehavior {
 			return &EmailReceiver{
 				cfg:     cfg.Email,
-				router:  newEmailRouter(graphService, files.New(objects), idempotencyStore),
+				router:  newEmailRouter(graphService, files.New(objects), idempotencyStore, cfg.Idempotency.EmailTTL),
 				tracker: tracker,
 			}
 		},
@@ -152,19 +149,20 @@ type emailRoute struct {
 // emailRouter maps recipients to schemas and starts the workflows. It is
 // called from SMTP session goroutines, so the routes are guarded by a lock.
 type emailRouter struct {
-	graphService services.GraphService
-	files        *files.Store
-	idempotency  idempotency.Store
-	send         func(messaging.Message) error
-	logf         func(format string, args ...any)
-	warned       map[string]bool
+	graphService   services.GraphService
+	files          *files.Store
+	idempotency    idempotency.Store
+	idempotencyTTL time.Duration
+	send           func(messaging.Message) error
+	logf           func(format string, args ...any)
+	warned         map[string]bool
 
 	mu     sync.RWMutex
 	routes []emailRoute
 }
 
-func newEmailRouter(graphService services.GraphService, store *files.Store, idem idempotency.Store) *emailRouter {
-	return &emailRouter{graphService: graphService, files: store, idempotency: idem, logf: func(string, ...any) {}}
+func newEmailRouter(graphService services.GraphService, store *files.Store, idem idempotency.Store, idemTTL time.Duration) *emailRouter {
+	return &emailRouter{graphService: graphService, files: store, idempotency: idem, idempotencyTTL: idemTTL, logf: func(string, ...any) {}}
 }
 
 // warnOnce logs, once per schema, that an email trigger has no address and gets no mail.
@@ -252,7 +250,7 @@ func (r *emailRouter) Deliver(ctx context.Context, msg email.Inbound) error {
 			seen[route.schemaID] = true
 			key := fmt.Sprintf("email:%s:%s", route.schemaID, msgKey)
 			workflowID := workflow.NewID()
-			if existing, existed := r.idempotency.CheckAndSet(key, workflowID.String(), emailIdempotencyWindow); existed {
+			if existing, existed := r.idempotency.CheckAndSet(key, workflowID.String(), r.idempotencyTTL); existed {
 				r.logf("email for schema %s already started workflow %s, skipping", route.schemaID, existing)
 				continue
 			}
