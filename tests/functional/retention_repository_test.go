@@ -28,6 +28,7 @@ func TestPostgresRetentionRepository(t *testing.T) {
 			Approvals:  postgres.NewApprovalRepository(pool),
 			Signals:    postgres.NewSignalRepository(pool),
 			Claims:     postgres.NewClaimRepository(pool, time.Minute),
+			Slots:      postgres.NewSlotRepository(pool),
 			SetAge: func(t *testing.T, workflowID string, age time.Duration) {
 				_, err := pool.Exec(t.Context(),
 					`UPDATE workflows SET updated_at = NOW() - $1::bigint * INTERVAL '1 microsecond' WHERE workflow_id = $2`,

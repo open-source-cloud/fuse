@@ -17,13 +17,10 @@ func TestWorkflowSupervisor_HandleTrigger_DropsMissingSchema(t *testing.T) {
 	a := &WorkflowSupervisor{
 		graphService:   services.NewGraphService(repositories.NewMemoryGraphRepository(), nil, nil),
 		workflowActors: map[workflow.ID]gen.PID{},
-		releaseMap:     map[workflow.ID]func(){},
-		queuedTriggers: map[workflow.ID]struct{}{"wf-1": {}},
 	}
 	a.Process = &subwfProcess{log: &subwfLog{}}
 
-	a.handleTrigger(messaging.NewTriggerWorkflowMessage("does-not-exist", "wf-1"), &requeuedTrigger{})
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("does-not-exist", "wf-1"))
 
 	assert.Empty(t, a.workflowActors)
-	assert.Empty(t, a.queuedTriggers)
 }

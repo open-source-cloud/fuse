@@ -85,6 +85,7 @@ copying [`template.md`](template.md).
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
+| 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

@@ -22,8 +22,9 @@ type SlotRepository interface {
 	Take(req SlotRequest) error
 	// Release frees the slot of a workflow, or takes it out of the queue.
 	Release(workflowID string) error
-	// Leave takes a waiting workflow out of the queue. It returns false when it does not wait.
-	Leave(workflowID string) (bool, error)
+	// Leave takes a waiting workflow out of the queue and claims it for nodeID, which must end it. It
+	// returns false when the workflow does not wait.
+	Leave(nodeID, workflowID string) (bool, error)
 	// SchemasWaiting returns the schemas that have workflows in a queue.
 	SchemasWaiting() ([]string, error)
 	// Admit gives the free slots of a schema to the workflows that waited longest, claims them for

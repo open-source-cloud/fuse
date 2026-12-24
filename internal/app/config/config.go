@@ -58,6 +58,7 @@ type (
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
+		Concurrency ConcurrencyConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
 		A2A         A2AConfig
@@ -118,6 +119,13 @@ type (
 		// PollInterval is how often a replica looks for signals for the workflows it runs.
 		// A signal that lands on the replica running the workflow is delivered at once.
 		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
+	}
+
+	// ConcurrencyConfig configures the queue of workflows that wait for a slot (ADR-0084).
+	ConcurrencyConfig struct {
+		// PollInterval is how often a replica looks for slots freed by other replicas. A slot freed
+		// on the same replica is given out at once.
+		PollInterval time.Duration `env:"CONCURRENCY_POLL_INTERVAL" envDefault:"1s"`
 	}
 
 	// MetricsConfig configures the Prometheus endpoint.

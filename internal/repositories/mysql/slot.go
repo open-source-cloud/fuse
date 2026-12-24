@@ -96,23 +96,24 @@ func lockSlotGroup(ctx context.Context, tx *sql.Tx, req repositories.SlotRequest
 
 // Release frees the slot of a workflow, or takes it out of the queue.
 func (r *SlotRepository) Release(workflowID string) error {
-	if _, err := r.remove(workflowID, false); err != nil {
+	if _, err := r.remove(workflowID, ""); err != nil {
 		return fmt.Errorf("mysql/slot: release: %w", err)
 	}
 	return nil
 }
 
-// Leave takes a waiting workflow out of the queue.
-func (r *SlotRepository) Leave(workflowID string) (bool, error) {
-	removed, err := r.remove(workflowID, true)
+// Leave takes a waiting workflow out of the queue and claims it for nodeID.
+func (r *SlotRepository) Leave(nodeID, workflowID string) (bool, error) {
+	removed, err := r.remove(workflowID, nodeID)
 	if err != nil {
 		return false, fmt.Errorf("mysql/slot: leave: %w", err)
 	}
 	return removed, nil
 }
 
-// remove deletes the slot, and the group when it was the last one.
-func (r *SlotRepository) remove(workflowID string, onlyWaiting bool) (bool, error) {
+// remove deletes the slot, and the group when it was the last one. With claimFor, it only removes a
+// workflow that waits, and claims it for that node.
+func (r *SlotRepository) remove(workflowID, claimFor string) (bool, error) {
 	ctx := context.Background()
 	var removed bool
 	err := withTx(ctx, r.db, func(tx *sql.Tx) error {
@@ -131,7 +132,7 @@ func (r *SlotRepository) remove(workflowID string, onlyWaiting bool) (bool, erro
 		}
 		res, err := tx.ExecContext(ctx, `
 			DELETE FROM concurrency_slots WHERE workflow_id = ? AND (acquired_at IS NULL OR NOT ?)
-		`, workflowID, onlyWaiting)
+		`, workflowID, claimFor != "")
 		if err != nil {
 			return err
 		}
@@ -140,6 +141,14 @@ func (r *SlotRepository) remove(workflowID string, onlyWaiting bool) (bool, erro
 			return err
 		}
 		removed = n == 1
+		if removed && claimFor != "" {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE workflows SET claimed_by = ?, claimed_at = NOW(6), updated_at = NOW(6)
+				WHERE workflow_id = ?
+			`, claimFor, workflowID); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `
 			DELETE FROM concurrency_groups
 			WHERE id = ? AND NOT EXISTS (SELECT 1 FROM concurrency_slots WHERE group_id = ?)

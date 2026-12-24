@@ -59,7 +59,7 @@ func (r *MemorySlotRepository) Release(workflowID string) error {
 }
 
 // Leave takes a waiting workflow out of the queue.
-func (r *MemorySlotRepository) Leave(workflowID string) (bool, error) {
+func (r *MemorySlotRepository) Leave(_, workflowID string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key, known := r.byID[workflowID]

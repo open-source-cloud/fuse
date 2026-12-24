@@ -51,6 +51,7 @@ func NewWorkflowHandlerFactory(
 	claimRepo repositories.ClaimRepository,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
+	slots repositories.SlotRepository,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
 	return &WorkflowHandlerFactory{
@@ -71,6 +72,7 @@ func NewWorkflowHandlerFactory(
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
 				startSlots:         startSlots,
+				slots:              slots,
 			}
 		},
 	}
@@ -97,6 +99,9 @@ type (
 		tracked            bool // counted by tracker as running
 		startSlots         chan struct{}
 		approvalRepo       repositories.ApprovalRepository
+		slots              repositories.SlotRepository
+		holdsSlot          bool // counts against the concurrency limit of its schema
+		waitsForSlot       bool // in the queue; this instance is about to stop
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -120,6 +125,7 @@ type (
 		workflowID  workflow.ID
 		environment string
 		input       map[string]any
+		cancel      bool // end a workflow that waited for a slot
 	}
 )
 
@@ -192,11 +198,20 @@ func (a *WorkflowHandler) start(initArgs WorkflowHandlerInitArgs) {
 			a.stopInstance(initArgs.workflowID, "start-failed")
 			return
 		}
+		if initArgs.cancel {
+			a.startRootSpan()
+			a.cancelWorkflow()
+			return
+		}
+		if !a.enterConcurrencyLimit(initArgs) {
+			return
+		}
 		a.startRootSpan()
 		var action workflowactions.Action
 		if a.workflow.State() == internalworkflow.StateUntriggered {
 			action = a.workflow.Trigger()
 			a.persistJournal()
+			a.startWorkflowTimeout()
 		} else {
 			// Load journal from persistence for replay
 			entries, loadErr := a.journalRepo.LoadAll(initArgs.workflowID.String())
@@ -231,6 +246,11 @@ func (a *WorkflowHandler) start(initArgs WorkflowHandlerInitArgs) {
 	a.workflow = internalworkflow.New(initArgs.workflowID, graphRef, env)
 	a.workflow.SetTriggerInput(initArgs.input)
 	a.workflow.SetSecretResolver(a.newSecretResolver(env))
+	if err := a.saveQueuedInput(initArgs.input); err != nil {
+		a.Log().Error("failed to save the input of workflow %s: %s", initArgs.workflowID, err)
+		a.startLater(initArgs)
+		return
+	}
 	if createErr := a.workflowRepository.Create(a.workflow); createErr != nil {
 		if errors.Is(createErr, repositories.ErrWorkflowExists) {
 			// Another node created the same id first (for example a queue message received
@@ -248,6 +268,9 @@ func (a *WorkflowHandler) start(initArgs WorkflowHandlerInitArgs) {
 		return
 	}
 	a.Log().Debug("created new workflow with id %s", initArgs.workflowID)
+	if a.workflow.Schema().Concurrency != nil && !a.enterConcurrencyLimit(initArgs) {
+		return
+	}
 	a.startRootSpan()
 
 	action := a.workflow.Trigger()
@@ -304,6 +327,10 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 	a.Log().Debug("args: %s", string(jsonArgs))
 	if a.workflow == nil {
 		a.Log().Warning("ignoring %s: the workflow did not start", msg.Type)
+		return nil
+	}
+	if a.waitsForSlot {
+		a.handleMsgWhileWaiting(msg)
 		return nil
 	}
 
@@ -587,6 +614,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 		a.workflow.Graph().ID(),
 		a.workflow.Journal().Entries(),
 	)
+	if trace.TriggeredAt.IsZero() {
+		// Cancelled while it waited for a concurrency slot: it never started.
+		now := time.Now()
+		trace.TriggeredAt, trace.CompletedAt, trace.Status = now, &now, a.workflow.State()
+	}
 	traceSaved := make(chan error, 1)
 	go func() { traceSaved <- a.traceRepo.Save(trace) }()
 	a.persistSnapshot()
@@ -594,6 +626,7 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
 	}
 	a.persistWorkflowState()
+	a.releaseSlot()
 	a.publishLifecycleEvent()
 
 	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), a.workflow.State().String())
@@ -621,6 +654,7 @@ func (a *WorkflowHandler) handleMsgRetryNode(msg messaging.Message) error {
 	}
 
 	a.persistWorkflowState()
+	a.takeSlot()
 	a.handleWorkflowAction(action)
 	return nil
 }
@@ -674,6 +708,11 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 		return nil
 	}
 
+	a.cancelWorkflow()
+	return nil
+}
+
+func (a *WorkflowHandler) cancelWorkflow() {
 	a.workflow.SetState(internalworkflow.StateCancelled)
 	a.executionTimer.CancelAll()
 	a.cancelWaits()
@@ -689,7 +728,6 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 	}
 
 	a.sendWorkflowCompleted()
-	return nil
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {

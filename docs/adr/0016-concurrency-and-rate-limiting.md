@@ -5,6 +5,9 @@
 - Deciders: FUSE maintainers
 
 > Backfill ADR: records a foundational decision already implemented.
+>
+> Superseded in part by [ADR-0084](0084-concurrency-limits-across-replicas.md): the limits of
+> workflows are counted in the database, across replicas. The limits of functions work as below.
 
 ## Context and Problem Statement
 
