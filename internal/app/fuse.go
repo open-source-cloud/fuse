@@ -39,6 +39,7 @@ func NewApp(
 	claimActor *actors.WorkflowClaimActorFactory,
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
+	executionCleaner *actors.ExecutionCleanerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -63,6 +64,7 @@ func NewApp(
 		claimActor:           claimActor,
 		pgListenerActor:      pgListenerActor,
 		signalDispatcher:     signalDispatcher,
+		executionCleaner:     executionCleaner,
 		cronScheduler:        cronScheduler,
 		eventTrigger:         eventTrigger,
 		queueTrigger:         queueTrigger,
@@ -171,6 +173,7 @@ type Fuse struct {
 	claimActor           *actors.WorkflowClaimActorFactory
 	pgListenerActor      *actors.PgListenerActorFactory
 	signalDispatcher     *actors.SignalDispatcherActorFactory
+	executionCleaner     *actors.ExecutionCleanerFactory
 	cronScheduler        *actors.CronSchedulerFactory
 	eventTrigger         *actors.EventTriggerFactory
 	queueTrigger         *actors.QueueTriggerFactory
@@ -230,6 +233,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.SignalDispatcherActorName,
 			Factory: app.signalDispatcher.Factory,
+			Options: opts,
+		})
+	}
+	if app.executionCleaner.Factory != nil {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.ExecutionCleanerName,
+			Factory: app.executionCleaner.Factory,
 			Options: opts,
 		})
 	}
