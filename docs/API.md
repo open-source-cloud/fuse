@@ -292,7 +292,7 @@ problem at once, also when the body is not valid JSON:
       "code": "input_type_mismatch",
       "path": "edges[0].input[0].value",
       "edge": "start-to-sum",
-      "message": "the value is dropped: parameter \"values\": expected []float64, got string"
+      "message": "the node fails when it runs: parameter \"values\": expected []float64, got string"
     }
   ]
 }
