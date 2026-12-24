@@ -409,10 +409,47 @@ func TestAgentWait_SubWorkflowThatCannotRun(t *testing.T) {
 			require.NoError(t, f.workflows.SaveSubWorkflowRef(&internalworkflow.SubWorkflowRef{ParentWorkflowID: parent, ChildWorkflowID: child}))
 			child = parent
 		}
+		root := internalworkflow.New(child, agentFlowGraph(t), "staging")
+		require.NoError(t, f.workflows.Save(root))
 		w := f.ask(t, childWait(subwfChildSchemaID))
 		f.stop(t)
 		call, _ := f.outcome(t, w)
 		assert.Contains(t, call.Error, "levels deep")
+		assert.Empty(t, f.triggered())
+	})
+}
+
+func askWait(schemaID string) agents.Wait {
+	w := childWait(schemaID)
+	w.FunctionID = system.AskAgentFullFunctionID
+	return w
+}
+
+func TestAgentWait_AskAnotherAgent(t *testing.T) {
+	t.Run("only the answer comes back", func(t *testing.T) {
+		f := startAgentFlow(t)
+		w := f.ask(t, askWait(subwfChildSchemaID))
+		f.stop(t)
+		require.Len(t, f.triggered(), 1)
+		child := internalworkflow.New("child-1", subwfChildGraph(t), "staging")
+		child.SetState(internalworkflow.StateFinished)
+		require.NoError(t, f.workflows.Save(child))
+		outputs := map[string]any{"c1": map[string]any{"internal": 1}, "c2": map[string]any{"price": 7}}
+		f.deliver(t, messaging.NewSubWorkflowCompletedMessage(f.handler.workflow.ID(), 0, w.ExecID, "child-1", "finished", outputs))
+		_, data := f.outcome(t, w)
+		assert.Equal(t, map[string]any{"answer": map[string]any{"price": 7.0}}, data)
+	})
+	t.Run("an agent that waits for this one cannot be asked", func(t *testing.T) {
+		f := startAgentFlow(t)
+		parent := internalworkflow.New("parent", subwfChildGraph(t), "staging")
+		require.NoError(t, f.workflows.Save(parent))
+		require.NoError(t, f.workflows.SaveSubWorkflowRef(&internalworkflow.SubWorkflowRef{
+			ParentWorkflowID: "parent", ChildWorkflowID: f.handler.workflow.ID(), ChildSchemaID: "ask-agent",
+		}))
+		w := f.ask(t, askWait(subwfChildSchemaID))
+		f.stop(t)
+		call, _ := f.outcome(t, w)
+		assert.Contains(t, call.Error, "is waiting for your answer")
 		assert.Empty(t, f.triggered())
 	})
 }

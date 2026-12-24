@@ -37,13 +37,13 @@ var ErrSSHCredentialNotFromStore = errors.New("password, privateKey and passphra
 // agentFunctionID is the ai/agent function, whose tool config names credentials.
 const agentFunctionID = "fuse/pkg/ai/agent"
 
-// agentSchemaOnlyInputs pick which credentials and servers an agent uses, so they must be written
-// in the schema: from flow data a caller could point the agent at any credential.
-var agentSchemaOnlyInputs = map[string]struct{}{"toolBindings": {}, "mcpServers": {}}
+// agentSchemaOnlyInputs pick which credentials, servers and other agents an agent uses, so they must
+// be written in the schema: from flow data a caller could point the agent at any of them.
+var agentSchemaOnlyInputs = map[string]struct{}{"toolBindings": {}, "mcpServers": {}, "agents": {}}
 
-// ErrAgentToolConfigNotStatic is returned when an agent's toolBindings or mcpServers is not
+// ErrAgentToolConfigNotStatic is returned when an agent's toolBindings, mcpServers or agents is not
 // written in the schema.
-var ErrAgentToolConfigNotStatic = errors.New("toolBindings and mcpServers of an ai/agent node must be written in the schema (source schema), because they choose credentials")
+var ErrAgentToolConfigNotStatic = errors.New("toolBindings, mcpServers and agents of an ai/agent node must be written in the schema (source schema), because they choose what the agent can reach")
 
 // a2aPackagePrefix is the function id prefix of the package that calls outside agents.
 const a2aPackagePrefix = "fuse/pkg/a2a/"
@@ -77,8 +77,8 @@ func IsStaticInputError(err error) bool {
 //   - host, port, username and hostKey of an sftp or ssh node must not be flow data, which could send
 //     its credentials to another server; and those credentials must come from the secret store;
 //   - url of an a2a node must not be flow data, which could send its token to another agent;
-//   - toolBindings and mcpServers of an ai/agent node must come from the schema, since they
-//     choose which credentials the engine resolves.
+//   - toolBindings, mcpServers and agents of an ai/agent node must come from the schema, since they
+//     choose which credentials the engine resolves and which workflows it runs.
 func (f *GraphSchema) CheckStaticInputs() error {
 	functions := make(map[string]string, len(f.Nodes))
 	for _, n := range f.Nodes {

@@ -244,7 +244,7 @@ func (r *WorkflowRepository) FindSubWorkflowRef(childID string) (*workflow.SubWo
 	`, childID).Scan(&childWfID, &parentWfID, &parentThread, &parentExecID, &childSchema, &async)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, fmt.Errorf("sub-workflow ref for child %s not found", childID)
+			return nil, fmt.Errorf("%w for child %s", repositories.ErrSubWorkflowRefNotFound, childID)
 		}
 		return nil, fmt.Errorf("postgres/workflow: find sub-workflow ref: %w", err)
 	}

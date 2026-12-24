@@ -77,7 +77,9 @@ Built on the sessions, memory and sub-agents of adk-go.
       ([ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md)).
 - [x] An API to chat with agents, with conversations that continue
       ([ADR-0072](adr/0072-chat-with-agents.md)).
-- [ ] Agents that choose the next step, within limits
+- [x] Agents that ask other agents
+      ([ADR-0073](adr/0073-agents-ask-other-agents.md)).
+- [x] Agents that choose the next step, within limits
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
 - [ ] Memory across executions
       ([ADR-0028](adr/0028-agent-prompt-context-and-memory-model.md)).

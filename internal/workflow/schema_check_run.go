@@ -430,30 +430,52 @@ func (c *schemaChecker) checkQueueTrigger(queue *QueueConfig) {
 	}
 }
 
-// checkSubWorkflows warns about sub-workflows that are not saved: the run waits for them forever.
+// checkSubWorkflows warns about workflows a node starts that are not saved: the run waits for a
+// sub-workflow forever, and an agent gets no answer from another one.
 func (c *schemaChecker) checkSubWorkflows() error {
 	if c.lookups.SchemaExists == nil {
 		return nil
 	}
 	for _, edge := range c.edges {
-		if c.nodes[edge.To].Function != system.SubWorkflowFullFunctionID {
-			continue
-		}
 		for i, mapping := range edge.Input {
-			schemaID, isText := mapping.Value.(string)
-			if mapping.MapTo != "schemaId" || mapping.Source != SourceSchema || !isText || schemaID == c.schema.ID {
-				continue
-			}
-			exists, err := c.lookups.SchemaExists(schemaID)
-			if err != nil {
-				return fmt.Errorf("look up schema %q: %w", schemaID, err)
-			}
-			if !exists {
-				c.warn(ProblemUnknownSchema, fmt.Sprintf("%s.input[%d].value", edge.path, i), "workflow schema %q is not saved; save it before this workflow runs", schemaID)
+			for _, schemaID := range startedSchemas(c.nodes[edge.To].Function, mapping) {
+				if schemaID == c.schema.ID {
+					continue
+				}
+				exists, err := c.lookups.SchemaExists(schemaID)
+				if err != nil {
+					return fmt.Errorf("look up schema %q: %w", schemaID, err)
+				}
+				if !exists {
+					c.warn(ProblemUnknownSchema, fmt.Sprintf("%s.input[%d].value", edge.path, i), "workflow schema %q is not saved; save it before this workflow runs", schemaID)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// startedSchemas returns the ids of the workflows that an input written in the schema names.
+func startedSchemas(function string, mapping InputMapping) []string {
+	if mapping.Source != SourceSchema {
+		return nil
+	}
+	var ids []string
+	switch {
+	case function == system.SubWorkflowFullFunctionID && mapping.MapTo == "schemaId":
+		if id, ok := mapping.Value.(string); ok {
+			ids = append(ids, id)
+		}
+	case function == agentFunctionID && mapping.MapTo == "agents":
+		list, _ := mapping.Value.([]any)
+		for _, item := range list {
+			entry, _ := item.(map[string]any)
+			if id, ok := entry["schemaId"].(string); ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
 }
 
 func (c *schemaChecker) triggerID() string {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"ergo.services/ergo/gen"
@@ -151,7 +152,7 @@ func (a *WorkflowHandler) runWait(w *agents.Wait, every time.Duration) {
 		a.finishWait(w, workflow.NewFunctionSuccessOutput(map[string]any{"slept": true}))
 	case system.WaitFullFunctionID:
 		a.runEventWait(w)
-	case system.SubWorkflowFullFunctionID:
+	case system.SubWorkflowFullFunctionID, system.AskAgentFullFunctionID:
 		a.runChildWait(w, every)
 	default:
 		a.runFunctionWait(w)
@@ -276,7 +277,7 @@ func (a *WorkflowHandler) runChildWait(w *agents.Wait, every time.Duration) {
 	case err != nil || child == nil:
 		a.Log().Error("failed to load sub-workflow %s: %v", childID, err)
 	case isFinalWorkflowState(child.State()):
-		a.finishWait(w, childOutput(childID, child.State().String(), child.AggregatedOutputSnapshot()))
+		a.finishWait(w, a.childOutput(w, child.State().String(), child.AggregatedOutputSnapshot()))
 		return
 	}
 	every = min(max(every, firstChildCheck), lastChildCheck)
@@ -294,8 +295,16 @@ func (a *WorkflowHandler) startChild(w *agents.Wait, childID workflow.ID) string
 	if _, err := a.graphService.FindByID(schemaID); errors.Is(err, repositories.ErrGraphNotFound) {
 		return fmt.Sprintf("workflow %q does not exist", schemaID)
 	}
-	if a.depth() >= maxAgentDepth {
+	above, err := a.ancestors()
+	if err != nil {
+		a.Log().Error("failed to load the workflows above %s: %s", a.workflow.ID(), err)
+		return "" // tried again at the next look
+	}
+	if len(above) >= maxAgentDepth {
 		return fmt.Sprintf("workflows may start other workflows at most %d levels deep", maxAgentDepth)
+	}
+	if w.FunctionID == system.AskAgentFullFunctionID && (schemaID == a.workflow.Graph().ID() || slices.Contains(above, schemaID)) {
+		return "this agent is waiting for your answer, so you cannot ask it: answer with what you know, or with your question"
 	}
 	if ref, _ := a.workflowRepository.FindSubWorkflowRef(childID.String()); ref == nil {
 		err := a.workflowRepository.SaveSubWorkflowRef(&internalworkflow.SubWorkflowRef{
@@ -315,24 +324,55 @@ func (a *WorkflowHandler) startChild(w *agents.Wait, childID workflow.ID) string
 	return ""
 }
 
-// depth counts the workflows above this one.
-func (a *WorkflowHandler) depth() int {
-	depth := 0
-	for id := a.workflow.ID().String(); depth < maxAgentDepth; depth++ {
-		ref, err := a.workflowRepository.FindSubWorkflowRef(id)
-		if err != nil || ref == nil {
+// ancestors returns the schemas of the workflows above this one, the nearest first, up to
+// maxAgentDepth of them.
+func (a *WorkflowHandler) ancestors() ([]string, error) {
+	var above []string
+	ref, err := a.startedBy(a.workflow.ID())
+	for err == nil && ref != nil && len(above) < maxAgentDepth {
+		parentID := ref.ParentWorkflowID
+		if ref, err = a.startedBy(parentID); err != nil {
 			break
 		}
-		id = ref.ParentWorkflowID.String()
+		if ref != nil {
+			above = append(above, ref.ChildSchemaID)
+			continue
+		}
+		root, err := a.workflowRepository.Get(parentID.String())
+		if err != nil {
+			return nil, err
+		}
+		above = append(above, root.Graph().ID())
 	}
-	return depth
+	return above, err
 }
 
-func childOutput(childID workflow.ID, state string, output map[string]any) workflow.FunctionOutput {
-	if state != internalworkflow.StateFinished.String() {
-		return failedOutput(fmt.Sprintf("workflow %s ended with state %s", childID, state))
+// startedBy returns how another workflow started this one, or nil.
+func (a *WorkflowHandler) startedBy(id workflow.ID) (*internalworkflow.SubWorkflowRef, error) {
+	ref, err := a.workflowRepository.FindSubWorkflowRef(id.String())
+	if errors.Is(err, repositories.ErrSubWorkflowRefNotFound) {
+		return nil, nil
 	}
-	return workflow.NewFunctionSuccessOutput(map[string]any{"workflowId": childID.String(), "status": state, "output": output})
+	return ref, err
+}
+
+// childOutput is what the agent reads about a workflow that ended.
+func (a *WorkflowHandler) childOutput(w *agents.Wait, state string, output map[string]any) workflow.FunctionOutput {
+	if state != internalworkflow.StateFinished.String() {
+		if w.FunctionID == system.AskAgentFullFunctionID {
+			return failedOutput(fmt.Sprintf("the other agent gave no answer: its workflow %s ended with state %s", w.Reference, state))
+		}
+		return failedOutput(fmt.Sprintf("workflow %s ended with state %s", w.Reference, state))
+	}
+	if w.FunctionID != system.AskAgentFullFunctionID {
+		return workflow.NewFunctionSuccessOutput(map[string]any{"workflowId": w.Reference, "status": state, "output": output})
+	}
+	child, err := a.workflowRepository.Get(w.Reference)
+	if err != nil {
+		return failedOutput(fmt.Sprintf("the answer in workflow %s could not be read", w.Reference))
+	}
+	schema := child.Graph().Schema()
+	return workflow.NewFunctionSuccessOutput(map[string]any{"answer": schema.Answer(output)})
 }
 
 // --- Functions and approvals ---

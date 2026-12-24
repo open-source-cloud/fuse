@@ -176,6 +176,13 @@ func TestCheckSchema_Problems(t *testing.T) {
 				`{"id":"e1","from":"start","to":"sub","input":[{"source":"schema","value":"missing","mapTo":"schemaId"}]}`, ""),
 			want: []string{"warning unknown_schema edges[0].input[0].value"},
 		},
+		{
+			name: "agent that asks one that is not saved",
+			schema: schemaOf(nilNode+`,{"id":"desk","function":"fuse/pkg/ai/agent"}`,
+				`{"id":"e1","from":"start","to":"desk","input":[{"source":"schema","value":"hi","mapTo":"input"},{"source":"schema","value":[`+
+					`{"schemaId":"saved","description":"x"},{"schemaId":"missing","description":"x"}],"mapTo":"agents"}]}`, ""),
+			want: []string{"warning unknown_schema edges[0].input[1].value"},
+		},
 		// Conditions
 		{name: "condition on true", schema: fromIf(`{"name":"yes","value":true}`)},
 		{name: "expression", schema: fromIf(`{"name":"yes","type":"expression","expression":"output.result == true && start.total > 1"}`)},

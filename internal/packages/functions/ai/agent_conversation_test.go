@@ -25,6 +25,7 @@ type agentChat struct {
 	model llm.Provider
 	tools ToolRegistry
 	input map[string]any
+	last  agents.RunKey
 }
 
 func newChat(m llm.Provider) *agentChat {
@@ -45,6 +46,7 @@ func (c *agentChat) send(t *testing.T, m chatMessage) <-chan workflow.FunctionOu
 	done := make(chan workflow.FunctionOutput, 1)
 	execInfo := workflow.NewExecutionInfo(workflow.ID(m.workflowID), workflow.NewExecID(1), m.environment, input)
 	execInfo.SchemaID = m.schemaID
+	c.last = agents.RunKey{WorkflowID: execInfo.WorkflowID, ExecID: execInfo.ExecID}
 	execInfo.Finish = func(out workflow.FunctionOutput) { done <- out }
 	_, err = fn(execInfo)
 	require.NoError(t, err)

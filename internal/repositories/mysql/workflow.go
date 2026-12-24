@@ -260,7 +260,7 @@ func (r *WorkflowRepository) FindSubWorkflowRef(childID string) (*workflow.SubWo
 		`SELECT `+subWorkflowColumns+` FROM sub_workflow_refs WHERE child_workflow_id = ?`, childID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("sub-workflow ref for child %s not found", childID)
+			return nil, fmt.Errorf("%w for child %s", repositories.ErrSubWorkflowRefNotFound, childID)
 		}
 		return nil, fmt.Errorf("mysql/workflow: find sub-workflow ref: %w", err)
 	}

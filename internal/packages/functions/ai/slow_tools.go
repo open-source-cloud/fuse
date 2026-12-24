@@ -37,6 +37,8 @@ type slowCall struct {
 	restartable bool
 	// bound inputs as the node's author wrote them, with credentials still as references.
 	bound map[string]any
+	// contextID is the conversation with another agent, for a call that asks one.
+	contextID string
 	// secrets are removed from what goes back to the model.
 	secrets []string
 }
@@ -49,6 +51,7 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		Call: call, ExecID: workflow.NewExecID(call.Run.ExecID.Thread()), FunctionID: t.slow.functionID,
 		State: agents.WaitRequested, Restartable: t.slow.restartable,
 	}
+	var err error
 	switch t.slow.functionID {
 	case system.SleepFullFunctionID:
 		d, err := toolDuration(offered, t.slow.bound, "duration")
@@ -67,8 +70,12 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		w.Reference = uuid.New().String()
 	case system.SubWorkflowFullFunctionID:
 		w.Reference = workflow.NewID().String()
+	case system.AskAgentFullFunctionID:
+		w.Reference = workflow.NewID().String()
+		if offered, err = askInput(call, w.ExecID, t.slow.contextID, offered); err != nil {
+			return w, err
+		}
 	}
-	var err error
 	if w.Input, err = json.Marshal(offered); err != nil {
 		return w, fmt.Errorf("encode arguments: %w", err)
 	}
@@ -139,15 +146,15 @@ func offeredArguments(schema, args map[string]any) map[string]any {
 }
 
 // startsBeside reports whether the engine may run this call together with the ones already open.
-// Only sub-workflows run side by side. Any other call waits for what the model asked for before it,
+// Only other workflows and agents run side by side. Any other call waits for what the model asked for before it,
 // since "wait, then send" and "ask, then pay" are often one turn.
 func (r *agentRun) startsBeside(t *agentTool) bool {
-	return len(r.open) == 0 || (r.sideBySide && t.slow != nil && t.slow.functionID == system.SubWorkflowFullFunctionID)
+	return len(r.open) == 0 || (r.sideBySide && t.slow != nil && system.RunsWorkflow(t.slow.functionID))
 }
 
 // hold marks a call as open.
 func (r *agentRun) hold(t *agentTool, callID string) toolOutcome {
-	r.sideBySide = (len(r.open) == 0 || r.sideBySide) && t.slow != nil && t.slow.functionID == system.SubWorkflowFullFunctionID
+	r.sideBySide = (len(r.open) == 0 || r.sideBySide) && t.slow != nil && system.RunsWorkflow(t.slow.functionID)
 	r.open = append(r.open, callID)
 	return toolOutcome{waiting: true}
 }

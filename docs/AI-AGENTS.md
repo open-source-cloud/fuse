@@ -119,6 +119,40 @@ To talk to an agent over HTTP, see [the chat API](API.md#chat-with-an-agent). A 
 [A2A](API.md#publish-a-workflow-as-an-agent-a2a) gets the same `contextId`, so the mapping above also gives
 other agents a conversation. The reasons are in [ADR-0072](adr/0072-chat-with-agents.md).
 
+## Agents that ask other agents
+
+An agent can ask agents of other workflows, as a person asks a colleague:
+
+```json
+{
+  "source": "schema", "mapTo": "agents",
+  "value": [
+    { "schemaId": "billing", "name": "billing", "description": "Knows invoices and payments of a customer" },
+    { "schemaId": "legal", "description": "Knows our contracts and the law" }
+  ]
+}
+```
+
+- Each one is a workflow with an agent of its own, such as [one that serves chats](API.md#chat-with-an-agent):
+  it maps `message` and `contextId` of its trigger. It does not have to be open to the outside. The trigger
+  input also has `askedBy`, the workflow id of the agent that asks.
+- `description` is required, and `name` is `schemaId` without it. The model reads both, and writes only a
+  message. It cannot ask an agent the node does not name.
+- The answer is the `a2a.output` of the other workflow, or the output of its last nodes. Of an agent node
+  that is only its answer.
+- The two agents have a conversation of their own. It lasts as long as the conversation of the agent that
+  asks, or one run without one.
+- The other agent has its own model, tools, limits and trace. Its spending counts for its own workflow.
+- Asking is a slow tool. The other agent may take a week, and a restart changes nothing. Agents asked in one
+  turn work side by side.
+- An agent cannot ask one that is waiting for its answer. It is told to answer with what it knows, or with its
+  question. Together with the limit of 8 levels, this ends every chain.
+- Cancelling a workflow cancels the agents it asked.
+
+To let an agent choose the next step of a process, offer each step as a workflow with `system/subworkflow` in
+`toolBindings`. To ask an agent outside this engine, see [a2a](packages/a2a.md). The reasons are in
+[ADR-0073](adr/0073-agents-ask-other-agents.md).
+
 ## When the engine restarts
 
 With MySQL or PostgreSQL, a run is saved as it goes. After a crash or a deploy, any replica continues

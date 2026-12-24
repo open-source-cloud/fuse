@@ -1519,7 +1519,7 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 	if w, handled := a.takeAgentWait(completedMsg.ParentExecID, msg); handled {
 		return nil
 	} else if w != nil {
-		a.finishWait(w, childOutput(completedMsg.ChildWorkflowID, completedMsg.ChildFinalState, completedMsg.ChildOutput))
+		a.finishWait(w, a.childOutput(w, completedMsg.ChildFinalState, completedMsg.ChildOutput))
 		return nil
 	}
 	// A reattach after restart may already have delivered this child's result.
