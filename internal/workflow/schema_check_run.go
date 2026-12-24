@@ -65,7 +65,7 @@ func (c *schemaChecker) checkMapping(edge checkedEdge, mapping InputMapping, pat
 	switch mapping.Source {
 	case SourceSchema:
 		if err := ValidateInputMapping(&param, mapping.Value); err != nil {
-			c.warn(ProblemInputTypeMismatch, path+".value", "the value is dropped: %s", err)
+			c.warn(ProblemInputTypeMismatch, path+".value", "the node fails when it runs: %s", err)
 		}
 	case SourceFlow:
 		c.checkFlowMapping(edge, mapping, param, path+".variable")
@@ -116,9 +116,9 @@ func (c *schemaChecker) checkFlowMapping(edge checkedEdge, mapping InputMapping,
 	}
 	switch fits, all := countConversions(output.Type, param.Type); {
 	case fits == 0:
-		c.warn(ProblemInputTypeMismatch, path, "output %q is %s and input %q is %s, so the value is dropped", mapping.Variable, output.Type, mapping.MapTo, param.Type)
+		c.warn(ProblemInputTypeMismatch, path, "output %q is %s and input %q is %s, so the node fails when it runs", mapping.Variable, output.Type, mapping.MapTo, param.Type)
 	case fits < all && output.Type == typeString && isNumberOrBool(param.Type):
-		c.warn(ProblemInputTypeMismatch, path, "output %q is string and input %q is %s: a text that is not a valid %s is dropped", mapping.Variable, mapping.MapTo, param.Type, strings.TrimPrefix(param.Type, "[]"))
+		c.warn(ProblemInputTypeMismatch, path, "output %q is string and input %q is %s: the node fails when the text is not a valid %s", mapping.Variable, mapping.MapTo, param.Type, strings.TrimPrefix(param.Type, "[]"))
 	}
 }
 
@@ -131,7 +131,7 @@ func (c *schemaChecker) checkWholeOutput(edge checkedEdge, mapping InputMapping,
 		return
 	}
 	if fits, _ := countConversions(typeMap, param.Type); param.Type != "" && fits == 0 {
-		c.warn(ProblemInputTypeMismatch, path, "%q is an object and input %q is %s, so the value is dropped", mapping.Variable, mapping.MapTo, param.Type)
+		c.warn(ProblemInputTypeMismatch, path, "%q is an object and input %q is %s, so the node fails when it runs", mapping.Variable, mapping.MapTo, param.Type)
 	}
 }
 

@@ -39,7 +39,11 @@ func TestGraphSchema_CheckStaticInputs(t *testing.T) {
 			if tt.ok {
 				assert.NoError(t, err)
 			} else {
-				assert.ErrorIs(t, err, ErrSQLTextNotStatic)
+				want := ErrSQLTextNotStatic
+				if tt.m.MapTo == "table" {
+					want = ErrSQLTableNotStatic
+				}
+				assert.ErrorIs(t, err, want)
 			}
 		})
 	}
