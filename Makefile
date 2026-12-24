@@ -10,6 +10,9 @@ SWAG_VERSION ?= v2.0.0
 # Parse API packages explicitly. With multiple -d entries, -g is relative to the first dir (cmd/fuse).
 SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/datamodel,./internal/workflow,./pkg/workflow
 
+# A bare `make` builds and returns. CodeQL runs it to build the code it scans.
+.DEFAULT_GOAL := build
+
 run: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go
 	./bin/fuse server -o -p 9090 -l debug

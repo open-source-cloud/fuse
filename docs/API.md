@@ -196,6 +196,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
 | `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
+| `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -294,6 +295,23 @@ Minimal example:
 ```
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
+
+#### Limit simultaneous runs
+
+`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+
+```json
+"concurrency": { "limit": 2, "key": "input.customerId" }
+```
+
+`key` is optional. It is an [expression](https://expr-lang.org/docs/language-definition) over the
+trigger input, read once when the execution arrives, and each value gets its own limit. The example
+runs up to two executions per customer. It can combine fields
+(`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
+
+Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
+happens, with a warning in the log, when the expression fails. Limits count per replica, not across
+replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
 
 ### Validate schema
 
@@ -616,10 +634,11 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
+- **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.
 
 Real examples: [`examples/workflows/`](../examples/workflows/).
 

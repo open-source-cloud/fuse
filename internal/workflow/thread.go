@@ -1,6 +1,9 @@
 package workflow
 
 import (
+	"cmp"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -97,14 +100,11 @@ func (t *threads) AllFinished() bool {
 	return true
 }
 
-func (t *threads) AreAllParentsFinishedFor(parentThreadIDs []uint16) bool {
-	for _, parentThreadID := range parentThreadIDs {
-		parentThread := t.Get(parentThreadID)
-		if parentThread == nil || parentThread.State() != ThreadFinished {
-			return false
-		}
-	}
-	return true
+// All returns the threads ordered by ID.
+func (t *threads) All() []*thread {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return slices.SortedFunc(maps.Values(t.threads), func(a, b *thread) int { return cmp.Compare(a.id, b.id) })
 }
 
 func (t *thread) ID() uint16 {
