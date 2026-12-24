@@ -1,6 +1,8 @@
 package logic
 
 import (
+	"fmt"
+
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -47,7 +49,10 @@ func SumFunctionMetadata() workflow.FunctionMetadata {
 // SumFunction executes the sum function and returns the sum of the values
 func SumFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	sum := float64(0)
-	values := execInfo.Input.GetFloat64SliceOrDefault("values", []float64{})
+	values, err := execInfo.Input.GetFloat64Slice("values")
+	if err != nil {
+		return workflow.NewFunctionResultError(fmt.Errorf("logic/sum: %w", err))
+	}
 
 	for _, value := range values {
 		sum += value

@@ -70,7 +70,10 @@ func CallFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, er
 	if tool == "" {
 		return workflow.NewFunctionResultError(ErrToolRequired)
 	}
-	args, _ := input.Get("arguments").(map[string]any)
+	args, err := input.GetObject("arguments")
+	if err != nil {
+		return workflow.NewFunctionResultError(err)
+	}
 
 	var result *sdk.CallToolResult
 	err = withSession(conn, func(ctx context.Context, cs *sdk.ClientSession) error {

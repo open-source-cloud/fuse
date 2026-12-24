@@ -256,3 +256,68 @@ func TestBoundTool_OrdinaryToolCanBeBound(t *testing.T) {
 	props, _ := desc.Parameters["properties"].(map[string]any)
 	assert.NotContains(t, props, "values")
 }
+
+func TestInvokeTool_SumReadsTheListTheModelSends(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		values  any
+		wantErr bool
+	}{
+		{name: "list", values: []any{float64(2), float64(3)}},
+		{name: "list as text", values: "[2, 3]"},
+		{name: "text that is not a list", values: "two and three", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			adapter := NewAgentToolRegistry(newTestRegistry(t))
+			input, err := workflow.NewFunctionInputWith(map[string]any{"values": tt.values})
+			require.NoError(t, err)
+
+			res, err := adapter.InvokeTool("fuse/pkg/logic/sum", workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", input))
+
+			require.NoError(t, err)
+			if tt.wantErr {
+				assert.Equal(t, workflow.FunctionError, res.Output.Status)
+				assert.Contains(t, res.Output.Data["error"], "not a number")
+				return
+			}
+			assert.InDelta(t, 5.0, res.Output.Data["sum"], 0.0001)
+		})
+	}
+}
+
+func TestParseTextArguments(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		declared string
+		value    any
+		want     any
+	}{
+		{name: "list", declared: "[]any", value: "[1]", want: []any{float64(1)}},
+		{name: "array", declared: "array", value: `["a"]`, want: []any{"a"}},
+		{name: "object", declared: "map", value: `{"a":1}`, want: map[string]any{"a": float64(1)}},
+		{name: "text parameter keeps its text", declared: "string", value: "[1]", want: "[1]"},
+		{name: "bytes keep their text", declared: "[]byte", value: "[1]", want: "[1]"},
+		{name: "any keeps its text", declared: "any", value: "[1]", want: "[1]"},
+		{name: "wrong kind stays", declared: "map", value: "[1]", want: "[1]"},
+		{name: "null stays", declared: "[]any", value: "null", want: "null"},
+		{name: "a real list stays", declared: "[]any", value: []any{1}, want: []any{1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			input, err := workflow.NewFunctionInputWith(map[string]any{"p": tt.value})
+			require.NoError(t, err)
+
+			parseTextArguments(map[string]workflow.ParameterSchema{"p": {Name: "p", Type: tt.declared}, "unset": {Name: "unset", Type: "[]any"}}, input)
+
+			assert.Equal(t, tt.want, input.Get("p"))
+			assert.Nil(t, input.Get("unset"))
+		})
+	}
+}

@@ -168,3 +168,13 @@ func TestCSVRead_CellBudgetTruncates(t *testing.T) {
 	assert.Equal(t, true, out.Data["truncated"])
 	assert.Equal(t, 1666, out.Data["count"])
 }
+
+func TestCSVWrite_ColumnsAsText(t *testing.T) {
+	out := run(t, newStore(), sheet.CSVWriteFunctionID, map[string]any{
+		"rows":    []any{map[string]any{"name": "Ana", "total": 10.5}},
+		"columns": `["total", "name"]`,
+	})
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	assert.Equal(t, "total,name\n10.5,Ana\n", out.Data["content"])
+}

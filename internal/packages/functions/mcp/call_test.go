@@ -192,3 +192,30 @@ func TestCallServerTool_ReturnsOutputAndToolErrors(t *testing.T) {
 	_, err = mcp.CallServerTool(context.Background(), mcp.Server{URL: srv.URL}, "add", nil)
 	require.Error(t, err, "the server refuses a call without the token")
 }
+
+func TestCallFunction_ArgumentsAsText(t *testing.T) {
+	srv := newTestServer(t, "")
+
+	tests := []struct {
+		name      string
+		arguments any
+		wantErr   bool
+	}{
+		{name: "object as JSON text", arguments: `{"a": 2, "b": 3}`},
+		{name: "plain text", arguments: "a=2", wantErr: true},
+		{name: "list", arguments: []any{2, 3}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := mcp.CallFunction(execInfo(t, map[string]any{"url": srv.URL, "tool": "add", "arguments": tt.arguments}))
+
+			require.NoError(t, err)
+			if tt.wantErr {
+				assert.Equal(t, workflow.FunctionError, result.Output.Status)
+				assert.Contains(t, result.Output.Data["error"], "not an object")
+				return
+			}
+			assert.Equal(t, map[string]any{"sum": float64(5)}, result.Output.Data["structured"])
+		})
+	}
+}

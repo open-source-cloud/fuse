@@ -190,9 +190,9 @@ func buildTemplate(input *workflow.FunctionInput) (string, any, error) {
 	}
 	language := input.GetStr("language")
 	tpl := map[string]any{"name": input.GetStr("template"), "language": map[string]any{"code": language}}
-	if components, ok := input.Get("components").([]any); ok {
+	if components := input.GetAnySliceOrDefault("components", nil); components != nil {
 		tpl["components"] = components
-	} else if vars, ok := input.Get("variables").([]any); ok && len(vars) > 0 {
+	} else if vars := input.GetAnySliceOrDefault("variables", nil); len(vars) > 0 {
 		params := make([]any, len(vars))
 		for i, v := range vars {
 			params[i] = map[string]any{"type": "text", "text": fmt.Sprint(v)}
@@ -203,7 +203,11 @@ func buildTemplate(input *workflow.FunctionInput) (string, any, error) {
 }
 
 func buildInteractive(input *workflow.FunctionInput) (string, any, error) {
-	if raw, ok := input.Get("interactive").(map[string]any); ok {
+	raw, err := input.GetObject("interactive")
+	if err != nil {
+		return "", nil, err
+	}
+	if raw != nil {
 		return kindInteractive, raw, nil
 	}
 	body := input.GetStr("body")
@@ -217,20 +221,23 @@ func buildInteractive(input *workflow.FunctionInput) (string, any, error) {
 	if f := input.GetStr("footer"); f != "" {
 		obj["footer"] = map[string]any{"text": f}
 	}
-	if buttons, ok := input.Get("buttons").([]any); ok && len(buttons) > 0 {
+	if buttons := input.GetAnySliceOrDefault("buttons", nil); len(buttons) > 0 {
 		if len(buttons) > 3 {
 			return "", nil, errors.New("at most 3 reply buttons; use sections for a list")
 		}
 		replies := make([]any, len(buttons))
 		for i, b := range buttons {
-			m, _ := b.(map[string]any)
+			m, ok := b.(map[string]any)
+			if !ok {
+				return "", nil, errors.New("each button must be an object with id and title")
+			}
 			replies[i] = map[string]any{"type": "reply", "reply": map[string]any{"id": fmt.Sprint(m["id"]), "title": fmt.Sprint(m["title"])}}
 		}
 		obj["type"] = "button"
 		obj["action"] = map[string]any{"buttons": replies}
 		return kindInteractive, obj, nil
 	}
-	if sections, ok := input.Get("sections").([]any); ok && len(sections) > 0 {
+	if sections := input.GetAnySliceOrDefault("sections", nil); len(sections) > 0 {
 		label := input.GetStr("button")
 		if label == "" {
 			label = "Options"
