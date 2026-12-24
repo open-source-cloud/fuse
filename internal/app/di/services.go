@@ -72,6 +72,7 @@ var ServicesModule = fx.Module(
 		services.NewDataModelService,
 		services.NewDataTableService,
 		services.NewGraphQLService,
+		services.NewWorkflowAcceptor,
 		provideTelegramWebhookSync,
 		provideFailureNotifier,
 	),

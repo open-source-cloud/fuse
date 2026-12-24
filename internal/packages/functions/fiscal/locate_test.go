@@ -23,7 +23,8 @@ type scriptedModel struct {
 	requests []string
 }
 
-func (m *scriptedModel) Name() string { return "scripted" }
+func (m *scriptedModel) Name() string           { return "scripted" }
+func (m *scriptedModel) JSONSchemaOutput() bool { return false }
 
 func (m *scriptedModel) Model(context.Context, string) (model.LLM, error) { return m, nil }
 

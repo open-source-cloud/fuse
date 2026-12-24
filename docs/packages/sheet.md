@@ -13,6 +13,11 @@ in node payloads. Keys are relative paths such as `imports/clientes.csv` and liv
 A file can have up to 100 MiB. `FILES_MAX_SIZE_MB` changes the limit. A file is held in memory while
 a node uses it, so give the server room for it.
 
+Some storage providers do not allow HTML files. With `OBJECT_STORE_S3_REJECT_HTML=true`, the `s3`
+driver refuses a file named `.html`, `.htm` or `.xhtml`, and any file whose content is an HTML page,
+such as an error page downloaded under a `.pdf` name. The step fails with an error and nothing is
+uploaded.
+
 Small files can also be passed inline: `content` (CSV text) or `contentBase64` (XLSX). When a
 write has no `file`, the result comes back inline the same way.
 
