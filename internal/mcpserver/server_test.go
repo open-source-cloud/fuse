@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -80,7 +81,7 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func connect(t *testing.T, api http.Handler) *mcp.ClientSession {
 	t.Helper()
-	srv := httptest.NewServer(mcpserver.NewHandler(api))
+	srv := httptest.NewServer(mcpserver.NewHandler(api, false))
 	t.Cleanup(srv.Close)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
@@ -214,4 +215,33 @@ func TestNewHandler_UpsertSchemaAcceptsDurationStrings(t *testing.T) {
 	node := schema["nodes"].([]any)[0].(map[string]any)
 	backoff := node["retry"].(map[string]any)["backoff"].(map[string]any)
 	assert.Equal(t, "2s", backoff["initialInterval"])
+}
+
+func TestNewHandler_PublicHostNameOverLoopback(t *testing.T) {
+	tests := []struct {
+		name         string
+		keysRequired bool
+		wantStatus   int
+	}{
+		{name: "behind a proxy with API keys", keysRequired: true, wantStatus: http.StatusOK},
+		{name: "open engine refuses DNS rebinding", wantStatus: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(mcpserver.NewHandler((&fakeAPI{}).handler(), tt.keysRequired))
+			defer srv.Close()
+			req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(
+				`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`))
+			require.NoError(t, err)
+			req.Host = "fuse.example.com"
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+
+			res, err := http.DefaultClient.Do(req)
+
+			require.NoError(t, err)
+			defer func() { _ = res.Body.Close() }()
+			assert.Equal(t, tt.wantStatus, res.StatusCode)
+		})
+	}
 }

@@ -27,11 +27,16 @@ const serverName = "fuse"
 // NewHandler returns the streamable HTTP handler for the MCP endpoint. api is the engine's HTTP
 // router; tool calls are served by it. The server is stateless, so any replica can answer any
 // request.
-func NewHandler(api http.Handler) http.Handler {
+//
+// keysRequired tells that every call needs an API key. Without keys, the SDK's protection against
+// DNS rebinding stays on: a request that arrives on loopback must name a local host. With keys it is
+// off, because a web page cannot send the key, and a reverse proxy on the same machine forwards the
+// public host name over loopback.
+func NewHandler(api http.Handler, keysRequired bool) http.Handler {
 	server := NewServer(api)
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: keysRequired},
 	)
 }
 

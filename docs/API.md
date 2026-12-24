@@ -57,6 +57,10 @@ Connecting needs a key with the `read` scope. Each tool runs the matching REST c
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
 `resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
 
+When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
+a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
+same machine, turn the keys on.
+
 | Tool | REST call |
 | --- | --- |
 | `list_schemas` | `GET /v1/schemas` |
