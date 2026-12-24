@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 )
 
 const (
@@ -19,8 +20,9 @@ const (
 	jsonBoolean = "boolean"
 	jsonNull    = "null"
 
-	// decimalPattern is how an exact number is written as text.
-	decimalPattern = `^-?[0-9]+(\.[0-9]+)?$`
+	formatDate     = "date"
+	formatDateTime = "date-time"
+	kindDecimal    = "decimal"
 )
 
 var (
@@ -52,8 +54,10 @@ type column struct {
 	array     bool
 	nullable  bool
 	maxLength int
-	values    []string // of an enum
-	comment   string
+	// whole and decimals are the digits of an exact number, 0 when the database does not say.
+	whole, decimals int
+	values          []string // of an enum
+	comment         string
 }
 
 // Describe reads the columns of a table or query and returns the JSON Schema of one row, using the
@@ -130,7 +134,8 @@ func mysqlTableColumns(ctx context.Context, tx *sql.Tx, table string) ([]column,
 	schema, name := splitTable(table)
 	rows, err := tx.QueryContext(ctx, `
 		SELECT c.column_name, LOWER(c.data_type), c.column_type, c.is_nullable = 'YES',
-			COALESCE(c.character_maximum_length, 0), c.column_comment, t.table_comment
+			COALESCE(c.character_maximum_length, 0),
+			COALESCE(c.numeric_precision - c.numeric_scale, 0), COALESCE(c.numeric_scale, 0), c.column_comment, t.table_comment
 		FROM information_schema.columns c
 		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
 		WHERE c.table_schema = COALESCE(NULLIF(?, ''), DATABASE()) AND c.table_name = ?
@@ -146,7 +151,7 @@ func mysqlTableColumns(ctx context.Context, tx *sql.Tx, table string) ([]column,
 		var c column
 		var columnType string
 		var length int64
-		if err := rows.Scan(&c.name, &c.typ, &columnType, &c.nullable, &length, &c.comment, &tableComment); err != nil {
+		if err := rows.Scan(&c.name, &c.typ, &columnType, &c.nullable, &length, &c.whole, &c.decimals, &c.comment, &tableComment); err != nil {
 			return nil, "", fmt.Errorf("read columns: %w", err)
 		}
 		lower := strings.ToLower(columnType)
@@ -191,6 +196,8 @@ const postgresColumns = `
 	SELECT a.attname, COALESCE(e.typname, t.typname), t.typcategory = 'A', NOT (a.attnotnull OR d.typnotnull),
 		CASE WHEN t.typname IN ('varchar', 'bpchar') THEN
 			GREATEST(CASE WHEN d.typtype = 'd' THEN d.typtypmod ELSE a.atttypmod END - 4, 0) ELSE 0 END,
+		CASE WHEN t.typname = 'numeric' THEN
+			GREATEST(CASE WHEN d.typtype = 'd' THEN d.typtypmod ELSE a.atttypmod END - 4, 0) ELSE 0 END,
 		COALESCE((SELECT string_agg(l.enumlabel, E'\x01' ORDER BY l.enumsortorder)
 			FROM pg_enum l WHERE l.enumtypid = COALESCE(e.oid, t.oid)), ''),
 		COALESCE(col_description(a.attrelid, a.attnum), ''),
@@ -213,8 +220,13 @@ func postgresTableColumns(ctx context.Context, tx *sql.Tx, table string) ([]colu
 	for rows.Next() {
 		var c column
 		var values string
-		if err := rows.Scan(&c.name, &c.typ, &c.array, &c.nullable, &c.maxLength, &values, &c.comment, &tableComment); err != nil {
+		var size int
+		if err := rows.Scan(&c.name, &c.typ, &c.array, &c.nullable, &c.maxLength, &size, &values, &c.comment, &tableComment); err != nil {
 			return nil, "", fmt.Errorf("read columns: %w", err)
+		}
+		// The type modifier of a numeric has its digits in the upper half and its scale in the lower.
+		if digits, scale := size>>16, size&0x7ff; digits >= scale {
+			c.whole, c.decimals = digits-scale, scale
 		}
 		if values != "" {
 			c.values = strings.Split(values, "\x01")
@@ -315,6 +327,13 @@ func allowNull(s *jsonschema.Schema) {
 	}
 }
 
+func decimalPattern(c column) string {
+	if c.whole+c.decimals == 0 {
+		return datamodel.AnyDecimal
+	}
+	return datamodel.DecimalPattern(c.whole, c.decimals)
+}
+
 // valueSchema maps a column type of either database. A type that is not listed, such as an interval
 // or an address, arrives as text.
 func valueSchema(c column) *jsonschema.Schema {
@@ -339,12 +358,12 @@ func valueSchema(c column) *jsonschema.Schema {
 		return s
 	case "float", "double", "float4", "float8":
 		return &jsonschema.Schema{Type: jsonNumber}
-	case "decimal", "numeric":
-		return &jsonschema.Schema{Type: jsonString, Pattern: decimalPattern}
-	case "date":
-		return &jsonschema.Schema{Type: jsonString, Format: "date"}
+	case kindDecimal, "numeric":
+		return &jsonschema.Schema{Type: jsonString, Pattern: decimalPattern(c)}
+	case formatDate:
+		return &jsonschema.Schema{Type: jsonString, Format: formatDate}
 	case "datetime", "timestamp", "timestamptz":
-		return &jsonschema.Schema{Type: jsonString, Format: "date-time"}
+		return &jsonschema.Schema{Type: jsonString, Format: formatDateTime}
 	case "uuid":
 		return &jsonschema.Schema{Type: jsonString, Format: "uuid"}
 	case "json", "jsonb":

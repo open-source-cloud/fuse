@@ -18,6 +18,10 @@ const PackageID = "fuse/pkg/sql"
 const (
 	QueryFunctionID = "query"
 	ExecFunctionID  = "exec"
+	// CreateTableFunctionID makes the tables of a data model
+	CreateTableFunctionID = "create-table"
+	// SaveRowsFunctionID inserts and updates rows by key
+	SaveRowsFunctionID = "save-rows"
 )
 
 // New creates the sql package over the connection pools the engine shares.
@@ -33,5 +37,7 @@ func NewWithPools(pools *Pools, models *datamodel.Registry) *workflow.Package {
 		PackageID,
 		workflow.NewFunction(QueryFunctionID, queryMetadata(), f.query),
 		workflow.NewFunction(ExecFunctionID, execMetadata(), f.exec),
+		workflow.NewFunction(CreateTableFunctionID, createTableMetadata(), f.createTable),
+		workflow.NewFunction(SaveRowsFunctionID, saveRowsMetadata(), f.saveRows),
 	)
 }

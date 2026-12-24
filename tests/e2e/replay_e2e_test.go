@@ -14,10 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/fuse"
 )
 
-const (
-	fnRand = "fuse/pkg/logic/rand"
-	fnFail = "fuse/pkg/debug/fail"
-)
+const fnRand = "fuse/pkg/logic/rand"
 
 // replaySchema makes a random number, so a step that runs again is told from a reused one.
 func replaySchema(id string) fuse.Schema {

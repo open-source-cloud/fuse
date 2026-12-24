@@ -40,9 +40,11 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	mcp.PackageID + "/" + mcp.CallFunctionID:      {},
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID: {},
 	// writes a file key from a URL: a model could replace files other nodes rely on
-	http.PackageID + "/" + http.DownloadFunctionID:  {},
-	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
-	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
+	http.PackageID + "/" + http.DownloadFunctionID:        {},
+	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:        {}, // writes to a customer database: never offered to a model
+	sqlpkg.PackageID + "/" + sqlpkg.CreateTableFunctionID: {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.SaveRowsFunctionID:    {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID:       {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
 
 // bindableTools lists functions that are not agent tools on their own because some inputs carry

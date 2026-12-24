@@ -54,3 +54,6 @@ const ReplayRunnerName = "replay_runner"
 
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
+
+// ConcurrencyQueueName is the actor that starts workflows waiting for a concurrency slot.
+const ConcurrencyQueueName = "concurrency_queue"

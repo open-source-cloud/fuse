@@ -92,6 +92,8 @@ copying [`template.md`](template.md).
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
 | 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
+| 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
+| 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

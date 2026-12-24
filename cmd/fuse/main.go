@@ -15,7 +15,12 @@
 // @description API key as "Bearer fuse_<id>_<secret>". Required on /v1 routes (except webhooks) when API_AUTH_ENABLED=true.
 package main
 
-import "github.com/open-source-cloud/fuse/internal/app/cli"
+import (
+	// Time zones of cron triggers, for hosts without a zone database.
+	_ "time/tzdata"
+
+	"github.com/open-source-cloud/fuse/internal/app/cli"
+)
 
 // FUSE Workflow Engine application cli entrypoint
 func main() {
