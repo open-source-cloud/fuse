@@ -336,9 +336,10 @@ func TestE2E_feature_network_downloadsAFileAndCallsBrasilAPI(t *testing.T) {
 	requireEnv(t, "E2E_NETWORK")
 
 	trace := run(t, chain("network",
+		// A plain text file: some object stores refuse HTML, and the README starts with it.
 		step{"file", "fuse/pkg/http/download", inputs{
-			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/README.md",
-			"file": "e2e/feature/readme.md",
+			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/LICENSE",
+			"file": "e2e/feature/license.txt",
 		}},
 		step{"cep", "fuse/pkg/brasilapi/cep-v1", inputs{"cep": "01001000"}},
 	))
