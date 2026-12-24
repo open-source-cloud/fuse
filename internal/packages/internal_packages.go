@@ -66,6 +66,8 @@ func NewInternalWithObjectStore(
 type InternalOptions struct {
 	// ObjectStore holds user files (ADR-0019)
 	ObjectStore objectstore.ObjectStore
+	// MaxFileSize caps the files functions read, in bytes. 0 means files.DefaultMaxSize.
+	MaxFileSize int64
 	// Cloud configures the aws, gcp and azure packages
 	Cloud cloud.Options
 	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
@@ -91,7 +93,7 @@ func NewInternalWithOptions(
 	fuseMetrics *metrics.FuseMetrics,
 	opts InternalOptions,
 ) InternalPackages {
-	store, engine := files.New(opts.ObjectStore), pdf.New(opts.PDF)
+	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize), pdf.New(opts.PDF)
 	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{
 		providers:   providers,

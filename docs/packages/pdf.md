@@ -64,7 +64,7 @@ Each file is read in its own sandbox with no access to disk or network.
 | `PDF_MAX_MEMORY_MB` | `512` | Memory limit for one file |
 | `PDF_MAX_CONCURRENT` | `2` | Files read at the same time. Others wait |
 
-Files are read up to 100 MiB. The first PDF after the server starts takes a few seconds more, while
+Files are read up to 100 MiB, or `FILES_MAX_SIZE_MB`. The first PDF after the server starts takes a few seconds more, while
 PDFium is compiled. A page is drawn with up to 40 million pixels: for a larger one the resolution
 is lowered, and `dpi` in the result tells the one used.
 

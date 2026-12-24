@@ -155,8 +155,8 @@ func (p *pdfPkg) merge(execInfo *workflow.ExecutionInfo) (workflow.FunctionResul
 		if contents[i], err = p.files.Get(execInfo.Context(), key); err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
-		if total += int64(len(contents[i])); total > files.DefaultMaxSize {
-			return workflow.NewFunctionResultError(fmt.Errorf("%w: the files add up to more than %d bytes", files.ErrTooLarge, files.DefaultMaxSize))
+		if total += int64(len(contents[i])); total > p.files.MaxSize() {
+			return workflow.NewFunctionResultError(fmt.Errorf("%w: the files add up to more than %d bytes", files.ErrTooLarge, p.files.MaxSize()))
 		}
 	}
 	return p.assemble(execInfo, func(s *pdfengine.Session) ([]pdfengine.Part, error) {
@@ -198,7 +198,7 @@ func filesInput(input *workflow.FunctionInput) ([]string, error) {
 // assemble builds a PDF from the parts that open returns and saves it, or returns it inline.
 func (p *pdfPkg) assemble(execInfo *workflow.ExecutionInfo, open func(*pdfengine.Session) ([]pdfengine.Part, error)) (workflow.FunctionResult, error) {
 	key := execInfo.Input.GetStr("output")
-	limit := files.DefaultMaxSize
+	limit := p.files.MaxSize()
 	if key == "" {
 		limit = maxInlineBytes
 	}

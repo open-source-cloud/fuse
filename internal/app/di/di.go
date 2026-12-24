@@ -89,6 +89,7 @@ func provideInternalPackages(
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
+		MaxFileSize: int64(cfg.Files.MaxSizeMB) << 20,
 		Credentials: credentials,
 		Secrets:     secretStore,
 		Approvals:   approvals,

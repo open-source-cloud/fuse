@@ -9,9 +9,9 @@
 
 Inputs: `url`, `file` (the key to save to, see [files](sheet.md#files)), `headers`, `timeout`
 (seconds for the whole download, default 60, at most 600) and `maxBytes` (default and maximum
-100 MB). An existing file under the key is replaced.
+the [file limit](sheet.md#files), 100 MiB unless `FILES_MAX_SIZE_MB` changes it). An existing file under the key is replaced.
 
-Output: `file`, `size`, `contentType` and `status`. The next node reads the file by its key.
+Output: `file`, `size`, `sha256` (in hexadecimal), `contentType` and `status`. The next node reads the file by its key.
 
 - Any status outside 2xx fails the node, and nothing is saved.
 - Some servers answer a missing file with an HTML page and status 200. Put a condition on

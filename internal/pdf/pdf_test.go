@@ -2,6 +2,7 @@ package pdf_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,42 @@ func TestRead_StaysUnderTheMemoryLimit(t *testing.T) {
 	require.NoError(t, render(72))
 	require.Error(t, render(600), "a bitmap larger than the sandbox")
 	require.NoError(t, render(72), "the engine works after a document that ran out of memory")
+}
+
+func TestRead_MemoryDoesNotGrowWithThePages(t *testing.T) {
+	const pages = 200
+	var kids, objects strings.Builder
+	picture := strings.Repeat("x", 200<<10)
+	for i := range pages {
+		page, content, image := 3+3*i, 4+3*i, 5+3*i
+		fmt.Fprintf(&kids, "%d 0 R ", page)
+		fmt.Fprintf(&objects, "%d 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents %d 0 R"+
+			"/Resources<</XObject<</I %d 0 R>>>>>>endobj\n", page, content, image)
+		fmt.Fprintf(&objects, "%d 0 obj<</Length 5>>stream\n/I Do\nendstream endobj\n", content)
+		fmt.Fprintf(&objects, "%d 0 obj<</Type/XObject/Subtype/Image/Width 512/Height 400/ColorSpace/DeviceGray"+
+			"/BitsPerComponent 8/Length %d>>stream\n%s\nendstream endobj\n", image, len(picture), picture)
+	}
+	data := []byte("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+		fmt.Sprintf("2 0 obj<</Type/Pages/Kids[%s]/Count %d>>endobj\n", kids.String(), pages) + objects.String() +
+		"trailer<</Root 1 0 R>>\n%%EOF")
+	small := pdf.New(pdf.Options{MaxMemoryMB: 32})
+
+	scans := 0
+	err := small.Read(context.Background(), data, "", func(_ context.Context, doc *pdf.Document) error {
+		for i := range doc.PageCount() {
+			lacks, err := doc.LacksText(i, "")
+			if err != nil {
+				return err
+			}
+			if lacks {
+				scans++
+			}
+		}
+		return nil
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, pages, scans)
 }
 
 func TestRender_LowersTheResolutionOfHugePages(t *testing.T) {

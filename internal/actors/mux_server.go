@@ -94,7 +94,7 @@ func (m *muxServer) Init(_ ...any) error {
 	// /mcp: MCP server for AI agents. Tools call back into this router, so they get the same
 	// auth, validation and error codes as the REST API.
 	if m.config.MCP.Enabled {
-		muxRouter.Handle(handlers.MCPPath, mcpserver.NewHandler(muxRouter))
+		muxRouter.Handle(handlers.MCPPath, mcpserver.NewHandler(muxRouter, m.config.APIAuth.Enabled))
 		m.Log().Info("MCP server available at %s", handlers.MCPPath)
 	}
 
