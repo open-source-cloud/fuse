@@ -30,8 +30,9 @@ func numbers(n int) []any {
 
 func TestExpression_LoopsStopAtTheDeadline(t *testing.T) {
 	loops := map[string]string{
-		"nested all":    `all(data, all(data, all(data, true)))`,
-		"nested count":  `count(data, count(data, count(data, true) > 0) > 0)`,
+		"nested all": `all(data, all(data, all(data, true)))`,
+		// Not "> 0": expr stops such a count at the first match, and the loop ends too soon.
+		"nested count":  `count(data, count(data, count(data, true) % 2 == 1) % 2 == 1)`,
 		"nested reduce": `reduce(data, reduce(data, reduce(data, # + #acc, 0), 0), 0)`,
 		"nested uniq":   `all(data, len(uniq(data)) > 0)`,
 	}
