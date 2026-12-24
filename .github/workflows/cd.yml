@@ -88,6 +88,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
+          # A cached runtime stage would keep old system packages and miss their security fixes.
+          no-cache-filters: runnable
           # The cache token is read-only in this job ("token has no writable scopes"), and a failed
           # cache export must not stop the image from being pushed and scanned.
           cache-to: type=gha,mode=max,ignore-error=true

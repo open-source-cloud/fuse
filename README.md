@@ -41,7 +41,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`, `ai/classify`, `ai/decide`)
 - **Fiscal notes**: NF-e, NFC-e and NFS-e XML read by code, with a model only to find fields in unknown layouts ([fiscal](docs/packages/fiscal.md))
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
-- **Runs anywhere**: static binary and a slim Debian image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
+- **Runs anywhere**: static binary and a small Alpine image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
 
 ## Architecture
 
@@ -219,7 +219,7 @@ FUSE also runs on [Laravel Cloud](https://cloud.laravel.com) as a Go application
 | API docs | [swag](https://github.com/swaggo/swag) (Swagger 2.0) |
 | Testing | [testify](https://github.com/stretchr/testify), [gotestsum](https://github.com/gotestyourself/gotestsum) |
 | Linting | [golangci-lint v2](https://golangci-lint.run/) |
-| Container | Debian 12 slim, with Tesseract for OCR |
+| Container | Alpine 3.25, with Tesseract for OCR |
 
 ## Project structure
 

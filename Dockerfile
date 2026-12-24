@@ -20,15 +20,15 @@ RUN go mod download \
 
 ## Runnable container
 
-# Debian instead of distroless: ocr/tesseract runs the tesseract program, which needs shared
-# libraries and language data (ADR-0045). --list-langs fails the build if it cannot start.
-FROM debian:12-slim AS runnable
+# Alpine instead of distroless: ocr/tesseract runs the tesseract program, which needs shared
+# libraries and language data (ADR-0045, ADR-0053). The upgrade takes security fixes newer than the
+# base image. --list-langs fails the build if tesseract cannot start.
+FROM alpine:3.25 AS runnable
 
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates tzdata tesseract-ocr tesseract-ocr-eng tesseract-ocr-por \
-	&& rm -rf /var/lib/apt/lists/* \
-	&& groupadd --gid 65532 nonroot \
-	&& useradd --uid 65532 --gid 65532 --home-dir /home/nonroot --create-home --shell /usr/sbin/nologin nonroot \
+RUN apk upgrade --no-cache \
+	&& apk add --no-cache ca-certificates tzdata tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-osd tesseract-ocr-data-por \
+	&& addgroup -g 65532 nonroot \
+	&& adduser -D -u 65532 -G nonroot -h /home/nonroot -s /sbin/nologin nonroot \
 	&& tesseract --list-langs
 
 COPY --from=build /app/bin/fuse /

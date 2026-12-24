@@ -2,4 +2,6 @@
 # keep DL3059 (merge RUN) enabled — matches SonarCloud Docker analysis.
 ignored:
   - DL3006 # Distroless base tags are not semver-style pins
-  - DL3008 # Dev/prod images use unversioned apt packages on stable Debian
+  - DL3008 # The browser worker image uses unversioned apt packages
+  - DL3017 # The runtime image upgrades Alpine packages to take security fixes
+  - DL3018 # Alpine drops old package versions, so a pinned one breaks the build

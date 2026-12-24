@@ -31,8 +31,8 @@ but no headings or tables.
 
 At most 1000 pages are read in one node, and 3 minutes are given to each page.
 
-To add a language, build an image on top of this one with the Debian package
-`tesseract-ocr-<language>`.
+To add a language, build an image on top of this one with the Alpine package
+`tesseract-ocr-data-<language>`.
 
 ## `datalab`
 
