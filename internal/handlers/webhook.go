@@ -235,7 +235,7 @@ func writeWebhookResponse(w http.ResponseWriter, resp *internalworkflow.WebhookR
 func writeText(w http.ResponseWriter, status int, contentType, body string) error {
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(status)
-	_, err := io.WriteString(w, body)
+	_, err := io.WriteString(w, body) //nolint:gosec // the workflow author chooses the body and its content type
 	return err
 }
 

@@ -98,12 +98,14 @@ func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error)
 	return tag.RowsAffected() == 1, nil
 }
 
-// ReleaseWorkflows releases all workflows claimed by the given node.
+// ReleaseWorkflows releases all workflows claimed by the given node. updated_at of an ended workflow
+// stays, because its retention period counts from there (ADR-0056).
 func (r *ClaimRepository) ReleaseWorkflows(nodeID string) error {
 	ctx := context.Background()
 	_, err := r.pool.Exec(ctx, `
 		UPDATE workflows
-		SET claimed_by = NULL, claimed_at = NULL, updated_at = NOW()
+		SET claimed_by = NULL, claimed_at = NULL,
+		    updated_at = CASE WHEN state IN ('finished', 'error', 'cancelled') THEN updated_at ELSE NOW() END
 		WHERE claimed_by = $1
 	`, nodeID)
 	return err
