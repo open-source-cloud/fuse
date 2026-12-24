@@ -25,9 +25,12 @@ import (
 // The returned threadID must be passed to ForEachState.StartBatch so the
 // WorkflowHandler can correlate the result message back to the iteration.
 //
+// The whole body runs on the iteration's own thread, and its nodes read the outputs of their own
+// iteration ("loop.item" included).
+//
 // Limitations (Phase 4.1):
-//   - The loop body must be a linear chain on a single static thread.
-//     Parallel forks inside the loop body are not supported.
+//   - One path is followed at a time: conditions and onError edges are fine, parallel forks inside
+//     the loop body are not supported.
 func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any) (*workflowactions.RunFunctionAction, uint16, error) {
 	forEachNode, err := w.graph.FindNode(nodeID)
 	if err != nil {
@@ -48,6 +51,7 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 	execID := workflow.NewExecID(dynamicThreadID)
 
 	newThread := w.threads.New(dynamicThreadID, execID)
+	newThread.iterationOutputs = map[string]any{nodeID: iterInput}
 
 	w.journal.Append(JournalEntry{
 		Type:     JournalForEachIterationStarted,

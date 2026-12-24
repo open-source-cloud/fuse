@@ -61,7 +61,7 @@ func TestFilterOutputEdgesByConditionals_NonConditionalNode(t *testing.T) {
 	output := store.New()
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	assert.Len(t, result, 2)
 }
@@ -77,7 +77,7 @@ func TestFilterOutputEdgesByConditionals_ExactMatch(t *testing.T) {
 	output.Set("src", map[string]any{"result": "a"})
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	require.Len(t, result, 1)
 	assert.Equal(t, "ea", result[0].ID())
@@ -94,7 +94,7 @@ func TestFilterOutputEdgesByConditionals_ExpressionMatch(t *testing.T) {
 	output.Set("calc", map[string]any{"amount": 5000})
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	require.Len(t, result, 1)
 	assert.Equal(t, "eh", result[0].ID())
@@ -111,7 +111,7 @@ func TestFilterOutputEdgesByConditionals_DefaultFallback(t *testing.T) {
 	output.Set("src", map[string]any{"result": "no-match"}) // doesn't match "a"
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	require.Len(t, result, 1)
 	assert.Equal(t, "ed", result[0].ID())
@@ -128,7 +128,7 @@ func TestFilterOutputEdgesByConditionals_DefaultNotUsedWhenOtherMatches(t *testi
 	output.Set("src", map[string]any{"result": "a"})
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	require.Len(t, result, 1)
 	assert.Equal(t, "ea", result[0].ID())
@@ -145,7 +145,7 @@ func TestFilterOutputEdgesByConditionals_ExpressionError_EdgeSkipped(t *testing.
 	output.Set("src", map[string]any{"ok": true})
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	// Bad expression is skipped, good one matches
 	require.Len(t, result, 1)
@@ -160,7 +160,7 @@ func TestFilterOutputEdgesByConditionals_NoConditionOnEdge_PassesThrough(t *test
 	output := store.New()
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	require.Len(t, result, 1)
 	assert.Equal(t, "e1", result[0].ID())
@@ -178,7 +178,7 @@ func TestFilterOutputEdgesByConditionals_MultipleExpressionMatches(t *testing.T)
 	output.Set("src", map[string]any{"val": 10})
 	wf := &Workflow{aggregatedOutput: output}
 
-	result := wf.filterOutputEdgesByConditionals(node)
+	result := wf.filterOutputEdgesByConditionals(node, wf.aggregatedOutput)
 
 	// Both should match — results in parallel execution
 	assert.Len(t, result, 2)

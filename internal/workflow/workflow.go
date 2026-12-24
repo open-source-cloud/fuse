@@ -4,6 +4,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -351,6 +352,9 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 		return &workflowactions.NoopAction{}
 	case 1:
 		edge := edges[0]
+		if currentThread.isIteration() {
+			return w.newRunFunctionAction(currentThread, edge)
+		}
 		if currentNode.thread != edge.To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
@@ -380,7 +384,7 @@ func successEdges(node *Node) []*Edge {
 }
 
 func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNode *Node) workflowactions.Action {
-	edges := w.filterOutputEdgesByConditionals(currentNode)
+	edges := w.filterOutputEdgesByConditionals(currentNode, w.outputsFor(currentThread))
 
 	edgeCount := len(edges)
 	// if no edges after conditional filtering, mark the thread as done and stop
@@ -394,7 +398,7 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 	}
 	// if we only have 1 output after filtering conditional edges, let's just run that one
 	if edgeCount == 1 {
-		if currentNode.thread != edges[0].To().thread {
+		if !currentThread.isIteration() && currentNode.thread != edges[0].To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
@@ -422,7 +426,7 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 	return parallelAction
 }
 
-func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node) []*Edge {
+func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *store.KV) []*Edge {
 	edges := successEdges(currentNode)
 	if !currentNode.IsConditional() {
 		return edges
@@ -443,7 +447,7 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node) []*Edge {
 			continue
 		}
 
-		matches, err := EvaluateCondition(condition, w.aggregatedOutput, currentNode)
+		matches, err := EvaluateCondition(condition, outputs, currentNode)
 		if err != nil {
 			log.Error().Err(err).Str("edge", edge.ID()).Msg("condition evaluation failed")
 			continue
@@ -469,6 +473,9 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 	}
 	entry.Result = result
 	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
+	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
+		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
+	}
 
 	entryType := JournalStepCompleted
 	if result.Output.Status != workflow.FunctionSuccess {
@@ -666,11 +673,16 @@ func (w *Workflow) AuditLogTrace() string {
 
 func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *workflowactions.RunFunctionAction {
 	node := edge.To()
-	execID := workflow.NewExecID(node.thread)
+	threadID := node.thread
+	if currentThread.isIteration() {
+		// The body's static thread is shared by every iteration, so each one stays on its own.
+		threadID = currentThread.ID()
+	}
+	execID := workflow.NewExecID(threadID)
 
 	newOrCurrentThread := currentThread
 	var args map[string]any
-	if currentThread.ID() != node.thread {
+	if currentThread.ID() != threadID {
 		newOrCurrentThread = w.threads.New(node.thread, execID)
 		w.journal.Append(JournalEntry{
 			Type:          JournalThreadCreated,
@@ -681,7 +693,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 		args = w.resolveJoinInputs(node)
 	} else {
 		currentThread.SetCurrentExecID(execID)
-		args = w.inputMapping(edge, edge.Input())
+		args = w.inputMappingFrom(w.outputsFor(currentThread), edge, edge.Input())
 	}
 
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
@@ -723,6 +735,24 @@ func (w *Workflow) resolveJoinInputs(node *Node) map[string]any {
 }
 
 func (w *Workflow) inputMapping(edge *Edge, mappings []InputMapping) map[string]any {
+	return w.inputMappingFrom(w.aggregatedOutput, edge, mappings)
+}
+
+// outputsFor returns the node outputs a thread sees: in a ForEach iteration, its own outputs on top
+// of those from outside the loop.
+func (w *Workflow) outputsFor(t *thread) *store.KV {
+	if !t.isIteration() {
+		return w.aggregatedOutput
+	}
+	view := w.aggregatedOutput.Snapshot()
+	maps.Copy(view, t.iterationOutputs)
+	outputs := store.New()
+	outputs.MergeWith(view)
+	return outputs
+}
+
+// inputMappingFrom resolves the input mappings of an edge, reading flow values from outputs.
+func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []InputMapping) map[string]any {
 	args := store.New()
 
 	log.Debug().Msgf("mappings: %+v", mappings)
@@ -785,7 +815,7 @@ func (w *Workflow) inputMapping(edge *Edge, mappings []InputMapping) map[string]
 			}
 			args.Set(mapping.MapTo, sv)
 		case SourceFlow:
-			w.applyFlowMapping(args, edge, mapping, inputParamSchema, allowCustomInputParameters)
+			w.applyFlowMapping(args, outputs, edge, mapping, inputParamSchema, allowCustomInputParameters)
 		}
 	}
 
@@ -797,7 +827,7 @@ func (w *Workflow) inputMapping(edge *Edge, mappings []InputMapping) map[string]
 // applyFlowMapping resolves a SourceFlow input mapping (a value forwarded from an upstream node's
 // output) and writes it into args. It is split out of inputMapping to keep that method's
 // cyclomatic complexity in check; the early returns here mirror the original per-mapping skips.
-func (w *Workflow) applyFlowMapping(args *store.KV, edge *Edge, mapping InputMapping, inputParamSchema workflow.ParameterSchema, allowCustomInputParameters bool) {
+func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping InputMapping, inputParamSchema workflow.ParameterSchema, allowCustomInputParameters bool) {
 	outputParamName := strutil.AfterFirstDot(mapping.Variable)
 
 	nodeFrom := edge.From()
@@ -823,7 +853,7 @@ func (w *Workflow) applyFlowMapping(args *store.KV, edge *Edge, mapping InputMap
 	}
 
 	isArray := strings.HasPrefix(inputParamSchema.Type, "[]")
-	rawValue := w.aggregatedOutput.Get(mapping.Variable)
+	rawValue := outputs.Get(mapping.Variable)
 	var value any
 	switch {
 	case inputParamSchema.Type == "" && allowCustomInputParameters:
@@ -953,7 +983,7 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 	if len(errorEdges) > 0 {
 		currentThread := w.threads.Get(threadID)
 		// Mark source thread finished when error edge crosses to a different thread
-		if currentThread.ID() != errorEdges[0].To().thread {
+		if !currentThread.isIteration() && currentThread.ID() != errorEdges[0].To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
