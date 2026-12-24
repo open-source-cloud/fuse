@@ -1,0 +1,148 @@
+{
+  "id": "contracts-to-spreadsheet",
+  "name": "Operations: contracts that become a spreadsheet",
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "names", "function": "fuse/pkg/data/transform" },
+    { "id": "contracts", "function": "system/foreach" },
+    { "id": "read", "function": "fuse/pkg/pdf/to-text" },
+    { "id": "extract", "function": "fuse/pkg/ai/extract" },
+    { "id": "ocr", "function": "fuse/pkg/ocr/tesseract" },
+    { "id": "extract-scanned", "function": "fuse/pkg/ai/extract" },
+    { "id": "rows", "function": "fuse/pkg/data/map" },
+    { "id": "sheet", "function": "fuse/pkg/sheet/xlsx-write" }
+  ],
+  "edges": [
+    {
+      "id": "start-names",
+      "from": "start",
+      "to": "names",
+      "input": [
+        { "source": "flow", "variable": "start.files", "mapTo": "data" },
+        { "source": "schema", "value": {"files": "data"}, "mapTo": "fields" }
+      ]
+    },
+    {
+      "id": "names-contracts",
+      "from": "names",
+      "to": "contracts",
+      "input": [
+        { "source": "flow", "variable": "start.files", "mapTo": "items" },
+        { "source": "schema", "value": 2, "mapTo": "concurrency" }
+      ]
+    },
+    {
+      "id": "contracts-read",
+      "from": "contracts",
+      "to": "read",
+      "conditional": { "name": "each", "value": "each" },
+      "input": [{"source": "flow", "variable": "contracts.item", "mapTo": "file"}]
+    },
+    {
+      "id": "read-extract",
+      "from": "read",
+      "to": "extract",
+      "conditional": { "name": "digital", "value": false },
+      "input": [
+        { "source": "flow", "variable": "read.text", "mapTo": "input" },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "name": "otherParty",
+              "type": "string",
+              "required": true,
+              "description": "Name of the company that signs with us"
+            },
+            { "name": "value", "format": "decimal", "description": "Total value of the contract" },
+            { "name": "endsOn", "format": "date", "description": "Day the contract ends" }
+          ],
+          "mapTo": "fields"
+        },
+        {
+          "source": "schema",
+          "value": "Our company is Example Ltd. Leave out what the contract does not say.",
+          "mapTo": "instructions"
+        }
+      ]
+    },
+    {
+      "id": "read-ocr",
+      "from": "read",
+      "to": "ocr",
+      "conditional": { "name": "scanned", "value": true },
+      "input": [
+        { "source": "flow", "variable": "contracts.item", "mapTo": "file" },
+        { "source": "schema", "value": "eng", "mapTo": "languages" }
+      ]
+    },
+    {
+      "id": "ocr-extract-scanned",
+      "from": "ocr",
+      "to": "extract-scanned",
+      "input": [
+        { "source": "flow", "variable": "ocr.text", "mapTo": "input" },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "name": "otherParty",
+              "type": "string",
+              "required": true,
+              "description": "Name of the company that signs with us"
+            },
+            { "name": "value", "format": "decimal", "description": "Total value of the contract" },
+            { "name": "endsOn", "format": "date", "description": "Day the contract ends" }
+          ],
+          "mapTo": "fields"
+        },
+        {
+          "source": "schema",
+          "value": "Our company is Example Ltd. Leave out what the contract does not say.",
+          "mapTo": "instructions"
+        }
+      ]
+    },
+    {
+      "id": "contracts-rows",
+      "from": "contracts",
+      "to": "rows",
+      "conditional": { "name": "done", "value": "done" },
+      "input": [
+        { "source": "flow", "variable": "contracts.results", "mapTo": "items" },
+        { "source": "flow", "variable": "names.result", "mapTo": "values" },
+        {
+          "source": "schema",
+          "value": {
+            "file": "values.files[index]",
+            "otherParty": "item.output.otherParty",
+            "value": "item.output.value",
+            "endsOn": "item.output.endsOn"
+          },
+          "mapTo": "fields"
+        },
+        { "source": "schema", "value": false, "mapTo": "keep" }
+      ]
+    },
+    {
+      "id": "rows-sheet",
+      "from": "rows",
+      "to": "sheet",
+      "input": [
+        { "source": "flow", "variable": "rows.items", "mapTo": "rows" },
+        {
+          "source": "schema",
+          "value": ["file", "otherParty", "value", "endsOn"],
+          "mapTo": "columns"
+        },
+        { "source": "schema", "value": "Contracts", "mapTo": "sheet" },
+        {
+          "source": "schema",
+          "value": { "value": "#,##0.00", "endsOn": "yyyy-mm-dd" },
+          "mapTo": "formats"
+        },
+        { "source": "schema", "value": "reports/contracts.xlsx", "mapTo": "file" }
+      ]
+    }
+  ]
+}

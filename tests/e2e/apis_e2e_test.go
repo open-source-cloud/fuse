@@ -231,6 +231,65 @@ func TestE2E_concurrencyLimit_freesTheSlotOfAFinishedWorkflow(t *testing.T) {
 	}
 }
 
+func TestE2E_concurrencyKey_limitsEachValue(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	schemaID := "e2e-concurrency-key-" + uuid.New().String()
+	schema := map[string]any{
+		"id":          schemaID,
+		"name":        "Concurrency key",
+		"concurrency": map[string]any{"limit": 1, "key": "input.customerId"},
+		"nodes": []map[string]any{
+			{"id": "start", "function": "fuse/pkg/debug/nil"},
+			{"id": "wait", "function": "system/wait"},
+		},
+		"edges": []map[string]any{{"id": "start-to-wait", "from": "start", "to": "wait"}},
+	}
+	payload, err := json.Marshal(schema)
+	require.NoError(t, err)
+	code, err := PUTJSON(client, base+"/v1/schemas/"+schemaID, payload)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+	trigger := func(customer string) string {
+		body, marshalErr := json.Marshal(map[string]any{"schemaID": schemaID, "input": map[string]any{"customerId": customer}})
+		require.NoError(t, marshalErr)
+		triggerCode, respBody, postErr := POSTJSON(client, base+"/v1/workflows/trigger", body)
+		require.NoError(t, postErr)
+		require.Equal(t, http.StatusOK, triggerCode, "body=%s", string(respBody))
+		var resp struct {
+			WorkflowID string `json:"workflowId"`
+		}
+		require.NoError(t, json.Unmarshal(respBody, &resp))
+		return resp.WorkflowID
+	}
+	cancel := func(wfID string) {
+		_, _, cancelErr := POSTJSON(client, base+"/v1/workflows/"+wfID+"/cancel", []byte(`{"reason":"e2e"}`))
+		require.NoError(t, cancelErr)
+	}
+
+	// Act: the first customer fills its limit and has a second run waiting
+	firstA := trigger("a")
+	_, err = WaitForWorkflowStatus(client, base, firstA, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err)
+	secondA := trigger("a")
+	onlyB := trigger("b")
+
+	// Assert
+	_, err = WaitForWorkflowStatus(client, base, onlyB, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err, "another customer has its own limit")
+	code, _, err = GET(client, base+"/v1/workflows/"+secondA)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, code, "the same customer waits for its slot")
+
+	cancel(firstA)
+	_, err = WaitForWorkflowStatus(client, base, secondA, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err, "a free slot goes to the run that waits")
+	cancel(secondA)
+	cancel(onlyB)
+}
+
 func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)

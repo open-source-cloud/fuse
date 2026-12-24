@@ -1,9 +1,7 @@
 package logic
 
 import (
-	"fmt"
-
-	"github.com/expr-lang/expr"
+	"github.com/open-source-cloud/fuse/internal/condition"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
@@ -60,14 +58,9 @@ func IfFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, erro
 	log.Debug().Msgf("expression: %s", exprStr)
 	log.Debug().Msgf("rawInput: %+v", rawInput)
 
-	compiledExpr, err := expr.Compile(exprStr, expr.Env(rawInput))
+	result, err := condition.Eval(exprStr, rawInput)
 	if err != nil {
-		return workflow.NewFunctionResultError(fmt.Errorf("failed to compile expression: %w", err))
-	}
-
-	result, err := expr.Run(compiledExpr, rawInput)
-	if err != nil {
-		return workflow.NewFunctionResultError(fmt.Errorf("failed to evaluate expression: %w", err))
+		return workflow.NewFunctionResultError(err)
 	}
 
 	return workflow.NewFunctionResultSuccessWith(map[string]any{"result": result}), nil

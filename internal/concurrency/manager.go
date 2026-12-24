@@ -1,57 +1,73 @@
 package concurrency
 
-import (
-	"fmt"
-	"sync"
-)
+import "sync"
 
 // Manager tracks and enforces concurrency limits across the system
 type Manager struct {
-	mu        sync.RWMutex
+	mu        sync.Mutex
 	functions map[string]*Semaphore // functionID -> semaphore
-	workflows map[string]*Semaphore // schemaID -> semaphore
-	keyed     map[string]*Semaphore // "scope:keyValue" -> semaphore
+	workflows map[workflowSlots]*Semaphore
+}
+
+// workflowSlots names the group of executions that share a workflow limit.
+type workflowSlots struct {
+	schemaID string
+	key      string // value of the concurrency key, "" when there is none
 }
 
 // NewManager creates a new concurrency manager
 func NewManager() *Manager {
 	return &Manager{
 		functions: make(map[string]*Semaphore),
-		workflows: make(map[string]*Semaphore),
-		keyed:     make(map[string]*Semaphore),
+		workflows: make(map[workflowSlots]*Semaphore),
 	}
 }
 
 // AcquireFunction acquires a concurrency slot for a function execution.
 // Blocks until a slot is available. Returns a release function.
 func (m *Manager) AcquireFunction(functionID string, limit int) func() {
-	sem := m.getOrCreate(&m.functions, functionID, limit)
+	sem := m.getOrCreate(m.functions, functionID, limit)
 	return sem.Acquire()
 }
 
-// TryAcquireWorkflow attempts to acquire a concurrency slot for a workflow execution.
+// TryAcquireWorkflow attempts to acquire a concurrency slot for a workflow execution. The limit
+// applies to each key of a schema; an empty key is a group like any other.
 // Returns a release function and true if a slot is immediately available.
 // Returns nil, false if no slot is available (caller should retry later).
-func (m *Manager) TryAcquireWorkflow(schemaID string, limit int) (func(), bool) {
-	sem := m.getOrCreate(&m.workflows, schemaID, limit)
-	return sem.TryAcquire()
-}
-
-// AcquireKeyed acquires a concurrency slot scoped by a key value.
-// Blocks until a slot is available. Returns a release function.
-func (m *Manager) AcquireKeyed(scope, keyValue string, limit int) func() {
-	key := fmt.Sprintf("%s:%s", scope, keyValue)
-	sem := m.getOrCreate(&m.keyed, key, limit)
-	return sem.Acquire()
-}
-
-func (m *Manager) getOrCreate(store *map[string]*Semaphore, key string, limit int) *Semaphore {
+func (m *Manager) TryAcquireWorkflow(schemaID, key string, limit int) (func(), bool) {
+	slots := workflowSlots{schemaID: schemaID, key: key}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	sem, exists := (*store)[key]
+	sem, exists := m.workflows[slots]
 	if !exists {
 		sem = NewSemaphore(limit)
-		(*store)[key] = sem
+	}
+	release, ok := sem.TryAcquire()
+	if !ok {
+		return nil, false
+	}
+	m.workflows[slots] = sem
+	return func() { m.releaseWorkflow(slots, sem, release) }, true
+}
+
+// releaseWorkflow forgets a group with no executions left, because keys such as customer IDs
+// have no upper bound.
+func (m *Manager) releaseWorkflow(slots workflowSlots, sem *Semaphore, release func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	release()
+	if sem.Active() == 0 {
+		delete(m.workflows, slots)
+	}
+}
+
+func (m *Manager) getOrCreate(store map[string]*Semaphore, key string, limit int) *Semaphore {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sem, exists := store[key]
+	if !exists {
+		sem = NewSemaphore(limit)
+		store[key] = sem
 	}
 	return sem
 }
