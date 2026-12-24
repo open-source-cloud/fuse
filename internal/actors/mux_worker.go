@@ -35,6 +35,10 @@ type (
 	}
 )
 
+// startWorkers is the number of requests that start a workflow served at once. Each one waits for the
+// database and the object store to save it.
+const startWorkers = 16
+
 // NewWorkers creates a new Workers
 func NewWorkers() *Workers {
 	return &Workers{
@@ -76,7 +80,7 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.TriggerWorkflowHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{
@@ -409,7 +413,7 @@ func NewWorkers() *Workers {
 				MaxBody: workflow.MaxWebhookBody,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{

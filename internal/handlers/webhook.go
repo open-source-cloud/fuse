@@ -14,13 +14,13 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
+	"google.golang.org/api/idtoken"
 )
 
 type (
@@ -28,8 +28,11 @@ type (
 	WebhookHandler struct {
 		Handler
 		graphService       services.GraphService
+		acceptor           services.WorkflowAcceptor
 		secretStore        secrets.SecretStore
 		defaultEnvironment string
+		workflows          workflowExister
+		googleToken        googleTokenValidator
 		now                func() time.Time
 		config             *config.Config
 		contracts          *contract.Checker
@@ -54,7 +57,9 @@ const (
 // {{secret:NAME}} and {{credential:ID.FIELD}} references in a webhook's secret and challenge token.
 func NewWebhookHandlerFactory(
 	graphService services.GraphService,
+	acceptor services.WorkflowAcceptor,
 	secretStore secrets.SecretStore,
+	workflowRepo repositories.WorkflowRepository,
 	cfg *config.Config,
 	contracts *contract.Checker,
 	waiter *runwait.Waiter,
@@ -64,8 +69,11 @@ func NewWebhookHandlerFactory(
 		Factory: func() gen.ProcessBehavior {
 			return &WebhookHandler{
 				graphService:       graphService,
+				acceptor:           acceptor,
 				secretStore:        secretStore,
 				defaultEnvironment: cfg.Environment,
+				workflows:          workflowRepo,
+				googleToken:        idtoken.Validate,
 				now:                time.Now,
 				config:             cfg,
 				contracts:          contracts,
@@ -96,6 +104,7 @@ func NewWebhookHandlerFactory(
 // @Failure 413 {object} dtos.ErrorResponse
 // @Failure 415 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Failure 503 {string} string "a Pub/Sub message whose workflow is not saved yet"
 // @Router /v1/hooks/{path} [post]
 func (h *WebhookHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
 	return h.serve(w, r)
@@ -155,6 +164,9 @@ func (h *WebhookHandler) serve(w http.ResponseWriter, r *http.Request) error {
 	if err := h.authorize(c); err != nil {
 		return h.sendRefusal(w, err)
 	}
+	if webhookCfg.Format == internalworkflow.WebhookFormatPubSub {
+		return h.handlePubSub(r.Context(), w, schema.ID, c.environment, body)
+	}
 	input, err := h.input(c)
 	if err != nil {
 		return h.sendRefusal(w, err)
@@ -163,10 +175,10 @@ func (h *WebhookHandler) serve(w http.ResponseWriter, r *http.Request) error {
 	input = markFailureNotice(input, r.Header)
 
 	workflowID := workflow.NewID()
-	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schema.ID, workflowID, input, c.environment)
-	if sendErr := h.Send(WorkflowSupervisorName, triggerMsg); sendErr != nil {
-		return h.SendInternalError(w, sendErr)
+	if err := h.acceptor.Accept(schema.ID, workflowID, input, c.environment); err != nil {
+		return h.SendInternalError(w, err)
 	}
+	h.startAccepted(schema.ID, workflowID, input, c.environment)
 	return h.reply(w, r, c, workflowID.String())
 }
 
@@ -251,6 +263,9 @@ func (h *WebhookHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Req
 // verify checks the request signature when the webhook has a secret. It returns the header that
 // was checked; errSecretUnavailable means the secret reference could not be resolved.
 func (h *WebhookHandler) verify(ctx context.Context, cfg *internalworkflow.WebhookConfig, environment string, header http.Header, body []byte) (string, error) {
+	if cfg.Verify != nil && cfg.Verify.Type == internalworkflow.WebhookVerifyGoogle {
+		return "Authorization", verifyGoogle(ctx, h.googleToken, cfg.Verify, header)
+	}
 	if cfg.Secret == "" {
 		return "", nil
 	}

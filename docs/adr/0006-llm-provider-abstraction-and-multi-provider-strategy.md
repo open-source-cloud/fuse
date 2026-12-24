@@ -93,7 +93,7 @@ substituted later without touching callers.
 - Shipped in PR #69 (Phase A).
 - Native **Anthropic** provider (Phase C): `internal/llm/providers/anthropic/` via
   `anthropic-sdk-go`, registered under the `anthropic` key in `internal/app/di/llm.go`. Specified
-  under `specs/002-anthropic-provider/`. (Streaming and prompt caching remain Phase C follow-ups.)
+  under `specs/002-anthropic-provider/`. (Prompt caching shipped later and streaming was left out: see [ADR-0030](0030-structured-output-enforcement.md).)
 - Per-context provider keys: [ADR-0031](0031-settings-secrets-and-environments.md) made the
   registry dynamic (per-provider factories resolving secret/credential references per environment),
   superseding the original static-at-startup construction.

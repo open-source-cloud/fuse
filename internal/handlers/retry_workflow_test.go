@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func postRetryFromScratch(t *testing.T, started bool) (*recordingProcess, *httptest.ResponseRecorder) {
+func postRetryFromScratch(t *testing.T, arrange func(*internalworkflow.Workflow)) (*recordingProcess, *httptest.ResponseRecorder) {
 	t.Helper()
 	graphService := newTestGraphService(t)
 	schema := mocks.SmallTestGraphSchema()
@@ -25,15 +25,13 @@ func postRetryFromScratch(t *testing.T, started bool) (*recordingProcess, *httpt
 	workflowRepo := repositories.NewMemoryWorkflowRepository()
 	journalRepo := repositories.NewMemoryJournalRepository()
 	wf := internalworkflow.New("wf-1", graph, "staging")
-	wf.SetTriggerInput(map[string]any{"orderId": 42})
+	wf.Accept(map[string]any{"orderId": 42})
+	arrange(wf)
 	require.NoError(t, workflowRepo.Create(wf))
-	if started {
-		wf.Trigger()
-		require.NoError(t, journalRepo.Append("wf-1", wf.Journal().Entries()...))
-	}
+	require.NoError(t, journalRepo.Append("wf-1", wf.Journal().Entries()...))
 
 	process := &recordingProcess{}
-	h := &RetryWorkflowHandler{workflowRepo: workflowRepo, journalRepo: journalRepo}
+	h := &RetryWorkflowHandler{workflowRepo: workflowRepo, journalRepo: journalRepo, acceptor: newTestAcceptor(graphService, workflowRepo)}
 	h.Process = process
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/workflows/wf-1/retry", strings.NewReader(`{"strategy":"from-scratch"}`))
@@ -42,21 +40,32 @@ func postRetryFromScratch(t *testing.T, started bool) (*recordingProcess, *httpt
 }
 
 func TestRetryWorkflowHandler_HandlePost_FromScratchKeepsInputAndEnvironment(t *testing.T) {
-	process, w := postRetryFromScratch(t, true)
+	tests := []struct {
+		name    string
+		arrange func(*internalworkflow.Workflow)
+	}{
+		{name: "started", arrange: func(wf *internalworkflow.Workflow) { wf.Trigger() }},
+		{name: "its input was refused", arrange: func(wf *internalworkflow.Workflow) { wf.Fail("the input does not fit") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			process, w := postRetryFromScratch(t, tt.arrange)
 
-	require.Equal(t, http.StatusAccepted, w.Code)
-	require.Len(t, process.sent, 1)
-	msg, ok := process.sent[0].(messaging.Message)
-	require.True(t, ok)
-	trigger, err := msg.TriggerWorkflowMessage()
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"orderId": 42}, trigger.Input)
-	assert.Equal(t, "staging", trigger.Environment)
-	assert.NotEqual(t, "wf-1", trigger.WorkflowID.String())
+			require.Equal(t, http.StatusAccepted, w.Code)
+			require.Len(t, process.sent, 1)
+			msg, ok := process.sent[0].(messaging.Message)
+			require.True(t, ok)
+			trigger, err := msg.TriggerWorkflowMessage()
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"orderId": 42}, trigger.Input)
+			assert.Equal(t, "staging", trigger.Environment)
+			assert.NotEqual(t, "wf-1", trigger.WorkflowID.String())
+		})
+	}
 }
 
 func TestRetryWorkflowHandler_HandlePost_FromScratchRefusesAWorkflowThatDidNotStart(t *testing.T) {
-	process, w := postRetryFromScratch(t, false)
+	process, w := postRetryFromScratch(t, func(*internalworkflow.Workflow) {})
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Empty(t, process.sent)

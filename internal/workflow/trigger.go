@@ -60,8 +60,12 @@ type WebhookConfig struct {
 	// Environment scopes secret and credential references (ADR-0031). Empty means the engine's
 	// default environment.
 	Environment string `json:"environment,omitempty"`
-	// Verify selects how Secret is checked. Default: HMAC-SHA256 in X-Hub-Signature-256.
+	// Verify selects how the request is checked. Default: HMAC-SHA256 of Secret in
+	// X-Hub-Signature-256. The google type needs no Secret.
 	Verify *WebhookVerify `json:"verify,omitempty"`
+	// Format is "pubsub" for a Pub/Sub push subscription: the message is unpacked into the input a
+	// queue trigger gives, and a message that comes again does not start a second run.
+	Format string `json:"format,omitempty" validate:"omitempty,oneof=pubsub"`
 	// Challenge answers the GET verification handshake used by Meta (WhatsApp, Instagram).
 	Challenge *WebhookChallenge `json:"challenge,omitempty"`
 	// Response replaces the default JSON reply, for providers that expect a specific answer.
@@ -96,12 +100,15 @@ const (
 	WebhookVerifyStripe = "stripe"
 	// WebhookVerifyToken compares a header with the secret (Telegram X-Telegram-Bot-Api-Secret-Token)
 	WebhookVerifyToken = "token"
+	// WebhookVerifyGoogle checks the ID token that Google sends as a bearer token (Pub/Sub push,
+	// Cloud Scheduler, Cloud Tasks, Eventarc)
+	WebhookVerifyGoogle = "google"
 )
 
 // WebhookVerify configures how the webhook secret is checked
 type WebhookVerify struct {
-	// Type is hmac (default), stripe or token
-	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe token"`
+	// Type is hmac (default), stripe, token or google
+	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe token google"`
 	// Header carrying the signature or token. Defaults: X-Hub-Signature-256 (hmac),
 	// Stripe-Signature (stripe), X-Telegram-Bot-Api-Secret-Token (token)
 	Header string `json:"header,omitempty"`
@@ -114,6 +121,10 @@ type WebhookVerify struct {
 	Encoding string `json:"encoding,omitempty" validate:"omitempty,oneof=hex base64"`
 	// ToleranceSeconds is how old a stripe timestamp may be (default 300)
 	ToleranceSeconds int `json:"toleranceSeconds,omitempty" validate:"omitempty,min=1"`
+	// Audience the google token must be made for. Pub/Sub uses the push endpoint URL by default.
+	Audience string `json:"audience,omitempty" validate:"required_if=Type google"`
+	// ServiceAccount is the e-mail of the service account that must have signed the google token.
+	ServiceAccount string `json:"serviceAccount,omitempty" validate:"required_if=Type google"`
 }
 
 // WebhookChallenge configures the GET verification handshake: GET <path>?hub.mode=subscribe&
@@ -133,6 +144,9 @@ type WebhookResponse struct {
 	ContentType string `json:"contentType,omitempty"`
 }
 
+// WebhookFormatPubSub is the envelope of a Pub/Sub push subscription
+const WebhookFormatPubSub = "pubsub"
+
 // EventConfig defines event trigger parameters
 type EventConfig struct {
 	// EventType is the event name to listen for (e.g., "workflow.completed", "order.created")
@@ -144,11 +158,13 @@ type EventConfig struct {
 // QueueConfig defines queue trigger parameters (ADR-0041). Each message starts one workflow
 // whose trigger input is the message; the message is acked once the workflow is saved.
 type QueueConfig struct {
-	// Driver is "sqs", "pubsub" or "servicebus".
-	Driver string `json:"driver" validate:"required,oneof=sqs pubsub servicebus"`
-	// Queue is the SQS queue URL, or the Service Bus queue (or topic, with Subscription).
+	// Driver is "sqs", "pubsub", "servicebus", "kafka", "rabbitmq" or "nats".
+	Driver string `json:"driver" validate:"required,oneof=sqs pubsub servicebus kafka rabbitmq nats"`
+	// Queue is the SQS queue URL, the Service Bus queue (or topic, with Subscription), the Kafka
+	// topic, the RabbitMQ queue or the NATS stream.
 	Queue string `json:"queue,omitempty"`
-	// Subscription is the Pub/Sub subscription, or the Service Bus topic subscription.
+	// Subscription is the Pub/Sub subscription, the Service Bus topic subscription, the Kafka
+	// consumer group or the NATS durable consumer.
 	Subscription string `json:"subscription,omitempty"`
 	// Project is the GCP project (Pub/Sub).
 	Project string `json:"project,omitempty"`
@@ -156,7 +172,8 @@ type QueueConfig struct {
 	Region string `json:"region,omitempty"`
 	// Namespace is the Service Bus namespace host, used when the credential has no connection string.
 	Namespace string `json:"namespace,omitempty"`
-	// Endpoint overrides the service endpoint (LocalStack, emulators).
+	// Endpoint is the address of the Kafka, RabbitMQ or NATS servers. For the cloud services it
+	// overrides the service endpoint (LocalStack, emulators).
 	Endpoint string `json:"endpoint,omitempty"`
 	// Credential is the id of the credential that holds the driver keys (ADR-0031). Empty uses
 	// the SDK's default chain (instance roles, workload identity, environment).

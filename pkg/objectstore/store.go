@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"path"
 	"strings"
+	"time"
 )
 
 var (
@@ -22,6 +24,17 @@ var (
 type Sizer interface {
 	// Size returns the object's size in bytes, or ErrObjectNotFound.
 	Size(ctx context.Context, key string) (int64, error)
+}
+
+// FolderLister is implemented by stores that can list what they hold, so a cleanup can find objects
+// that nothing points at.
+type FolderLister interface {
+	// Folders goes through the names of the folders directly under prefix, which ends in "/".
+	// It stops after the first error.
+	Folders(ctx context.Context, prefix string) iter.Seq2[string, error]
+	// LastModified returns when an object under prefix was last written, the newest of all, or
+	// ErrObjectNotFound when there is none.
+	LastModified(ctx context.Context, prefix string) (time.Time, error)
 }
 
 // ObjectStore is the interface for storing and retrieving binary data payloads

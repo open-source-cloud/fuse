@@ -44,7 +44,7 @@ func (w *Waiter) MaxWait() time.Duration { return w.maxWait }
 // Wait returns the execution as soon as it ends or a system/respond node answers, and otherwise as it
 // is when the wait is over. It does not wait for one that is parked: waiting for an event, a person,
 // or a sleep longer than the wait. An unknown execution is repositories.ErrWorkflowNotFound, but only
-// after the wait, because an execution is stored a moment after it is triggered.
+// after the wait, because an equal request may still be saving it.
 func (w *Waiter) Wait(ctx context.Context, workflowID string, wait time.Duration) (*Run, error) {
 	wait = max(min(wait, w.maxWait), 0)
 	deadline := time.Now().Add(wait)

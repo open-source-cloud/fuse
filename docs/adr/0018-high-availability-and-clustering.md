@@ -65,6 +65,17 @@ infrastructure.** Three mechanisms:
    propagate via an ergo **Event** (`fuse_graph_schema_upsert`): the `SchemaReplicationActor`
    monitors peers (static list or etcd-discovered) and applies replicated upserts idempotently,
    so [ADR-0014](0014-schema-versioning-and-rollback.md) versions stay consistent across nodes.
+   *Since v0.35.0 this actor only runs with the memory driver.* With a shared database every node
+   reads the schemas from it. Monitoring a peer made ergo hold a lock until the peer answered, up
+   to 5 seconds, and two nodes that started together waited for each other: no workflow could start
+   in that time.
+
+4. **An accepted trigger is not lost.** The HTTP trigger, webhooks, retries from scratch, schedules
+   and events save the workflow, with its input in the first journal entry, in one transaction
+   before anybody is told that it was accepted. A request that cannot save it gets a 500 and may be
+   sent again. Any node can then start the workflow from the database: the one that accepted it, the
+   recovery at start-up, or the claim sweep once the lease of a dead node ends. When the processes
+   of a workflow do not start in time, the supervisor tries again, up to 20 times.
 
 ### Consequences
 

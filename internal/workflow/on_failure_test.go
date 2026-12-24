@@ -80,4 +80,11 @@ func TestWorkflow_StartedByFailureNotice(t *testing.T) {
 		after.Journal().LoadFrom(before.Journal().Entries())
 		assert.True(t, after.StartedByFailureNotice())
 	})
+	t.Run("accepted and not started yet", func(t *testing.T) {
+		before := New(pkgworkflow.NewID(), graph, "default")
+		before.Accept(marked)
+		after := New(before.ID(), graph, "default")
+		after.Journal().LoadFrom(before.Journal().Entries())
+		assert.True(t, after.StartedByFailureNotice())
+	})
 }

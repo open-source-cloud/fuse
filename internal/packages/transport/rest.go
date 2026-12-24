@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -46,11 +47,14 @@ var (
 type RESTFunctionTransport struct {
 	op     *workflow.HTTPOperation
 	client *http.Client
+	files  *files.Store
+	tokens tokenCache
 }
 
-// NewRESTFunctionTransport creates the transport for one HTTP operation.
-func NewRESTFunctionTransport(op *workflow.HTTPOperation) FunctionTransport {
-	return &RESTFunctionTransport{op: op, client: &http.Client{CheckRedirect: sameHostRedirect}}
+// NewRESTFunctionTransport creates the transport for one HTTP operation. store holds the files that
+// uploads name by key; a nil one only allows inline content.
+func NewRESTFunctionTransport(op *workflow.HTTPOperation, store *files.Store) FunctionTransport {
+	return &RESTFunctionTransport{op: op, files: store, client: &http.Client{CheckRedirect: sameHostRedirect}}
 }
 
 // sameHostRedirect follows redirects only on the host of the first request: credentials can sit
@@ -87,7 +91,7 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 	ctx, cancel := context.WithTimeout(context.Background(), restTimeout(input))
 	defer cancel()
 
-	req, err := buildRESTRequest(ctx, t.op, input)
+	req, err := t.buildRequest(ctx, input)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -100,6 +104,9 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 	data, err := readRESTResponse(resp)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		t.tokens.forget(strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		data["error"] = fmt.Sprintf("%s %s: HTTP %d", t.op.Method, t.op.Path, resp.StatusCode)
@@ -130,7 +137,8 @@ func withoutURL(err error) error {
 	return urlErr.Err
 }
 
-func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *workflow.FunctionInput) (*http.Request, error) {
+func (t *RESTFunctionTransport) buildRequest(ctx context.Context, input *workflow.FunctionInput) (*http.Request, error) {
+	op := t.op
 	base := op.BaseURL
 	if override := input.GetStr(RESTInputBaseURL); override != "" {
 		base = override
@@ -169,7 +177,7 @@ func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *wo
 		return nil, withoutURL(err)
 	}
 
-	body, contentType, err := buildRESTBody(op.Body, input)
+	body, contentType, err := buildRESTBody(ctx, t.files, op.Body, input)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +197,15 @@ func buildRESTRequest(ctx context.Context, op *workflow.HTTPOperation, input *wo
 		switch a.Scheme {
 		case workflow.HTTPAuthBearer:
 			header.Set("Authorization", "Bearer "+secret)
+		case workflow.HTTPAuthClientCredentials:
+			if header.Get("Authorization") != "" {
+				continue // the node also gives an access token
+			}
+			token, err := t.tokens.clientCredentialsToken(ctx, t.client, a, base, secret)
+			if err != nil {
+				return nil, err
+			}
+			header.Set("Authorization", "Bearer "+token)
 		case workflow.HTTPAuthBasic:
 			header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(secret)))
 		case workflow.HTTPAuthAPIKey:
@@ -243,9 +260,16 @@ func addQueryValue(query url.Values, p workflow.HTTPParameter, value any) {
 	}
 }
 
-func buildRESTBody(spec *workflow.HTTPRequestBody, input *workflow.FunctionInput) (io.Reader, string, error) {
+func buildRESTBody(ctx context.Context, store *files.Store, spec *workflow.HTTPRequestBody, input *workflow.FunctionInput) (io.Reader, string, error) {
 	if spec == nil {
 		return nil, "", nil
+	}
+	mediaType, _, _ := mime.ParseMediaType(spec.ContentType)
+	if mediaType == multipartFormData {
+		return buildMultipartBody(ctx, store, spec, input)
+	}
+	if spec.File {
+		return buildFileBody(ctx, store, spec, input)
 	}
 
 	var payload any
@@ -266,7 +290,6 @@ func buildRESTBody(spec *workflow.HTTPRequestBody, input *workflow.FunctionInput
 		return nil, "", nil
 	}
 
-	mediaType, _, _ := mime.ParseMediaType(spec.ContentType)
 	switch {
 	case isJSONMediaType(mediaType):
 		raw, err := json.Marshal(payload)

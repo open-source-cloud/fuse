@@ -2,7 +2,6 @@ package actors
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
-	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
@@ -21,7 +19,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 const (
@@ -301,85 +298,22 @@ func (m *queueManager) credentials(r queueRoute, env string) (map[string]string,
 	return out, nil
 }
 
-// queueNamespace scopes the workflow ids derived from queue messages.
-var queueNamespace = uuid.NewSHA1(uuid.NameSpaceURL, []byte("https://github.com/open-source-cloud/fuse/queue-trigger"))
-
-// queueWorkflowID derives the workflow id from the schema and the message, so every replica
-// and every redelivery of one message names the same workflow. The workflow handler claims
-// the id before it runs (ADR-0018), so two replicas that receive the same message start it once.
-func queueWorkflowID(schemaID string, msg queue.Message) workflow.ID {
-	return workflow.ID(uuid.NewSHA1(queueNamespace, []byte(schemaID+"\x00"+messageIdentity(msg))).String())
-}
-
 // handler starts one workflow per message and returns nil (ack) only once the workflow
 // is saved. A redelivered message maps to the same workflow id: when that workflow exists it
 // is acked; otherwise the trigger is sent again, and the supervisor drops it if the first one
 // is still running or waiting for a concurrency slot.
 func (m *queueManager) handler(r queueRoute, env string) queue.Handler {
 	return func(ctx context.Context, msg queue.Message) error {
-		workflowID := queueWorkflowID(r.schemaID, msg)
+		workflowID := queue.WorkflowID(r.schemaID, msg)
 		if m.workflows.Exists(workflowID.String()) {
 			return nil
 		}
-		trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, messageInput(r, msg), env)
+		trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, queue.Input(r.cfg.Driver, msg), env)
 		if err := m.send(trigger); err != nil {
 			return fmt.Errorf("start workflow: %w", err)
 		}
-		return m.waitCreated(ctx, workflowID)
+		return queue.WaitSaved(ctx, m.workflows.Exists, workflowID, m.createTimeout, m.pollEvery)
 	}
-}
-
-func (m *queueManager) waitCreated(ctx context.Context, id workflow.ID) error {
-	deadline := time.NewTimer(m.createTimeout)
-	defer deadline.Stop()
-	tick := time.NewTicker(m.pollEvery)
-	defer tick.Stop()
-	for {
-		if m.workflows.Exists(id.String()) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return fmt.Errorf("workflow %s was not created within %s", id, m.createTimeout)
-		case <-tick.C:
-		}
-	}
-}
-
-func messageIdentity(msg queue.Message) string {
-	if msg.ID != "" {
-		return "id:" + msg.ID
-	}
-	return fmt.Sprintf("sha:%x", sha256.Sum256(msg.Body))
-}
-
-// messageInput is the trigger input for a message. A JSON body is decoded so edges can map
-// its fields ("start.body.orderId"); any other body is passed as text.
-func messageInput(r queueRoute, msg queue.Message) map[string]any {
-	var body any = string(msg.Body)
-	if json.Valid(msg.Body) {
-		var decoded any
-		if json.Unmarshal(msg.Body, &decoded) == nil {
-			body = decoded
-		}
-	}
-	attrs := make(map[string]any, len(msg.Attributes))
-	for k, v := range msg.Attributes {
-		attrs[k] = v
-	}
-	in := map[string]any{
-		"messageId":     msg.ID,
-		"body":          body,
-		"attributes":    attrs,
-		"deliveryCount": msg.DeliveryCount,
-		"driver":        r.cfg.Driver,
-	}
-	if !msg.PublishedAt.IsZero() {
-		in["publishedAt"] = msg.PublishedAt.UTC().Format(time.RFC3339Nano)
-	}
-	return in
 }
 
 func (m *queueManager) size() int {

@@ -166,8 +166,8 @@ func internalError() dtos.ErrorResponse {
 	return dtos.ErrorResponse{Message: "Internal server error", Code: InternalServerError, Fields: EmptyFields}
 }
 
-// notStarted is an execution that was triggered but is not stored yet, for example because the
-// engine is busy.
+// notStarted is an execution that is not stored yet: a request with the same idempotency key is still
+// saving it.
 func notStarted(schemaID, workflowID string) *runwait.Run {
 	return &runwait.Run{SchemaID: schemaID, WorkflowID: workflowID, State: internalworkflow.StateUntriggered}
 }

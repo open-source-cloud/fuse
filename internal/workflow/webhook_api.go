@@ -121,6 +121,9 @@ func (c *WebhookConfig) checkAPI(typedInput bool) error {
 			return fmt.Errorf("%w: a webhook with a challenge already answers GET", ErrInvalidContract)
 		}
 	}
+	if c.Format == WebhookFormatPubSub && (method != http.MethodPost || c.Request != nil || c.Reply != nil) {
+		return fmt.Errorf("%w: a webhook with the format pubsub takes POST and has no request or reply", ErrInvalidContract)
+	}
 	if err := c.checkAuth(); err != nil {
 		return err
 	}
@@ -136,13 +139,17 @@ func (c *WebhookConfig) checkAuth() error {
 	if c.Auth == nil {
 		return nil
 	}
+	google := c.Verify != nil && c.Verify.Type == WebhookVerifyGoogle
+	if google && c.Auth.Type != WebhookAuthSignature {
+		return fmt.Errorf("%w: a webhook that verifies a Google token has auth type signature", ErrInvalidContract)
+	}
 	switch c.Auth.Type {
 	case WebhookAuthBearer:
 		if !secrets.HasSecretRef(c.Auth.Token) && !secrets.HasCredentialRef(c.Auth.Token) {
 			return fmt.Errorf("%w: auth.token must be a {{secret:NAME}} or {{credential:ID.FIELD}} reference", ErrInvalidContract)
 		}
 	case WebhookAuthSignature:
-		if c.Secret == "" {
+		if c.Secret == "" && !google {
 			return fmt.Errorf("%w: auth type signature needs the webhook's secret, and verify when it is not the default signature", ErrInvalidContract)
 		}
 	case WebhookAuthNone, WebhookAuthAPIKey:

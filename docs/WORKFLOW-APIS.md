@@ -126,6 +126,9 @@ Webhooks that use none of these keep accepting anything, as before.
 
 A refused call gets `401`, or `403` for a key without the scope. Without `auth` a webhook is open, or
 signed when it has a `secret`, as before. A signature covers the body, and not the query or the headers.
+A webhook that verifies a Google token has the type `signature` and no `secret`. One with the format
+`pubsub` can have a typed input, but no `request` or `reply`: the sender only wants to know that the
+message was saved.
 
 ### Headers and query
 

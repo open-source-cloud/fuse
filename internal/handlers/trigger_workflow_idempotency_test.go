@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +31,20 @@ type brokenProcess struct{ recordingProcess }
 
 func (*brokenProcess) Send(any, any) error { return errors.New("supervisor unavailable") }
 
-func postTrigger(t *testing.T, process gen.Process, store idempotency.Store) *httptest.ResponseRecorder {
+// brokenWorkflows cannot save a workflow.
+type brokenWorkflows struct {
+	repositories.WorkflowRepository
+}
+
+func (brokenWorkflows) Create(*internalworkflow.Workflow) error {
+	return errors.New("database unavailable")
+}
+
+func newTestAcceptor(graphs services.GraphService, workflows repositories.WorkflowRepository) services.WorkflowAcceptor {
+	return services.NewWorkflowAcceptor(&config.Config{Environment: "default"}, graphs, workflows, repositories.NewMemoryClaimRepository())
+}
+
+func postTrigger(t *testing.T, process gen.Process, store idempotency.Store, workflows repositories.WorkflowRepository) *httptest.ResponseRecorder {
 	t.Helper()
 	graphService := newTestGraphService(t)
 	schema := mocks.SmallTestGraphSchema()
@@ -41,10 +56,11 @@ func postTrigger(t *testing.T, process gen.Process, store idempotency.Store) *ht
 		defaultEnvironment: "default",
 		environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
 		graphService:       graphService,
+		acceptor:           newTestAcceptor(graphService, workflows),
 	}
 	h.Process = process
 	w := httptest.NewRecorder()
-	body := `{"schemaID":"` + schema.ID + `","idempotencyKey":"key-1"}`
+	body := `{"schemaID":"` + schema.ID + `","idempotencyKey":"key-1","input":{"orderId":"42"}}`
 	require.NoError(t, h.HandlePost(gen.PID{}, w, httptest.NewRequest(http.MethodPost, "/v1/workflows/trigger", strings.NewReader(body))))
 	return w
 }
@@ -54,8 +70,8 @@ func TestTriggerWorkflowHandler_HandlePost_OverlappingRequestsStartOneWorkflow(t
 	store := overlappingStore{idempotency.NewMemoryStore(t.Context())}
 
 	var first, second dtos.TriggerWorkflowResponse
-	require.NoError(t, json.Unmarshal(postTrigger(t, process, store).Body.Bytes(), &first))
-	require.NoError(t, json.Unmarshal(postTrigger(t, process, store).Body.Bytes(), &second))
+	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, repositories.NewMemoryWorkflowRepository()).Body.Bytes(), &first))
+	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, repositories.NewMemoryWorkflowRepository()).Body.Bytes(), &second))
 
 	assert.Len(t, process.sent, 1)
 	assert.False(t, first.Deduplicated)
@@ -63,12 +79,31 @@ func TestTriggerWorkflowHandler_HandlePost_OverlappingRequestsStartOneWorkflow(t
 	assert.Equal(t, first.WorkflowID, second.WorkflowID)
 }
 
-func TestTriggerWorkflowHandler_HandlePost_FailedSendReleasesTheKey(t *testing.T) {
+func TestTriggerWorkflowHandler_HandlePost_NotSavedMeansNotAccepted(t *testing.T) {
+	process := &recordingProcess{}
 	store := idempotency.NewMemoryStore(t.Context())
 
-	w := postTrigger(t, &brokenProcess{}, store)
+	w := postTrigger(t, process, store, brokenWorkflows{repositories.NewMemoryWorkflowRepository()})
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Empty(t, process.sent)
 	_, used := store.Check("key-1")
-	assert.False(t, used)
+	assert.False(t, used, "the client must be able to try again with the same key")
+}
+
+// The answer promises a run, so the run must exist before it, whatever happens to the message.
+func TestTriggerWorkflowHandler_HandlePost_SavesTheInputBeforeItAnswers(t *testing.T) {
+	workflows := repositories.NewMemoryWorkflowRepository()
+
+	w := postTrigger(t, &brokenProcess{}, idempotency.NewMemoryStore(t.Context()), workflows)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp dtos.TriggerWorkflowResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	wf, err := workflows.Get(resp.WorkflowID)
+	require.NoError(t, err)
+	assert.Equal(t, internalworkflow.StateUntriggered, wf.State())
+	input, accepted := internalworkflow.AcceptedInput(wf.Journal().Entries())
+	assert.True(t, accepted)
+	assert.Equal(t, map[string]any{"orderId": "42"}, input)
 }

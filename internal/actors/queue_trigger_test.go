@@ -148,8 +148,8 @@ func TestQueueWorkflowID_SameOnEveryReplica(t *testing.T) {
 	require.NoError(t, replicaB.handler(testQueueRoute, "default")(context.Background(), msg))
 
 	assert.Equal(t, sentA.all()[0].WorkflowID, sentB.all()[0].WorkflowID)
-	assert.NotEqual(t, queueWorkflowID("orders", msg), queueWorkflowID("other", msg))
-	assert.NotEqual(t, queueWorkflowID("orders", msg), queueWorkflowID("orders", queue.Message{ID: "m2"}))
+	assert.NotEqual(t, queue.WorkflowID("orders", msg), queue.WorkflowID("other", msg))
+	assert.NotEqual(t, queue.WorkflowID("orders", msg), queue.WorkflowID("orders", queue.Message{ID: "m2"}))
 }
 
 type fakeConsumer struct {

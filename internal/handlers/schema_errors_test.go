@@ -84,6 +84,7 @@ func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
 				defaultEnvironment: "default",
 				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
 				graphService:       graphService,
+				acceptor:           newTestAcceptor(graphService, repositories.NewMemoryWorkflowRepository()),
 			}
 			h.Process = process
 			body := `{"schemaID":"` + tt.schemaID + `","idempotencyKey":"key-1"}`

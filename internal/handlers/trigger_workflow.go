@@ -33,6 +33,7 @@ type (
 		config             *config.Config
 		contracts          *contract.Checker
 		waiter             *runwait.Waiter
+		acceptor           services.WorkflowAcceptor
 	}
 	// TriggerWorkflowHandlerFactory is a factory for creating TriggerWorkflowHandler actors
 	TriggerWorkflowHandlerFactory HandlerFactory[*TriggerWorkflowHandler]
@@ -48,7 +49,7 @@ const (
 )
 
 // NewTriggerWorkflowHandlerFactory creates a new TriggerWorkflowHandlerFactory
-func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService, graphService services.GraphService, contracts *contract.Checker, waiter *runwait.Waiter) *TriggerWorkflowHandlerFactory {
+func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService, graphService services.GraphService, contracts *contract.Checker, waiter *runwait.Waiter, acceptor services.WorkflowAcceptor) *TriggerWorkflowHandlerFactory {
 	return &TriggerWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &TriggerWorkflowHandler{
@@ -60,6 +61,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 				config:             cfg,
 				contracts:          contracts,
 				waiter:             waiter,
+				acceptor:           acceptor,
 			}
 		},
 	}
@@ -126,9 +128,10 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		}
 	}
 
-	if err := h.start(req, workflowID, environment); err != nil {
+	if err := h.accept(req, workflowID, environment); err != nil {
 		return h.SendInternalError(w, err)
 	}
+	h.startAccepted(req.SchemaID, workflowID, req.Input, environment)
 
 	return h.reply(w, r, wait, dtos.TriggerWorkflowResponse{
 		SchemaID:    req.SchemaID,
@@ -139,8 +142,8 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 }
 
 // refuseInput answers a request for a schema that does not exist, or whose input does not fit the
-// one the schema declares, and reports whether it did. The supervisor starts the workflow after
-// this response, so both are caught here for the caller to know.
+// one the schema declares, and reports whether it did. The workflow starts after this
+// response, so both are caught here for the caller to know.
 func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.TriggerWorkflowRequest) (bool, error) {
 	graph, err := h.graphService.FindByID(req.SchemaID)
 	if errors.Is(err, repositories.ErrGraphNotFound) {
@@ -161,10 +164,10 @@ func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.Tri
 	return false, nil
 }
 
-// start asks the supervisor to run the workflow. When it cannot, nothing started, so the
-// idempotency key is released for a new attempt.
-func (h *TriggerWorkflowHandler) start(req dtos.TriggerWorkflowRequest, id workflow.ID, environment string) error {
-	err := h.Send(WorkflowSupervisorName, messaging.NewTriggerWorkflowWithInputAndEnvMessage(req.SchemaID, id, req.Input, environment))
+// accept saves the workflow. When it cannot, nothing was accepted, so the idempotency key is released
+// for a new attempt.
+func (h *TriggerWorkflowHandler) accept(req dtos.TriggerWorkflowRequest, id workflow.ID, environment string) error {
+	err := h.acceptor.Accept(req.SchemaID, id, req.Input, environment)
 	if err != nil && req.IdempotencyKey != "" {
 		if delErr := h.idempotencyStore.Delete(req.IdempotencyKey); delErr != nil {
 			h.Log().Warning("failed to release idempotency key: %s", delErr)
@@ -208,4 +211,13 @@ func (h *TriggerWorkflowHandler) sendDeduplicated(w http.ResponseWriter, r *http
 		Code:         "OK",
 		Deduplicated: true,
 	})
+}
+
+// startAccepted tells the workflow supervisor to start a workflow that is already saved. When the
+// message cannot be sent, the claim sweep or the recovery starts the workflow (ADR-0018).
+func (h *Handler) startAccepted(schemaID string, id workflow.ID, input map[string]any, environment string) {
+	msg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schemaID, id, input, environment)
+	if err := h.Send(WorkflowSupervisorName, msg); err != nil {
+		h.Log().Error("workflow %s is saved but could not be started now: %s", id, err)
+	}
 }
