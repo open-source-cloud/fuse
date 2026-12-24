@@ -69,6 +69,7 @@ func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
 		m := function.Metadata
 		metadata := &FunctionMetadata{
 			Transport: m.Transport,
+			Resumable: m.Resumable,
 			Input: FunctionInputMetadata{
 				CustomParameters: m.Input.CustomParameters,
 				Parameters:       make(map[string]workflow.ParameterSchema, len(m.Input.Parameters)),
