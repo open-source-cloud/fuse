@@ -88,3 +88,22 @@ func TestChat_StructuredOutputDeliversObject(t *testing.T) {
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Equal(t, map[string]any{"answer": "structured"}, out.Data["output"])
 }
+
+func TestChat_StructuredOutputAsJSONText(t *testing.T) {
+	m := &fakeModel{jsonSchema: true, replies: []reply{finalAnswer(`{"score":1}`), finalAnswer(`{"answer":"structured"}`)}}
+
+	_, out := runChat(t, registryWith(m), map[string]any{
+		"input":        "hello",
+		"outputSchema": []any{map[string]any{"name": "answer", "type": "string", "required": true}},
+	})
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	assert.Equal(t, map[string]any{"answer": "structured"}, out.Data["output"])
+	require.Len(t, m.requests, 2, "an answer that does not fit the schema is asked for again")
+	for _, r := range m.requests {
+		assert.Empty(t, r.tools)
+		assert.Contains(t, r.schema, "properties")
+	}
+	assert.Contains(t, m.requests[1].lastText(), "Answer again with JSON")
+	assert.NotContains(t, m.requests[1].lastText(), respondToolName)
+}

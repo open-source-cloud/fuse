@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -56,7 +58,7 @@ func TestHTTPFunctionTransport_ExecuteSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, _, _ := worker(t, tt.status, tt.body)
-			tr := NewHTTPFunctionTransport(srv.URL+"/", "browser/playwright", "run")
+			tr := NewHTTPFunctionTransport(srv.URL+"/", "browser/playwright", "run", nil)
 
 			res, err := tr.ExecuteSync(execInfo(t, map[string]any{"url": "https://example.com"}))
 
@@ -76,7 +78,7 @@ func TestHTTPFunctionTransport_SendsCallContextAndToken(t *testing.T) {
 	ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Second, Token: "worker-token"})
 	t.Cleanup(func() { ConfigureHTTP(HTTPOptions{Timeout: 5 * time.Minute}) })
 	srv, got, headers := worker(t, http.StatusOK, `{"status":"success","data":{}}`)
-	tr := NewHTTPFunctionTransport(srv.URL, "browser/playwright", "run")
+	tr := NewHTTPFunctionTransport(srv.URL, "browser/playwright", "run", nil)
 	info := execInfo(t, map[string]any{"url": "https://example.com", "password": secrets.NewSecretValue("s3cret")})
 
 	_, err := tr.ExecuteSync(info)
@@ -103,7 +105,7 @@ func TestHTTPFunctionTransport_TimeoutIsAnError(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := NewHTTPFunctionTransport(srv.URL, "p", "f").ExecuteSync(execInfo(t, nil))
+	_, err := NewHTTPFunctionTransport(srv.URL, "p", "f", nil).ExecuteSync(execInfo(t, nil))
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "call worker")
@@ -152,7 +154,7 @@ func TestHTTPFunctionTransport_UnlistedHostIsNotCalled(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 	t.Cleanup(srv.Close)
 
-	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run", nil).ExecuteSync(execInfo(t, nil))
 
 	require.ErrorIs(t, err, ErrEndpointNotAllowed)
 	assert.False(t, called, "the input and the token must not reach an unlisted host")
@@ -169,7 +171,7 @@ func TestHTTPFunctionTransport_DoesNotFollowRedirects(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run", nil).ExecuteSync(execInfo(t, nil))
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "HTTP 307")
@@ -179,7 +181,7 @@ func TestHTTPFunctionTransport_DoesNotFollowRedirects(t *testing.T) {
 func TestHTTPFunctionTransport_TruncatesFailedWorkerBody(t *testing.T) {
 	srv, _, _ := worker(t, http.StatusInternalServerError, strings.Repeat("x", 64<<10))
 
-	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run").ExecuteSync(execInfo(t, nil))
+	_, err := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run", nil).ExecuteSync(execInfo(t, nil))
 
 	require.Error(t, err)
 	assert.Less(t, len(err.Error()), maxWorkerErrorBytes+128)
@@ -207,4 +209,37 @@ func TestHTTPOptions_Validate(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+}
+
+func TestHTTPFunctionTransport_SavesTheFilesOfTheWorker(t *testing.T) {
+	objects := objectstore.NewMemoryObjectStore()
+	store := files.New(objects)
+	answer := `{"data":{"n":1},"files":[{"file":"shots/a.png","contentBase64":"iVBORw=="}]}`
+	srv, got, _ := worker(t, http.StatusOK, answer)
+	tr := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run", store).(*HTTPFunctionTransport)
+
+	out, _, err := tr.call(execInfo(t, nil), store)
+
+	require.NoError(t, err)
+	assert.True(t, got.AcceptsFiles)
+	assert.Equal(t, map[string]any{"n": float64(1)}, out.Data)
+	data, err := store.Get(t.Context(), "shots/a.png")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("\x89PNG"), data)
+
+	// An agent tool call must not write files.
+	*got = ExecuteRequest{}
+	_, err = tr.ExecuteSync(execInfo(t, nil))
+	require.ErrorContains(t, err, "cannot save")
+	assert.False(t, got.AcceptsFiles)
+}
+
+func TestHTTPFunctionTransport_RefusesAFileKeyOutsideOfTheFiles(t *testing.T) {
+	store := files.New(objectstore.NewMemoryObjectStore())
+	srv, _, _ := worker(t, http.StatusOK, `{"files":[{"file":"../schemas/x","contentBase64":""}]}`)
+	tr := NewHTTPFunctionTransport(srv.URL, "acme/browser", "run", store).(*HTTPFunctionTransport)
+
+	_, _, err := tr.call(execInfo(t, nil), store)
+
+	require.ErrorIs(t, err, files.ErrInvalidKey)
 }

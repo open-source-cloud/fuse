@@ -64,7 +64,7 @@ func DecideFunctionMetadata() workflow.FunctionMetadata {
 			Parameters: []workflow.ParameterSchema{
 				{Name: "output", Type: "map", Required: true, Description: "By question name: {decided, answer, probability}. answer is a bool, a label or a position on the scale starting at 0, and is absent when decided is false. choice and score also have probabilities"},
 				{Name: "model", Type: "string", Required: true, Description: "The model that answered"},
-				{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens"},
+				{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens, cachedTokens"},
 			},
 			Edges:             []workflow.OutputEdgeMetadata{},
 			ConditionalOutput: true,

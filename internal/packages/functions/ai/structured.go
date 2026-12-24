@@ -50,7 +50,18 @@ func (c structuredCall) respondConfig() *genai.GenerateContentConfig {
 	}
 }
 
-// parameters returns the JSON Schema of the respond tool's arguments.
+// schemaConfig builds a request config that asks for JSON text with the schema, for backends that can
+// hold a model to it.
+func (c structuredCall) schemaConfig() *genai.GenerateContentConfig {
+	return &genai.GenerateContentConfig{
+		SystemInstruction:  systemInstruction(c.System),
+		Temperature:        c.Temperature,
+		ResponseMIMEType:   "application/json",
+		ResponseJsonSchema: c.parameters(),
+	}
+}
+
+// parameters returns the JSON Schema of the answer.
 func (c structuredCall) parameters() map[string]any {
 	if c.JSONSchema != nil {
 		return c.JSONSchema.raw
@@ -92,13 +103,17 @@ func (c structuredCall) parse(turn *genai.Content) (map[string]any, error) {
 	return obj, nil
 }
 
-// runStructured coerces a completion into a typed object (ADR-0030): it forces the respond tool,
-// validates the arguments and, when they do not fit, asks again up to structuredRepairAttempts times.
+// runStructured coerces a completion into a typed object (ADR-0030): it forces the respond tool, or
+// asks for JSON where the provider is set to it, validates the answer and, when they do not fit, asks again up to structuredRepairAttempts times.
 func runStructured(ctx context.Context, m *meteredModel, call structuredCall) (map[string]any, error) {
+	config, repair := call.respondConfig(), fmt.Sprintf("Call the %q tool again with arguments that match the schema.", respondToolName)
+	if m.jsonSchema {
+		config, repair = call.schemaConfig(), "Answer again with JSON that matches the schema."
+	}
 	contents := call.Contents
 	var lastErr error
 	for range structuredRepairAttempts {
-		turn, err := m.complete(ctx, contents, call.respondConfig())
+		turn, err := m.complete(ctx, contents, config)
 		// Arguments that are not JSON are the model's mistake, like a missing field.
 		if err != nil && !errors.Is(err, openaimodel.ErrFunctionCallArgs) {
 			return nil, fmt.Errorf("structured output call failed: %w", err)
@@ -111,7 +126,7 @@ func runStructured(ctx context.Context, m *meteredModel, call structuredCall) (m
 		}
 		lastErr = err
 		// Repair: ask again from the original turns plus a note, so no tool call is left unanswered.
-		contents = appendTurn(call.Contents, fmt.Sprintf("The previous response was not valid (%v). Call the %q tool again with arguments that match the schema.", lastErr, respondToolName))
+		contents = appendTurn(call.Contents, fmt.Sprintf("The previous response was not valid (%v). %s", lastErr, repair))
 	}
 	return nil, fmt.Errorf("structured output did not match the schema after %d attempts: %w", structuredRepairAttempts, lastErr)
 }

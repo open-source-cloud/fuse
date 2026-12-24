@@ -60,6 +60,7 @@ type request struct {
 	tools       []*genai.FunctionDeclaration
 	mode        genai.FunctionCallingConfigMode
 	temperature *float32
+	schema      any
 }
 
 // lastText returns the text of the latest turn.
@@ -109,9 +110,12 @@ type fakeModel struct {
 	repeat   bool
 	requests []request
 	asked    []string // model names nodes asked for
+	// jsonSchema makes the provider ask for structured answers as JSON text.
+	jsonSchema bool
 }
 
 func (f *fakeModel) Name() string                     { return "stub" }
+func (f *fakeModel) JSONSchemaOutput() bool           { return f.jsonSchema }
 func (f *fakeModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (f *fakeModel) Model(_ context.Context, name string) (model.LLM, error) {
@@ -154,6 +158,7 @@ func recordRequest(req *model.LLMRequest) request {
 	}
 	rec.system = contentText(req.Config.SystemInstruction)
 	rec.temperature = req.Config.Temperature
+	rec.schema = req.Config.ResponseJsonSchema
 	for _, t := range req.Config.Tools {
 		rec.tools = append(rec.tools, t.FunctionDeclarations...)
 	}

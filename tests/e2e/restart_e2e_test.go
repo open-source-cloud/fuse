@@ -25,6 +25,8 @@ import (
 const (
 	restartBudget = 90 * time.Second
 	fnSleep       = "system/sleep"
+	// etcdLease is a little more than the time etcd keeps the name of a dead node.
+	etcdLease = 12 * time.Second
 )
 
 func docker(t *testing.T, args ...string) {
@@ -42,7 +44,7 @@ func startAgain(t *testing.T, container, url string) {
 		docker(t, "start", container)
 		code, _, err := GET(hc, url+"/health")
 		return err == nil && code == http.StatusOK
-	}, restartBudget, 2*time.Second, "%s should come back", container)
+	}, restartBudget, 200*time.Millisecond, "%s should come back", container)
 }
 
 // runAndKill starts the schema on the first node, kills that node after the given time, and returns
@@ -128,4 +130,77 @@ func TestRestart_nodeKilledAfterALoop_theLoopIsNotRepeated(t *testing.T) {
 
 	assert.ElementsMatch(t, []any{2.0, 4.0, 6.0, 8.0}, sums(trace))
 	assert.Len(t, outputs(trace, "last"), 1)
+}
+
+// A node that joins while another one does not answer must still start what it accepts.
+func TestRestart_nodeBackWhilePeerHangs_startsWhatItAccepts(t *testing.T) {
+	node, peer := "fuse-e2e-1", "fuse-e2e-3"
+	url := "http://localhost:9091"
+	hc := NewHTTPClient()
+	client, err := fuse.NewClient(url, fuse.WithHTTPClient(hc))
+	require.NoError(t, err)
+	require.NoError(t, WaitForHealth(hc, url))
+	schema := fuse.Schema{
+		ID: "e2e-restart-peer-hangs", Name: "e2e restart peer hangs",
+		Nodes: []fuse.Node{{ID: "start", Function: fnNil}, {ID: "last", Function: fnNil}},
+		Edges: []fuse.Edge{edge("start", "last", nil)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*restartBudget)
+	defer cancel()
+	_, err = client.UpsertSchema(ctx, schema.ID, schema)
+	require.NoError(t, err)
+
+	docker(t, "kill", node)
+	time.Sleep(etcdLease) // the node only stays up once its name is free, and the peer must still be listed then
+	docker(t, "pause", peer)
+	t.Cleanup(func() { docker(t, "unpause", peer) })
+	startAgain(t, node, url)
+	started, err := client.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: schema.ID})
+	require.NoError(t, err)
+
+	final, err := WaitForWorkflowTerminal(hc, url, started.WorkflowID, 30*time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, finished, final.Status)
+}
+
+// The answer to a trigger promises a run, so the run and its input must survive the node that gave
+// the answer, even when it dies before it does anything else.
+func TestRestart_nodeKilledRightAfterTheAnswer_theRunIsNotLost(t *testing.T) {
+	const container, owner, other = "fuse-e2e-1", "http://localhost:9091", "http://localhost:9092"
+	hc := NewHTTPClient()
+	client, err := fuse.NewClient(owner, fuse.WithHTTPClient(hc))
+	require.NoError(t, err)
+	otherClient, err := fuse.NewClient(other, fuse.WithHTTPClient(hc))
+	require.NoError(t, err)
+	require.NoError(t, WaitForHealth(hc, owner))
+	schema := fuse.Schema{
+		ID: "e2e-restart-accepted", Name: "e2e restart accepted",
+		Nodes: []fuse.Node{{ID: "start", Function: fnNil}, {ID: "add", Function: fnSum}},
+		Edges: []fuse.Edge{edge("start", "add", inputs{"values": from("start.numbers")})},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*restartBudget)
+	defer cancel()
+	_, err = client.UpsertSchema(ctx, schema.ID, schema)
+	require.NoError(t, err)
+
+	const runs = 10
+	ids := make([]string, 0, runs)
+	for n := range runs {
+		started, triggerErr := client.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{
+			SchemaID: schema.ID, Input: map[string]any{"numbers": []any{n, 1}},
+		})
+		require.NoError(t, triggerErr)
+		ids = append(ids, started.WorkflowID)
+	}
+	docker(t, "kill", container)
+	t.Cleanup(func() { startAgain(t, container, owner) })
+
+	for n, id := range ids {
+		final, waitErr := WaitForWorkflowTerminal(hc, other, id, restartBudget)
+		require.NoError(t, waitErr, "run %d", n)
+		assert.Equal(t, finished, final.Status)
+		trace, traceErr := otherClient.GetWorkflowTrace(ctx, id)
+		require.NoError(t, traceErr)
+		assert.Equal(t, []any{float64(n + 1)}, sums(trace), "run %d keeps its input", n)
+	}
 }

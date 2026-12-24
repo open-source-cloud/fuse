@@ -40,7 +40,7 @@ func dataOutputMetadata(description string) workflow.OutputMetadata {
 		Parameters: []workflow.ParameterSchema{
 			{Name: "output", Type: "map", Required: true, Description: description},
 			{Name: "model", Type: "string", Required: true, Description: "The model that answered"},
-			{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens"},
+			{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens, cachedTokens"},
 		},
 		Edges: []workflow.OutputEdgeMetadata{},
 	}
@@ -149,5 +149,6 @@ func usageMap(u llm.Usage) map[string]any {
 		"promptTokens":     u.PromptTokens,
 		"completionTokens": u.CompletionTokens,
 		"totalTokens":      u.TotalTokens,
+		"cachedTokens":     u.CachedTokens,
 	}
 }

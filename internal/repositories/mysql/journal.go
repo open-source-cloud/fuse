@@ -34,26 +34,38 @@ func journalObjectKey(workflowID string, sequence uint64, suffix string) string 
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
 	ctx := context.Background()
 
+	refs, err := storeJournalPayloads(ctx, r.store, workflowID, entries)
+	if err != nil {
+		return err
+	}
+	return withTx(ctx, r.db, func(tx *sql.Tx) error {
+		return insertJournalEntries(ctx, tx, workflowID, entries, refs)
+	})
+}
+
+// storeJournalPayloads writes the payloads of the entries to the object store.
+func storeJournalPayloads(ctx context.Context, store objectstore.ObjectStore, workflowID string, entries []workflow.JournalEntry) ([]journalRefs, error) {
 	refs := make([]journalRefs, len(entries))
-	batch := repositories.NewPayloadBatch(r.store)
+	batch := repositories.NewPayloadBatch(store)
 	for i, entry := range entries {
 		var err error
 		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
-			return fmt.Errorf("mysql/journal: entry seq=%d: %w", entry.Sequence, err)
+			return nil, fmt.Errorf("mysql/journal: entry seq=%d: %w", entry.Sequence, err)
 		}
 	}
 	if err := batch.Store(ctx); err != nil {
-		return fmt.Errorf("mysql/journal: store payloads: %w", err)
+		return nil, fmt.Errorf("mysql/journal: store payloads: %w", err)
 	}
+	return refs, nil
+}
 
-	return withTx(ctx, r.db, func(tx *sql.Tx) error {
-		for i, entry := range entries {
-			if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
-				return err
-			}
+func insertJournalEntries(ctx context.Context, tx *sql.Tx, workflowID string, entries []workflow.JournalEntry, refs []journalRefs) error {
+	for i, entry := range entries {
+		if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
