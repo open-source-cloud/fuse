@@ -52,9 +52,10 @@ One measurement of workflows that sleep for 3 minutes, all open at once:
 
 - **Machine:** 4 CPUs (Intel Xeon, 2.8 GHz) and 16 GB of memory. The replicas, the database, the bucket
   and the load generator all run on it.
-- **Replicas:** 0.5 CPU and 2 GB each, `HA_ENABLED=true`, log level `info`, engine defaults for the rest.
+- **Replicas:** 0.5 CPU and 2 GB each, `HA_ENABLED=true`, clustering on through etcd, log level `info`. The rest
+  are the engine's defaults.
   The CPU limit is low on purpose. With 1 CPU per replica the bucket and the database used up the
-  machine, and a second replica added almost nothing (57 and 60 per second).
+  machine, and a second replica added little (57 per second with one, 59 to 65 with two).
 - **Storage:** MySQL 8.4 with its default settings, and RustFS as the S3 bucket. A proxy adds the delay to each
   request to the bucket. The database gets no added delay.
 - **Load:** the generator triggers workflows on the replicas in turn and keeps 50 open per replica. After
