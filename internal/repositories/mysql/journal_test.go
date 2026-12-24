@@ -47,3 +47,45 @@ func TestJournalRepository_AppendAndLoadWithParentThreads(t *testing.T) {
 	assert.Equal(t, "node-b", failed[0].FunctionNodeID)
 	assert.Equal(t, uint16(3), failed[0].ThreadID)
 }
+
+func TestJournalRepository_StoresEveryEntryType(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	repo := mysql.NewJournalRepository(db, store)
+	saveWorkflow(t, db, store, "wf-types")
+	types := []workflow.JournalEntryType{
+		workflow.JournalStepStarted,
+		workflow.JournalStepCompleted,
+		workflow.JournalStepFailed,
+		workflow.JournalStepRetrying,
+		workflow.JournalThreadCreated,
+		workflow.JournalThreadDone,
+		workflow.JournalStateChanged,
+		workflow.JournalSleepStarted,
+		workflow.JournalSleepCompleted,
+		workflow.JournalAwakeableCreated,
+		workflow.JournalAwakeableResolved,
+		workflow.JournalSubWorkflowStarted,
+		workflow.JournalSubWorkflowCompleted,
+		workflow.JournalStepManualRetry,
+		workflow.JournalForEachStarted,
+		workflow.JournalForEachIterationStarted,
+		workflow.JournalForEachIterationCompleted,
+		workflow.JournalForEachCompleted,
+	}
+
+	var sequence uint64
+	for _, entryType := range types {
+		sequence++
+		require.NoError(t, repo.Append("wf-types", workflow.JournalEntry{
+			Sequence: sequence, Timestamp: time.Now(), Type: entryType,
+		}), "type %s", entryType)
+	}
+
+	entries, err := repo.LoadAll("wf-types")
+	require.NoError(t, err)
+	require.Len(t, entries, len(types))
+	for i, entryType := range types {
+		assert.Equal(t, entryType, entries[i].Type)
+	}
+}

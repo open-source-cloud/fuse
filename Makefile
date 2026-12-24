@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-local e2e-multinode migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -30,6 +30,11 @@ test-functional: install-gotestsum
 FUSE_TEST_MYSQL_DSN ?= fuse:fuse@tcp(localhost:3306)/fuse
 test-mysql: install-gotestsum
 	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/repositories/mysql/...
+
+# The sql package against a real server. Needs a user that can create databases and users.
+FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
+test-mysql-sql: install-gotestsum
+	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
 
 test-benchmark:
 	go test -bench=. -benchmem ./...

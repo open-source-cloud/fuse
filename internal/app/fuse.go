@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -269,9 +270,14 @@ func (app *Fuse) Start(_ gen.ApplicationMode) {
 	}
 }
 
+const telemetryShutdownTimeout = 5 * time.Second
+
 // Terminate invoked once the application stopped
 func (app *Fuse) Terminate(_ error) {
-	if err := app.tracingProvider.Shutdown(context.Background()); err != nil {
+	// A collector that does not answer must not hold the shutdown.
+	ctx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
+	defer cancel()
+	if err := app.tracingProvider.Shutdown(ctx); err != nil {
 		log.Error().Err(err).Msg("failed to shutdown OTel tracing provider")
 	}
 	log.Info().Msg("FUSE application terminated")

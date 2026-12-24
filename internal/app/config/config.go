@@ -44,11 +44,13 @@ type (
 		Idle        IdleConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
+		Metrics     MetricsConfig
 		LLM         LLMConfig
 		Secrets     SecretsConfig
 		Cloud       CloudConfig
 		SSH         SSHConfig
 		Email       EmailConfig
+		SQL         SQLConfig
 		Files       FilesConfig
 		PDF         PDFConfig
 		OCR         OCRConfig
@@ -56,6 +58,13 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// SQLConfig configures the sql package.
+	SQLConfig struct {
+		// AllowedDatabases names the MySQL databases workflows may use on the engine's own
+		// server. Their user must have no access to the engine's database.
+		AllowedDatabases []string `env:"SQL_ALLOWED_DATABASES" envSeparator:","`
 	}
 
 	// FilesConfig limits the files nodes exchange by key (ADR-0019).
@@ -106,6 +115,13 @@ type (
 		// PollInterval is how often a replica looks for signals for the workflows it runs.
 		// A signal that lands on the replica running the workflow is delivered at once.
 		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
+	}
+
+	// MetricsConfig configures the Prometheus endpoint.
+	MetricsConfig struct {
+		// EndpointEnabled serves /metrics, which needs no API key. Turn it off on a public
+		// address when nothing scrapes it.
+		EndpointEnabled bool `env:"METRICS_ENDPOINT_ENABLED" envDefault:"true"`
 	}
 
 	// MCPConfig configures the MCP server served at /mcp (#105).
@@ -311,13 +327,18 @@ type (
 		LeaseTimeout       time.Duration `env:"HA_LEASE_TIMEOUT" envDefault:"30s"`
 	}
 
-	// OtelConfig configuration for OpenTelemetry distributed tracing
+	// OtelConfig configures what is sent over OpenTelemetry (ADR-0020). The exporters also read
+	// the standard OTEL_EXPORTER_OTLP_HEADERS, OTEL_RESOURCE_ATTRIBUTES and OTEL_TRACES_SAMPLER.
 	OtelConfig struct {
-		Enabled        bool   `env:"OTEL_ENABLED" envDefault:"false"`
-		Endpoint       string `env:"OTEL_EXPORTER_OTLP_ENDPOINT" envDefault:"localhost:4317"`
-		ServiceName    string `env:"OTEL_SERVICE_NAME" envDefault:"fuse"`
-		ServiceVersion string `env:"OTEL_SERVICE_VERSION" envDefault:"unknown"`
-		Insecure       bool   `env:"OTEL_EXPORTER_OTLP_INSECURE" envDefault:"true"`
+		Enabled  bool   `env:"OTEL_ENABLED" envDefault:"false"`
+		Endpoint string `env:"OTEL_EXPORTER_OTLP_ENDPOINT" envDefault:"localhost:4317"`
+		// Protocol is "grpc" or "http/protobuf". With HTTP the endpoint is a URL.
+		Protocol string `env:"OTEL_EXPORTER_OTLP_PROTOCOL" envDefault:"grpc"`
+		// MetricsExporter "otlp" also sends the metrics of /metrics; "none" sends only traces.
+		MetricsExporter string `env:"OTEL_METRICS_EXPORTER" envDefault:"none"`
+		ServiceName     string `env:"OTEL_SERVICE_NAME" envDefault:"fuse"`
+		ServiceVersion  string `env:"OTEL_SERVICE_VERSION" envDefault:"unknown"`
+		Insecure        bool   `env:"OTEL_EXPORTER_OTLP_INSECURE" envDefault:"true"`
 	}
 )
 

@@ -62,11 +62,31 @@ back as strings and dates as RFC 3339 strings.
   addresses are matched by host name only, because managed databases such as Neon put many
   customers behind the same proxy addresses. Workflows can never read or change the engine's
   schemas, runs, credentials or API keys.
+- `SQL_ALLOWED_DATABASES` lets workflows use other MySQL databases on the engine's own server, for
+  a small installation with one server. See [below](#a-database-on-the-engines-server).
 - `exec` is never offered to `ai/agent` as a tool. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
   `multiStatements` and `allowAllFiles`, and the Postgres simple protocol (queries always use
   prepared statements). A query can never carry a second statement such as `; COMMIT`.
+
+### A database on the engine's server
+
+Set `SQL_ALLOWED_DATABASES` to a comma separated list of database names, for example `crm,reports`.
+It works with MySQL only. A connection string is accepted when it uses the same host name as the
+engine's, names one of these databases, and logs in with a user that has no access to the engine's
+database. Create that user with rights on its own database only:
+
+```sql
+CREATE DATABASE crm;
+CREATE USER 'crm'@'%' IDENTIFIED BY '...';
+GRANT SELECT, INSERT, UPDATE, DELETE ON crm.* TO 'crm'@'%';
+```
+
+The engine checks this on every new connection and refuses a user that can see its database or the
+`mysql` system database. It does not see roles that are granted but not active by default, so do not
+grant any. The engine's own database is refused even when it is in the list. Workflows then share
+the server's memory, connections and disk with the engine.
 
 ## Agents
 
