@@ -11,7 +11,6 @@ import (
 
 	"ergo.services/ergo/gen"
 	"github.com/gorilla/mux"
-	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/llm"
@@ -81,7 +80,7 @@ func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
 			store := idempotency.NewMemoryStore(t.Context())
 			h := &TriggerWorkflowHandler{
 				idempotencyStore:   store,
-				idempotencyTTL:     config.IdempotencyConfig{TTL: time.Hour},
+				idempotencyTTL:     time.Hour,
 				defaultEnvironment: "default",
 				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
 				graphService:       graphService,
