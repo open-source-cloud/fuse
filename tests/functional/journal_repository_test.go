@@ -76,8 +76,10 @@ func contractTestJournalRepository(t *testing.T, newRepo func() repositories.Jou
 			internalworkflow.JournalForEachCompleted,
 		}
 
-		for i, entryType := range types {
-			require.NoError(t, repo.Append(wfID, internalworkflow.JournalEntry{Sequence: uint64(i + 1), Type: entryType}),
+		var sequence uint64
+		for _, entryType := range types {
+			sequence++
+			require.NoError(t, repo.Append(wfID, internalworkflow.JournalEntry{Sequence: sequence, Type: entryType}),
 				"type %s", entryType)
 		}
 
