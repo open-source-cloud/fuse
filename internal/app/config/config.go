@@ -306,9 +306,18 @@ type (
 		SecretKey string `env:"AWS_SECRET_ACCESS_KEY"`
 	}
 
-	// IdempotencyConfig configuration for idempotency key tracking
+	// IdempotencyConfig sets how long each kind of trigger remembers what it already started
+	// (ADR-0017). 0 turns deduplication off for that kind.
 	IdempotencyConfig struct {
+		// TTL keeps the idempotencyKey of an HTTP trigger request.
 		TTL time.Duration `env:"IDEMPOTENCY_TTL" envDefault:"24h"`
+		// CronTTL keeps each minute a cron schedule fired in. It must outlast the clock difference
+		// between replicas.
+		CronTTL time.Duration `env:"IDEMPOTENCY_CRON_TTL" envDefault:"1h"`
+		// EventTTL is how long an equal event from the same source starts nothing.
+		EventTTL time.Duration `env:"IDEMPOTENCY_EVENT_TTL" envDefault:"10m"`
+		// EmailTTL is how long a message that is sent again starts nothing.
+		EmailTTL time.Duration `env:"IDEMPOTENCY_EMAIL_TTL" envDefault:"24h"`
 	}
 
 	// IdleConfig configures how the engine stops polling the database while it has no work, so a
