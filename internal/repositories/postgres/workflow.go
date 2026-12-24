@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +18,14 @@ import (
 // WorkflowRepository implements WorkflowRepository backed by PostgreSQL + ObjectStore.
 type WorkflowRepository struct {
 	repositories.WorkflowRepository
-	pool  *pgxpool.Pool
-	store objectstore.ObjectStore
+	pool        *pgxpool.Pool
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewWorkflowRepository creates a new PostgreSQL-backed WorkflowRepository.
 func NewWorkflowRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{pool: pool, store: store}
+	return &WorkflowRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func workflowOutputKey(id string) string {
@@ -163,12 +165,15 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 
 	// environment is set once at create and intentionally excluded from the DO UPDATE clause:
 	// later saves happen on every state change and must not clobber the original scope (ADR-0031).
+	// A workflow that ended belongs to no node, so any node can take a retry of it.
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
 		ON CONFLICT (workflow_id) DO UPDATE SET
 			state = EXCLUDED.state,
 			output_ref = EXCLUDED.output_ref,
+			claimed_by = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
+			claimed_at = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
 			updated_at = NOW()
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {
@@ -304,12 +309,13 @@ func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflo
 
 // loadGraph fetches the graph schema definition from the object store and constructs a Graph.
 func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string, version int) (*workflow.Graph, error) {
-	query, args := `SELECT definition_ref FROM graph_schemas WHERE schema_id = $1`, []any{schemaID}
+	query, args := `SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = $1`, []any{schemaID}
 	if version > 0 {
-		query, args = `SELECT definition_ref FROM graph_schema_versions WHERE schema_id = $1 AND version = $2`, []any{schemaID, version}
+		query, args = `SELECT definition_ref, created_at FROM graph_schema_versions WHERE schema_id = $1 AND version = $2`, []any{schemaID, version}
 	}
 	var defRef string
-	err := r.pool.QueryRow(ctx, query, args...).Scan(&defRef)
+	var updatedAt time.Time
+	err := r.pool.QueryRow(ctx, query, args...).Scan(&defRef, &updatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("graph schema %q not found", schemaID)
@@ -317,7 +323,7 @@ func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string, ver
 		return nil, fmt.Errorf("query graph schema: %w", err)
 	}
 
-	data, err := r.store.Get(ctx, defRef)
+	data, err := r.definitions.Get(ctx, defRef, updatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get object %q: %w", defRef, err)
 	}

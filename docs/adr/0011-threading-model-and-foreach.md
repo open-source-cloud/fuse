@@ -34,8 +34,12 @@ Chosen option: **explicit per-path threads**. Each execution path is a `thread`
 assigned by a two-phase algorithm during graph compilation (`internal/workflow/graph.go`): a
 DFS assigns ids (trigger = thread 0, a new thread per fork branch and guessed parents at joins),
 then a stabilization pass fixes each join's `parentThreads` to the real reachable parents
-(dropping "ghost" threads from cycles). A join proceeds only when all its `parentThreads` are
-finished.
+(dropping "ghost" threads from cycles). A join proceeds when each of its
+`parentThreads` is finished, or can no longer start because its condition did not match.
+
+Branches of a conditional node share the thread of the node only when one result cannot follow two of
+them (`internal/workflow/branches.go`). An edge without a condition, two conditions on the same value
+and expressions can match together, so those branches get a thread each.
 
 The **thread id is embedded in the `ExecID`** (UUIDv8, bytes 6–7, `pkg/workflow/exec_id.go`),
 so any async result — delivered later via `Finish` or an awakeable — carries the thread it

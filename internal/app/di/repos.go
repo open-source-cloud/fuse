@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
@@ -30,6 +31,9 @@ var RepoModule = fx.Module(
 		provideSignalRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
+		provideSpendRepository,
+		provideDataModelRepository,
+		provideDataModelRegistry,
 		provideFailureRepository,
 		provideRetentionRepository,
 		provideReplayRepository,
@@ -207,6 +211,36 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	}
 	log.Debug().Msg("using memory approval repository")
 	return repositories.NewMemoryApprovalRepository()
+}
+
+func provideSpendRepository(p repoParams) repositories.SpendRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres spend repository")
+		return postgres.NewSpendRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql spend repository")
+		return mysql.NewSpendRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory spend repository")
+	return repositories.NewMemorySpendRepository()
+}
+
+func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres data model repository")
+		return postgres.NewDataModelRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql data model repository")
+		return mysql.NewDataModelRepository(p.MySQL, p.Store)
+	}
+	log.Debug().Msg("using memory data model repository")
+	return repositories.NewMemoryDataModelRepository()
+}
+
+func provideDataModelRegistry(repo repositories.DataModelRepository) *datamodel.Registry {
+	return datamodel.NewRegistry(repo)
 }
 
 func provideFailureRepository(p repoParams) repositories.FailureRepository {

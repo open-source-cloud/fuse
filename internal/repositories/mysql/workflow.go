@@ -18,13 +18,14 @@ import (
 // WorkflowRepository implements WorkflowRepository backed by MySQL + ObjectStore.
 type WorkflowRepository struct {
 	repositories.WorkflowRepository
-	db    *sql.DB
-	store objectstore.ObjectStore
+	db          *sql.DB
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewWorkflowRepository creates a new MySQL-backed WorkflowRepository.
 func NewWorkflowRepository(db *sql.DB, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{db: db, store: store}
+	return &WorkflowRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
 func workflowOutputKey(id string) string {
@@ -64,11 +65,7 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 		return nil, fmt.Errorf("mysql/workflow: get: %w", err)
 	}
 
-	query, args := `SELECT definition_ref FROM graph_schemas WHERE schema_id = ?`, []any{schemaID}
-	if pinnedVersion > 0 {
-		query, args = `SELECT definition_ref FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, []any{schemaID, pinnedVersion}
-	}
-	graph, err := loadGraphByRef(ctx, r.db, r.store, query, args...)
+	graph, err := loadGraph(ctx, r.db, r.definitions, schemaID, pinnedVersion)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/workflow: load graph for %q: %w", schemaID, err)
 	}
@@ -120,12 +117,15 @@ func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 
 	// environment is set once at create and intentionally left out of the update clause:
 	// later saves must not clobber the original scope (ADR-0031).
+	// A workflow that ended belongs to no node, so any node can take a retry of it.
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6)) AS new
 		ON DUPLICATE KEY UPDATE
 			state = new.state,
 			output_ref = new.output_ref,
+			claimed_by = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
+			claimed_at = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
 			updated_at = NOW(6)
 	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
 	if err != nil {

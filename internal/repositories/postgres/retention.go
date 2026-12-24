@@ -42,7 +42,7 @@ const expiredCondition = `
 		  AND c.state NOT IN ('finished', 'error', 'cancelled'))`
 
 // executionDeletes removes the rows of one execution, children first. Rows of
-// execution_trace_steps, approval_recipients and execution_replays go by cascade.
+// execution_trace_steps, approval_recipients, ai_run_spend and execution_replays go by cascade.
 var executionDeletes = []string{
 	`DELETE FROM journal_entries WHERE workflow_id = $1`,
 	`DELETE FROM execution_traces WHERE workflow_id = $1`,

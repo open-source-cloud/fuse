@@ -153,6 +153,18 @@ func (s *replaySuite) takenID(t *testing.T) {
 	require.ErrorIs(t, err, repositories.ErrWorkflowExists)
 	assert.Zero(t, s.CountRows(t, "execution_replays"))
 	assert.Zero(t, s.CountRows(t, "journal_entries"))
+
+	// A second request with the ID of a replay does not replace what the first one saved.
+	replay := uuid.NewString()
+	s.replay(t, graph, replay, id)
+	err = s.Replays.Create(workflow.New(pkgwf.ID(replay), graph, "staging"), id, 1, []workflow.JournalEntry{
+		{Sequence: 1, Timestamp: time.Now(), Type: workflow.JournalReplayInput, Input: map[string]any{"day": "friday"}},
+	})
+	require.ErrorIs(t, err, repositories.ErrWorkflowExists)
+	entries, err := s.Journal.LoadAll(replay)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "monday", entries[0].Input["day"])
 }
 
 func (s *replaySuite) findsSources(t *testing.T) {

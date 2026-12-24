@@ -95,6 +95,8 @@ objectStore:
   s3SecretKey: ""
   # -- Use SSL for S3
   s3UseSSL: false
+  # -- Refuse HTML files, for buckets that do not accept them
+  s3RejectHTML: false
 
 ha:
   # -- Enable HA mode (claim-based workflow distribution across nodes)

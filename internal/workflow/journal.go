@@ -145,3 +145,14 @@ func (j *Journal) MarkPersisted() {
 	defer j.mu.Unlock()
 	j.lastPersisted = j.seq
 }
+
+// TriggerInput returns the data the trigger delivered to a workflow, read from its journal. It
+// returns false when the trigger step never started. The trigger is the first step of a journal.
+func TriggerInput(entries []JournalEntry) (map[string]any, bool) {
+	for _, entry := range entries {
+		if entry.Type == JournalStepStarted {
+			return entry.Input, true
+		}
+	}
+	return nil, false
+}

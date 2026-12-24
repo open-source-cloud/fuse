@@ -26,30 +26,45 @@ func graphVersionObjectKey(id string, version int) string {
 // GraphRepository implements repositories.GraphRepository backed by MySQL + ObjectStore.
 type GraphRepository struct {
 	repositories.GraphRepository
-	db    *sql.DB
-	store objectstore.ObjectStore
+	db          *sql.DB
+	store       objectstore.ObjectStore
+	definitions *repositories.DefinitionCache
 }
 
 // NewGraphRepository creates a new MySQL-backed GraphRepository.
 func NewGraphRepository(db *sql.DB, store objectstore.ObjectStore) repositories.GraphRepository {
-	return &GraphRepository{db: db, store: store}
+	return &GraphRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
-// loadGraphByRef runs a query returning one definition_ref, then loads and builds the graph.
-// It returns sql.ErrNoRows (wrapped) when the query matches nothing.
-func loadGraphByRef(ctx context.Context, db queryer, store objectstore.ObjectStore, query string, args ...any) (*workflow.Graph, error) {
+// loadActiveGraph loads and builds the graph of a schema's active definition.
+// It returns sql.ErrNoRows when there is no such schema.
+func loadActiveGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string) (*workflow.Graph, error) {
+	return loadGraph(ctx, db, definitions, schemaID, 0)
+}
+
+// loadGraph loads a version of a schema, or the active one when version is 0.
+func loadGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string, version int) (*workflow.Graph, error) {
+	query, args := `SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = ?`, []any{schemaID}
+	if version > 0 {
+		query, args = `SELECT definition_ref, created_at FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, []any{schemaID, version}
+	}
 	var defRef string
-	if err := db.QueryRowContext(ctx, query, args...).Scan(&defRef); err != nil {
+	var updatedAt time.Time
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&defRef, &updatedAt); err != nil {
 		return nil, err
 	}
-	return loadGraphObject(ctx, store, defRef)
+	data, err := definitions.Get(ctx, defRef, updatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get object %q: %w", defRef, err)
+	}
+	schema, err := workflow.NewGraphSchemaFromJSON(data)
+	if err != nil {
+		return nil, fmt.Errorf("unmarshal schema: %w", err)
+	}
+	return newGraph(schema)
 }
 
-func loadGraphObject(ctx context.Context, store objectstore.ObjectStore, defRef string) (*workflow.Graph, error) {
-	schema, err := loadSchemaObject(ctx, store, defRef)
-	if err != nil {
-		return nil, err
-	}
+func newGraph(schema *workflow.GraphSchema) (*workflow.Graph, error) {
 	graph, err := workflow.NewGraph(schema)
 	if err != nil {
 		return nil, fmt.Errorf("create graph: %w", err)
@@ -71,8 +86,7 @@ func loadSchemaObject(ctx context.Context, store objectstore.ObjectStore, defRef
 
 // FindByID retrieves a graph by its schema business ID.
 func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
-	graph, err := loadGraphByRef(context.Background(), r.db, r.store,
-		`SELECT definition_ref FROM graph_schemas WHERE schema_id = ?`, id)
+	graph, err := loadActiveGraph(context.Background(), r.db, r.definitions, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, repositories.ErrGraphNotFound
@@ -187,15 +201,23 @@ func replaceKeyValues(ctx context.Context, tx *sql.Tx, deleteSQL, insertSQL, sch
 
 // FindByIDAndVersion retrieves the graph for a specific schema version.
 func (r *GraphRepository) FindByIDAndVersion(id string, version int) (*workflow.Graph, error) {
-	graph, err := loadGraphByRef(context.Background(), r.db, r.store,
-		`SELECT definition_ref FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, id, version)
+	ctx := context.Background()
+
+	var defRef string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT definition_ref FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, id, version,
+	).Scan(&defRef)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, repositories.ErrSchemaVersionNotFound
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, repositories.ErrSchemaVersionNotFound
-		}
 		return nil, fmt.Errorf("mysql/graph: find by id and version: %w", err)
 	}
-	return graph, nil
+	schema, err := loadSchemaObject(ctx, r.store, defRef)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/graph: find by id and version: %w", err)
+	}
+	return newGraph(schema)
 }
 
 // SaveVersion persists a new SchemaVersion. If sv.IsActive is true the active-version
@@ -331,7 +353,7 @@ func (r *GraphRepository) SetActiveVersion(schemaID string, version int) error {
 			return fmt.Errorf("mysql/graph: update version is_active: %w", err)
 		}
 		if _, err = tx.ExecContext(ctx,
-			`UPDATE graph_schemas SET active_version = ?, definition_ref = ? WHERE schema_id = ?`,
+			`UPDATE graph_schemas SET active_version = ?, definition_ref = ?, updated_at = NOW(6) WHERE schema_id = ?`,
 			version, defRef, schemaID); err != nil {
 			return fmt.Errorf("mysql/graph: update active version on schema: %w", err)
 		}

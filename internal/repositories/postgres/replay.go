@@ -48,13 +48,30 @@ func (r *ReplayRepository) Create(wf *workflow.Workflow, sourceID string, schema
 		if err != nil {
 			return fmt.Errorf("postgres/replay: create: %w", err)
 		}
-		for _, entry := range entries {
-			if err := r.journal.appendEntry(ctx, tx, id, entry); err != nil {
-				return err
-			}
-		}
-		return nil
+		// The payloads are stored after the row, which claims the ID: a repeated request must not
+		// replace the payloads of the replay that the first one made.
+		return r.appendEntries(ctx, tx, id, entries)
 	})
+}
+
+func (r *ReplayRepository) appendEntries(ctx context.Context, tx pgx.Tx, workflowID string, entries []workflow.JournalEntry) error {
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(r.store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return fmt.Errorf("postgres/replay: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("postgres/replay: store payloads: %w", err)
+	}
+	for i, entry := range entries {
+		if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // versionOrNil returns nil for 0, for nullable version columns.
@@ -139,11 +156,15 @@ func (r *ReplayRepository) CreateBatch(batch repositories.ReplayBatch, sourceIDs
 	ctx := context.Background()
 	var inputRef *string
 	if len(batch.Options.Input) > 0 {
-		ref, err := r.journal.putJSON(ctx, repositories.ReplayBatchPrefix(batch.ID)+"input.json", batch.Options.Input)
+		payloads := repositories.NewPayloadBatch(r.store)
+		ref, err := payloads.Add(repositories.ReplayBatchPrefix(batch.ID)+"input.json", batch.Options.Input)
+		if err == nil {
+			err = payloads.Store(ctx)
+		}
 		if err != nil {
 			return fmt.Errorf("postgres/replay: put input: %w", err)
 		}
-		inputRef = &ref
+		inputRef = ref
 	}
 	version := versionOrNil(batch.SchemaVersion)
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {

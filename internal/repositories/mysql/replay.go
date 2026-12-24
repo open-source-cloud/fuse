@@ -17,14 +17,13 @@ import (
 
 // ReplayRepository implements ReplayRepository backed by MySQL + ObjectStore.
 type ReplayRepository struct {
-	db      *sql.DB
-	store   objectstore.ObjectStore
-	journal *JournalRepository
+	db    *sql.DB
+	store objectstore.ObjectStore
 }
 
 // NewReplayRepository creates a new MySQL-backed ReplayRepository.
 func NewReplayRepository(db *sql.DB, store objectstore.ObjectStore) repositories.ReplayRepository {
-	return &ReplayRepository{db: db, store: store, journal: &JournalRepository{db: db, store: store}}
+	return &ReplayRepository{db: db, store: store}
 }
 
 // Create saves a new execution with the journal it starts from.
@@ -49,13 +48,30 @@ func (r *ReplayRepository) Create(wf *workflow.Workflow, sourceID string, schema
 		if err != nil {
 			return fmt.Errorf("mysql/replay: create: %w", err)
 		}
-		for _, entry := range entries {
-			if err := r.journal.appendEntry(ctx, tx, id, entry); err != nil {
-				return err
-			}
-		}
-		return nil
+		// The payloads are stored after the row, which claims the ID: a repeated request must not
+		// replace the payloads of the replay that the first one made.
+		return r.appendEntries(ctx, tx, id, entries)
 	})
+}
+
+func (r *ReplayRepository) appendEntries(ctx context.Context, tx *sql.Tx, workflowID string, entries []workflow.JournalEntry) error {
+	refs := make([]journalRefs, len(entries))
+	batch := repositories.NewPayloadBatch(r.store)
+	for i, entry := range entries {
+		var err error
+		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
+			return fmt.Errorf("mysql/replay: entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("mysql/replay: store payloads: %w", err)
+	}
+	for i, entry := range entries {
+		if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // versionOrNil returns nil for 0, for nullable version columns.
