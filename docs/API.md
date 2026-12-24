@@ -83,6 +83,7 @@ same machine, turn the keys on.
 | `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow_result` | `GET /v1/workflows/{workflowID}/result` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_packages` | `GET /v1/packages` |
@@ -187,9 +188,14 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `INVALID_INPUT` | 400 | The request does not fit the types a workflow declares. `problems` has a message for each field |
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `METHOD_NOT_ALLOWED` | 405 | The webhook has another method |
+| `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
+| `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -230,6 +236,7 @@ Starts a new workflow instance for the given schema.
 | Idempotency key | string | no | `idempotencyKey` |
 | Environment | string | no | `environment` |
 | Input | object | no | `input` |
+| Wait | duration | no | `wait` |
 
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
@@ -241,13 +248,19 @@ when the trigger node is `start`. Webhook, event, cron and message triggers fill
 }
 ```
 
-**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`).
+**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`). With `wait`, for example `"10s"`, also
+the `status` and the `output` or `error` of a workflow that ended in time, and otherwise a `202` with a
+`resultUrl`. An input that does not fit the type the workflow declares gets a `400`. See
+[Workflows as APIs](WORKFLOW-APIS.md).
 
 ```bash
 curl -X POST http://localhost:9090/v1/workflows/trigger \
   -H "Content-Type: application/json" \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
+
+**`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
+`202` while it goes on. `?wait=10s` waits for it.
 
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
@@ -493,7 +506,10 @@ Routes are looked up on every request, so a schema saved on any replica is route
   `telegramWebhook` (`action` is `set`, `deleted` or `failed`, with `error`); the schema is saved
   either way. See [the Telegram package](packages/telegram.md).
 
-A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
+`auth`, `request` and `reply` turn a webhook into an API that takes checked JSON and answers with the
+result of the workflow: see [Workflows as APIs](WORKFLOW-APIS.md).
+
+A failed signature returns `400` (`401` with `auth`); a secret reference that cannot be resolved returns `500`.
 
 Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
 removed after startup apply without a restart. `cron.timezone` is honored.
@@ -600,7 +616,7 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
