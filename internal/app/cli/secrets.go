@@ -23,7 +23,8 @@ func newSecretsCommand() *cobra.Command {
 		Use:   "secrets",
 		Short: "Manage secrets in the configured store",
 		Long: "Set, list, and delete secrets in the SECRETS_DRIVER backend. With driver=postgres or driver=mysql " +
-			"values are AES-256-GCM encrypted at rest. The memory driver is per-process (use " +
+			"values are AES-256-GCM encrypted at rest. With driver=vault or driver=infisical secrets are read-only " +
+			"and managed in that service. The memory driver is per-process (use " +
 			"FUSE_SECRET_<NAME> env vars to seed the server instead).",
 	}
 	cmd.PersistentFlags().StringVar(&secretsEnvFlag, "env", "", "Environment scope (defaults to FUSE_ENVIRONMENT)")

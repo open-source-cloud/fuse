@@ -48,6 +48,10 @@ func (f *fakeAPI) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"schemaId":"s1","workflowId":"wf-1","code":"OK"}`))
 	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/schemas/{schemaID}/validate", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"valid":false}`))
+	}).Methods(http.MethodPost)
 	r.HandleFunc("/v1/schemas/{schemaID}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"schemaId":"` + mux.Vars(req)["schemaID"] + `"}`))
@@ -127,7 +131,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	assert.Equal(t, []string{
 		"cancel_workflow", "get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
 		"list_packages", "list_schemas", "list_workflows", "resolve_awakeable", "retry_workflow", "trigger_workflow",
-		"upsert_schema",
+		"upsert_schema", "validate_schema",
 	}, names)
 }
 
@@ -348,4 +352,24 @@ func TestNewHandler_RunToolsTellClientsWhatTheyDo(t *testing.T) {
 	assert.False(t, hints["cancel_workflow"].ReadOnlyHint)
 	assert.True(t, *hints["cancel_workflow"].DestructiveHint)
 	assert.False(t, hints["retry_workflow"].ReadOnlyHint)
+}
+
+// A schema with fields of the wrong type must reach the API, which reports all of them.
+func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+	schema := map[string]any{"name": float64(1), "nodes": "none", "extra": true}
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "validate_schema",
+		Arguments: map[string]any{"schemaId": "s1", "schema": schema},
+	})
+
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.JSONEq(t, `{"valid":false}`, textOf(t, res))
+	call := api.lastCall(t)
+	assert.Equal(t, http.MethodPost, call.method)
+	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
+	assert.Equal(t, schema, call.body)
 }
