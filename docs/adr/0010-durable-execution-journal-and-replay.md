@@ -83,6 +83,12 @@ Two complementary async primitives sit on top of the journal:
 
 ## More Information
 
+- **Async steps cut off by a restart** (2026-12-24): the journal records that an async function was
+  accepted as `step:completed`, so a step whose process stopped was never resumed and its workflow
+  stayed in `running`. A function that works inside the engine's process now says so with `resumable`
+  in its metadata, and recovery runs it again with the same execution id. The model steps, OCR and
+  the timer are resumable. Approvals and external workers keep waiting, since somebody else delivers
+  their result. `ai/agent` is not resumable: it would start over and repeat what its tools did.
 - Code: `internal/workflow/journal.go`, `awakeable.go`, `subworkflow.go`;
   `internal/actors/workflow_handler.go` (Init/Resume/recovery); `internal/repositories/journal.go`;
   `internal/handlers/resolve_awakeable.go`.
