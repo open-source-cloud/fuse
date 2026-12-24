@@ -37,7 +37,7 @@ account URL. GCP nodes need no key when
 `STORAGE_EMULATOR_HOST` or `PUBSUB_EMULATOR_HOST` points them at an emulator.
 
 `endpoint` with `forcePathStyle: true` points the S3 functions at any S3 compatible store
-(Cloudflare R2, MinIO, LocalStack). `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` work
+(MinIO, an [emulator](../SETUP.md#cloud-emulators), and Cloudflare R2, which also has [its own package](cloudflare.md)). `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` work
 for the GCP functions.
 
 ## Storage

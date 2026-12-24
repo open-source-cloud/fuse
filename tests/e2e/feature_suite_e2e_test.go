@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 //
 //	E2E_API_KEY        key sent as a bearer token when API keys are enforced
 //	E2E_NETWORK=1      the engine may reach the internet
+//	E2E_A2A_SELF_URL   address where the engine reaches itself, allowed in A2A_ALLOWED_PRIVATE_NETWORKS
 //	E2E_TESSERACT=1    the engine's image has tesseract
 //	E2E_AI_PROVIDER    a configured LLM provider, with E2E_AI_MODEL
 //	E2E_DECISION_MODEL a decision model on OpenRouter
@@ -253,6 +255,36 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+func TestE2E_feature_dataModel_shapesRows(t *testing.T) {
+	t.Parallel()
+	hc, base := RequireE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	schema := `{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"active":{"type":"boolean"},` +
+		`"address":{"type":["object","null"],"properties":{"city":{"type":"string"}}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/v1/data-models/e2e-customer", strings.NewReader(schema))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	trace := run(t, chain("data-model",
+		step{"check", "fuse/pkg/data/validate", inputs{
+			"dataModel": "e2e-customer", "shape": true, "onError": "skip",
+			"items": []any{
+				map[string]any{"id": "7", "active": 1, "address.city": "Curitiba"},
+				map[string]any{"id": "seven"},
+			},
+		}},
+	))
+
+	out := output(t, trace, "check")
+	assert.Equal(t, []any{map[string]any{"id": 7.0, "active": true, "address": map[string]any{"city": "Curitiba"}}}, out["items"])
+	assert.EqualValues(t, 1, out["errorCount"])
+}
+
 func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	t.Parallel()
 	hc, base := RequireE2E(t)
@@ -288,6 +320,46 @@ func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "trigger_workflow", Arguments: map[string]any{"schemaID": "e2e-feature-mcp"}})
 	require.NoError(t, err)
 	assert.False(t, res.IsError, toJSON(t, res.Content))
+}
+
+// The engine calls, as an outside agent, a workflow that it publishes itself. The agent asks a
+// question, and its answer is what the caller sends next.
+func TestE2E_feature_a2a_callsAPublishedWorkflowThatAsksAQuestion(t *testing.T) {
+	t.Parallel()
+	self := requireEnv(t, "E2E_A2A_SELF_URL")
+
+	agent := chain("a2a-agent", step{"ask", "system/wait", nil})
+	agent.A2A = &fuse.A2AConfig{
+		Enabled: true, Description: "Repeats your answer", Output: "ask.data.message",
+		Questions: []fuse.A2AQuestion{{Node: "ask", Prompt: "Which year?"}},
+	}
+	_, err := featureClient(t).UpsertSchema(context.Background(), agent.ID, agent)
+	require.NoError(t, err)
+
+	connection := func(more inputs) inputs {
+		in := inputs{"url": self + "/a2a/" + agent.ID + "/.well-known/agent-card.json", "timeout": 60}
+		if key := os.Getenv("E2E_API_KEY"); key != "" {
+			in["token"] = key
+		}
+		for name, value := range more {
+			in[name] = value
+		}
+		return in
+	}
+	trace := run(t, chain("a2a-caller",
+		step{"question", "fuse/pkg/a2a/send", connection(inputs{"message": "How much?"})},
+		step{"answer", "fuse/pkg/a2a/send", connection(inputs{
+			"message": "2026", "taskId": from("question.taskId"), "contextId": from("question.contextId"),
+		})},
+	))
+
+	question, answer := output(t, trace, "question"), output(t, trace, "answer")
+	assert.Equal(t, "input-required", question["state"])
+	assert.Equal(t, "Which year?", question["text"])
+	assert.Equal(t, "completed", answer["state"])
+	assert.Equal(t, "2026", answer["text"])
+	assert.Equal(t, question["taskId"], answer["taskId"])
+	assert.Equal(t, question["contextId"], answer["contextId"])
 }
 
 func TestE2E_feature_network_downloadsAFileAndCallsBrasilAPI(t *testing.T) {

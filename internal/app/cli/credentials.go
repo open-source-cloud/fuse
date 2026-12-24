@@ -32,7 +32,7 @@ func newCredentialsCommand() *cobra.Command {
 		Short: "Manage credentials (typed groups of secret values) in the configured store",
 		Long: "Set, list, and delete credentials. A credential's field values are stored in the " +
 			"SECRETS_DRIVER backend at cred/<id>/<field>, per environment (ADR-0031). Requires " +
-			"driver=memory, driver=postgres or driver=mysql for writes.",
+			"driver=memory, driver=postgres or driver=mysql: with vault or infisical, write the values there.",
 	}
 	cmd.PersistentFlags().StringVar(&credentialsEnvFlag, "env", "", "Environment scope (defaults to FUSE_ENVIRONMENT)")
 	cmd.AddCommand(newCredentialsSetCommand(), newCredentialsListCommand(), newCredentialsDeleteCommand())
