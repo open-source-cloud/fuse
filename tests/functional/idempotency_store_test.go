@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 )
 
 func TestIdempotencyStore_CheckAndSet_OneWinnerAtOnce(t *testing.T) {
@@ -53,4 +54,8 @@ func TestIdempotencyStore_CheckAndSet_TakesOverExpiredKey(t *testing.T) {
 	assert.False(t, existed)
 	assert.True(t, existedAgain, "the key is in use again after it was taken over")
 	assert.Equal(t, "wf-2", existing)
+}
+
+func TestIdempotencyStore_DeleteExpired(t *testing.T) {
+	repotest.IdempotencyDeleteExpired(t, postgres.NewIdempotencyStore(setupTestPool(t)))
 }
