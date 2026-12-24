@@ -70,7 +70,8 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
+`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
+`create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -85,6 +86,9 @@ same machine, turn the keys on.
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_workflows` | `GET /v1/workflows` |
+| `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
+| `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
@@ -93,6 +97,10 @@ same machine, turn the keys on.
 | `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+`list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
+that a page stays small in the context of an agent. `cancel_workflow` is marked as destructive, and
+clients that follow the MCP hints ask the person before they call it.
 
 ---
 
@@ -257,6 +265,68 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
+---
+
+## Workflow runs
+
+### List runs
+
+**`GET /v1/workflows`**
+
+Lists the runs of every schema, newest first. All parameters are optional:
+
+| Parameter | Meaning |
+| --- | --- |
+| `schemaId` | Only runs of this schema |
+| `status` | `untriggered`, `running`, `sleeping`, `finished`, `error` or `cancelled` |
+| `from`, `to` | Only runs created in this period (RFC 3339) |
+| `page`, `size` | Page from 1, and runs per page (20, at most 100) |
+
+```bash
+curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
+```
+
+```json
+{
+  "items": [
+    {
+      "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+      "schemaId": "my-workflow",
+      "state": "error",
+      "createdAt": "2026-01-31T10:00:00Z",
+      "updatedAt": "2026-01-31T10:00:04Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "size": 20,
+  "lastPage": 1
+}
+```
+
+`GET /v1/schemas/{schemaID}/executions` gives the same list for one schema.
+
+### Cancel a run
+
+**`POST /v1/workflows/{workflowID}/cancel`**
+
+Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
+the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
+
+An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
+### Retry a run
+
+**`POST /v1/workflows/{workflowID}/retry`**
+
+| `strategy` | What it does |
+| --- | --- |
+| `from-failed` (default) | Continues a run in the `error` state from the last step that failed, under the same id. `execId` picks another failed step |
+| `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
+
+The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
+read `error` for about a second after the answer, until the step starts.
 
 ---
 
