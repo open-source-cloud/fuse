@@ -3,9 +3,11 @@ package actors
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -20,16 +22,22 @@ type WorkflowClaimActorFactory ActorFactory[*WorkflowClaimActor]
 func NewWorkflowClaimActorFactory(
 	cfg *config.Config,
 	claimRepo repositories.ClaimRepository,
+	tracker *activity.Tracker,
 ) *WorkflowClaimActorFactory {
 	return &WorkflowClaimActorFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &WorkflowClaimActor{
 				config:    cfg,
 				claimRepo: claimRepo,
+				tracker:   tracker,
+				warned:    make(map[string]struct{}),
 			}
 		},
 	}
 }
+
+// minGoneNodeAge is the least time without a heartbeat before a node record is deleted.
+const minGoneNodeAge = 10 * time.Minute
 
 // claimTickMsg is the periodic sweep tick message.
 type claimTickMsg struct{}
@@ -43,8 +51,12 @@ type WorkflowClaimActor struct {
 
 	config    *config.Config
 	claimRepo repositories.ClaimRepository
+	tracker   *activity.Tracker
 
 	tickCancel gen.CancelFunc
+	lastRound  time.Time
+	// warned holds the stale nodes already logged, so each one is reported once
+	warned map[string]struct{}
 }
 
 // Init starts the periodic claim sweep timer.
@@ -68,9 +80,9 @@ func (a *WorkflowClaimActor) Init(_ ...any) error {
 func (a *WorkflowClaimActor) HandleMessage(_ gen.PID, message any) error {
 	switch message.(type) {
 	case claimTickMsg:
-		a.sweep()
-		a.heartbeat()
-		a.detectStaleNodes()
+		if !a.tracker.Skip(a.lastRound) {
+			a.round()
+		}
 
 		// Reschedule the next tick
 		cancel, err := a.SendAfter(a.PID(), claimTickMsg{}, a.config.HA.ClaimSweepInterval)
@@ -88,20 +100,49 @@ func (a *WorkflowClaimActor) HandleMessage(_ gen.PID, message any) error {
 	return nil
 }
 
-// Terminate is called on actor shutdown.
+// Terminate is called on actor shutdown. The workflows are released by the application's stop hook,
+// because ergo does not wait for this callback before the process ends.
 func (a *WorkflowClaimActor) Terminate(reason error) {
 	a.Log().Info("workflow claim actor terminating: %s", reason)
 
 	if a.tickCancel != nil {
 		a.tickCancel()
 	}
+}
 
-	// Release all workflows on graceful shutdown
-	nodeID := a.nodeID()
-	if releaseErr := a.claimRepo.ReleaseWorkflows(nodeID); releaseErr != nil {
-		a.Log().Error("failed to release workflows on shutdown: %s", releaseErr)
+// round does the periodic work, then decides whether the engine can stop doing it for a while.
+func (a *WorkflowClaimActor) round() {
+	a.lastRound = time.Now()
+	a.sweep()
+	if a.tracker.HeartbeatOlderThan(a.heartbeatInterval()) {
+		a.heartbeat()
+	}
+	a.detectStaleNodes()
+	a.updateIdle()
+}
+
+// heartbeatInterval keeps at least two heartbeats inside a lease, whatever the configuration says.
+// Half a sweep is taken off because rounds are the only time to send one.
+func (a *WorkflowClaimActor) heartbeatInterval() time.Duration {
+	return min(a.config.HA.HeartbeatInterval, a.config.HA.LeaseTimeout/3) - a.config.HA.ClaimSweepInterval/2
+}
+
+func (a *WorkflowClaimActor) updateIdle() {
+	if !a.tracker.Quiet() {
+		return
+	}
+	canIdle, err := a.claimRepo.CanIdle(a.nodeID())
+	if err != nil {
+		a.Log().Error("idle check failed: %s", err)
+		canIdle = false
+	}
+	if !a.tracker.SetIdle(canIdle) {
+		return
+	}
+	if canIdle {
+		a.Log().Info("engine is idle: next look at the database in %s, or when work arrives", a.config.Idle.CheckInterval)
 	} else {
-		a.Log().Info("released all claimed workflows for node %s", nodeID)
+		a.Log().Info("engine is no longer idle: another node or an open workflow showed up")
 	}
 }
 
@@ -130,7 +171,9 @@ func (a *WorkflowClaimActor) heartbeat() {
 	host, _ := os.Hostname()
 	if err := a.claimRepo.Heartbeat(nodeID, host, 0); err != nil {
 		a.Log().Error("heartbeat failed: %s", err)
+		return
 	}
+	a.tracker.HeartbeatSent()
 }
 
 func (a *WorkflowClaimActor) detectStaleNodes() {
@@ -139,11 +182,11 @@ func (a *WorkflowClaimActor) detectStaleNodes() {
 		a.Log().Error("stale node detection failed: %s", err)
 		return
 	}
+	a.warnStaleNodes(stale)
 	if len(stale) == 0 {
 		return
 	}
 
-	a.Log().Warning("detected %d stale node(s): %v", len(stale), stale)
 	released, reassignErr := a.claimRepo.ReassignFromStaleNodes(stale)
 	if reassignErr != nil {
 		a.Log().Error("failed to reassign from stale nodes: %s", reassignErr)
@@ -152,12 +195,42 @@ func (a *WorkflowClaimActor) detectStaleNodes() {
 	if released > 0 {
 		a.Log().Info("released %d workflow(s) from stale nodes", released)
 	}
+	a.removeGoneNodes()
+}
+
+func (a *WorkflowClaimActor) warnStaleNodes(stale []string) {
+	current := make(map[string]struct{}, len(stale))
+	var fresh []string
+	for _, id := range stale {
+		current[id] = struct{}{}
+		if _, known := a.warned[id]; !known {
+			fresh = append(fresh, id)
+		}
+	}
+	a.warned = current
+	if len(fresh) > 0 {
+		a.Log().Warning("detected %d stale node(s): %v", len(fresh), fresh)
+	}
+}
+
+// removeGoneNodes forgets nodes that stopped long ago without a clean shutdown. An idle node still
+// sends a heartbeat on each idle check, so two missed ones mean it is gone.
+func (a *WorkflowClaimActor) removeGoneNodes() {
+	gone, err := a.claimRepo.FindStaleNodes(max(2*a.config.Idle.CheckInterval, minGoneNodeAge))
+	if err != nil {
+		a.Log().Error("failed to find gone nodes: %s", err)
+		return
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if err := a.claimRepo.RemoveNodes(gone); err != nil {
+		a.Log().Error("failed to remove gone nodes: %s", err)
+		return
+	}
+	a.Log().Info("removed %d node(s) that are gone: %v", len(gone), gone)
 }
 
 func (a *WorkflowClaimActor) nodeID() string {
-	if a.config.HA.NodeID != "" {
-		return a.config.HA.NodeID
-	}
-	hostname, _ := os.Hostname()
-	return hostname
+	return a.config.HA.EffectiveNodeID()
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
@@ -129,6 +130,7 @@ var WorkerModule = fx.Module(
 var ActorModule = fx.Module(
 	"actor",
 	fx.Provide(
+		activity.NewTracker,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -164,6 +166,7 @@ type readinessHandlerParams struct {
 	Pool      *pgxpool.Pool `optional:"true"`
 	MySQL     *sql.DB       `optional:"true"`
 	Readiness *readiness.Flag
+	Tracker   *activity.Tracker
 }
 
 func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.ReadinessHandlerFactory {
@@ -174,6 +177,9 @@ func provideReadinessHandlerFactory(p readinessHandlerParams) *handlers.Readines
 		db = p.Pool
 	case p.MySQL != nil:
 		db = handlers.SQLPinger{DB: p.MySQL}
+	}
+	if db != nil {
+		db = handlers.NewIdlePinger(db, p.Tracker)
 	}
 	return handlers.NewReadinessHandlerFactory(db, p.Readiness)
 }

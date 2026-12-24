@@ -51,6 +51,30 @@ func contractTestClaimRepository(
 		require.NoError(t, repo.Heartbeat("node-hb-1", "10.0.0.2", 9091))
 	})
 
+	t.Run("CanIdle needs a single node and no open workflow", func(t *testing.T) {
+		reset()
+		_, err := pool.Exec(context.Background(), `DELETE FROM node_heartbeats`)
+		require.NoError(t, err)
+		repo := newClaimRepo()
+		canIdle := func() bool {
+			idle, idleErr := repo.CanIdle("node-idle")
+			require.NoError(t, idleErr)
+			return idle
+		}
+
+		require.NoError(t, repo.Heartbeat("node-idle", "10.0.0.1", 9090))
+		seedWorkflows(t, 1, internalworkflow.StateFinished)
+		assert.True(t, canIdle())
+
+		require.NoError(t, repo.Heartbeat("node-other", "10.0.0.2", 9090))
+		assert.False(t, canIdle(), "another node is registered")
+		require.NoError(t, repo.RemoveNodes([]string{"node-other"}))
+		assert.True(t, canIdle())
+
+		seedWorkflows(t, 1, internalworkflow.StateSleeping)
+		assert.False(t, canIdle(), "a workflow is open")
+	})
+
 	// backdate moves created_at and claimed_at of the given workflows past the lease timeout.
 	backdate := func(t *testing.T, ids []string) {
 		t.Helper()

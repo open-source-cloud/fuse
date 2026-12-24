@@ -11,7 +11,6 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/logging"
@@ -113,7 +112,7 @@ var FuseAppModule = fx.Module(
 		readiness.NewFlag,
 		app.NewApp,
 	),
-	fx.Invoke(func(_ gen.Node) {}),
+	fx.Invoke(stopNodeOnStop),
 )
 
 // AllModules FX module with the complete application + base providers

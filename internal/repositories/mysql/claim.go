@@ -199,3 +199,28 @@ func (r *ClaimRepository) ReassignFromStaleNodes(staleNodeIDs []string) (int, er
 	n, err := res.RowsAffected()
 	return int(n), err
 }
+
+// RemoveNodes deletes the heartbeat records of nodes that are gone.
+func (r *ClaimRepository) RemoveNodes(nodeIDs []string) error {
+	if len(nodeIDs) == 0 {
+		return nil
+	}
+	args := make([]any, len(nodeIDs))
+	for i, id := range nodeIDs {
+		args[i] = id
+	}
+	//nolint:gosec // only "?" placeholders are concatenated; values are bound as args
+	_, err := r.db.ExecContext(context.Background(),
+		`DELETE FROM node_heartbeats WHERE node_id IN (`+inPlaceholders(len(args))+`)`, args...)
+	return err
+}
+
+// CanIdle reports whether nodeID is the only registered node and no workflow is open.
+func (r *ClaimRepository) CanIdle(nodeID string) (bool, error) {
+	var idle bool
+	err := r.db.QueryRowContext(context.Background(), `
+		SELECT NOT EXISTS (SELECT 1 FROM node_heartbeats WHERE node_id <> ?)
+		   AND NOT EXISTS (SELECT 1 FROM workflows WHERE state IN ('untriggered', 'running', 'sleeping'))
+	`, nodeID).Scan(&idle)
+	return idle, err
+}

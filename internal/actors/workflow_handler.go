@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -48,6 +49,7 @@ func NewWorkflowHandlerFactory(
 	tracingProvider *tracing.Provider,
 	secretStore secrets.SecretStore,
 	claimRepo repositories.ClaimRepository,
+	tracker *activity.Tracker,
 ) *WorkflowHandlerFactory {
 	return &WorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -64,6 +66,7 @@ func NewWorkflowHandlerFactory(
 				tracingProvider:    tracingProvider,
 				secretStore:        secretStore,
 				claimRepo:          claimRepo,
+				tracker:            tracker,
 			}
 		},
 	}
@@ -86,6 +89,8 @@ type (
 		tracingProvider    *tracing.Provider
 		secretStore        secrets.SecretStore
 		claimRepo          repositories.ClaimRepository
+		tracker            *activity.Tracker
+		tracked            bool // counted by tracker as running
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -116,6 +121,31 @@ type (
 // In ergo v3.2.0, Send to sibling processes works during Init, so we can
 // perform all initialization inline without the ActorInit self-send pattern.
 func (a *WorkflowHandler) Init(args ...any) error {
+	a.tracker.WorkflowStarted()
+	a.tracked = true
+	started := false
+	defer func() {
+		// ergo does not call Terminate for a process whose Init failed.
+		if !started {
+			a.untrack()
+		}
+	}()
+	if err := a.start(args...); err != nil {
+		return err
+	}
+	started = true
+	return nil
+}
+
+// untrack tells the tracker, once, that this node no longer runs the workflow.
+func (a *WorkflowHandler) untrack() {
+	if a.tracked {
+		a.tracked = false
+		a.tracker.WorkflowStopped()
+	}
+}
+
+func (a *WorkflowHandler) start(args ...any) error {
 	a.Log().Debug("starting process %s with args %s", a.PID(), args)
 	a.executionTimer = NewExecutionTimer()
 	a.waits = make(map[string]string)
@@ -278,6 +308,7 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 
 // Terminate is called whenever a WorkflowHandler actor gets terminated
 func (a *WorkflowHandler) Terminate(reason error) {
+	a.untrack()
 	a.Log().Info("%s terminated with reason: %s", a.PID(), reason)
 }
 
@@ -385,6 +416,7 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 // memory mode the claim is a no-op that always succeeds. On a claim-store error it fails open (runs)
 // rather than dropping the workflow.
 func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
+	a.refreshHeartbeat()
 	owned, err := a.claimRepo.ClaimWorkflow(resolveNodeID(a.config), wfID.String())
 	if err != nil {
 		a.Log().Error("failed to claim workflow %s (running anyway): %s", wfID, err)
@@ -399,13 +431,23 @@ func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
 	return owned
 }
 
-// resolveNodeID returns this node's HA identifier (HA_NODE_ID, else hostname).
-func resolveNodeID(cfg *config.Config) string {
-	if cfg.HA.NodeID != "" {
-		return cfg.HA.NodeID
+// refreshHeartbeat sends a heartbeat before the claim when the last one is old, as on a node that
+// was idle (ADR-0051). Other nodes would take it for dead and release the workflow otherwise.
+func (a *WorkflowHandler) refreshHeartbeat() {
+	if !a.config.HA.Enabled || !a.tracker.HeartbeatOlderThan(a.config.HA.LeaseTimeout/2) {
+		return
 	}
 	host, _ := os.Hostname()
-	return host
+	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, 0); err != nil {
+		a.Log().Error("heartbeat before claim failed: %s", err)
+		return
+	}
+	a.tracker.HeartbeatSent()
+}
+
+// resolveNodeID returns this node's HA identifier (HA_NODE_ID, else hostname).
+func resolveNodeID(cfg *config.Config) string {
+	return cfg.HA.EffectiveNodeID()
 }
 
 // persistWorkflowState persists both the journal and the workflow state to the repository.

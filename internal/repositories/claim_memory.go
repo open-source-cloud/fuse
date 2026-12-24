@@ -39,3 +39,13 @@ func (r *MemoryClaimRepository) FindStaleNodes(_ time.Duration) ([]string, error
 func (r *MemoryClaimRepository) ReassignFromStaleNodes(_ []string) (int, error) {
 	return 0, nil
 }
+
+// RemoveNodes is a no-op in memory mode.
+func (r *MemoryClaimRepository) RemoveNodes(_ []string) error {
+	return nil
+}
+
+// CanIdle always allows idling in memory mode: there is no other node and no database to poll.
+func (r *MemoryClaimRepository) CanIdle(_ string) (bool, error) {
+	return true, nil
+}

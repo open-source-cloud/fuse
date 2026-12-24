@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -39,6 +40,7 @@ type (
 		Database    DatabaseConfig
 		ObjectStore ObjectStoreConfig
 		HA          HAConfig
+		Idle        IdleConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		LLM         LLMConfig
@@ -233,6 +235,15 @@ type (
 		TTL time.Duration `env:"IDEMPOTENCY_TTL" envDefault:"24h"`
 	}
 
+	// IdleConfig configures how the engine stops polling the database while it has no work, so a
+	// database that scales to zero can sleep (ADR-0051). It needs HA_ENABLED and a single node.
+	IdleConfig struct {
+		// After is how long nothing must happen before the engine turns idle (0 = never).
+		After time.Duration `env:"IDLE_AFTER" envDefault:"5m"`
+		// CheckInterval is how often an idle engine still looks at the database (0 = never idle).
+		CheckInterval time.Duration `env:"IDLE_CHECK_INTERVAL" envDefault:"1h"`
+	}
+
 	// HAConfig configuration for high availability mode
 	HAConfig struct {
 		Enabled            bool          `env:"HA_ENABLED" envDefault:"false"`
@@ -262,6 +273,15 @@ func Instance() *Config {
 		panic(err)
 	}
 	return config
+}
+
+// EffectiveNodeID is the configured node ID, or the hostname when there is none.
+func (h HAConfig) EffectiveNodeID() string {
+	if h.NodeID != "" {
+		return h.NodeID
+	}
+	hostname, _ := os.Hostname()
+	return hostname
 }
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.

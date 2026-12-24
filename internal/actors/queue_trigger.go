@@ -12,6 +12,7 @@ import (
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
 	"github.com/google/uuid"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -41,10 +42,11 @@ func NewQueueTriggerFactory(
 	graphService services.GraphService,
 	secretStore secrets.SecretStore,
 	workflowRepo repositories.WorkflowRepository,
+	tracker *activity.Tracker,
 ) *QueueTriggerFactory {
 	return &QueueTriggerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &QueueTrigger{manager: newQueueManager(queueManagerDeps{
+			return &QueueTrigger{tracker: tracker, manager: newQueueManager(queueManagerDeps{
 				graphService: graphService,
 				secrets:      secretStore,
 				workflows:    workflowRepo,
@@ -59,7 +61,9 @@ func NewQueueTriggerFactory(
 // the set in step with the saved schemas.
 type QueueTrigger struct {
 	act.Actor
-	manager *queueManager
+	manager  *queueManager
+	tracker  *activity.Tracker
+	lastSync time.Time
 }
 
 // Init starts the consumers for the schemas saved so far
@@ -68,6 +72,7 @@ func (a *QueueTrigger) Init(_ ...any) error {
 		return a.Node().Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
 	}
 	a.manager.logf = func(format string, args ...any) { a.Log().Warning(format, args...) }
+	a.lastSync = time.Now()
 	if err := a.manager.sync(); err != nil {
 		a.Log().Error("queue trigger: failed to load schemas: %s", err)
 	}
@@ -85,8 +90,11 @@ func (a *QueueTrigger) scheduleResync() {
 // HandleMessage starts and stops consumers when schemas change
 func (a *QueueTrigger) HandleMessage(_ gen.PID, message any) error {
 	if _, ok := message.(queueResync); ok {
-		if err := a.manager.sync(); err != nil {
-			a.Log().Warning("queue trigger: failed to resync: %s", err)
+		if !a.tracker.Skip(a.lastSync) {
+			a.lastSync = time.Now()
+			if err := a.manager.sync(); err != nil {
+				a.Log().Warning("queue trigger: failed to resync: %s", err)
+			}
 		}
 		a.scheduleResync()
 	}

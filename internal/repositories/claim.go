@@ -36,4 +36,11 @@ type ClaimRepository interface {
 	// ReassignFromStaleNodes releases workflows claimed by stale nodes so they can be reclaimed.
 	// Returns the number of workflows released.
 	ReassignFromStaleNodes(staleNodeIDs []string) (int, error)
+
+	// RemoveNodes deletes the heartbeat records of nodes that are gone.
+	RemoveNodes(nodeIDs []string) error
+
+	// CanIdle reports whether nodeID is the only registered node and no workflow is open, so
+	// nothing can need a claim until this node starts a workflow itself (ADR-0051).
+	CanIdle(nodeID string) (bool, error)
 }
