@@ -56,6 +56,14 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"schemaId":"` + mux.Vars(req)["schemaID"] + `"}`))
 	}).Methods(http.MethodPut)
+	r.HandleFunc("/v1/data-models/{modelID}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["modelID"] + `"}`))
+	}).Methods(http.MethodGet, http.MethodPut)
+	r.HandleFunc("/v1/data-models/{modelID}/from-sql", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"created":true}`))
+	}).Methods(http.MethodPost)
 	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
@@ -129,9 +137,10 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"cancel_workflow", "get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
-		"list_packages", "list_schemas", "list_workflows", "resolve_awakeable", "retry_workflow", "trigger_workflow",
-		"upsert_schema", "validate_schema",
+		"cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package", "get_schema",
+		"get_workflow", "get_workflow_trace", "list_awakeables", "list_data_models", "list_packages",
+		"list_schemas", "list_workflows", "resolve_awakeable", "retry_workflow", "trigger_workflow",
+		"upsert_data_model", "upsert_schema", "validate_schema",
 	}, names)
 }
 
@@ -269,6 +278,66 @@ func TestNewHandler_PublicHostNameOverLoopback(t *testing.T) {
 	}
 }
 
+func TestNewHandler_DataModelTools(t *testing.T) {
+	tests := []struct {
+		tool   string
+		args   map[string]any
+		method string
+		path   string
+		body   map[string]any
+	}{
+		{
+			tool: "get_data_model", args: map[string]any{"reference": "customer@2"},
+			method: http.MethodGet, path: "/v1/data-models/customer@2",
+		},
+		{
+			tool: "upsert_data_model", args: map[string]any{"modelId": "customer", "schema": map[string]any{"type": "object"}},
+			method: http.MethodPut, path: "/v1/data-models/customer", body: map[string]any{"type": "object"},
+		},
+		{
+			tool:   "create_data_model_from_sql",
+			args:   map[string]any{"modelId": "customer", "driver": "mysql", "credential": "erp", "table": "customers", "dryRun": true},
+			method: http.MethodPost, path: "/v1/data-models/customer/from-sql",
+			body: map[string]any{"driver": "mysql", "credential": "erp", "table": "customers", "dryRun": true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			api := &fakeAPI{}
+			session := connect(t, api.handler())
+
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tt.tool, Arguments: tt.args})
+
+			require.NoError(t, err)
+			require.False(t, res.IsError, textOf(t, res))
+			call := api.lastCall(t)
+			assert.Equal(t, tt.method, call.method)
+			assert.Equal(t, tt.path, call.path)
+			assert.Equal(t, tt.body, call.body)
+		})
+	}
+}
+
+// A schema with fields of the wrong type must reach the API, which reports all of them.
+func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+	schema := map[string]any{"name": float64(1), "nodes": "none", "extra": true}
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "validate_schema",
+		Arguments: map[string]any{"schemaId": "s1", "schema": schema},
+	})
+
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.JSONEq(t, `{"valid":false}`, textOf(t, res))
+	call := api.lastCall(t)
+	assert.Equal(t, http.MethodPost, call.method)
+	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
+	assert.Equal(t, schema, call.body)
+}
+
 func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 	tests := []struct {
 		name string
@@ -294,13 +363,20 @@ func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 		},
 		{
 			name: "retry the last failed step", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1"},
-			want: apiCall{method: http.MethodPost, path: "/v1/workflows/wf-1/retry", body: map[string]any{"strategy": "from-failed"}},
+			want: apiCall{method: http.MethodPost, path: "/v1/workflows/wf-1/retry", body: map[string]any{}},
 		},
 		{
 			name: "retry a chosen step", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1", "execId": "e-1"},
 			want: apiCall{
 				method: http.MethodPost, path: "/v1/workflows/wf-1/retry",
-				body: map[string]any{"strategy": "from-failed", "execId": "e-1"},
+				body: map[string]any{"execId": "e-1"},
+			},
+		},
+		{
+			name: "retry from the start", tool: "retry_workflow", args: map[string]any{"workflowId": "wf-1", "strategy": "from-scratch"},
+			want: apiCall{
+				method: http.MethodPost, path: "/v1/workflows/wf-1/retry",
+				body: map[string]any{"strategy": "from-scratch"},
 			},
 		},
 	}
@@ -352,24 +428,4 @@ func TestNewHandler_RunToolsTellClientsWhatTheyDo(t *testing.T) {
 	assert.False(t, hints["cancel_workflow"].ReadOnlyHint)
 	assert.True(t, *hints["cancel_workflow"].DestructiveHint)
 	assert.False(t, hints["retry_workflow"].ReadOnlyHint)
-}
-
-// A schema with fields of the wrong type must reach the API, which reports all of them.
-func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
-	api := &fakeAPI{}
-	session := connect(t, api.handler())
-	schema := map[string]any{"name": float64(1), "nodes": "none", "extra": true}
-
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "validate_schema",
-		Arguments: map[string]any{"schemaId": "s1", "schema": schema},
-	})
-
-	require.NoError(t, err)
-	assert.False(t, res.IsError)
-	assert.JSONEq(t, `{"valid":false}`, textOf(t, res))
-	call := api.lastCall(t)
-	assert.Equal(t, http.MethodPost, call.method)
-	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
-	assert.Equal(t, schema, call.body)
 }

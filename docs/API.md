@@ -70,8 +70,8 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`cancel_workflow`, `retry_workflow`, `resolve_awakeable`) needs `write`, and errors come back with the
-same codes as the REST API.
+`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
+`create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -88,9 +88,13 @@ same machine, turn the keys on.
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_workflows` | `GET /v1/workflows` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
-| `retry_workflow` | `POST /v1/workflows/{workflowID}/retry`, from the failed step |
+| `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `list_data_models` | `GET /v1/data-models` |
+| `get_data_model` | `GET /v1/data-models/{model}` |
+| `upsert_data_model` | `PUT /v1/data-models/{model}` |
+| `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
@@ -194,6 +198,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -304,13 +309,19 @@ curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
 Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
 the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
 
+An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
 ### Retry a run
 
 **`POST /v1/workflows/{workflowID}/retry`**
 
-Continues a run in the `error` state from the last step that failed, under the same id, and answers 202.
-`execId` in the body picks another failed step. The step runs again with the input it had.
-The state can still read `error` for about a second after the answer, until the step starts.
+| `strategy` | What it does |
+| --- | --- |
+| `from-failed` (default) | Continues a run in the `error` state from the last step that failed, under the same id. `execId` picks another failed step |
+| `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
+
+The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
+read `error` for about a second after the answer, until the step starts.
 
 ---
 
@@ -341,6 +352,23 @@ Minimal example:
 ```
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
+
+#### Limit simultaneous runs
+
+`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+
+```json
+"concurrency": { "limit": 2, "key": "input.customerId" }
+```
+
+`key` is optional. It is an [expression](https://expr-lang.org/docs/language-definition) over the
+trigger input, read once when the execution arrives, and each value gets its own limit. The example
+runs up to two executions per customer. It can combine fields
+(`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
+
+Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
+happens, with a warning in the log, when the expression fails. Limits count per replica, not across
+replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
 
 ### Validate schema
 
@@ -394,6 +422,13 @@ its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 **`GET /v1/schemas/{schemaID}`**
 
 Returns the stored graph schema JSON (same shape as upsert body).
+
+---
+
+## Data models
+
+Named, versioned JSON Schemas that workflows validate data against and map SQL rows to. The calls
+under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 
@@ -653,10 +688,11 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `onFailure` ([failure notices](FAILURE-NOTICES.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
+- **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.
 
 Real examples: [`examples/workflows/`](../examples/workflows/).
 

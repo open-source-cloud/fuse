@@ -41,7 +41,8 @@ Output: `from`, `fromAddress`, `to`, `cc`, `replyTo`, `subject`, `date` (RFC 333
 `messageId`, `inReplyTo`, `text`, `html` and `attachments`. Each attachment is saved to the
 object store under `email/<hash>/<n>/<name>` (`n` is its position, so two attachments with the
 same name do not overwrite each other) and listed with `file`, `filename`, `contentType` and
-`size`, so the next node (for example `sheet/csv-read`) can read it by key. Legacy charsets such
+`size`, so the next node (for example `sheet/csv-read`) can read it by key. `file` is empty when the store does
+not keep the attachment, such as an HTML file in a bucket that [refuses HTML](sheet.md#files). Legacy charsets such
 as Latin-1 are decoded to UTF-8.
 
 ## Receiving mail

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -250,7 +251,7 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 				t.SetCurrentExecID(workflow.ExecID(entry.ExecID))
 			}
 		case JournalStepCompleted:
-			w.SetResultFor(workflow.ExecID(entry.ExecID), entry.Result)
+			w.applyResult(workflow.ExecID(entry.ExecID), entry.Result)
 		case JournalThreadDone:
 			if onIteration {
 				continue
@@ -329,7 +330,8 @@ func (it iterationThreads) track(entry JournalEntry) bool {
 	return it[entry.ThreadID]
 }
 
-// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed.
+// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed, and
+// the ones whose step was cut off while it worked in the process that stopped (isCutOff).
 func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 	started := make(map[string]pendingThread) // execID -> pendingThread
 	completed := make(map[string]bool)        // execID -> completed
@@ -355,11 +357,25 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 
 	var pending []pendingThread
 	for execID, pt := range started {
-		if !completed[execID] {
+		if !completed[execID] || w.isCutOff(pt) {
 			pending = append(pending, pt)
 		}
 	}
 	return pending
+}
+
+// isCutOff reports whether a step told the engine that its result would come later, the result
+// never came, and it was being produced inside the process that stopped. Nobody else will deliver
+// it, so the step runs again with the same execution id (ADR-0010). A step that waits for somebody
+// outside, such as an external worker or an approval, is left waiting.
+func (w *Workflow) isCutOff(pt pendingThread) bool {
+	execID := workflow.ExecID(pt.execID)
+	entry, exists := w.auditLog.Get(pt.execID)
+	if !exists || entry.Result == nil || !entry.Result.IsAccepted() || !w.IsCurrentExec(execID) {
+		return false
+	}
+	node, err := w.graph.FindNode(pt.functionNodeID)
+	return err == nil && node.isResumable() && !w.alreadyAdvanced(pt.threadID)
 }
 
 // replayPendingThread creates a RunFunctionAction for a thread that was in-progress when execution stopped.
@@ -368,11 +384,16 @@ func (w *Workflow) replayPendingThread(pt pendingThread) workflowactions.Action 
 	if err != nil {
 		return &workflowactions.NoopAction{}
 	}
+	execID := workflow.ExecID(pt.execID)
+	args, err := w.restoreSecrets(execID, node, pt.input)
+	if err != nil && w.InputError(execID) == "" {
+		w.setInputError(execID, err.Error())
+	}
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       pt.threadID,
 		FunctionID:     node.FunctionID(),
-		FunctionExecID: workflow.ExecID(pt.execID),
-		Args:           pt.input,
+		FunctionExecID: execID,
+		Args:           args,
 	}
 }
 
@@ -394,21 +415,21 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	case 1:
 		edge := edges[0]
 		if currentThread.isIteration() {
 			return w.newRunFunctionAction(currentThread, edge)
 		}
-		if currentNode.thread != edge.To().thread {
+		if currentThread.ID() != edge.To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
 		}
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if !w.joinReady(edge.To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edge)
 	default: // >1
@@ -439,16 +460,19 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	}
 	// if we only have 1 output after filtering conditional edges, let's just run that one
 	if edgeCount == 1 {
-		if !currentThread.isIteration() && currentNode.thread != edges[0].To().thread {
+		if !currentThread.isIteration() && currentThread.ID() != edges[0].To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
+		}
+		if !currentThread.isIteration() && !w.joinReady(edges[0].To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edges[0])
 	}
@@ -457,16 +481,31 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 	parallelAction := &workflowactions.RunParallelFunctionsAction{
 		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
 	}
-	currentThread.SetState(StateFinished)
-	w.journal.Append(JournalEntry{
-		Type:     JournalThreadDone,
-		ThreadID: currentThread.ID(),
-	})
+	targets := make([]*Node, 0, len(edges))
+	continues := false // a loop that a condition controls stays on this thread
 	for _, edge := range edges {
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if slices.Contains(targets, edge.To()) {
+			continue // two edges to the same node start it once
 		}
-		parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		targets = append(targets, edge.To())
+		continues = continues || (currentNode.IsConditional() && edge.To().thread == currentThread.ID())
+	}
+	if !continues {
+		currentThread.SetState(StateFinished)
+		w.journal.Append(JournalEntry{
+			Type:     JournalThreadDone,
+			ThreadID: currentThread.ID(),
+		})
+	}
+	for _, target := range targets {
+		// A branch that goes straight to a join waits there for the others.
+		if w.joinReady(target, currentThread, targets) {
+			edge := edges[slices.IndexFunc(edges, func(e *Edge) bool { return e.To() == target })]
+			parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		}
+	}
+	if len(parallelAction.Actions) == 0 {
+		return w.startWaitingJoins(currentThread)
 	}
 	return parallelAction
 }
@@ -512,14 +551,9 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *s
 
 // SetResultFor sets the result of a function execution in the workflow's AuditLog
 func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow.FunctionResult) {
-	entry, exists := w.auditLog.Get(functionExecID.String())
+	entry, exists := w.applyResult(functionExecID, result)
 	if !exists {
 		return
-	}
-	entry.Result = result
-	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
-	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
-		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
 	}
 
 	entryType := JournalStepCompleted
@@ -533,6 +567,20 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		ExecID:         functionExecID.String(),
 		Result:         result,
 	})
+}
+
+// applyResult stores a step's result without journaling it, so replaying the journal does not grow it.
+func (w *Workflow) applyResult(functionExecID workflow.ExecID, result *workflow.FunctionResult) (*AuditLogEntry, bool) {
+	entry, exists := w.auditLog.Get(functionExecID.String())
+	if !exists || result == nil {
+		return nil, false
+	}
+	entry.Result = result
+	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
+	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
+		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
+	}
+	return entry, true
 }
 
 // withTriggerInput merges the trigger input under the trigger node's output, so edges from
@@ -607,21 +655,24 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		Data:           map[string]any{"previousExecId": failedExecID.String()},
 	})
 
-	// The retry has the same input, so an input error stays.
+	// The retry has the same input, so an input error stays. Only the secrets are read again.
+	args, secretErr := w.restoreSecrets(failedExecID, node, entry.Input)
 	var inputErr error
-	if message := w.InputError(failedExecID); message != "" {
+	if message := w.InputError(failedExecID); message != "" && !isSecretUnavailable(message) {
 		inputErr = errors.New(message)
 		w.setInputError(newExecID, message)
+	} else if secretErr != nil {
+		w.setInputError(newExecID, secretErr.Error())
 	}
 
 	// Create new audit log entry and step:started for the retry
-	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), entry.Input)
+	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,
 		ThreadID:       entry.ThreadID,
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         newExecID.String(),
-		Input:          entry.Input,
+		Input:          args,
 		Data:           journalDataFor(inputErr),
 	})
 
@@ -642,7 +693,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		ThreadID:       entry.ThreadID,
 		FunctionID:     node.FunctionID(),
 		FunctionExecID: newExecID,
-		Args:           entry.Input,
+		Args:           args,
 	}, nil
 }
 
@@ -810,7 +861,7 @@ func (w *Workflow) resolveJoinInputs(node *Node) (map[string]any, error) {
 	var branchInputs []BranchInput
 	var inputErrs []error
 	for _, inputEdge := range node.InputEdges() {
-		if inputEdge.To() == node {
+		if inputEdge.To() == node && w.edgeTaken(inputEdge) {
 			branchData, err := w.inputMapping(inputEdge, inputEdge.Input())
 			inputErrs = append(inputErrs, err)
 			branchInputs = append(branchInputs, BranchInput{
@@ -1081,23 +1132,26 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 	if retryPolicy != nil && w.InputError(execID) == "" {
 		attempts := w.retryTracker.Increment(execID.String())
 		if attempts <= retryPolicy.MaxAttempts {
-			delay := retryPolicy.DelayFor(attempts - 1)
-			w.journal.Append(JournalEntry{
-				Type:           JournalStepRetrying,
-				ThreadID:       threadID,
-				FunctionNodeID: entry.FunctionNodeID,
-				ExecID:         execID.String(),
-			})
-			return &workflowactions.RetryFunctionAction{
-				RunFunctionAction: workflowactions.RunFunctionAction{
+			args, secretErr := w.restoreSecrets(execID, node, entry.Input)
+			if secretErr == nil {
+				w.journal.Append(JournalEntry{
+					Type:           JournalStepRetrying,
 					ThreadID:       threadID,
-					FunctionID:     node.FunctionID(),
-					FunctionExecID: execID,
-					Args:           entry.Input,
-				},
-				Delay:   delay,
-				Attempt: attempts,
+					FunctionNodeID: entry.FunctionNodeID,
+					ExecID:         execID.String(),
+				})
+				return &workflowactions.RetryFunctionAction{
+					RunFunctionAction: workflowactions.RunFunctionAction{
+						ThreadID:       threadID,
+						FunctionID:     node.FunctionID(),
+						FunctionExecID: execID,
+						Args:           args,
+					},
+					Delay:   retryPolicy.DelayFor(attempts - 1),
+					Attempt: attempts,
+				}
 			}
+			log.Error().Err(secretErr).Str("exec", execID.String()).Msg("the step is not retried")
 		}
 	}
 
