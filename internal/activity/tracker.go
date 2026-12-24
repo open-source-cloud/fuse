@@ -104,6 +104,14 @@ func (t *Tracker) Skip(last time.Time) bool {
 	return t.idle && t.now().Sub(last) < t.checkInterval
 }
 
+// DatabaseAwake reports whether background work can use the database without waking it: the engine
+// is not idle, or its last heartbeat, which goes with every idle check, is younger than window.
+func (t *Tracker) DatabaseAwake(window time.Duration) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return !t.idle || t.now().Sub(t.lastHeartbeat) < window
+}
+
 // HeartbeatSent records that this node just told the others it is alive.
 func (t *Tracker) HeartbeatSent() {
 	t.mu.Lock()

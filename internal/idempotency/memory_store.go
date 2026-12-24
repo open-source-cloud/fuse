@@ -15,16 +15,13 @@ type idempotencyEntry struct {
 type MemoryStore struct {
 	mu      sync.RWMutex
 	entries map[string]idempotencyEntry
-	cancel  context.CancelFunc
 }
 
 // NewMemoryStore creates a new in-memory idempotency store.
 // The cleanup goroutine runs until the provided context is cancelled.
 func NewMemoryStore(ctx context.Context) *MemoryStore {
-	ctx, cancel := context.WithCancel(ctx)
 	store := &MemoryStore{
 		entries: make(map[string]idempotencyEntry),
-		cancel:  cancel,
 	}
 	go store.cleanup(ctx)
 	return store

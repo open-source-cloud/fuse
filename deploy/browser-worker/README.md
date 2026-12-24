@@ -42,14 +42,44 @@ PACKAGE_WORKERS_ALLOWED_HOSTS=browser-worker:9100
 | `BROWSER_RUN_TIMEOUT` | `2m` | Longest call, waiting for a free session included. Keep it below the engine's `PACKAGE_WORKERS_TIMEOUT`. |
 | `BROWSER_STEP_TIMEOUT` | `15s` | Longest wait for one step (navigation, an element). |
 | `BROWSER_BLOCK_PRIVATE_NETWORKS` | `true` | Keep the browser off private networks (see below). |
+| `BROWSER_CDP_URL` | empty | DevTools address of a browser that runs elsewhere. Empty starts a local Chromium (see below). |
+| `BROWSER_CDP_TOKEN` | empty | Bearer token sent to `BROWSER_CDP_URL`. |
+
+## Remote browser (Cloudflare Browser Run)
+
+The worker can drive a browser that runs somewhere else, through the Chrome DevTools Protocol,
+instead of starting Chromium. For [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/cdp/)
+create an API token with the permission `Browser Rendering - Edit` and set:
+
+```bash
+BROWSER_CDP_URL="wss://api.cloudflare.com/client/v4/accounts/<account id>/browser-run/devtools/browser?keep_alive=60000"
+BROWSER_CDP_TOKEN=<api token>
+```
+
+The functions and steps are the same. Without a worker, the engine's own
+[Cloudflare Browser Run package](../../docs/packages/cloudflare-browser.md) runs the same steps. What
+changes in the worker:
+
+- Each call opens a remote browser of its own and closes it at the end. Nothing starts, and
+  nothing is charged, while no call is running. `BROWSER_POOL_SIZE` is still the number of calls at
+  once, so keep it within the browsers your Cloudflare plan allows at the same time.
+- `keep_alive` is how long, in milliseconds, Cloudflare waits on an idle browser. Keep it above
+  `BROWSER_STEP_TIMEOUT`.
+- Pages are requested from the service's network, not from the worker. Cloudflare identifies this
+  traffic as a bot and does not let you choose the country it leaves from over this address.
+- The check on `goto` steps and page requests still runs. The forward proxy described below does
+  not, because the worker makes no page connection: redirects and DNS names are resolved on the
+  remote side. That side must not reach your private networks.
+- Any other service or Chromium that accepts Playwright's `connectOverCDP` works too. Use `wss` or
+  `https` outside a private network, because the token travels with the request.
 
 ## Private networks
 
-With `BROWSER_BLOCK_PRIVATE_NETWORKS=true` (the default) the worker starts a small forward proxy
-on a random loopback port and launches Chromium with every connection going through it, loopback
-included. The proxy dials only public addresses, and it checks the address the socket really
-connects to, after name resolution. So redirect hops, DNS rebinding, websockets and requests
-started by scripts are all covered by the same rule.
+With `BROWSER_BLOCK_PRIVATE_NETWORKS=true` (the default) and a local Chromium, the worker starts a
+small forward proxy on a random loopback port and launches Chromium with every connection going
+through it, loopback included. The proxy dials only public addresses, and it checks the address the
+socket really connects to, after name resolution. So redirect hops, DNS rebinding, websockets and
+requests started by scripts are all covered by the same rule.
 
 Blocked: loopback, private (RFC 1918 and `fc00::/7`), link-local (`169.254.0.0/16`, cloud
 metadata included), shared (`100.64.0.0/10`), `0.0.0.0/8`, `192.0.0.0/24`, `198.18.0.0/15`,
