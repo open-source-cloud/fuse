@@ -8,7 +8,7 @@ CREATE TYPE agent_tool_call_status AS ENUM ('running', 'succeeded', 'failed', 'u
 CREATE TABLE agent_sessions (
     id             BIGSERIAL     PRIMARY KEY,
     app_name       VARCHAR(100)  NOT NULL,
-    user_id        VARCHAR(200)  NOT NULL,
+    user_id        VARCHAR(260)  NOT NULL,
     session_id     VARCHAR(200)  NOT NULL,
     workflow_id    VARCHAR(36)
         REFERENCES workflows (workflow_id) ON DELETE CASCADE,
@@ -47,7 +47,7 @@ CREATE TABLE agent_session_state (
 CREATE TABLE agent_shared_state (
     id        BIGSERIAL     PRIMARY KEY,
     app_name  VARCHAR(100)  NOT NULL,
-    user_id   VARCHAR(200)  NOT NULL DEFAULT '',
+    user_id   VARCHAR(260)  NOT NULL DEFAULT '',
     name      VARCHAR(200)  NOT NULL,
     value     BYTEA         NOT NULL,
 
