@@ -3,7 +3,7 @@
 To only try the engine, the Docker image in the [README](../README.md#quick-start) is faster. This
 page is for working on the code. For a cluster, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-You need Go 1.26 or later and Make. Docker is needed only for the databases and the cluster below.
+You need Go 1.27 or later and Make. Docker is needed only for the databases and the cluster below.
 
 ## Build and run
 
