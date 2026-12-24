@@ -46,6 +46,9 @@ func NewServer(api http.Handler) *mcp.Server {
 		Name:  serverName,
 		Title: "FUSE workflow engine",
 	}, &mcp.ServerOptions{
+		// The tools never change while the server runs. By default the SDK offers to announce changes,
+		// and clients then keep a request open for them, which proxies cut and clients repeat.
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		Instructions: "Operate the FUSE workflow engine. A workflow is a graph schema of nodes " +
 			"that call package functions. Use list_packages and get_package to see the functions " +
 			"a node can use, upsert_schema to save a schema, trigger_workflow to run it, and " +
