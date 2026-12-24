@@ -110,7 +110,7 @@ func TestDataTableQueryHandler_Errors(t *testing.T) {
 		{"products", `{"where":{"cost":1}}`, http.StatusUnprocessableEntity, "The fields are code, stock"},
 		{"missing", `{}`, http.StatusNotFound, "data table missing not found"},
 		{"gone", `{}`, http.StatusConflict, "credential crm"},
-		{"products", `{}`, http.StatusBadGateway, DatabaseError},
+		{"products", `{}`, http.StatusBadGateway, services.CodeDatabaseError},
 	}
 	for _, tt := range tests {
 		w := api.call(query.HandlePost, tt.table, tt.body)

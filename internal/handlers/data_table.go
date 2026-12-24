@@ -8,7 +8,6 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/dtos"
-	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/services"
 )
 
@@ -44,13 +43,6 @@ const (
 	dataTablePathParam = "table"
 	// maxDataTableBytes caps the body of a data table or of a query.
 	maxDataTableBytes = 1 << 20
-
-	// InvalidQuery is the error code for a filter, sort or page that cannot be used
-	InvalidQuery = "INVALID_QUERY"
-	// DataTableSetup is the error code for a data table that has to be set up again
-	DataTableSetup = "DATA_TABLE_SETUP"
-	// DatabaseError is the error code for a customer database that failed or took too long
-	DatabaseError = "DATABASE_ERROR"
 )
 
 // HandleGet handles GET /v1/data-tables/{table}
@@ -137,25 +129,26 @@ func (h *DataTableHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *
 	return nil
 }
 
-// sendDataTableError answers with the status that fits an error of the data table service. What a
-// customer database says goes to the log only, since it can show names the caller should not see.
+// sendDataTableError answers with the status that fits an error of the data table service.
 func (h *Handler) sendDataTableError(w http.ResponseWriter, name string, err error) error {
 	switch {
 	case errors.Is(err, services.ErrDataTableInvalid):
 		return h.SendBadRequest(w, err, []string{"body"})
 	case errors.Is(err, datamodel.ErrTableNotFound):
 		return h.SendNotFound(w, fmt.Sprintf("data table %s not found", name), []string{dataTablePathParam})
-	case errors.Is(err, sqlpkg.ErrBadQuery), errors.Is(err, sqlpkg.ErrTooManyItems):
-		return h.sendQueryError(w, http.StatusUnprocessableEntity, InvalidQuery, err.Error())
-	case errors.Is(err, services.ErrDataTableSetup):
-		return h.sendQueryError(w, http.StatusConflict, DataTableSetup, err.Error())
-	case errors.Is(err, services.ErrDataTableDatabase):
-		h.Log().Error("query of data table %s failed: %s", name, err)
-		return h.sendQueryError(w, http.StatusBadGateway, DatabaseError, "the database of this data table failed or took too long. The log of the server says why")
 	}
-	return h.SendInternalError(w, err)
+	code, message, hidden := services.DataTableQueryError(err)
+	if code == "" {
+		return h.SendInternalError(w, err)
+	}
+	if hidden {
+		h.Log().Error("query of data table %s failed: %s", name, err)
+	}
+	return h.SendJSON(w, dataTableStatus[code], dtos.ErrorResponse{Message: message, Code: code, Fields: EmptyFields})
 }
 
-func (h *Handler) sendQueryError(w http.ResponseWriter, status int, code, message string) error {
-	return h.SendJSON(w, status, dtos.ErrorResponse{Message: message, Code: code, Fields: EmptyFields})
+var dataTableStatus = map[string]int{
+	services.CodeInvalidQuery:   http.StatusUnprocessableEntity,
+	services.CodeDataTableSetup: http.StatusConflict,
+	services.CodeDatabaseError:  http.StatusBadGateway,
 }

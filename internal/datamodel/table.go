@@ -34,6 +34,8 @@ type Field struct {
 	Nullable bool
 	// AcceptsNull is true when the value itself may be null, not only missing.
 	AcceptsNull bool
+	// Description is what the model says about the value.
+	Description string
 }
 
 // Name is the field as a person writes it: address.city.
@@ -201,7 +203,7 @@ func allText(values []any) bool {
 }
 
 func newField(s *jsonschema.Schema, typ string, path []string, missing, null bool) Field {
-	f := Field{Path: path, Type: typ, Nullable: missing || null, AcceptsNull: null}
+	f := Field{Path: path, Type: typ, Nullable: missing || null, AcceptsNull: null, Description: s.Description}
 	if typ != typeString {
 		return f
 	}
