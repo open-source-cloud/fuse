@@ -73,27 +73,44 @@ func runDataFunction(execInfo *workflow.ExecutionInfo, providers llm.Registry, u
 		return workflow.NewFunctionResultError(fmt.Errorf("ai/%s: %w", call.Function, err))
 	}
 	go func() {
-		ctx := execInfo.Context()
-		var total llm.Usage
-		var failures []error
-		for _, choice := range choices {
-			obj, m, err := runOnModel(ctx, providers, usage, execInfo.Environment, choice, call)
-			if m != nil {
-				total.Add(m.usage())
-			}
-			if err == nil {
-				execInfo.Finish(outputWithUsage(call.clean(obj), m.Name(), total))
-				return
-			}
-			log.Error().Err(err).Str("function", call.Function).Str("provider", choice.provider).Str("model", choice.model).Msg("ai structured call failed")
-			failures = append(failures, err)
-			if ctx.Err() != nil {
-				break
-			}
+		answer, err := askModels(execInfo, providers, usage, choices, call)
+		if err != nil {
+			execInfo.Finish(failedOutput(call.Function, err, answer.usage))
+			return
 		}
-		execInfo.Finish(failedOutput(call.Function, errors.Join(failures...), total))
+		execInfo.Finish(outputWithUsage(call.clean(answer.object), answer.model, answer.usage))
 	}()
 	return workflow.NewFunctionResultAsync(), nil
+}
+
+// structuredAnswer is the object a model gave, with the tokens of every model that was asked.
+type structuredAnswer struct {
+	object map[string]any
+	model  string
+	usage  llm.Usage
+}
+
+// askModels runs the call on each model until one gives a valid answer.
+func askModels(execInfo *workflow.ExecutionInfo, providers llm.Registry, usage UsageRecorder, choices []modelChoice, call structuredCall) (structuredAnswer, error) {
+	ctx := execInfo.Context()
+	var answer structuredAnswer
+	failures := make([]error, 0, len(choices))
+	for _, choice := range choices {
+		obj, m, err := runOnModel(ctx, providers, usage, execInfo.Environment, choice, call)
+		if m != nil {
+			answer.usage.Add(m.usage())
+		}
+		if err == nil {
+			answer.object, answer.model = obj, m.Name()
+			return answer, nil
+		}
+		log.Error().Err(err).Str("function", call.Function).Str("provider", choice.provider).Str("model", choice.model).Msg("ai structured call failed")
+		failures = append(failures, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return answer, errors.Join(failures...)
 }
 
 // runOnModel runs the call on one model, with its own timeout. The model is nil when it could not be

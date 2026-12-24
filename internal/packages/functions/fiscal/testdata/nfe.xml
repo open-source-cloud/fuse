@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe41261211222333000181550010000012341102030408" versao="4.00">
+      <ide><cUF>41</cUF><natOp>VENDA DE MERCADORIA</natOp><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-12-10T09:30:00-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb><finNFe>1</finNFe></ide>
+      <emit>
+        <CNPJ>11222333000181</CNPJ><xNome>LOJA INVENTADA LTDA</xNome><xFant>LOJA INVENTADA</xFant>
+        <enderEmit><xLgr>RUA DE EXEMPLO</xLgr><nro>10</nro><xBairro>CENTRO</xBairro><cMun>4106902</cMun><xMun>CURITIBA</xMun><UF>PR</UF><CEP>80000000</CEP></enderEmit>
+        <IE>1234567890</IE><CRT>3</CRT>
+      </emit>
+      <dest><CPF>52998224725</CPF><xNome>PESSOA INVENTADA</xNome></dest>
+      <det nItem="1">
+        <prod><cProd>A1</cProd><cEAN/><xProd>CANECA</xProd><NCM>69120000</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>3.0000</qCom><vUnCom>33.3333333333</vUnCom><vProd>100.00</vProd><indTot>1</indTot></prod>
+        <imposto>
+          <ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>100.00</vBC><pICMS>19.5000</pICMS><vICMS>19.50</vICMS></ICMS00></ICMS>
+          <PIS><PISAliq><CST>01</CST><vBC>80.50</vBC><pPIS>1.6500</pPIS><vPIS>1.33</vPIS></PISAliq></PIS>
+          <IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>79.17</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.08</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.08</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>0.71</vCBS></gCBS></gIBSCBS></IBSCBS>
+        </imposto>
+      </det>
+      <det nItem="2">
+        <prod><cProd>B2</cProd><xProd>BRINDE</xProd><qCom>1</qCom><vUnCom>5.00</vUnCom><vProd>5.00</vProd><indTot>0</indTot></prod>
+      </det>
+      <total>
+        <ICMSTot><vBC>100.00</vBC><vICMS>19.50</vICMS><vProd>100.00</vProd><vFrete>12.30</vFrete><vDesc>0.00</vDesc><vPIS>1.33</vPIS><vNF>112.30</vNF></ICMSTot>
+        <IBSCBSTot><vBCIBSCBS>79.17</vBCIBSCBS><gIBS><vIBS>0.08</vIBS></gIBS><gCBS><vCBS>0.71</vCBS></gCBS></IBSCBSTot>
+      </total>
+      <cobr><dup><nDup>001</nDup><dVenc>2027-01-10</dVenc><vDup>112.30</vDup></dup></cobr>
+      <pag><detPag><tPag>15</tPag><vPag>112.30</vPag></detPag></pag>
+      <infAdic><infCpl>Pedido 77. Entregar pela manha.</infCpl></infAdic>
+    </infNFe>
+  </NFe>
+  <protNFe versao="4.00"><infProt><chNFe>41261211222333000181550010000012341102030408</chNFe><dhRecbto>2026-12-10T09:30:05-03:00</dhRecbto><nProt>141260000000001</nProt><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>
+</nfeProc>

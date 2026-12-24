@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -26,11 +27,12 @@ import (
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
 var interceptedOrAsyncFunctionIDs = map[string]struct{}{
-	system.SleepFullFunctionID:                    {}, // intercepted by WorkflowHandler
-	system.WaitFullFunctionID:                     {}, // intercepted
-	system.SubWorkflowFullFunctionID:              {}, // intercepted
-	system.ForEachFullFunctionID:                  {}, // intercepted
-	logic.PackageID + "/" + logic.TimerFunctionID: {}, // async (delivers via Finish)
+	system.SleepFullFunctionID:                           {}, // intercepted by WorkflowHandler
+	system.WaitFullFunctionID:                            {}, // intercepted
+	system.SubWorkflowFullFunctionID:                     {}, // intercepted
+	system.ForEachFullFunctionID:                         {}, // intercepted
+	logic.PackageID + "/" + logic.TimerFunctionID:        {}, // async (delivers via Finish)
+	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which
 	// server the engine connects to or send a credential to it.
 	mcp.PackageID + "/" + mcp.CallFunctionID:      {},

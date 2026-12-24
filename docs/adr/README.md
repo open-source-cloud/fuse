@@ -76,6 +76,7 @@ copying [`template.md`](template.md).
 | 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
 | 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
+| 0049 | [Fiscal notes are read by code, and a model only points at fields](0049-fiscal-notes-read-by-code.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 
