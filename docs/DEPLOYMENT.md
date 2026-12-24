@@ -88,7 +88,7 @@ You must run a reachable **etcd** cluster yourself; the chart does not deploy et
 
 ### Schema replication (cluster mode)
 
-After a successful `PUT /v1/schemas/{schemaID}` on one pod, the engine publishes the schema via [ergo Events](https://docs.ergo.services/basics/events); other pods apply it locally **without** republishing (best-effort fan-out, no quorum). Concurrent conflicting edits can still diverge; this does not replace a durable shared store for strong consistency.
+With PostgreSQL or MySQL, every pod reads the schemas from the database, so a saved schema works on all of them at once and nothing is sent between pods. Use a shared database for any cluster: with the memory driver each pod keeps its own schemas, and the engine only tries to send them to the others through [ergo Events](https://docs.ergo.services/basics/events), without any guarantee that they arrive.
 
 For non-Helm deployments, set variables so peer names match each node’s actual ergo name (`CLUSTER_NODE_NAME` is only used when it contains `@`; otherwise the node name is derived from `POD_NAME` + `CLUSTER_HEADLESS_SERVICE_FQDN` or `POD_IP`). For etcd discovery, set `CLUSTER_ETCD_ENDPOINTS` and use the same application name (`fuse_app`) across nodes.
 
@@ -99,7 +99,7 @@ Environment variables are injected from a ConfigMap (`values.yaml` key `env`). D
 Probes (defaults in `values.yaml`):
 
 - **Liveness:** `GET /health` on the HTTP port  
-- **Readiness:** `GET /health` on the HTTP port  
+- **Readiness:** `GET /readyz` on the HTTP port, 503 until the node can start workflows and reach its database  
 
 Tune `initialDelaySeconds`, `resources`, and `affinity` for your SLOs.
 
@@ -201,7 +201,7 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 ## Production and HA checklist
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
-2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
+2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are read from the shared database (see above). Configure durable stores for crash safety and consistent behavior across restarts.
 3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.
 4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
    each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),

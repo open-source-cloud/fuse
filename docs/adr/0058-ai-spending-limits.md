@@ -54,7 +54,8 @@ Chosen option: **count in the database, checked before each call.**
 - Bad: each model call costs one more read and one more write while a limit applies.
 - Bad: a call that times out or breaks on the network may be billed by the provider and is not counted.
 - Bad: with `LLM_PRICES`, cached prompt tokens count at the full price, so the total can be above the bill.
-  Price tiers by prompt size are not covered.
+  Price tiers by prompt size are not covered. Writes to Anthropic's cache, off by default, cost more than
+  the prompt price, so there the total can be below the bill.
 - Neutral: only calls made while a limit applies are recorded. A limit set in the middle of the month
   starts from what was recorded until then.
 - Neutral: a sub-workflow is a run of its own. Day and month limits cover both.

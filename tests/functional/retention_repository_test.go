@@ -20,6 +20,7 @@ func TestPostgresRetentionRepository(t *testing.T) {
 		require.NoError(t, err)
 		return repotest.RetentionStores{
 			Retention:  postgres.NewRetentionRepository(pool, store),
+			Orphans:    postgres.NewOrphanRepository(pool),
 			Graphs:     postgres.NewGraphRepository(pool, store),
 			Workflows:  postgres.NewWorkflowRepository(pool, store),
 			Journal:    postgres.NewJournalRepository(pool, store),

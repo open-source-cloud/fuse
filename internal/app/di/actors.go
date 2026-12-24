@@ -195,6 +195,7 @@ var ActorModule = fx.Module(
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
+		actors.NewOrphanCleanerFactory,
 	),
 )
 

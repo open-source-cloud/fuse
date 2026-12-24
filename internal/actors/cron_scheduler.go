@@ -25,6 +25,7 @@ type CronSchedulerFactory ActorFactory[*CronScheduler]
 func NewCronSchedulerFactory(
 	cfg *config.Config,
 	graphService services.GraphService,
+	acceptor services.WorkflowAcceptor,
 	schedules repositories.ScheduleRepository,
 	idempotencyStore idempotency.Store,
 	tracker *activity.Tracker,
@@ -33,6 +34,7 @@ func NewCronSchedulerFactory(
 		Factory: func() gen.ProcessBehavior {
 			engine := newCronEngine(cronEngineDeps{
 				graphs:    graphService,
+				acceptor:  acceptor,
 				schedules: schedules,
 				claims:    idempotencyStore,
 				claimTTL:  cfg.Idempotency.CronTTL,

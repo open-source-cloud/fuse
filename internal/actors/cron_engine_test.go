@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/mocks"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/schedule"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/workflow"
+	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 const cronSchema = "daily"
@@ -55,11 +57,12 @@ type cronCluster struct {
 	claims    idempotency.Store
 	engines   []*cronEngine
 
-	mu       sync.Mutex
-	clock    time.Time
-	deaf     bool // messages are lost, like in a replica that dies
-	started  []messaging.TriggerWorkflowMessage
-	canceled []string
+	mu        sync.Mutex
+	clock     time.Time
+	saveFails bool // like in a replica that dies before it saves the workflow
+	deaf      bool // messages are lost, like in a replica that dies after it
+	started   []messaging.TriggerWorkflowMessage
+	canceled  []string
 }
 
 func newCronCluster(t *testing.T, replicas int, cfg workflow.CronConfig) *cronCluster {
@@ -88,7 +91,7 @@ func cronTime(value string) time.Time {
 }
 
 func (c *cronCluster) newEngine() *cronEngine {
-	e := newCronEngine(cronEngineDeps{graphs: c.graphs, schedules: c.schedules, claims: c.claims, claimTTL: time.Hour})
+	e := newCronEngine(cronEngineDeps{graphs: c.graphs, acceptor: c, schedules: c.schedules, claims: c.claims, claimTTL: time.Hour})
 	e.log, e.now = quietLog{}, c.now
 	e.send = func(msg messaging.Message) error {
 		c.mu.Lock()
@@ -106,6 +109,18 @@ func (c *cronCluster) newEngine() *cronEngine {
 		return err
 	}
 	return e
+}
+
+// Accept saves workflows as a replica does.
+func (c *cronCluster) Accept(schemaID string, id pkgwf.ID, input map[string]any, environment string) error {
+	c.mu.Lock()
+	fails := c.saveFails
+	c.mu.Unlock()
+	if fails {
+		return errors.New("database is away")
+	}
+	acceptor := services.NewWorkflowAcceptor(&config.Config{}, c.graphs, c.workflows, repositories.NewMemoryClaimRepository())
+	return acceptor.Accept(schemaID, id, input, environment)
 }
 
 func (c *cronCluster) save(trigger *workflow.TriggerConfig) {
@@ -279,10 +294,10 @@ func TestCronEngine_Overlap(t *testing.T) {
 		statuses []schedule.RunStatus
 		canceled int
 	}{
-		workflow.OverlapAllow:  {[]string{"2026-12-20", "2026-12-21"}, []schedule.RunStatus{"started", "starting"}, 0},
+		workflow.OverlapAllow:  {[]string{"2026-12-20", "2026-12-21"}, []schedule.RunStatus{"started", "started"}, 0},
 		workflow.OverlapSkip:   {[]string{"2026-12-20"}, []schedule.RunStatus{"started", "skipped"}, 0},
 		workflow.OverlapWait:   {[]string{"2026-12-20"}, []schedule.RunStatus{"started", "waiting"}, 0},
-		workflow.OverlapCancel: {[]string{"2026-12-20", "2026-12-21"}, []schedule.RunStatus{"started", "starting"}, 1},
+		workflow.OverlapCancel: {[]string{"2026-12-20", "2026-12-21"}, []schedule.RunStatus{"started", "started"}, 1},
 	}
 	for overlap, want := range tests {
 		t.Run(overlap, func(t *testing.T) {
@@ -291,6 +306,7 @@ func TestCronEngine_Overlap(t *testing.T) {
 			c.finish(0, workflow.StateRunning)
 
 			c.goTo("2026-12-21T06:00:00Z")
+			c.step()
 
 			assert.Equal(t, want.started, c.dates())
 			assert.Equal(t, want.statuses, c.runs())
@@ -312,9 +328,10 @@ func TestCronEngine_WaitingRunsGoOneByOne(t *testing.T) {
 	c.finish(0, workflow.StateFinished)
 	c.step()
 	c.step()
+	c.step()
 
 	assert.Equal(t, []string{"2026-12-20", "2026-12-21"}, c.dates(), "it still has the date it stands for")
-	assert.Equal(t, []schedule.RunStatus{"ended", "starting", "waiting"}, c.runs())
+	assert.Equal(t, []schedule.RunStatus{"ended", "started", "waiting"}, c.runs())
 	c.finish(1, workflow.StateFinished)
 	c.step()
 	assert.Equal(t, []string{"2026-12-20", "2026-12-21", "2026-12-22"}, c.dates())
@@ -380,19 +397,67 @@ func TestCronEngine_BackfillLeavesOutWhatRan(t *testing.T) {
 	}
 }
 
-func TestCronEngine_SendsALostStartAgain(t *testing.T) {
+func TestCronEngine_StartsAgainWhatWasNotSaved(t *testing.T) {
 	c := newCronCluster(t, 2, dailyCron(nil))
-	c.deaf = true
+	c.saveFails = true
 	c.goTo("2026-12-20T06:00:00Z")
-	c.deaf = false
+	c.saveFails = false
 	c.goTo("2026-12-20T06:00:30Z")
 	assert.Empty(t, c.dates())
 
 	c.goTo("2026-12-20T06:01:00Z")
-	c.goTo("2026-12-20T06:01:30Z")
+	c.goTo("2026-12-20T06:02:30Z")
 
 	assert.Equal(t, []string{"2026-12-20"}, c.dates())
-	assert.Equal(t, schedule.WorkflowID(cronSchema, cronTime("2026-12-20T06:00:00Z"), ""), c.started[0].WorkflowID.String())
+	assert.Equal(t, dailyWorkflowID(), c.started[0].WorkflowID.String())
+}
+
+func TestCronEngine_LeavesASavedWorkflowToTheRecovery(t *testing.T) {
+	c := newCronCluster(t, 2, dailyCron(nil))
+	c.deaf = true
+	c.goTo("2026-12-20T06:00:00Z")
+	c.deaf = false
+
+	c.goTo("2026-12-20T06:02:00Z")
+	c.goTo("2026-12-20T06:04:00Z")
+
+	assert.Empty(t, c.dates(), "a second start could meet the one of the recovery")
+	waiting, err := c.workflows.FindByState(workflow.StateUntriggered)
+	require.NoError(t, err)
+	assert.Equal(t, []string{dailyWorkflowID()}, waiting)
+}
+
+// A replica stops for over a minute right before it saves the workflow. Another one starts the run
+// meanwhile, and the first one goes on when that is running or has already ended.
+func TestCronEngine_ALateStartDoesNotRunTheDayAgain(t *testing.T) {
+	for _, state := range []workflow.State{workflow.StateUntriggered, workflow.StateRunning, workflow.StateFinished} {
+		t.Run(state.String(), func(t *testing.T) {
+			c := newCronCluster(t, 2, dailyCron(nil))
+			c.saveFails = true
+			c.goTo("2026-12-20T06:00:00Z")
+			c.saveFails = false
+			active, err := c.schedules.ActiveRuns()
+			require.NoError(t, err)
+			require.Len(t, active, 1)
+			c.goTo("2026-12-20T06:01:00Z")
+			require.Equal(t, []string{"2026-12-20"}, c.dates())
+			c.finish(0, state)
+
+			stopped := c.engines[0]
+			stopped.trigger(stopped.entries[cronSchema].def, active[0])
+			c.goTo("2026-12-20T06:05:00Z")
+
+			assert.Equal(t, []string{"2026-12-20"}, c.dates())
+			saved, err := c.workflows.Get(dailyWorkflowID())
+			require.NoError(t, err)
+			assert.Equal(t, state, saved.State())
+		})
+	}
+}
+
+// dailyWorkflowID is the workflow of the run of 20 December.
+func dailyWorkflowID() string {
+	return schedule.WorkflowID(cronSchema, cronTime("2026-12-20T06:00:00Z"), "")
 }
 
 func TestCronEngine_ReplicaOfAnOlderVersionTookTheSlot(t *testing.T) {

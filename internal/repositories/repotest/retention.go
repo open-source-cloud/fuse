@@ -24,6 +24,7 @@ import (
 // RetentionStores holds the repositories of one database, all on the same object store.
 type RetentionStores struct {
 	Retention  repositories.RetentionRepository
+	Orphans    repositories.OrphanRepository
 	Graphs     repositories.GraphRepository
 	Workflows  repositories.WorkflowRepository
 	Journal    repositories.JournalRepository
@@ -81,6 +82,7 @@ func Retention(t *testing.T, open func(t *testing.T, store objectstore.ObjectSto
 		"replicas do not delete the same one":      (*retentionSuite).concurrentReplicas,
 		"find pages by row":                        (*retentionSuite).pages,
 		"a node that stops does not reset the age": (*retentionSuite).releaseKeepsAge,
+		"payloads with a row are known":            (*retentionSuite).knownPayloads,
 	} {
 		t.Run(name, func(t *testing.T) {
 			objects := &brokenStore{ObjectStore: objectstore.NewMemoryObjectStore()}
@@ -344,4 +346,24 @@ func (s *retentionSuite) releaseKeepsAge(t *testing.T) {
 	require.NoError(t, s.Claims.ReleaseWorkflows("node-a"))
 
 	assert.Equal(t, []string{id}, s.expired(t))
+}
+
+func (s *retentionSuite) knownPayloads(t *testing.T) {
+	id := s.execution(t, workflow.StateFinished, recentAge)
+	awakeableID, unknown := pkgwf.NewID().String(), pkgwf.NewID().String()
+	require.NoError(t, s.Awakeables.Save(&workflow.Awakeable{
+		ID: awakeableID, WorkflowID: pkgwf.ID(id), ExecID: pkgwf.NewExecID(0),
+		CreatedAt: time.Now().UTC(), Status: workflow.AwakeablePending,
+	}))
+	ids := []string{unknown, id, awakeableID}
+
+	workflows, err := s.Orphans.KnownWorkflows(ids)
+	require.NoError(t, err)
+	assert.Equal(t, []string{id}, workflows)
+	awakeables, err := s.Orphans.KnownAwakeables(ids)
+	require.NoError(t, err)
+	assert.Equal(t, []string{awakeableID}, awakeables)
+	none, err := s.Orphans.KnownWorkflows(nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }

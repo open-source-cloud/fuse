@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -47,6 +48,7 @@ func (e *cronEntry) next() time.Time {
 
 type cronEngineDeps struct {
 	graphs    services.GraphService
+	acceptor  services.WorkflowAcceptor
 	schedules repositories.ScheduleRepository
 	claims    idempotency.Store
 	claimTTL  time.Duration
@@ -245,7 +247,8 @@ func (e *cronEngine) reconcile(active []*schedule.Run) []*schedule.Run {
 	return open
 }
 
-// restart sends the start of a run again. Its workflow id is the same, so it cannot run twice.
+// restart starts a run again whose workflow was not saved. The id of the workflow is the same, so
+// only one start can save it.
 func (e *cronEngine) restart(run *schedule.Run) {
 	entry := e.entries[run.SchemaID]
 	if entry == nil {
@@ -272,10 +275,21 @@ func (e *cronEngine) dispatch(def *schedule.Definition, run *schedule.Run) bool 
 }
 
 func (e *cronEngine) trigger(def *schedule.Definition, run *schedule.Run) {
-	msg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(run.SchemaID, pkgwf.ID(run.WorkflowID),
-		def.Config.InputFor(run.ScheduledFor.In(def.Location())), def.Config.Environment)
+	id, input := pkgwf.ID(run.WorkflowID), def.Config.InputFor(run.ScheduledFor.In(def.Location()))
+	err := e.acceptor.Accept(run.SchemaID, id, input, def.Config.Environment)
+	if errors.Is(err, repositories.ErrWorkflowExists) {
+		// Whoever saved it starts it, and it may have ended already. A second start could run it twice.
+		e.log.Info("cron: workflow %s of schema %s was already started", run.WorkflowID, run.SchemaID)
+		return
+	}
+	if err != nil {
+		// The run stays in "starting", so it is tried again after cronRestartAfter.
+		e.log.Error("cron: failed to save workflow %s of schema %s: %s", run.WorkflowID, run.SchemaID, err)
+		return
+	}
+	msg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(run.SchemaID, id, input, def.Config.Environment)
 	if err := e.send(msg); err != nil {
-		// The run stays in "starting", so it is sent again after cronRestartAfter.
+		// It is saved, so the recovery or the claim sweep of any replica starts it (ADR-0018).
 		e.log.Error("cron: failed to send the start of workflow %s of schema %s: %s", run.WorkflowID, run.SchemaID, err)
 		return
 	}

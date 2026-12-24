@@ -95,6 +95,8 @@ objectStore:
   s3SecretKey: ""
   # -- Use SSL for S3
   s3UseSSL: false
+  # -- Once a day, delete payloads whose execution is not in the database when older than this (0 = never; at least 24h). Not when another Fuse with its own database uses the same bucket, whatever keyPrefix says
+  orphanAge: "0"
   # -- Refuse HTML files, for buckets that do not accept them
   s3RejectHTML: false
 
@@ -168,10 +170,10 @@ livenessProbe:
   timeoutSeconds: 3
   failureThreshold: 3
 
-# -- Readiness probe configuration
+# -- Readiness probe configuration. /readyz answers 503 until the node can start workflows
 readinessProbe:
   httpGet:
-    path: /health
+    path: /readyz
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10

@@ -35,10 +35,12 @@ which everything was handled. A replica that finds times after the cursor decide
 and in one transaction moves the cursor and stores the runs. The update names the old cursor and
 requires that the schedule is not paused, so one replica wins and the others read the new state.
 
-**Starting.** The id of the workflow is derived from the schema, the time and the backfill, and
-`WorkflowRepository.Create` refuses an id that exists. Storing the run and starting it are two steps, so
-a replica can die between them. A run whose workflow is not saved after one minute is sent again, and
-that cannot start it twice.
+**Starting.** The id of the workflow is derived from the schema, the time and the backfill. The replica
+that moved the cursor saves the workflow with its input and then sends its start. Storing the run and
+saving the workflow are two steps, so a replica can stop between them. A run whose workflow is not
+saved after one minute is saved again under the same id. The database refuses an id that exists, and
+a replica that is refused sends no start, also when the workflow has ended. Once saved, the recovery and
+the claim sweep start the workflow ([ADR-0018](0018-high-availability-and-clustering.md)).
 
 **Missed runs.** A time that is over one minute late was missed. `catchUp` decides between nothing, the
 latest and all of them. They become a backfill, the same mechanism that runs a period someone asked for
