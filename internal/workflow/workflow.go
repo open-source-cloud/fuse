@@ -255,6 +255,9 @@ func (w *Workflow) buildResumeAction(entries []JournalEntry, lastCompletedThread
 	if len(pendingThreads) == 0 {
 		// All steps completed — try Next() on last finished threads to advance
 		for _, threadID := range lastCompletedThreadIDs {
+			if w.alreadyAdvanced(threadID) {
+				continue
+			}
 			action := w.Next(threadID)
 			if action.Type() != workflowactions.ActionNoop {
 				return action
@@ -597,6 +600,41 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 func (w *Workflow) hasJournalEntryType(execID string, entryType JournalEntryType) bool {
 	for _, e := range w.journal.Entries() {
 		if e.ExecID == execID && e.Type == entryType {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCurrentExec reports whether execID is the step its thread is on now. A result for any other
+// step is late or repeated.
+func (w *Workflow) IsCurrentExec(execID workflow.ExecID) bool {
+	entry, exists := w.auditLog.Get(execID.String())
+	if !exists {
+		return false
+	}
+	t := w.threads.Get(entry.ThreadID)
+	return t != nil && t.State() != ThreadFinished && t.CurrentExecID() == execID
+}
+
+// alreadyAdvanced reports whether a finished thread already started a thread that follows it.
+// Advancing it again on resume would run those branches twice, for example when one branch of a
+// fork is done and the other waits for an async result.
+func (w *Workflow) alreadyAdvanced(threadID uint16) bool {
+	t := w.threads.Get(threadID)
+	if t == nil {
+		return true
+	}
+	entry, exists := w.auditLog.Get(t.CurrentExecID().String())
+	if !exists {
+		return true
+	}
+	node, err := w.graph.FindNode(entry.FunctionNodeID)
+	if err != nil {
+		return true
+	}
+	for _, edge := range node.OutputEdges() {
+		if edge.To().thread != threadID && w.threads.Get(edge.To().thread) != nil {
 			return true
 		}
 	}

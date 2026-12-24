@@ -1,0 +1,40 @@
+{
+  "id": "approval-example",
+  "name": "Ask a person before continuing",
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "ask", "function": "fuse/pkg/approval/request" },
+    { "id": "approved", "function": "fuse/pkg/debug/nil" },
+    { "id": "not-approved", "function": "fuse/pkg/debug/nil" }
+  ],
+  "edges": [
+    {
+      "id": "start-ask",
+      "from": "start",
+      "to": "ask",
+      "input": [
+        { "source": "schema", "value": "Pay invoice 1234", "mapTo": "title" },
+        { "source": "schema", "value": "Supplier: Example Ltd\nTotal: 1,500.00", "mapTo": "message" },
+        { "source": "schema", "value": ["approver@example.com"], "mapTo": "approvers" },
+        { "source": "schema", "value": "48h", "mapTo": "expiresIn" },
+        { "source": "schema", "value": "continue", "mapTo": "onReject" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "emailFrom" },
+        { "source": "schema", "value": "localhost", "mapTo": "emailHost" },
+        { "source": "schema", "value": 1025, "mapTo": "emailPort" },
+        { "source": "schema", "value": "none", "mapTo": "emailSecurity" }
+      ]
+    },
+    {
+      "id": "ask-approved",
+      "from": "ask",
+      "to": "approved",
+      "conditional": { "name": "approved", "value": true }
+    },
+    {
+      "id": "ask-not-approved",
+      "from": "ask",
+      "to": "not-approved",
+      "conditional": { "name": "approved", "value": false }
+    }
+  ]
+}

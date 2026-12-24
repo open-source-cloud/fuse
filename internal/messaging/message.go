@@ -21,6 +21,8 @@ const (
 	Timeout MessageType = "execution:timeout"
 	// WorkflowTimeout message type - total workflow execution timeout
 	WorkflowTimeout MessageType = "workflow:timeout"
+	// ApprovalExpired message type - the deadline of a human approval passed
+	ApprovalExpired MessageType = "approval:expired"
 	// CancelWorkflow message type - cancel a running workflow
 	CancelWorkflow MessageType = "workflow:cancel"
 	// SleepWakeUp message type - wake up a sleeping workflow

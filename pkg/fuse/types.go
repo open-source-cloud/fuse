@@ -149,6 +149,34 @@ type ExecutionSummary struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+// ApprovalList holds the human approvals of a workflow, oldest first.
+type ApprovalList struct {
+	Approvals []Approval `json:"approvals"`
+}
+
+// Approval is one request a workflow made to people. The first answer decides it.
+type Approval struct {
+	ID         string              `json:"id"`
+	ExecID     string              `json:"execId"`
+	Title      string              `json:"title"`
+	Status     string              `json:"status"` // pending, approved, rejected or expired
+	CreatedAt  time.Time           `json:"createdAt"`
+	ExpiresAt  time.Time           `json:"expiresAt"`
+	DecidedAt  *time.Time          `json:"decidedAt,omitempty"`
+	DecidedBy  string              `json:"decidedBy,omitempty"`
+	Comment    string              `json:"comment,omitempty"`
+	Recipients []ApprovalRecipient `json:"recipients"`
+}
+
+// ApprovalRecipient is a person asked and whether the message to them was sent.
+type ApprovalRecipient struct {
+	Channel    string     `json:"channel"` // email or whatsapp
+	Address    string     `json:"address"`
+	Name       string     `json:"name,omitempty"`
+	NotifiedAt *time.Time `json:"notifiedAt,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
 // ExecutionTrace is the full trace of one workflow execution.
 type ExecutionTrace struct {
 	WorkflowID  string      `json:"workflowId"`

@@ -377,6 +377,44 @@ curl -X POST "http://localhost:9090/v1/workflows/$WF_ID/execs/$EXEC_ID" \
   -d '{"result":{"status":"success","data":{}}}'
 ```
 
+A step that waits for a person ([approvals](#approvals)) refuses this call with 409
+`APPROVAL_REQUIRED`: only the link sent to the person answers it.
+
+---
+
+## Approvals
+
+**`GET /v1/workflows/{workflowID}/approvals`**
+
+Lists what a workflow asked people with [`fuse/pkg/approval/request`](packages/approval.md), oldest
+first. The links are never returned.
+
+```json
+{
+  "approvals": [
+    {
+      "id": "0b0e5c0a-6f0f-4f0e-9d3f-5a7a3f1f2c11",
+      "execId": "000001a2-a4e4-8001-afe7-df4c0537c475",
+      "title": "Pay invoice 1234",
+      "status": "approved",
+      "createdAt": "2026-12-23T12:00:00Z",
+      "expiresAt": "2026-12-25T12:00:00Z",
+      "decidedAt": "2026-12-23T12:30:00Z",
+      "decidedBy": "approver@example.com",
+      "comment": "ok",
+      "recipients": [
+        { "channel": "email", "address": "approver@example.com", "notifiedAt": "2026-12-23T12:00:01Z" }
+      ]
+    }
+  ]
+}
+```
+
+`status` is `pending`, `approved`, `rejected` or `expired`.
+
+**`GET` and `POST /approvals/{token}`** is the page a person answers on. It is outside `/v1` and needs
+no API key: the token in the address is the credential. Opening it changes nothing; only the form does.
+
 ---
 
 ## Awakeables (`system/wait`)

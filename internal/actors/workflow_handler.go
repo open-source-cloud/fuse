@@ -50,6 +50,7 @@ func NewWorkflowHandlerFactory(
 	secretStore secrets.SecretStore,
 	claimRepo repositories.ClaimRepository,
 	tracker *activity.Tracker,
+	approvalRepository repositories.ApprovalRepository,
 ) *WorkflowHandlerFactory {
 	return &WorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -67,6 +68,7 @@ func NewWorkflowHandlerFactory(
 				secretStore:        secretStore,
 				claimRepo:          claimRepo,
 				tracker:            tracker,
+				approvalRepo:       approvalRepository,
 			}
 		},
 	}
@@ -91,6 +93,7 @@ type (
 		claimRepo          repositories.ClaimRepository
 		tracker            *activity.Tracker
 		tracked            bool // counted by tracker as running
+		approvalRepo       repositories.ApprovalRepository
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -199,6 +202,7 @@ func (a *WorkflowHandler) start(args ...any) error {
 		if action != nil {
 			a.handleWorkflowAction(action)
 		}
+		a.resumeApprovals()
 		// Persist the (possibly advanced) state so the DB row reflects running/sleeping, not a
 		// stale untriggered (ADR-0018).
 		a.persistWorkflowState()
@@ -289,6 +293,8 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		return a.handleMsgAsyncFunctionResult(msg)
 	case messaging.Timeout:
 		return a.handleMsgTimeout(msg)
+	case messaging.ApprovalExpired:
+		return a.handleMsgApprovalExpired(msg)
 	case messaging.WorkflowTimeout:
 		return a.handleMsgWorkflowTimeout()
 	case messaging.CancelWorkflow:
@@ -322,6 +328,10 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		a.Log().Warning("ignoring function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
 		return nil
 	}
+	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
+		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
+		return nil
+	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
 	a.workflow.SetResultFor(fnResultMsg.ExecID, &fnResultMsg.Result)
@@ -329,6 +339,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	if fnResultMsg.Result.Async {
 		a.Log().Debug("got async function result for workflow %s, execID %s", fnResultMsg.WorkflowID, fnResultMsg.ExecID)
 		a.persistJournal()
+		a.waitForApproval(fnResultMsg.ExecID)
 		return nil
 	}
 	if fnResultMsg.Result.Output.Status != workflow.FunctionSuccess {
@@ -370,6 +381,10 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 
 	if a.isTerminalState() {
 		a.Log().Warning("ignoring async function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
+		return nil
+	}
+	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
+		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
 		return nil
 	}
 

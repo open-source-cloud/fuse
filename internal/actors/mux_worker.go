@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 )
 
@@ -343,6 +344,28 @@ func NewWorkers() *Workers {
 				Timeout: 30 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.WorkflowApprovalsHandlerName,
+				Pattern: "/v1/workflows/{workflowID}/approvals",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.WorkflowApprovalsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				// Outside /v1: the person answering has no API key, the token in the link is the
+				// credential (ADR-0046).
+				Name:    handlers.ApprovalPageHandlerName,
+				Pattern: approval.PathPrefix + "{token}",
+				Methods: []string{"GET", "HEAD", "POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ApprovalPageHandlerPoolName,
 					PoolSize: 3,
 				},
 			},

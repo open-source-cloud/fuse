@@ -23,6 +23,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/sshconn"
 	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/internal/readiness"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	"github.com/rs/zerolog"
@@ -83,12 +84,15 @@ func provideInternalPackages(
 	objects objectstore.ObjectStore,
 	credentials services.CredentialService,
 	secretStore secrets.SecretStore,
+	approvals repositories.ApprovalRepository,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
 		ObjectStore: objects,
 		Credentials: credentials,
 		Secrets:     secretStore,
+		Approvals:   approvals,
+		PublicURL:   cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,

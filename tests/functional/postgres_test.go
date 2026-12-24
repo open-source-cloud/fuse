@@ -74,6 +74,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			journal_entries,
 			sub_workflow_refs,
 			awakeables,
+			approval_recipients,
+			approvals,
 			node_heartbeats,
 			graph_schema_nodes,
 			graph_schema_metadata,

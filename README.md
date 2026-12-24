@@ -113,6 +113,7 @@ make ha-down    # Tear down
 | `POST` | `/v1/workflows/{workflowID}/execs/{execID}` | Submit async function result |
 | `GET` | `/v1/workflows/{workflowID}/awakeables` | List what a workflow is waiting on |
 | `POST` | `/v1/awakeables/{awakeableID}/resolve` | Answer a waiting workflow |
+| `GET` | `/v1/workflows/{workflowID}/approvals` | List the human approvals of a workflow |
 
 Full API documentation: [docs/API.md](docs/API.md) | Swagger UI: `http://localhost:9090/docs`
 
@@ -130,7 +131,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID": "my-workflow"}'
 ```
 
-See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, and awakeables.
+See [`examples/workflows/`](examples/workflows/) for more schema examples including conditional branching, parallel execution, retries, error edges, timeouts, sub-workflows, awakeables, and human approvals.
 
 ### Go SDK
 

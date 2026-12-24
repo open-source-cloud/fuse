@@ -32,8 +32,10 @@ Exit criterion: 14 days on staging without a stuck execution.
 ## Phase 2: in real use
 
 - [ ] Run a real business process in production, from start to finish.
-- [ ] A ready-made approval step. A workflow can already wait on an awakeable, but no endpoint
-      returns the ID needed to answer it ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
+- [x] A ready-made approval step: [`fuse/pkg/approval/request`](packages/approval.md) asks people by
+      e-mail or WhatsApp and waits for the answer.
+- [ ] An endpoint that returns the ID of the awakeable a workflow waits on
+      ([#173](https://github.com/open-source-cloud/fuse/issues/173)).
 - [ ] Notify someone when a workflow fails.
 - [ ] A spending limit for AI nodes
       ([ADR-0029](adr/0029-llm-cost-and-usage-tracking-and-budgets.md)).

@@ -78,6 +78,7 @@ copying [`template.md`](template.md).
 | 0048 | [Decision models through OpenRouter](0048-decision-models.md) | Accepted | 2026-12-23 |
 | 0049 | [Fiscal notes are read by code, and a model only points at fields](0049-fiscal-notes-read-by-code.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
+| 0046 | [Human approval by secret link](0046-human-approval.md) | Accepted | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"ergo.services/ergo/gen"
@@ -16,6 +17,7 @@ type (
 	AsyncFunctionHandler struct {
 		Handler
 		signalStore repositories.SignalRepository
+		approvals   repositories.ApprovalRepository
 	}
 	// AsyncFunctionResultHandlerFactory is a factory for creating AsyncFunctionHandler actors
 	AsyncFunctionResultHandlerFactory HandlerFactory[*AsyncFunctionHandler]
@@ -29,10 +31,13 @@ const (
 )
 
 // NewAsyncFunctionResultHandlerFactory creates a new AsyncFunctionResultHandlerFactory
-func NewAsyncFunctionResultHandlerFactory(signalStore repositories.SignalRepository) *AsyncFunctionResultHandlerFactory {
+func NewAsyncFunctionResultHandlerFactory(
+	signalStore repositories.SignalRepository,
+	approvals repositories.ApprovalRepository,
+) *AsyncFunctionResultHandlerFactory {
 	return &AsyncFunctionResultHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &AsyncFunctionHandler{signalStore: signalStore}
+			return &AsyncFunctionHandler{signalStore: signalStore, approvals: approvals}
 		},
 	}
 }
@@ -48,6 +53,7 @@ func NewAsyncFunctionResultHandlerFactory(signalStore repositories.SignalReposit
 // @Param result body dtos.AsyncFunctionRequest true "Function Result"
 // @Success 200 {object} dtos.AsyncFunctionResultResponse
 // @Failure 400 {object} dtos.BadRequestError
+// @Failure 409 {object} dtos.ErrorResponse "The step waits for a person's approval"
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/execs/{execID} [post]
@@ -69,6 +75,17 @@ func (h *AsyncFunctionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r
 	var req dtos.AsyncFunctionRequest
 	if err := h.BindJSON(w, r, &req); err != nil {
 		return h.SendBadRequest(w, err, []string{"body"})
+	}
+
+	// Only a person's link answers an approval, not whoever holds an API key (ADR-0046).
+	if _, err := h.approvals.FindByExec(strWorkflowID, strExecID); err == nil {
+		return h.SendJSON(w, http.StatusConflict, dtos.ErrorResponse{
+			Message: "this step waits for a person's approval and can only be answered with their link",
+			Code:    ApprovalRequired,
+			Fields:  EmptyFields,
+		})
+	} else if !errors.Is(err, repositories.ErrApprovalNotFound) {
+		return h.SendInternalError(w, err)
 	}
 
 	sig, err := signals.NewAsyncResult(workflowID, execID, req.Result)

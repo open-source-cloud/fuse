@@ -96,6 +96,11 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/awakeables/awk-1/resolve", wantBody: `{"data":{"approved":true}}`,
 		},
 		{
+			name:   "ListApprovals",
+			call:   func(c *fuse.Client) error { _, err := c.ListApprovals(context.Background(), "wf-1"); return err },
+			method: http.MethodGet, path: "/v1/workflows/wf-1/approvals",
+		},
+		{
 			name:   "GetWorkflowTrace",
 			call:   func(c *fuse.Client) error { _, err := c.GetWorkflowTrace(context.Background(), "wf-1"); return err },
 			method: http.MethodGet, path: "/v1/workflows/wf-1/trace",
