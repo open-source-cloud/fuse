@@ -226,14 +226,21 @@ func checkNotInternal(driver, dsn string) error {
 			return ErrInternalDatabase
 		}
 	}
-	for _, t := range parseTargets(driver, dsn) {
+	if onInternalServer(parseTargets(driver, dsn), blocked) && !sharesServer(driver, dsn) {
+		return ErrInternalDatabase
+	}
+	return nil
+}
+
+func onInternalServer(targets, blocked []target) bool {
+	for _, t := range targets {
 		for _, b := range blocked {
 			if sameServer(t, b) {
-				return ErrInternalDatabase
+				return true
 			}
 		}
 	}
-	return nil
+	return false
 }
 
 func sameServer(t, b target) bool {

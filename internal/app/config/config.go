@@ -49,12 +49,20 @@ type (
 		Cloud       CloudConfig
 		SSH         SSHConfig
 		Email       EmailConfig
+		SQL         SQLConfig
 		PDF         PDFConfig
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// SQLConfig configures the sql package.
+	SQLConfig struct {
+		// AllowedDatabases names the MySQL databases workflows may use on the engine's own
+		// server. Their user must have no access to the engine's database.
+		AllowedDatabases []string `env:"SQL_ALLOWED_DATABASES" envSeparator:","`
 	}
 
 	// PDFConfig limits the pdf package (ADR-0045).
