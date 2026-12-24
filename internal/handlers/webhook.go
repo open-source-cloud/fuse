@@ -160,6 +160,8 @@ func (h *WebhookHandler) serve(w http.ResponseWriter, r *http.Request) error {
 		return h.sendRefusal(w, err)
 	}
 
+	input = markFailureNotice(input, r.Header)
+
 	workflowID := workflow.NewID()
 	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schema.ID, workflowID, input, c.environment)
 	if sendErr := h.Send(WorkflowSupervisorName, triggerMsg); sendErr != nil {
@@ -206,6 +208,20 @@ func (h *WebhookHandler) reply(w http.ResponseWriter, r *http.Request, c *call, 
 		_ = webhookReply(w, replyCfg, run, address)
 	})
 	return nil
+}
+
+// markFailureNotice marks the input of a workflow started by the notice about a failure, which then
+// sends none of its own (ADR-0057). Only the header counts, not a field of the body.
+func markFailureNotice(input map[string]any, header http.Header) map[string]any {
+	delete(input, internalworkflow.FailureNoticeInputKey)
+	if header.Get(services.FailureNoticeHeader) == "" {
+		return input
+	}
+	if input == nil {
+		input = make(map[string]any, 1)
+	}
+	input[internalworkflow.FailureNoticeInputKey] = true
+	return input
 }
 
 // HandleGet answers the verification handshake of providers such as Meta (GET /v1/hooks/{path:.*})

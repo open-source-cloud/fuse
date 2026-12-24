@@ -55,6 +55,7 @@ func NewWorkflowHandlerFactory(
 	approvalRepository repositories.ApprovalRepository,
 	contracts *contract.Checker,
 	waiting *runwait.Hub,
+	failureNotifier services.FailureNotifier,
 ) *WorkflowHandlerFactory {
 	return &WorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -75,6 +76,7 @@ func NewWorkflowHandlerFactory(
 				approvalRepo:       approvalRepository,
 				contracts:          contracts,
 				waiting:            waiting,
+				failureNotifier:    failureNotifier,
 			}
 		},
 	}
@@ -102,6 +104,9 @@ type (
 		approvalRepo       repositories.ApprovalRepository
 		contracts          *contract.Checker
 		waiting            *runwait.Hub // told when what callers wait for may have changed
+		failureNotifier    services.FailureNotifier
+		// failedNode and failReason say why the workflow ended in error.
+		failedNode, failReason string
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -252,7 +257,7 @@ func (a *WorkflowHandler) start(args ...any) error {
 	a.startRootSpan()
 
 	if err := a.contracts.Input(a.workflow.Schema(), initArgs.input); err != nil {
-		a.failWorkflow("the input does not fit the workflow: " + err.Error())
+		a.completeWithError("", "the input does not fit the workflow: "+err.Error())
 		return nil
 	}
 
@@ -368,7 +373,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		)
 		action := a.workflow.HandleNodeFailure(fnResultMsg.ThreadID, fnResultMsg.ExecID)
 		if action == nil {
-			a.completeWithError()
+			a.completeWithStepError(fnResultMsg.ExecID)
 			return nil
 		}
 		a.persistJournal()
@@ -434,7 +439,7 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 		)
 		action := a.workflow.HandleNodeFailure(fnResultMsg.ExecID.Thread(), fnResultMsg.ExecID)
 		if action == nil {
-			a.completeWithError()
+			a.completeWithStepError(fnResultMsg.ExecID)
 			return nil
 		}
 		a.persistJournal()
@@ -581,23 +586,34 @@ func (a *WorkflowHandler) checkWorkflowCompletion() {
 	}
 	schema := a.workflow.Schema()
 	if err := a.contracts.Output(schema, schema.Result(a.workflow.AggregatedOutputSnapshot())); err != nil {
-		a.failWorkflow("the result does not fit the output of the workflow: " + err.Error())
+		a.completeWithError("", "the result does not fit the output of the workflow: "+err.Error())
 		return
 	}
 	a.workflow.SetState(internalworkflow.StateFinished)
 	a.sendWorkflowCompleted()
 }
 
-// failWorkflow ends the workflow in error for a reason that is not the failure of a step.
-func (a *WorkflowHandler) failWorkflow(reason string) {
-	a.Log().Warning("workflow %s failed: %s", a.workflow.ID(), reason)
-	a.workflow.Fail(reason)
-	a.persistJournal()
-	a.sendWorkflowCompleted()
+// completeWithStepError ends the workflow because of a step that failed and has no error edge.
+func (a *WorkflowHandler) completeWithStepError(execID workflow.ExecID) {
+	nodeID, reason := "", "the step failed without an error message"
+	if entry, exists := a.workflow.AuditLog().Get(execID.String()); exists {
+		nodeID = entry.FunctionNodeID
+		if entry.Result != nil && entry.Result.Output.Data["error"] != nil {
+			reason = fmt.Sprintf("%v", entry.Result.Output.Data["error"])
+		}
+	}
+	a.completeWithError(nodeID, reason)
 }
 
-func (a *WorkflowHandler) completeWithError() {
-	a.workflow.SetState(internalworkflow.StateError)
+// completeWithError ends the workflow in error. nodeID is empty when no single node failed.
+func (a *WorkflowHandler) completeWithError(nodeID, reason string) {
+	a.failedNode, a.failReason = nodeID, reason
+	if nodeID == "" {
+		a.Log().Warning("workflow %s failed: %s", a.workflow.ID(), reason)
+		a.workflow.Fail(reason)
+	} else {
+		a.workflow.SetState(internalworkflow.StateError)
+	}
 	a.persistJournal()
 	a.sendWorkflowCompleted()
 }
@@ -630,7 +646,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	// its snapshot and trace right away.
 	a.persistSnapshot()
 	a.persistTrace()
+	notify := a.recordFailure()
 	a.persistWorkflowState()
+	if notify {
+		a.failureNotifier.Deliver(a.workflow.ID())
+	}
 	a.publishLifecycleEvent()
 
 	completedMsg := messaging.NewWorkflowCompletedMessage(a.workflow.ID(), a.workflow.State().String())
@@ -640,6 +660,19 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 
 	// If this is a child workflow, notify the parent
 	a.notifyParentIfSubWorkflow()
+}
+
+// recordFailure stores who has to be told that the workflow failed, before the final state is
+// stored, so a crash in between does not lose the notice. It reports whether there is one to send.
+func (a *WorkflowHandler) recordFailure() bool {
+	if a.failureNotifier == nil || a.workflow.State() != internalworkflow.StateError {
+		return false
+	}
+	recorded, err := a.failureNotifier.Record(a.workflow, a.failedNode, a.failReason)
+	if err != nil {
+		a.Log().Error("failed to record the failure notices of workflow %s: %s", a.workflow.ID(), err)
+	}
+	return recorded
 }
 
 func (a *WorkflowHandler) handleMsgRetryNode(msg messaging.Message) error {
@@ -689,7 +722,7 @@ func (a *WorkflowHandler) failTimedOutStep(execID workflow.ExecID) error {
 
 	action := a.workflow.HandleNodeFailure(execID.Thread(), execID)
 	if action == nil {
-		a.completeWithError()
+		a.completeWithStepError(execID)
 		return nil
 	}
 	a.persistJournal()
@@ -730,7 +763,7 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {
-	a.failWorkflow("workflow timeout exceeded")
+	a.completeWithError("", "the workflow did not finish within its timeout")
 	return nil
 }
 
@@ -795,8 +828,31 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 	}
 }
 
+// failOnInputError fails a step whose input has a value of the wrong type, instead of running its
+// function. The failure takes the path of any failed function, so an error edge can catch it.
+func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAction) bool {
+	message := a.workflow.InputError(action.FunctionExecID)
+	if message == "" {
+		return false
+	}
+	result := workflow.FunctionResult{Output: workflow.FunctionOutput{
+		Status: workflow.FunctionError,
+		Data:   map[string]any{"error": message},
+	}}
+	resultMsg := messaging.NewFunctionResultMessage(a.workflow.ID(), action.ThreadID, action.FunctionExecID, result)
+	if err := a.Send(a.PID(), resultMsg); err != nil {
+		a.Log().Error("failed to report the input error of exec %s: %s", action.FunctionExecID, err)
+		return true
+	}
+	a.workflow.SetState(internalworkflow.StateRunning)
+	return true
+}
+
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+	if a.failOnInputError(execAction) {
+		return
+	}
 
 	// Intercept system functions — they are handled directly, not dispatched to the pool
 	switch execAction.FunctionID {
@@ -1252,7 +1308,7 @@ func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWork
 			"error":      fmt.Sprintf("load sub-workflow: %s", cause),
 		}),
 	})
-	a.completeWithError()
+	a.completeWithStepError(action.ParentExecID)
 }
 
 func isFinalWorkflowState(state internalworkflow.State) bool {
@@ -1283,7 +1339,7 @@ func (a *WorkflowHandler) handleSystemForEach(action *workflowactions.RunFunctio
 	auditEntry, exists := a.workflow.AuditLog().Get(action.FunctionExecID.String())
 	if !exists {
 		a.Log().Error("foreach: audit entry not found for exec %s", action.FunctionExecID)
-		a.completeWithError()
+		a.completeWithError("", "a foreach step was not found in the execution")
 		return
 	}
 	nodeID := auditEntry.FunctionNodeID
@@ -1351,6 +1407,9 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 	state.StartBatch(iterThreadID, batchIndex)
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
 
+	if a.failOnInputError(runAction) {
+		return
+	}
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
 	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), runAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
 	if err := a.Send(workflowPool, execFnMsg); err != nil {

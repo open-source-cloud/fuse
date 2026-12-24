@@ -41,6 +41,9 @@ type TriggerWorkflowRequest struct {
 	Environment string `json:"environment,omitempty"`
 	// Input is passed to the trigger node; edges read it with a flow mapping from that node.
 	Input map[string]any `json:"input,omitempty"`
+	// Wait is how long to wait for the result, for example "10s". The engine caps it. Without it
+	// the reply comes as soon as the workflow is triggered.
+	Wait string `json:"wait,omitempty"`
 }
 
 // TriggerWorkflowResponse is the result of a trigger (HTTP or webhook).
@@ -50,12 +53,40 @@ type TriggerWorkflowResponse struct {
 	Code         string `json:"code"`
 	Deduplicated bool   `json:"deduplicated,omitempty"`
 	Environment  string `json:"environment,omitempty"`
+	// Status and what follows are only set when the request has a Wait. ResultURL is set when the
+	// result did not come in time; read it later with GetWorkflowResult.
+	Status    string `json:"status,omitempty"`
+	Output    any    `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	ResultURL string `json:"resultUrl,omitempty"`
+}
+
+// WorkflowResult is the result of an execution, or its state while there is none.
+type WorkflowResult struct {
+	SchemaID   string `json:"schemaId"`
+	WorkflowID string `json:"workflowId"`
+	Status     string `json:"status"`
+	Output     any    `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// ResultURL is only set while there is no result.
+	ResultURL string `json:"resultUrl,omitempty"`
 }
 
 // WorkflowStatus is the current state of one workflow execution.
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// FailureNotices are the notices about the failure of the workflow, when it has any.
+	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+}
+
+// FailureNotice is a notice that a workflow failed, sent to one destination.
+type FailureNotice struct {
+	Channel  string     `json:"channel"` // email, telegram, whatsapp or webhook
+	Status   string     `json:"status"`  // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // CancelWorkflowResponse is the result of CancelWorkflow.
@@ -292,6 +323,32 @@ type SchemaList struct {
 type UpsertSchemaResponse struct {
 	SchemaID        string                 `json:"schemaId"`
 	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
+}
+
+// Severities of a SchemaProblem.
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// ValidateSchemaResponse is the result of ValidateSchema. Valid is true when a save would accept
+// the schema; Problems can still hold warnings.
+type ValidateSchemaResponse struct {
+	SchemaID string          `json:"schemaId"`
+	Valid    bool            `json:"valid"`
+	Problems []SchemaProblem `json:"problems"`
+}
+
+// SchemaProblem is one thing wrong with a schema. Path is its place in the JSON, for example
+// "edges[0].input[1].mapTo". Severity is one of the Severity* constants: an error makes a save
+// fail, a warning is accepted but the workflow will not run as written.
+type SchemaProblem struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Path     string `json:"path"`
+	Node     string `json:"node,omitempty"`
+	Edge     string `json:"edge,omitempty"`
+	Message  string `json:"message"`
 }
 
 // TelegramWebhookResult says what the engine did with a Telegram bot's webhook after a save or

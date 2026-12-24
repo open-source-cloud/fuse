@@ -147,3 +147,13 @@ func TestWriteWebhookResponse_Custom(t *testing.T) {
 	assert.Equal(t, `{"ok":true}`, w.Body.String())
 	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
 }
+
+func TestMarkFailureNotice(t *testing.T) {
+	notice := http.Header{services.FailureNoticeHeader: {"true"}}
+	key := internalworkflow.FailureNoticeInputKey
+
+	assert.Equal(t, map[string]any{"a": 1}, markFailureNotice(map[string]any{"a": 1, key: true}, http.Header{}))
+	assert.Equal(t, map[string]any{"a": 1, key: true}, markFailureNotice(map[string]any{"a": 1}, notice))
+	assert.Equal(t, map[string]any{key: true}, markFailureNotice(nil, notice))
+	assert.Nil(t, markFailureNotice(nil, http.Header{}))
+}

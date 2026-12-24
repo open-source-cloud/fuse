@@ -26,6 +26,7 @@ type workerHandlerRegistrationParams struct {
 	AsyncFunctionResultHandlerFactory   *handlers.AsyncFunctionResultHandlerFactory
 	WorkflowSchemaHandlerFactory        *handlers.WorkflowSchemaHandlerFactory
 	ListSchemasHandlerFactory           *handlers.ListSchemasHandlerFactory
+	ValidateSchemaHandlerFactory        *handlers.ValidateSchemaHandlerFactory
 	TriggerWorkflowHandlerFactory       *handlers.TriggerWorkflowHandlerFactory
 	PackagesHandlerFactory              *handlers.PackagesHandlerFactory
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
@@ -71,6 +72,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.AsyncFunctionResultHandlerName, p.AsyncFunctionResultHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowSchemaHandlerName, p.WorkflowSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.ListSchemasHandlerName, p.ListSchemasHandlerFactory.Factory)
+	w.AddFactory(handlers.ValidateSchemaHandlerName, p.ValidateSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.TriggerWorkflowHandlerName, p.TriggerWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.PackagesHandlerName, p.PackagesHandlerFactory.Factory)
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
@@ -113,6 +115,7 @@ var WorkerModule = fx.Module(
 		handlers.NewAsyncFunctionResultHandlerFactory,
 		handlers.NewWorkflowSchemaHandlerFactory,
 		handlers.NewListSchemasHandlerFactory,
+		handlers.NewValidateSchemaHandlerFactory,
 		handlers.NewTriggerWorkflowHandlerFactory,
 		handlers.NewHealthCheckHandler,
 		handlers.NewLivenessHandler,

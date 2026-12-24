@@ -110,6 +110,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.ValidateSchemaHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/validate",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ValidateSchemaHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.PackagesHandlerName,
 				Pattern: "/v1/packages",
 				Methods: []string{"GET"},

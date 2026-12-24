@@ -13,6 +13,7 @@ type API interface {
 	TriggerWorkflow(ctx context.Context, req TriggerWorkflowRequest) (*TriggerWorkflowResponse, error)
 	TriggerWebhook(ctx context.Context, path string, payload any) (*TriggerWorkflowResponse, error)
 	GetWorkflow(ctx context.Context, workflowID string) (*WorkflowStatus, error)
+	GetWorkflowResult(ctx context.Context, workflowID string, wait time.Duration) (*WorkflowResult, error)
 	WaitForWorkflow(ctx context.Context, workflowID string, interval time.Duration) (*WorkflowStatus, error)
 	CancelWorkflow(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error)
 	RetryWorkflow(ctx context.Context, workflowID string, req RetryWorkflowRequest) (*RetryWorkflowResponse, error)

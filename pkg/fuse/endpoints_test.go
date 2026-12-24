@@ -49,6 +49,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/workflows/wf-1",
 		},
 		{
+			name: "GetWorkflowResult",
+			call: func(c *fuse.Client) error {
+				_, err := c.GetWorkflowResult(context.Background(), "wf-1", 0)
+				return err
+			},
+			method: http.MethodGet, path: "/v1/workflows/wf-1/result",
+		},
+		{
 			name: "CancelWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.CancelWorkflow(context.Background(), "wf-1", "user asked")
@@ -153,6 +161,23 @@ func TestClient_Endpoints(t *testing.T) {
 			},
 			method: http.MethodPut, path: "/v1/schemas/orders",
 			wantBody: `{"id":"orders","name":"Orders","nodes":[],"edges":[]}`,
+		},
+		{
+			name: "ValidateSchema",
+			call: func(c *fuse.Client) error {
+				_, err := c.ValidateSchema(context.Background(), "orders", fuse.Schema{ID: "orders", Name: "Orders"})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/validate",
+			wantBody: `{"id":"orders","name":"Orders","nodes":null,"edges":null}`,
+		},
+		{
+			name: "ValidateSchemaJSON",
+			call: func(c *fuse.Client) error {
+				_, err := c.ValidateSchemaJSON(context.Background(), "orders", json.RawMessage(`{"nodes":"none"}`))
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/validate", wantBody: `{"nodes":"none"}`,
 		},
 		{
 			name:   "GetSchema",
@@ -349,6 +374,8 @@ func TestClient_RequiredArguments(t *testing.T) {
 		{name: "UpsertSchema", call: func() error { _, err := c.UpsertSchema(ctx, "", fuse.Schema{}); return err }},
 		{name: "UpsertSchemaJSON empty id", call: func() error { _, err := c.UpsertSchemaJSON(ctx, "", json.RawMessage(`{}`)); return err }},
 		{name: "UpsertSchemaJSON invalid", call: func() error { _, err := c.UpsertSchemaJSON(ctx, "a", json.RawMessage(`{`)); return err }},
+		{name: "ValidateSchema empty id", call: func() error { _, err := c.ValidateSchema(ctx, "", fuse.Schema{}); return err }},
+		{name: "ValidateSchemaJSON invalid", call: func() error { _, err := c.ValidateSchemaJSON(ctx, "a", json.RawMessage(`{`)); return err }},
 		{name: "RegisterPackage", call: func() error { _, err := c.RegisterPackage(ctx, "", fuse.Package{}); return err }},
 		{name: "UpsertEnvironment", call: func() error { _, err := c.UpsertEnvironment(ctx, "", fuse.Environment{}); return err }},
 		{name: "CreateAPIKey", call: func() error { _, err := c.CreateAPIKey(ctx, fuse.CreateAPIKeyRequest{}); return err }},

@@ -30,12 +30,20 @@ type TriggerConfig struct {
 
 // CronConfig defines cron trigger parameters
 type CronConfig struct {
-	// Expression is a cron expression (e.g., "0 */5 * * *" for every 5 minutes)
+	// Expression is a cron expression (e.g., "*/5 * * * *" for every 5 minutes)
 	Expression string `json:"expression" validate:"required"`
 	// Timezone for cron evaluation (e.g., "America/New_York")
 	Timezone string `json:"timezone,omitempty"`
 	// Input is static input data passed to the trigger node on each execution
 	Input map[string]any `json:"input,omitempty"`
+}
+
+// Spec is the schedule in the form robfig/cron reads, with the timezone in front.
+func (c *CronConfig) Spec() string {
+	if c.Timezone == "" {
+		return c.Expression
+	}
+	return "CRON_TZ=" + c.Timezone + " " + c.Expression
 }
 
 // WebhookConfig defines webhook trigger parameters

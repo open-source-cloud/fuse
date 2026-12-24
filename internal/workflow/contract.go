@@ -101,7 +101,7 @@ func ResponseFrom(output map[string]any) *Response {
 // HasRespondNode reports whether the schema has a system/respond node.
 func (f *GraphSchema) HasRespondNode() bool {
 	for _, node := range f.Nodes {
-		if node.Function == RespondFunctionID {
+		if node != nil && node.Function == RespondFunctionID {
 			return true
 		}
 	}
