@@ -28,8 +28,8 @@ symlinks into `.agents/`; `CLAUDE.md` imports this file via `@AGENTS.md`. Edit c
 
 ## Learned Workspace Facts
 
-- The module targets Go 1.26; local toolchains, CI workflows, and the Dockerfile should match.
-- golangci-lint must be built with a Go version at least as new as `go.mod`; use `make install-lint` (`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0`). Prebuilt install scripts can embed an older Go and fail with a version-mismatch error when loading `.golangci.yml`.
+- The module targets Go 1.27; local toolchains, CI workflows, and the Dockerfile should match.
+- golangci-lint must be built with a Go version at least as new as `go.mod`; use `make install-lint` (`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`). Prebuilt install scripts can embed an older Go and fail with a version-mismatch error when loading `.golangci.yml`.
 - `make test` runs `install-gotestsum` first (`go install gotest.tools/gotestsum@latest` into `GOPATH/bin`).
 - With ergo v3.2+, sending to sibling processes during actor `Init` is supported; workflow init runs inline in `WorkflowHandler.Init` instead of an `ActorInit` / `actor:init` self-message. Async completion from goroutines outside `HandleMessage` (e.g. timer callbacks) should deliver messages via `Node().Send`, not `Process.Send`, when the worker can be in Sleep (ergo restricts `Process.Send` to Init/Running/Terminated).
 - `make examples-ci` and `scripts/run-example-workflows.sh` use `CI=true` to skip `github-request-example` and workflows that reference `fuse/pkg/logic/timer` where the default server path does not complete async timer flows in CI. Multiple files under `examples/workflows/` reuse the same schema `id` (e.g. `small-test`); upserting them in order means the last file wins for that id.

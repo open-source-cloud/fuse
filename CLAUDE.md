@@ -91,7 +91,7 @@ pkg/                       → Public importable libraries (workflow metadata, t
 
 ## Tech Stack
 
-- **Go 1.26**, **ergo.services** (actor model), **uber-go/fx** (DI), **cobra** (CLI)
+- **Go 1.27**, **ergo.services** (actor model), **uber-go/fx** (DI), **cobra** (CLI)
 - **In-memory repositories** for workflow/graph/package state (dev and default runtime)
 - **zerolog** (structured logging), **go-playground/validator** (validation)
 - **gorilla/mux** (routing), **swag** (Swagger generation)
