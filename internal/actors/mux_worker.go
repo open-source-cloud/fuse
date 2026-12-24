@@ -106,6 +106,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.ValidateSchemaHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/validate",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ValidateSchemaHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.PackagesHandlerName,
 				Pattern: "/v1/packages",
 				Methods: []string{"GET"},
@@ -154,6 +164,46 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.EnvironmentHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelsHandlerName,
+				Pattern: "/v1/data-models",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelHandlerName,
+				Pattern: "/v1/data-models/{modelID}",
+				Methods: []string{"GET", "PUT", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelVersionsHandlerName,
+				Pattern: "/v1/data-models/{modelID}/versions",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelVersionsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelFromSQLHandlerName,
+				Pattern: "/v1/data-models/{modelID}/from-sql",
+				Methods: []string{"POST"},
+				Timeout: 40 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelFromSQLHandlerPoolName,
 					PoolSize: 3,
 				},
 			},

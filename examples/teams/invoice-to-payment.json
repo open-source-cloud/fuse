@@ -1,0 +1,206 @@
+{
+  "id": "invoice-to-payment",
+  "name": "Finance: from a received invoice to a scheduled payment",
+  "triggerConfig": { "type": "email", "email": {"address": "invoices@in.example.com"} },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "attachment", "function": "fuse/pkg/data/transform" },
+    { "id": "read", "function": "fuse/pkg/fiscal/read-xml" },
+    { "id": "order-args", "function": "fuse/pkg/data/transform" },
+    { "id": "order", "function": "fuse/pkg/sql/query" },
+    { "id": "match", "function": "fuse/pkg/logic/if" },
+    { "id": "message", "function": "fuse/pkg/data/transform" },
+    { "id": "ask", "function": "fuse/pkg/approval/request" },
+    { "id": "payment-args", "function": "fuse/pkg/data/transform" },
+    { "id": "schedule", "function": "fuse/pkg/sql/exec" },
+    { "id": "tell-invalid", "function": "fuse/pkg/email/send" },
+    { "id": "tell-no-order", "function": "fuse/pkg/email/send" },
+    { "id": "tell-declined", "function": "fuse/pkg/email/send" }
+  ],
+  "edges": [
+    {
+      "id": "start-attachment",
+      "from": "start",
+      "to": "attachment",
+      "input": [
+        { "source": "flow", "variable": "start.attachments", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "find(data, lower(.filename) endsWith \".xml\").file",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "attachment-read",
+      "from": "attachment",
+      "to": "read",
+      "input": [{"source": "flow", "variable": "attachment.result", "mapTo": "file"}]
+    },
+    {
+      "id": "read-order-args",
+      "from": "read",
+      "to": "order-args",
+      "conditional": {
+        "name": "valid",
+        "type": "expression",
+        "expression": "len(output.notes) == 1 and output.notes[0].status == \"authorized\" and len(output.notes[0].warnings) == 0"
+      },
+      "input": [
+        { "source": "flow", "variable": "read.notes", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "[data[0].issuer.taxId, data[0].totals.total]",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "read-tell-invalid",
+      "from": "read",
+      "to": "tell-invalid",
+      "conditional": {
+        "name": "invalid",
+        "type": "expression",
+        "expression": "not (len(output.notes) == 1 and output.notes[0].status == \"authorized\" and len(output.notes[0].warnings) == 0)"
+      },
+      "input": [
+        { "source": "schema", "value": "localhost", "mapTo": "host" },
+        { "source": "schema", "value": 1025, "mapTo": "port" },
+        { "source": "schema", "value": "none", "mapTo": "security" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "from" },
+        { "source": "schema", "value": ["finance@example.com"], "mapTo": "to" },
+        { "source": "schema", "value": "Invoice needs a look", "mapTo": "subject" },
+        {
+          "source": "schema",
+          "value": "The invoice is not authorized, or its numbers do not add up. Nothing was paid.",
+          "mapTo": "text"
+        },
+        { "source": "flow", "variable": "attachment.result", "mapTo": "attachments" }
+      ]
+    },
+    {
+      "id": "order-args-order",
+      "from": "order-args",
+      "to": "order",
+      "input": [
+        { "source": "schema", "value": "postgres", "mapTo": "driver" },
+        { "source": "credential", "variable": "shop-db.dsn", "mapTo": "dsn" },
+        {
+          "source": "schema",
+          "value": "SELECT id FROM purchase_orders WHERE supplier_tax_id = $1 AND total = $2::text::numeric AND status = 'open'",
+          "mapTo": "sql"
+        },
+        { "source": "flow", "variable": "order-args.result", "mapTo": "args" }
+      ]
+    },
+    {
+      "id": "order-match",
+      "from": "order",
+      "to": "match",
+      "input": [
+        { "source": "schema", "value": "orders == 1", "mapTo": "expression" },
+        { "source": "flow", "variable": "order.count", "mapTo": "orders" }
+      ]
+    },
+    {
+      "id": "match-message",
+      "from": "match",
+      "to": "message",
+      "conditional": { "name": "order-found", "value": true },
+      "input": [
+        { "source": "flow", "variable": "read.notes", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "\"Supplier: \" + data[0].issuer.name + \"\\nInvoice: \" + data[0].number + \"\\nTotal: \" + data[0].currency + \" \" + data[0].totals.total + \"\\nThe value matches the purchase order.\"",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "match-tell-no-order",
+      "from": "match",
+      "to": "tell-no-order",
+      "conditional": { "name": "no-order", "value": false },
+      "input": [
+        { "source": "schema", "value": "localhost", "mapTo": "host" },
+        { "source": "schema", "value": 1025, "mapTo": "port" },
+        { "source": "schema", "value": "none", "mapTo": "security" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "from" },
+        { "source": "schema", "value": ["finance@example.com"], "mapTo": "to" },
+        { "source": "schema", "value": "Invoice without a matching order", "mapTo": "subject" },
+        {
+          "source": "schema",
+          "value": "There is no single open purchase order with this supplier and this total. Nothing was paid.",
+          "mapTo": "text"
+        },
+        { "source": "flow", "variable": "attachment.result", "mapTo": "attachments" }
+      ]
+    },
+    {
+      "id": "message-ask",
+      "from": "message",
+      "to": "ask",
+      "input": [
+        { "source": "schema", "value": "Pay this invoice?", "mapTo": "title" },
+        { "source": "flow", "variable": "message.result", "mapTo": "message" },
+        { "source": "schema", "value": ["approver@example.com"], "mapTo": "approvers" },
+        { "source": "schema", "value": "48h", "mapTo": "expiresIn" },
+        { "source": "schema", "value": "continue", "mapTo": "onReject" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "emailFrom" },
+        { "source": "schema", "value": "localhost", "mapTo": "emailHost" },
+        { "source": "schema", "value": 1025, "mapTo": "emailPort" },
+        { "source": "schema", "value": "none", "mapTo": "emailSecurity" }
+      ]
+    },
+    {
+      "id": "ask-payment-args",
+      "from": "ask",
+      "to": "payment-args",
+      "conditional": { "name": "approved", "value": true },
+      "input": [
+        { "source": "flow", "variable": "read.notes", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "[data[0].issuer.taxId, data[0].totals.total, data[0].accessKey, data[0].installments[0].dueDate]",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "ask-tell-declined",
+      "from": "ask",
+      "to": "tell-declined",
+      "conditional": { "name": "not-approved", "value": false },
+      "input": [
+        { "source": "schema", "value": "localhost", "mapTo": "host" },
+        { "source": "schema", "value": 1025, "mapTo": "port" },
+        { "source": "schema", "value": "none", "mapTo": "security" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "from" },
+        { "source": "schema", "value": ["finance@example.com"], "mapTo": "to" },
+        { "source": "schema", "value": "Payment not approved", "mapTo": "subject" },
+        {
+          "source": "schema",
+          "value": "The payment was refused or nobody answered in time. Nothing was paid.",
+          "mapTo": "text"
+        },
+        { "source": "flow", "variable": "attachment.result", "mapTo": "attachments" }
+      ]
+    },
+    {
+      "id": "payment-args-schedule",
+      "from": "payment-args",
+      "to": "schedule",
+      "input": [
+        { "source": "schema", "value": "postgres", "mapTo": "driver" },
+        { "source": "credential", "variable": "shop-db.dsn", "mapTo": "dsn" },
+        {
+          "source": "schema",
+          "value": "WITH matched AS (UPDATE purchase_orders SET status = 'invoiced' WHERE supplier_tax_id = $1 AND total = $2::text::numeric AND status = 'open' RETURNING id, total) INSERT INTO payments (purchase_order_id, amount, invoice_key, due_on) SELECT id, total, $3, $4::text::date FROM matched",
+          "mapTo": "sql"
+        },
+        { "source": "flow", "variable": "payment-args.result", "mapTo": "args" }
+      ]
+    }
+  ]
+}

@@ -91,3 +91,45 @@ func (s *IdempotencyStore) CheckAndSet(key string, workflowID string, ttl time.D
 	}
 	return current, true
 }
+
+// DeleteExpired deletes up to limit expired keys and returns how many it found. The rows are found
+// without locks and deleted by id, so a trigger that saves a new key does not wait for a range.
+func (s *IdempotencyStore) DeleteExpired(limit int) (int, error) {
+	ctx := context.Background()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id FROM idempotency_keys WHERE expires_at <= NOW(6) ORDER BY expires_at LIMIT ?
+	`, limit)
+	if err != nil {
+		return 0, fmt.Errorf("mysql/idempotency: find expired: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []any
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return 0, fmt.Errorf("mysql/idempotency: find expired: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("mysql/idempotency: find expired: %w", err)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	// expires_at is checked again, because a key may have been taken over since.
+	err = withTx(ctx, s.db, func(tx *sql.Tx) error {
+		//nolint:gosec // only "?" placeholders are concatenated; values are bound as args
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM idempotency_keys
+			WHERE id IN (`+inPlaceholders(len(ids))+`) AND expires_at <= NOW(6)
+		`, ids...)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("mysql/idempotency: delete expired: %w", err)
+	}
+	return len(ids), nil
+}

@@ -77,6 +77,11 @@ func (n *Node) IsConditional() bool {
 	return n.functionMetadata.Output.ConditionalOutput
 }
 
+// isResumable reports whether the node's function runs again when a restart cut it off.
+func (n *Node) isResumable() bool {
+	return n.functionMetadata != nil && n.functionMetadata.Resumable
+}
+
 // AddInputEdge adds an input Edge
 func (n *Node) AddInputEdge(edge *Edge) {
 	n.inputEdges = append(n.inputEdges, edge)
