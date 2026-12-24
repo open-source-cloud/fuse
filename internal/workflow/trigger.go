@@ -51,8 +51,12 @@ type WebhookConfig struct {
 	// Environment scopes secret and credential references (ADR-0031). Empty means the engine's
 	// default environment.
 	Environment string `json:"environment,omitempty"`
-	// Verify selects how Secret is checked. Default: HMAC-SHA256 in X-Hub-Signature-256.
+	// Verify selects how the request is checked. Default: HMAC-SHA256 of Secret in
+	// X-Hub-Signature-256. The google type needs no Secret.
 	Verify *WebhookVerify `json:"verify,omitempty"`
+	// Format is "pubsub" for a Pub/Sub push subscription: the message is unpacked into the input a
+	// queue trigger gives, and a message that comes again does not start a second run.
+	Format string `json:"format,omitempty" validate:"omitempty,oneof=pubsub"`
 	// Challenge answers the GET verification handshake used by Meta (WhatsApp, Instagram).
 	Challenge *WebhookChallenge `json:"challenge,omitempty"`
 	// Response replaces the default JSON reply, for providers that expect a specific answer.
@@ -81,12 +85,15 @@ const (
 	WebhookVerifyStripe = "stripe"
 	// WebhookVerifyToken compares a header with the secret (Telegram X-Telegram-Bot-Api-Secret-Token)
 	WebhookVerifyToken = "token"
+	// WebhookVerifyGoogle checks the ID token that Google sends as a bearer token (Pub/Sub push,
+	// Cloud Scheduler, Cloud Tasks, Eventarc)
+	WebhookVerifyGoogle = "google"
 )
 
 // WebhookVerify configures how the webhook secret is checked
 type WebhookVerify struct {
-	// Type is hmac (default), stripe or token
-	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe token"`
+	// Type is hmac (default), stripe, token or google
+	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe token google"`
 	// Header carrying the signature or token. Defaults: X-Hub-Signature-256 (hmac),
 	// Stripe-Signature (stripe), X-Telegram-Bot-Api-Secret-Token (token)
 	Header string `json:"header,omitempty"`
@@ -99,6 +106,10 @@ type WebhookVerify struct {
 	Encoding string `json:"encoding,omitempty" validate:"omitempty,oneof=hex base64"`
 	// ToleranceSeconds is how old a stripe timestamp may be (default 300)
 	ToleranceSeconds int `json:"toleranceSeconds,omitempty" validate:"omitempty,min=1"`
+	// Audience the google token must be made for. Pub/Sub uses the push endpoint URL by default.
+	Audience string `json:"audience,omitempty" validate:"required_if=Type google"`
+	// ServiceAccount is the e-mail of the service account that must have signed the google token.
+	ServiceAccount string `json:"serviceAccount,omitempty" validate:"required_if=Type google"`
 }
 
 // WebhookChallenge configures the GET verification handshake: GET <path>?hub.mode=subscribe&
@@ -117,6 +128,9 @@ type WebhookResponse struct {
 	// ContentType of Body (default text/plain; charset=utf-8)
 	ContentType string `json:"contentType,omitempty"`
 }
+
+// WebhookFormatPubSub is the envelope of a Pub/Sub push subscription
+const WebhookFormatPubSub = "pubsub"
 
 // EventConfig defines event trigger parameters
 type EventConfig struct {

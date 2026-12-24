@@ -134,4 +134,31 @@ Map fields from the trigger node as usual, for example
 
 ## Push delivery
 
-Pub/Sub push, SNS HTTPS subscriptions and Event Grid can post to a `webhook` trigger instead.
+A Pub/Sub push subscription can post to a `webhook` trigger instead, so nothing has to keep a
+connection open:
+
+```json
+"triggerConfig": {
+  "type": "webhook",
+  "webhook": {
+    "path": "/hooks/orders",
+    "format": "pubsub",
+    "verify": {
+      "type": "google",
+      "audience": "https://fuse.example.com/v1/hooks/orders",
+      "serviceAccount": "push@acme.iam.gserviceaccount.com"
+    }
+  }
+}
+```
+
+- Create the subscription with authentication on, for that service account. `audience` is the push
+  endpoint unless you set another one there. Fuse checks the signature, the expiry, the audience and
+  the account of the token.
+- With `format` the workflow gets the [same input](#trigger-input) as from a queue trigger, and a
+  message that comes again does not start a second run.
+- Fuse answers 200 when the workflow is saved, within 5 seconds, and 503 otherwise. Pub/Sub then sends
+  the message again.
+- `verify` and `format` work alone too: `google` also covers Cloud Scheduler and Cloud Tasks.
+
+SNS HTTPS subscriptions and Event Grid can post to a `webhook` trigger as well, without these checks.
