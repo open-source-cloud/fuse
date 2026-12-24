@@ -70,13 +70,18 @@ func (d *Document) spans(index int) ([]span, error) {
 		return nil, err
 	}
 	res, err := d.session.instance.GetPageTextStructured(&requests.GetPageTextStructured{
-		Page: d.page(index), Mode: requests.GetPageTextStructuredModeRects, CollectFontInformation: true,
+		Page: d.page(index), Mode: requests.GetPageTextStructuredModeBoth, CollectFontInformation: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read page %d: %w", index+1, err)
 	}
+	glyphs := toGlyphs(res.Chars)
 	out := make([]span, 0, len(res.Rects))
 	for _, r := range res.Rects {
+		if strings.Contains(strings.TrimSpace(r.Text), " ") {
+			pos := r.PointPosition
+			r.Text = dropHiddenSpaces(r.Text, inside(glyphs, pos.Left, pos.Right, pos.Top, pos.Bottom))
+		}
 		if s, ok := toSpan(r); ok {
 			out = append(out, s)
 		}

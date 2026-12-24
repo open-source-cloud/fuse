@@ -10,6 +10,7 @@ import (
 
 var (
 	withoutTextOutput = Param("pagesWithoutText", "[]int", "Pages that show something but have almost no text, such as scans", nil)
+	withImagesOutput  = Param("pagesWithImages", "[]int", "Pages with text where images also cover 5% or more. Text inside the images is not read", nil)
 	needsOCROutput    = Param("needsOcr", "bool", "True when some page read has no text. Use an ocr function for those", nil)
 	pageCountOutput   = Param("pageCount", "int", "Pages in the file", nil)
 	sizeOutput        = Param("size", "int", "Size of the text in bytes", nil)
@@ -18,7 +19,7 @@ var (
 
 func infoMetadata() workflow.FunctionMetadata {
 	return branchOnOCR(Metadata([]workflow.ParameterSchema{FileParam, ContentParam, PasswordParam}, []workflow.ParameterSchema{
-		pageCountOutput, withoutTextOutput, needsOCROutput,
+		pageCountOutput, withoutTextOutput, withImagesOutput, needsOCROutput,
 		Param("metadata", "map", "Document information: Title, Author, CreationDate and so on, when set", nil),
 	}))
 }
@@ -39,7 +40,7 @@ func toTextMetadata() workflow.FunctionMetadata {
 	return branchOnOCR(Metadata(textParams(), []workflow.ParameterSchema{
 		Param("text", "string", "The text of the pages", nil),
 		Param("pages", "[]any", "Pages: page and text", nil),
-		pageCountOutput, withoutTextOutput, needsOCROutput, sizeOutput, textFileOutput,
+		pageCountOutput, withoutTextOutput, withImagesOutput, needsOCROutput, sizeOutput, textFileOutput,
 	}))
 }
 
@@ -47,7 +48,7 @@ func toMarkdownMetadata() workflow.FunctionMetadata {
 	return branchOnOCR(Metadata(textParams(), []workflow.ParameterSchema{
 		Param("markdown", "string", "The pages as Markdown", nil),
 		Param("pages", "[]any", "Pages: page and markdown", nil),
-		pageCountOutput, withoutTextOutput, needsOCROutput, sizeOutput, textFileOutput,
+		pageCountOutput, withoutTextOutput, withImagesOutput, needsOCROutput, sizeOutput, textFileOutput,
 	}))
 }
 
@@ -56,7 +57,7 @@ func (p *pdfPkg) info(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 	err := p.read(execInfo, func(_ context.Context, doc *pdfengine.Document, pages []int) error {
 		scans := newScanList()
 		for _, page := range pages {
-			text, err := doc.Text(page)
+			text, err := doc.StoredText(page)
 			if err != nil {
 				return err
 			}
@@ -146,20 +147,29 @@ func result(out map[string]any, err error) (workflow.FunctionResult, error) {
 	return workflow.NewFunctionResultSuccessWith(out), nil
 }
 
-// scanList collects the pages that need OCR.
-type scanList struct{ pages []int }
+// scanList collects the pages that need OCR, and the ones with text that may have more in images.
+type scanList struct{ pages, images []int }
 
-func newScanList() *scanList { return &scanList{pages: []int{}} }
+func newScanList() *scanList { return &scanList{pages: []int{}, images: []int{}} }
 
 func (s *scanList) check(doc *pdfengine.Document, page int, text string) error {
 	lacks, err := doc.LacksText(page, text)
+	if err != nil {
+		return err
+	}
 	if lacks {
 		s.pages = append(s.pages, page+1)
+		return nil
+	}
+	image, err := doc.HasLargeImage(page)
+	if image {
+		s.images = append(s.images, page+1)
 	}
 	return err
 }
 
 func (s *scanList) addTo(out map[string]any) {
 	out["pagesWithoutText"] = s.pages
+	out["pagesWithImages"] = s.images
 	out["needsOcr"] = len(s.pages) > 0
 }

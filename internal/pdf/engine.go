@@ -249,6 +249,22 @@ func (d *Document) Metadata() map[string]string {
 
 // Text returns the plain text of a page (0 based), in the order the file stores it.
 func (d *Document) Text(index int) (string, error) {
+	text, err := d.StoredText(index)
+	if err != nil {
+		return "", err
+	}
+	res, err := d.session.instance.GetPageTextStructured(&requests.GetPageTextStructured{
+		Page: d.page(index), Mode: requests.GetPageTextStructuredModeChars, CollectFontInformation: true,
+	})
+	if err != nil {
+		return "", fmt.Errorf("read page %d: %w", index+1, err)
+	}
+	return cleanText(dropHiddenSpaces(text, toGlyphs(res.Chars))), nil
+}
+
+// StoredText is Text with every space the file has, also those that do not show on the page. It
+// takes a third of the time, and is enough to tell if a page has text.
+func (d *Document) StoredText(index int) (string, error) {
 	if err := d.turnTo(index); err != nil {
 		return "", err
 	}
@@ -256,7 +272,7 @@ func (d *Document) Text(index int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read page %d: %w", index+1, err)
 	}
-	return cleanText(res.Text), nil
+	return res.Text, nil
 }
 
 // LacksText reports whether a page shows something but has almost no text, as a scan does. A
