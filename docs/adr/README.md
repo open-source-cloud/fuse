@@ -63,14 +63,14 @@ copying [`template.md`](template.md).
 | 0034 | [API keys for the HTTP API](0034-api-keys-for-the-http-api.md) | Accepted | 2026-12-15 |
 | 0035 | [Cross-replica signal delivery through a Postgres queue](0035-cross-replica-signal-delivery.md) | Accepted | 2026-12-15 |
 | 0036 | [MCP server as a thin layer over the HTTP API](0036-mcp-server-over-the-http-api.md) | Accepted | 2026-12-15 |
-| 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Proposed | 2026-12-15 |
+| 0037 | [Package workers over HTTP](0037-package-workers-over-http.md) | Accepted | 2026-12-15 |
 | 0038 | [Go SDK over the HTTP API, no gRPC for now](0038-go-sdk-over-the-http-api.md) | Accepted | 2026-12-17 |
-| 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Proposed | 2026-12-17 |
+| 0039 | [Packages generated from OpenAPI, run by a "rest" transport](0039-openapi-packages-with-rest-transport.md) | Accepted | 2026-12-17 |
 | 0040 | [MySQL as a second durable persistence driver](0040-mysql-persistence-driver.md) | Accepted | 2026-12-17 |
 | 0041 | [Queue and pub/sub triggers](0041-queue-triggers.md) | Accepted | 2026-12-18 |
-| 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
-| 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Proposed | 2026-12-23 |
-| 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Proposed | 2026-12-23 |
+| 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Accepted | 2026-12-20 |
+| 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Accepted | 2026-12-23 |
+| 0044 | [Remote commands over SSH, off by default](0044-remote-commands-over-ssh.md) | Accepted | 2026-12-23 |
 | 0045 | [PDF in a WebAssembly sandbox, OCR by command line and API](0045-pdf-and-ocr.md) | Accepted | 2026-12-23 |
 | 0046 | [Human approval by secret link](0046-human-approval.md) | Accepted | 2026-12-23 |
 | 0047 | [adk-go for models and agents](0047-adk-go-for-models-and-agents.md) | Accepted | 2026-12-23 |
@@ -84,11 +84,13 @@ copying [`template.md`](template.md).
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0056 | [Ended executions are deleted after a retention period](0056-execution-retention.md) | Accepted | 2026-12-24 |
 | 0057 | [Failure notices sent by the engine](0057-failure-notices.md) | Accepted | 2026-12-24 |
+| 0058 | [Spending limits for AI nodes](0058-ai-spending-limits.md) | Accepted | 2026-12-24 |
 | 0059 | [Schema validation with errors and warnings, without saving](0059-schema-validation-without-saving.md) | Accepted | 2026-12-24 |
 | 0060 | [Data models as versioned JSON Schemas](0060-data-models.md) | Accepted | 2026-12-24 |
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
+| 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 
