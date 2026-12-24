@@ -22,7 +22,7 @@ func TestWorkflowSupervisor_HandleTrigger_DropsMissingSchema(t *testing.T) {
 	}
 	a.Process = &subwfProcess{log: &subwfLog{}}
 
-	a.handleTrigger(messaging.NewTriggerWorkflowMessage("does-not-exist", "wf-1"), true)
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("does-not-exist", "wf-1"), &requeuedTrigger{})
 
 	assert.Empty(t, a.workflowActors)
 	assert.Empty(t, a.queuedTriggers)

@@ -4,6 +4,7 @@ bin/
 # Test reports
 *.xml
 !**/testdata/*.xml
+!examples/**/*.xml
 
 # IDE specific files
 .idea/

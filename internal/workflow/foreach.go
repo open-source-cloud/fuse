@@ -43,7 +43,7 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 	}
 
 	iterNode := eachEdge.To()
-	args := w.forEachIterationArgs(nodeID, eachEdge, iterInput)
+	args, inputErr := w.forEachIterationArgs(nodeID, eachEdge, iterInput)
 	dynamicThreadID := w.threads.AllocateDynamicID()
 
 	// Use the dynamic thread ID in the ExecID so that async result messages can
@@ -65,7 +65,11 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 		FunctionNodeID: iterNode.ID(),
 		ExecID:         execID.String(),
 		Input:          args,
+		Data:           journalDataFor(inputErr),
 	})
+	if inputErr != nil {
+		w.setInputError(execID, inputErr.Error())
+	}
 
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       newThread.ID(),
@@ -76,10 +80,10 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 }
 
 // forEachIterationArgs builds the input of the first loop node for one iteration.
-func (w *Workflow) forEachIterationArgs(forEachNodeID string, eachEdge *Edge, iterInput map[string]any) map[string]any {
+func (w *Workflow) forEachIterationArgs(forEachNodeID string, eachEdge *Edge, iterInput map[string]any) (map[string]any, error) {
 	mappings := eachEdge.Input()
 	if len(mappings) == 0 {
-		return iterInput
+		return iterInput, nil
 	}
 	args := maps.Clone(iterInput)
 	if args == nil {
@@ -96,8 +100,9 @@ func (w *Workflow) forEachIterationArgs(forEachNodeID string, eachEdge *Edge, it
 		}
 		rest = append(rest, m)
 	}
-	maps.Copy(args, w.inputMapping(eachEdge, rest))
-	return args
+	mapped, err := w.inputMapping(eachEdge, rest)
+	maps.Copy(args, mapped)
+	return args, err
 }
 
 // CompleteForEach marks the foreach node as complete by recording the aggregated
