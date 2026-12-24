@@ -220,7 +220,8 @@ type (
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
 		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql" (both
-		// encrypted at rest), or "vault" or "infisical" (read-only external managers).
+		// encrypted at rest), or a read-only external manager: "vault", "infisical",
+		// "aws-secrets-manager", "aws-parameter-store", "gcp-secret-manager" or "azure-key-vault".
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
 		// postgres and mysql drivers.
@@ -231,6 +232,10 @@ type (
 		Prefix    string `env:"SECRETS_PREFIX" envDefault:"fuse"`
 		Vault     VaultSecretsConfig
 		Infisical InfisicalSecretsConfig
+		// GCPProject is the project of the gcp-secret-manager driver.
+		GCPProject string `env:"SECRETS_GCP_PROJECT"`
+		// AzureVaultURL is the address of the vault of the azure-key-vault driver.
+		AzureVaultURL string `env:"SECRETS_AZURE_VAULT_URL"`
 	}
 
 	// VaultSecretsConfig locates the secrets in HashiCorp Vault or OpenBao. The address, namespace,

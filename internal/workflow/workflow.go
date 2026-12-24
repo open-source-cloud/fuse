@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -400,21 +401,21 @@ func (w *Workflow) Next(threadID uint16) workflowactions.Action {
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	case 1:
 		edge := edges[0]
 		if currentThread.isIteration() {
 			return w.newRunFunctionAction(currentThread, edge)
 		}
-		if currentNode.thread != edge.To().thread {
+		if currentThread.ID() != edge.To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
 		}
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if !w.joinReady(edge.To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edge)
 	default: // >1
@@ -445,16 +446,19 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 			Type:     JournalThreadDone,
 			ThreadID: currentThread.ID(),
 		})
-		return &workflowactions.NoopAction{}
+		return w.startWaitingJoins(currentThread)
 	}
 	// if we only have 1 output after filtering conditional edges, let's just run that one
 	if edgeCount == 1 {
-		if !currentThread.isIteration() && currentNode.thread != edges[0].To().thread {
+		if !currentThread.isIteration() && currentThread.ID() != edges[0].To().thread {
 			currentThread.SetState(StateFinished)
 			w.journal.Append(JournalEntry{
 				Type:     JournalThreadDone,
 				ThreadID: currentThread.ID(),
 			})
+		}
+		if !currentThread.isIteration() && !w.joinReady(edges[0].To(), currentThread, nil) {
+			return w.startWaitingJoins(currentThread)
 		}
 		return w.newRunFunctionAction(currentThread, edges[0])
 	}
@@ -463,16 +467,31 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 	parallelAction := &workflowactions.RunParallelFunctionsAction{
 		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
 	}
-	currentThread.SetState(StateFinished)
-	w.journal.Append(JournalEntry{
-		Type:     JournalThreadDone,
-		ThreadID: currentThread.ID(),
-	})
+	targets := make([]*Node, 0, len(edges))
+	continues := false // a loop that a condition controls stays on this thread
 	for _, edge := range edges {
-		if !w.threads.AreAllParentsFinishedFor(edge.To().parentThreads) {
-			return &workflowactions.NoopAction{}
+		if slices.Contains(targets, edge.To()) {
+			continue // two edges to the same node start it once
 		}
-		parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		targets = append(targets, edge.To())
+		continues = continues || (currentNode.IsConditional() && edge.To().thread == currentThread.ID())
+	}
+	if !continues {
+		currentThread.SetState(StateFinished)
+		w.journal.Append(JournalEntry{
+			Type:     JournalThreadDone,
+			ThreadID: currentThread.ID(),
+		})
+	}
+	for _, target := range targets {
+		// A branch that goes straight to a join waits there for the others.
+		if w.joinReady(target, currentThread, targets) {
+			edge := edges[slices.IndexFunc(edges, func(e *Edge) bool { return e.To() == target })]
+			parallelAction.Actions = append(parallelAction.Actions, w.newRunFunctionAction(currentThread, edge))
+		}
+	}
+	if len(parallelAction.Actions) == 0 {
+		return w.startWaitingJoins(currentThread)
 	}
 	return parallelAction
 }
@@ -825,7 +844,7 @@ func (w *Workflow) resolveJoinInputs(node *Node) (map[string]any, error) {
 	var branchInputs []BranchInput
 	var inputErrs []error
 	for _, inputEdge := range node.InputEdges() {
-		if inputEdge.To() == node {
+		if inputEdge.To() == node && w.edgeTaken(inputEdge) {
 			branchData, err := w.inputMapping(inputEdge, inputEdge.Input())
 			inputErrs = append(inputErrs, err)
 			branchInputs = append(branchInputs, BranchInput{
