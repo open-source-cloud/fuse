@@ -1,0 +1,134 @@
+{
+  "id": "release-with-approval",
+  "name": "Engineering: release after a person approves",
+  "triggerConfig": {
+    "type": "webhook",
+    "webhook": { "path": "/release", "secret": "{{credential:release-hook.secret}}" }
+  },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "title", "function": "fuse/pkg/data/transform" },
+    { "id": "ask", "function": "fuse/pkg/approval/request" },
+    { "id": "deploy", "function": "fuse/pkg/ssh/exec" },
+    { "id": "done-text", "function": "fuse/pkg/data/transform" },
+    { "id": "done", "function": "fuse/pkg/telegram/send-message" },
+    { "id": "failed-text", "function": "fuse/pkg/data/transform" },
+    { "id": "failed", "function": "fuse/pkg/telegram/send-message" },
+    { "id": "declined-text", "function": "fuse/pkg/data/transform" },
+    { "id": "declined", "function": "fuse/pkg/telegram/send-message" }
+  ],
+  "edges": [
+    {
+      "id": "start-title",
+      "from": "start",
+      "to": "title",
+      "input": [
+        { "source": "flow", "variable": "start.version", "mapTo": "data" },
+        { "source": "schema", "value": "\"Release \" + data", "mapTo": "expression" }
+      ]
+    },
+    {
+      "id": "title-ask",
+      "from": "title",
+      "to": "ask",
+      "input": [
+        { "source": "flow", "variable": "title.result", "mapTo": "title" },
+        { "source": "flow", "variable": "start.notes", "mapTo": "message" },
+        { "source": "schema", "value": ["approver@example.com"], "mapTo": "approvers" },
+        { "source": "schema", "value": "48h", "mapTo": "expiresIn" },
+        { "source": "schema", "value": "continue", "mapTo": "onReject" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "emailFrom" },
+        { "source": "schema", "value": "localhost", "mapTo": "emailHost" },
+        { "source": "schema", "value": 1025, "mapTo": "emailPort" },
+        { "source": "schema", "value": "none", "mapTo": "emailSecurity" }
+      ]
+    },
+    {
+      "id": "ask-deploy",
+      "from": "ask",
+      "to": "deploy",
+      "conditional": { "name": "approved", "value": true },
+      "input": [
+        { "source": "schema", "value": "app.example.com", "mapTo": "host" },
+        { "source": "schema", "value": 22, "mapTo": "port" },
+        { "source": "schema", "value": "deploy", "mapTo": "username" },
+        {
+          "source": "schema",
+          "value": "ssh-ed25519 REPLACE_WITH_THE_KEY_OF_YOUR_SERVER",
+          "mapTo": "hostKey"
+        },
+        { "source": "credential", "variable": "app-server.privateKey", "mapTo": "privateKey" },
+        { "source": "schema", "value": "/opt/app/bin/deploy --", "mapTo": "command" },
+        { "source": "flow", "variable": "start.version", "mapTo": "args" },
+        { "source": "schema", "value": 300, "mapTo": "timeout" }
+      ]
+    },
+    {
+      "id": "ask-declined-text",
+      "from": "ask",
+      "to": "declined-text",
+      "conditional": { "name": "not-approved", "value": false },
+      "input": [
+        { "source": "flow", "variable": "title.result", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "data + \" was not approved. Nothing was changed.\"",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "deploy-done-text",
+      "from": "deploy",
+      "to": "done-text",
+      "input": [
+        { "source": "flow", "variable": "title.result", "mapTo": "data" },
+        { "source": "schema", "value": "data + \" is live.\"", "mapTo": "expression" }
+      ]
+    },
+    {
+      "id": "deploy-failed-text",
+      "from": "deploy",
+      "to": "failed-text",
+      "onError": true,
+      "input": [
+        { "source": "flow", "variable": "title.result", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": "data + \" failed. The output of the command is in the run.\"",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "done-text-done",
+      "from": "done-text",
+      "to": "done",
+      "input": [
+        { "source": "credential", "variable": "team-bot.token", "mapTo": "token" },
+        { "source": "schema", "value": "-1000000000001", "mapTo": "chatId" },
+        { "source": "flow", "variable": "done-text.result", "mapTo": "text" }
+      ]
+    },
+    {
+      "id": "failed-text-failed",
+      "from": "failed-text",
+      "to": "failed",
+      "input": [
+        { "source": "credential", "variable": "team-bot.token", "mapTo": "token" },
+        { "source": "schema", "value": "-1000000000001", "mapTo": "chatId" },
+        { "source": "flow", "variable": "failed-text.result", "mapTo": "text" }
+      ]
+    },
+    {
+      "id": "declined-text-declined",
+      "from": "declined-text",
+      "to": "declined",
+      "input": [
+        { "source": "credential", "variable": "team-bot.token", "mapTo": "token" },
+        { "source": "schema", "value": "-1000000000001", "mapTo": "chatId" },
+        { "source": "flow", "variable": "declined-text.result", "mapTo": "text" }
+      ]
+    }
+  ]
+}

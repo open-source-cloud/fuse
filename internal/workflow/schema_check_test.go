@@ -259,3 +259,10 @@ func TestCheckSchema_FailedLookupIsNotAProblem(t *testing.T) {
 
 	assert.ErrorIs(t, err, broken)
 }
+
+func TestCheckSchema_InvalidA2AIsAnError(t *testing.T) {
+	schema := schemaOf(nilNode+","+endNode, `{"id":"e1","from":"start","to":"end"}`,
+		`,"a2a":{"enabled":true,"description":"d","output":"gone"}`)
+
+	assert.Equal(t, []string{"error invalid_a2a a2a"}, problemsOf(t, schema))
+}

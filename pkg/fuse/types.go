@@ -56,6 +56,17 @@ type TriggerWorkflowResponse struct {
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// FailureNotices are the notices about the failure of the workflow, when it has any.
+	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+}
+
+// FailureNotice is a notice that a workflow failed, sent to one destination.
+type FailureNotice struct {
+	Channel  string     `json:"channel"` // email, telegram, whatsapp or webhook
+	Status   string     `json:"status"`  // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // CancelWorkflowResponse is the result of CancelWorkflow.

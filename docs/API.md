@@ -70,7 +70,7 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -87,6 +87,10 @@ same machine, turn the keys on.
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `list_data_models` | `GET /v1/data-models` |
+| `get_data_model` | `GET /v1/data-models/{model}` |
+| `upsert_data_model` | `PUT /v1/data-models/{model}` |
+| `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
@@ -245,6 +249,9 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
 
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
+the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
 ---
 
 ## Workflow schema
@@ -255,7 +262,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`.
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
 
 Minimal example:
 
@@ -275,6 +282,23 @@ Minimal example:
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
 
+#### Limit simultaneous runs
+
+`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+
+```json
+"concurrency": { "limit": 2, "key": "input.customerId" }
+```
+
+`key` is optional. It is an [expression](https://expr-lang.org/docs/language-definition) over the
+trigger input, read once when the execution arrives, and each value gets its own limit. The example
+runs up to two executions per customer. It can combine fields
+(`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
+
+Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
+happens, with a warning in the log, when the expression fails. Limits count per replica, not across
+replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+
 ### Validate schema
 
 **`POST /v1/schemas/{schemaID}/validate`**
@@ -292,7 +316,7 @@ problem at once, also when the body is not valid JSON:
       "code": "input_type_mismatch",
       "path": "edges[0].input[0].value",
       "edge": "start-to-sum",
-      "message": "the value is dropped: parameter \"values\": expected []float64, got string"
+      "message": "the node fails when it runs: parameter \"values\": expected []float64, got string"
     }
   ]
 }
@@ -327,6 +351,13 @@ its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 **`GET /v1/schemas/{schemaID}`**
 
 Returns the stored graph schema JSON (same shape as upsert body).
+
+---
+
+## Data models
+
+Named, versioned JSON Schemas that workflows validate data against and map SQL rows to. The calls
+under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 
@@ -586,9 +617,10 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
+  A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
 
 Real examples: [`examples/workflows/`](../examples/workflows/).
 

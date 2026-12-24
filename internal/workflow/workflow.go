@@ -3,6 +3,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -156,7 +157,9 @@ type (
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
 		triggerInput map[string]any
-		state        RunningState
+		// inputErrors holds, by exec ID, why a step cannot run with the input it was given.
+		inputErrors map[string]string
+		state       RunningState
 		// secretResolver resolves secret references during input mapping. It is a
 		// non-serializable runtime dependency injected by the actor at Init (set on
 		// both the new and replay paths); nil when no secret store is wired.
@@ -229,13 +232,16 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 			w.threads.New(entry.ThreadID, execID)
 		case JournalStepStarted:
 			w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, entry.ExecID, entry.Input)
+			if message, ok := entry.Data[journalInputError].(string); ok {
+				w.setInputError(workflow.ExecID(entry.ExecID), message)
+			}
 			// Live runs move the thread to each step it starts; replay must do the same, or
 			// Next() after a resumed step advances from the thread's first step again.
 			if t := w.threads.Get(entry.ThreadID); t != nil {
 				t.SetCurrentExecID(workflow.ExecID(entry.ExecID))
 			}
 		case JournalStepCompleted:
-			w.SetResultFor(workflow.ExecID(entry.ExecID), entry.Result)
+			w.applyResult(workflow.ExecID(entry.ExecID), entry.Result)
 		case JournalThreadDone:
 			if onIteration {
 				continue
@@ -314,7 +320,8 @@ func (it iterationThreads) track(entry JournalEntry) bool {
 	return it[entry.ThreadID]
 }
 
-// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed.
+// findPendingThreads finds threads that have a StepStarted but no StepCompleted/StepFailed, and
+// the ones whose step was cut off while it worked in the process that stopped (isCutOff).
 func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 	started := make(map[string]pendingThread) // execID -> pendingThread
 	completed := make(map[string]bool)        // execID -> completed
@@ -340,11 +347,25 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 
 	var pending []pendingThread
 	for execID, pt := range started {
-		if !completed[execID] {
+		if !completed[execID] || w.isCutOff(pt) {
 			pending = append(pending, pt)
 		}
 	}
 	return pending
+}
+
+// isCutOff reports whether a step told the engine that its result would come later, the result
+// never came, and it was being produced inside the process that stopped. Nobody else will deliver
+// it, so the step runs again with the same execution id (ADR-0010). A step that waits for somebody
+// outside, such as an external worker or an approval, is left waiting.
+func (w *Workflow) isCutOff(pt pendingThread) bool {
+	execID := workflow.ExecID(pt.execID)
+	entry, exists := w.auditLog.Get(pt.execID)
+	if !exists || entry.Result == nil || !entry.Result.IsAccepted() || !w.IsCurrentExec(execID) {
+		return false
+	}
+	node, err := w.graph.FindNode(pt.functionNodeID)
+	return err == nil && node.isResumable() && !w.alreadyAdvanced(pt.threadID)
 }
 
 // replayPendingThread creates a RunFunctionAction for a thread that was in-progress when execution stopped.
@@ -497,14 +518,9 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *s
 
 // SetResultFor sets the result of a function execution in the workflow's AuditLog
 func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow.FunctionResult) {
-	entry, exists := w.auditLog.Get(functionExecID.String())
+	entry, exists := w.applyResult(functionExecID, result)
 	if !exists {
 		return
-	}
-	entry.Result = result
-	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
-	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
-		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
 	}
 
 	entryType := JournalStepCompleted
@@ -518,6 +534,20 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		ExecID:         functionExecID.String(),
 		Result:         result,
 	})
+}
+
+// applyResult stores a step's result without journaling it, so replaying the journal does not grow it.
+func (w *Workflow) applyResult(functionExecID workflow.ExecID, result *workflow.FunctionResult) (*AuditLogEntry, bool) {
+	entry, exists := w.auditLog.Get(functionExecID.String())
+	if !exists || result == nil {
+		return nil, false
+	}
+	entry.Result = result
+	w.aggregatedOutput.Set(entry.FunctionNodeID, w.withTriggerInput(entry, result.Output.Data))
+	if t := w.threads.Get(entry.ThreadID); t != nil && t.isIteration() {
+		t.iterationOutputs[entry.FunctionNodeID] = result.Output.Data
+	}
+	return entry, true
 }
 
 // withTriggerInput merges the trigger input under the trigger node's output, so edges from
@@ -592,6 +622,13 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		Data:           map[string]any{"previousExecId": failedExecID.String()},
 	})
 
+	// The retry has the same input, so an input error stays.
+	var inputErr error
+	if message := w.InputError(failedExecID); message != "" {
+		inputErr = errors.New(message)
+		w.setInputError(newExecID, message)
+	}
+
 	// Create new audit log entry and step:started for the retry
 	w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, newExecID.String(), entry.Input)
 	w.journal.Append(JournalEntry{
@@ -600,6 +637,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         newExecID.String(),
 		Input:          entry.Input,
+		Data:           journalDataFor(inputErr),
 	})
 
 	// Reset workflow state to running
@@ -747,6 +785,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 
 	newOrCurrentThread := currentThread
 	var args map[string]any
+	var inputErr error
 	if currentThread.ID() != threadID {
 		newOrCurrentThread = w.threads.New(node.thread, execID)
 		w.journal.Append(JournalEntry{
@@ -755,10 +794,10 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 			ExecID:        execID.String(),
 			ParentThreads: node.parentThreads,
 		})
-		args = w.resolveJoinInputs(node)
+		args, inputErr = w.resolveJoinInputs(node)
 	} else {
 		currentThread.SetCurrentExecID(execID)
-		args = w.inputMappingFrom(w.outputsFor(currentThread), edge, edge.Input())
+		args, inputErr = w.inputMappingFrom(w.outputsFor(currentThread), edge, edge.Input())
 	}
 
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
@@ -768,7 +807,11 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 		FunctionNodeID: edge.To().ID(),
 		ExecID:         execID.String(),
 		Input:          args,
+		Data:           journalDataFor(inputErr),
 	})
+	if inputErr != nil {
+		w.setInputError(execID, inputErr.Error())
+	}
 	return &workflowactions.RunFunctionAction{
 		ThreadID:       newOrCurrentThread.ID(),
 		FunctionID:     edge.To().FunctionID(),
@@ -777,12 +820,14 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 	}
 }
 
-func (w *Workflow) resolveJoinInputs(node *Node) map[string]any {
+func (w *Workflow) resolveJoinInputs(node *Node) (map[string]any, error) {
 	// Collect branch inputs from all input edges
 	var branchInputs []BranchInput
+	var inputErrs []error
 	for _, inputEdge := range node.InputEdges() {
 		if inputEdge.To() == node {
-			branchData := w.inputMapping(inputEdge, inputEdge.Input())
+			branchData, err := w.inputMapping(inputEdge, inputEdge.Input())
+			inputErrs = append(inputErrs, err)
 			branchInputs = append(branchInputs, BranchInput{
 				EdgeID:   inputEdge.ID(),
 				ThreadID: inputEdge.From().Thread(),
@@ -796,10 +841,10 @@ func (w *Workflow) resolveJoinInputs(node *Node) map[string]any {
 	if node.Schema().Merge != nil {
 		mergeConfig = *node.Schema().Merge
 	}
-	return ApplyMergeStrategy(mergeConfig, branchInputs)
+	return ApplyMergeStrategy(mergeConfig, branchInputs), errors.Join(inputErrs...)
 }
 
-func (w *Workflow) inputMapping(edge *Edge, mappings []InputMapping) map[string]any {
+func (w *Workflow) inputMapping(edge *Edge, mappings []InputMapping) (map[string]any, error) {
 	return w.inputMappingFrom(w.aggregatedOutput, edge, mappings)
 }
 
@@ -816,9 +861,11 @@ func (w *Workflow) outputsFor(t *thread) *store.KV {
 	return outputs
 }
 
-// inputMappingFrom resolves the input mappings of an edge, reading flow values from outputs.
-func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []InputMapping) map[string]any {
+// inputMappingFrom resolves the input mappings of an edge, reading flow values from outputs. The error
+// joins an ErrInputType for each value that does not fit its input; a missing value is not an error.
+func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []InputMapping) (map[string]any, error) {
 	args := store.New()
+	var inputErrs []error
 
 	log.Debug().Msgf("mappings: %+v", mappings)
 	log.Debug().Msgf("edge: %+v, from: %+v, to: %+v", edge, edge.From(), edge.To())
@@ -854,6 +901,9 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 					Str("param", mapping.MapTo).
 					Any("value", mapping.Value).
 					Msg(logMsgFailedParamValidation)
+				if mapping.Value != nil {
+					inputErrs = append(inputErrs, newInputTypeError(nodeTo.ID(), mapping.MapTo, inputParamSchema.Type, mapping.Value))
+				}
 				continue
 			}
 			value, err := w.resolveSchemaValue(mapping.Value)
@@ -880,13 +930,13 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 			}
 			args.Set(mapping.MapTo, sv)
 		case SourceFlow:
-			w.applyFlowMapping(args, outputs, edge, mapping, inputParamSchema, allowCustomInputParameters)
+			inputErrs = append(inputErrs, w.applyFlowMapping(args, outputs, edge, mapping, inputParamSchema, allowCustomInputParameters))
 		}
 	}
 
 	log.Debug().Msgf("Args: %+v", args.Raw())
 
-	return args.Raw()
+	return args.Raw(), errors.Join(inputErrs...)
 }
 
 // outputNode returns the node whose output a flow variable names, for example "report" in
@@ -904,20 +954,20 @@ func (w *Workflow) outputNode(edge *Edge, variable string) *Node {
 // applyFlowMapping resolves a SourceFlow input mapping (a value forwarded from an upstream node's
 // output) and writes it into args. It is split out of inputMapping to keep that method's
 // cyclomatic complexity in check; the early returns here mirror the original per-mapping skips.
-func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping InputMapping, inputParamSchema workflow.ParameterSchema, allowCustomInputParameters bool) {
+func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping InputMapping, inputParamSchema workflow.ParameterSchema, allowCustomInputParameters bool) error {
 	outputParamName := strutil.AfterFirstDot(mapping.Variable)
 
 	nodeFrom := w.outputNode(edge, mapping.Variable)
 	if nodeFrom == nil {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
 			Msg("Node from is nil")
-		return
+		return nil
 	}
 	nodeFromMetadata := nodeFrom.FunctionMetadata()
 	if nodeFromMetadata == nil {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
 			Msg("Node from metadata is nil")
-		return
+		return nil
 	}
 
 	outputParamSchema, exists := nodeFromMetadata.Output.Parameters[outputParamName]
@@ -926,11 +976,18 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 	if !allowCustomInputParameters && !exists && !fromTrigger {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
 			Msgf("Output ParamSchema not found for input mapping")
-		return
+		return nil
 	}
 
 	isArray := strings.HasPrefix(inputParamSchema.Type, "[]")
 	rawValue := outputs.Get(mapping.Variable)
+	// A value the upstream node did not set is not an error: the function sees the input as missing.
+	typeError := func() error {
+		if rawValue == nil {
+			return nil
+		}
+		return newInputTypeError(edge.To().ID(), mapping.MapTo, inputParamSchema.Type, rawValue)
+	}
 	var value any
 	switch {
 	case inputParamSchema.Type == "" && allowCustomInputParameters:
@@ -951,7 +1008,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 					Str("param", mapping.MapTo).
 					Any("value", rawValue).
 					Msg(logMsgErrorParsingValue)
-				return
+				return typeError()
 			}
 		}
 		if outputParamSchema.Type != "" && !w.validateInputMapping(&outputParamSchema, parsedScalar) {
@@ -960,7 +1017,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 				Str("param", mapping.MapTo).
 				Any("value", parsedScalar).
 				Msg(logMsgFailedParamValidation)
-			return
+			return typeError()
 		}
 		value, err = typeschema.ParseValue(inputParamSchema.Type, parsedScalar)
 		if err != nil {
@@ -970,7 +1027,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 				Str("param", mapping.MapTo).
 				Any("value", parsedScalar).
 				Msg(logMsgErrorParsingValue)
-			return
+			return typeError()
 		}
 	default:
 		var err error
@@ -982,7 +1039,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 				Str("param", mapping.MapTo).
 				Any("value", mapping.Value).
 				Msg(logMsgErrorParsingValue)
-			return
+			return typeError()
 		}
 		if !w.validateInputMapping(&inputParamSchema, value) {
 			log.Error().
@@ -990,12 +1047,12 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 				Str("param", mapping.MapTo).
 				Any("value", value).
 				Msg(logMsgFailedParamValidation)
-			return
+			return typeError()
 		}
 	}
 
 	if isArray && value == nil {
-		return // the upstream node did not set this output
+		return nil // the upstream node did not set this output
 	}
 	if isArray {
 		currentArray := args.Get(mapping.MapTo)
@@ -1006,7 +1063,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 		} else {
 			args.Set(mapping.MapTo, value)
 		}
-		return
+		return nil
 	}
 
 	// if the value is nil, and there is a default value, use the default value
@@ -1015,6 +1072,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 	}
 
 	args.Set(mapping.MapTo, value)
+	return nil
 }
 
 func (w *Workflow) validateInputMapping(schema *workflow.ParameterSchema, value any) bool {
@@ -1034,7 +1092,8 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 	}
 
 	retryPolicy := w.getRetryPolicy(node)
-	if retryPolicy != nil {
+	// A retry has the same input, so it cannot fix an input error.
+	if retryPolicy != nil && w.InputError(execID) == "" {
 		attempts := w.retryTracker.Increment(execID.String())
 		if attempts <= retryPolicy.MaxAttempts {
 			delay := retryPolicy.DelayFor(attempts - 1)

@@ -7,8 +7,9 @@
 ## Context and Problem Statement
 
 A save checks a schema and stops at the first problem. It also accepts schemas that a run then gets
-wrong with only a log line: an input of the wrong type is dropped, a condition on a node that has
-none is ignored. People and agents that write workflows need to know all of this before a save.
+wrong: an input of the wrong type fails its node
+([ADR-0064](0064-inputs-of-the-wrong-type-fail-the-node.md)), and with only a log line an input the
+function does not have is dropped and a condition on a node that has none is ignored. People and agents that write workflows need to know all of this before a save.
 
 ## Decision Drivers
 

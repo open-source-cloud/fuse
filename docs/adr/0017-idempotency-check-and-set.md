@@ -91,3 +91,6 @@ Usage by trigger type:
   waited for another insert could not see the row it had waited for, and took the key as new. That
   let two replicas start the same cron run. An expired key also stayed expired, so it no longer
   stopped duplicates after its first period.
+- **Expired keys are deleted.** The databases kept them forever; only the store in memory removed them.
+  Every hour `internal/actors/idempotency_cleaner.go` deletes them in batches, unless the engine is
+  idle. A key that is taken over at that moment is kept.
