@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,5 +153,56 @@ func TestWorkflowSchemaHandler_HandlePut_UnknownFunction(t *testing.T) {
 			assert.Contains(t, decodeError(t, w).Message, `node "approval"`)
 			assert.Contains(t, decodeError(t, w).Message, tt.function)
 		})
+	}
+}
+
+func TestWorkflowSchemaHandler_HandlePut_NullItems(t *testing.T) {
+	const nodeA, nodeB = `{"id":"a","function":"fuse/pkg/debug/nil"}`, `{"id":"b","function":"fuse/pkg/debug/nil"}`
+	const edge = `{"id":"e","from":"a","to":"b"}`
+	schemaOf := func(nodes, edges string) string {
+		return `{"id":"s1","name":"s1","nodes":[` + nodes + `],"edges":[` + edges + `]}`
+	}
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "null first node", body: schemaOf("null,"+nodeA+","+nodeB, edge), want: "Nodes[0]"},
+		{name: "null last node", body: schemaOf(nodeA+","+nodeB+",null", edge), want: "Nodes[2]"},
+		{name: "null edge", body: schemaOf(nodeA+","+nodeB, edge+",null"), want: "Edges[1]"},
+		{name: "null schema", body: "null", want: "must be a JSON object"},
+	}
+	for _, tt := range tests {
+		for _, saved := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, saved before: %t", tt.name, saved), func(t *testing.T) {
+				// Arrange
+				h := &WorkflowSchemaHandler{graphService: newTestGraphService(t)}
+				h.Process = &recordingProcess{}
+				put := func(body string) *httptest.ResponseRecorder {
+					r := mux.SetURLVars(httptest.NewRequest(http.MethodPut, "/v1/schemas/s1", strings.NewReader(body)),
+						map[string]string{"schemaID": "s1"})
+					w := httptest.NewRecorder()
+					require.NoError(t, h.HandlePut(gen.PID{}, w, r))
+					return w
+				}
+				if saved {
+					require.Equal(t, http.StatusOK, put(schemaOf(nodeA+","+nodeB, edge)).Code)
+				}
+
+				// Act
+				w := put(tt.body)
+
+				// Assert
+				assert.Equal(t, http.StatusBadRequest, w.Code)
+				assert.Contains(t, w.Body.String(), tt.want)
+				graph, err := h.graphService.FindByID("s1")
+				if !saved {
+					assert.Error(t, err)
+					return
+				}
+				require.NoError(t, err)
+				assert.Len(t, graph.Schema().Nodes, 2, "the saved schema stays as it was")
+			})
+		}
 	}
 }
