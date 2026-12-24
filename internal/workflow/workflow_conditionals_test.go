@@ -195,7 +195,7 @@ func buildJoinNodeWithMeta(id string, merge *MergeConfig) *Node {
 			Input: packages.FunctionInputMetadata{
 				Parameters: map[string]workflow.ParameterSchema{
 					"data":  {Name: "data", Type: "string"},
-					"count": {Name: "count", Type: "int"},
+					"count": {Name: "count", Type: "string"},
 				},
 			},
 		},
@@ -231,7 +231,8 @@ func TestResolveJoinInputs_WithMergeStrategy(t *testing.T) {
 
 	wf := &Workflow{aggregatedOutput: store.New()}
 
-	result := wf.resolveJoinInputs(joinNode)
+	result, err := wf.resolveJoinInputs(joinNode)
+	require.NoError(t, err)
 
 	// With keyed strategy, results are grouped by edge ID
 	assert.Contains(t, result, "e1")
@@ -249,7 +250,8 @@ func TestResolveJoinInputs_DefaultAppendStrategy(t *testing.T) {
 
 	wf := &Workflow{aggregatedOutput: store.New()}
 
-	result := wf.resolveJoinInputs(joinNode)
+	result, err := wf.resolveJoinInputs(joinNode)
+	require.NoError(t, err)
 
 	// Default append: same key from multiple branches becomes an array
 	data, exists := result["data"]
