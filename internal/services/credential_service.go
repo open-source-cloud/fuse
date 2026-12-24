@@ -11,8 +11,8 @@ import (
 )
 
 // ErrReadOnlySecretStore is returned when credential values are written against a read-only
-// secret backend. Credential management requires a ManagedSecretStore (memory or postgres).
-var ErrReadOnlySecretStore = errors.New("the configured SECRETS_DRIVER is read-only; credential values require driver=memory or driver=postgres")
+// secret backend. Credential management requires a ManagedSecretStore (memory, postgres or mysql).
+var ErrReadOnlySecretStore = errors.New("the configured SECRETS_DRIVER is read-only; write credential values in the external secret manager")
 
 type (
 	// CredentialService manages credential metadata and their per-environment field values
