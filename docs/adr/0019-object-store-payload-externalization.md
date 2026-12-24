@@ -46,8 +46,8 @@ key; the blob lives in the store.
 - Good: primary store stays small; payloads scale independently and cheaply (S3); same code path
   from local dev (memory/fs) to prod (S3).
 - Good: backend is swappable by config, no code change.
-- Bad: a logical record spans two stores (row + object) → possible orphaned objects; no built-in
-  GC/retention yet.
+- Bad: a logical record spans two stores (row + object) → possible orphaned objects; only
+  the payloads of expired executions are cleaned up ([ADR-0056](0056-execution-retention.md)).
 - Neutral: the memory/filesystem drivers are not durable/shared across nodes — HA uses S3 (or a
   shared volume) so all nodes see the same payloads.
 
