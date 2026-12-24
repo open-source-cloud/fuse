@@ -65,3 +65,38 @@ func TestPackageService_Save_RejectsUnsafeRegistrations(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageService_LoadChanged_RegistersWhatAnotherReplicaSaved(t *testing.T) {
+	repo := repositories.NewMemoryPackageRepository()
+	registry := packages.NewPackageRegistry()
+	svc := NewPackageService(repo, registry, noInternalPackages{})
+	pkg := workerPackage("acme/changed", "http://worker:9100")
+	require.NoError(t, repo.Save(pkg))
+
+	require.NoError(t, svc.LoadChanged())
+	require.True(t, registry.Has(pkg.ID))
+
+	changed := workerPackage(pkg.ID, "http://worker:9100")
+	changed.Functions[0].ID = "walk"
+	require.NoError(t, repo.Save(changed))
+	require.NoError(t, svc.LoadChanged())
+
+	loaded, err := registry.Get(pkg.ID)
+	require.NoError(t, err)
+	assert.Contains(t, loaded.Functions, pkg.ID+"/walk")
+	assert.NotContains(t, loaded.Functions, pkg.ID+"/run")
+}
+
+func TestPackageService_RegistryLoadsAStoredPackageOnFirstUse(t *testing.T) {
+	repo := repositories.NewMemoryPackageRepository()
+	registry := packages.NewPackageRegistry()
+	NewPackageService(repo, registry, noInternalPackages{})
+	require.NoError(t, repo.Save(workerPackage("acme/stored", "http://worker:9100")))
+
+	loaded, err := registry.Get("acme/stored")
+	require.NoError(t, err)
+	assert.Contains(t, loaded.Functions, "acme/stored/run")
+
+	_, err = registry.Get("acme/missing")
+	assert.ErrorIs(t, err, packages.ErrLoadedPackageNotFound)
+}

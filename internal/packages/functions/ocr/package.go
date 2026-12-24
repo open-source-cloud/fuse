@@ -86,9 +86,9 @@ func New(opts Options) *workflow.Package {
 	}
 	o := &ocrPkg{Options: opts, slots: make(chan struct{}, opts.MaxConcurrent)}
 	return workflow.NewPackage(PackageID,
-		workflow.NewFunction(TesseractFunctionID, tesseractMetadata(), o.async(o.tesseract)),
-		workflow.NewFunction(DatalabFunctionID, datalabMetadata(), o.async(o.datalab)),
-		workflow.NewFunction(DatalabExtractFunctionID, datalabExtractMetadata(), o.async(o.datalabExtract)),
+		workflow.NewFunction(TesseractFunctionID, tesseractMetadata(), o.async(o.tesseract)).Resumable(),
+		workflow.NewFunction(DatalabFunctionID, datalabMetadata(), o.async(o.datalab)).Resumable(),
+		workflow.NewFunction(DatalabExtractFunctionID, datalabExtractMetadata(), o.async(o.datalabExtract)).Resumable(),
 	)
 }
 

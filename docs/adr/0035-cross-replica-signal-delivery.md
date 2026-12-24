@@ -37,6 +37,10 @@ a `signal_dispatcher` actor on each replica polls for unclaimed signals of the w
 claims them and delivers them; a failed send releases the claim. Signals of ended workflows are
 dropped periodically. With the memory driver there is no table and delivery stays local.
 
+Since v0.35.0 a cancel (`cancel:<workflow>:<uuid>`) and the result of a sub-workflow
+(`subworkflow:<child>`) take the same path when the workflow does not run on the replica that has
+them.
+
 ### Consequences
 
 - Good: multi-replica deployments work without a mesh; delivery survives a replica restart.

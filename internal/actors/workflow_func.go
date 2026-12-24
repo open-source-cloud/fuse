@@ -9,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/concurrency"
 	"github.com/open-source-cloud/fuse/internal/metrics"
+	"github.com/open-source-cloud/fuse/internal/spend"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -93,6 +94,11 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 		attribute.String("node.function_id", msgPayload.FunctionID),
 		attribute.String("node.package_id", msgPayload.PackageID),
 	)
+	nodeCtx = spend.WithRun(nodeCtx, spend.Run{
+		WorkflowID: msgPayload.WorkflowID.String(),
+		SchemaID:   msgPayload.SchemaID,
+		Limits:     spend.LimitsFrom(msgPayload.SpendLimit),
+	})
 	startTime := time.Now()
 
 	// Acquire concurrency slot if configured

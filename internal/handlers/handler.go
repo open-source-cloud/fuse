@@ -34,6 +34,8 @@ const (
 	EntityNotFound string = "ENTITY_NOT_FOUND"
 	// ApprovalRequired is the error code for a step that only a person can answer
 	ApprovalRequired string = "APPROVAL_REQUIRED"
+	// WorkflowEnded is the error code for a cancel of a workflow that already ended
+	WorkflowEnded string = "WORKFLOW_ENDED"
 )
 
 // EmptyFields use it when you want to send empty fields to the client
@@ -66,7 +68,7 @@ func (h *Handler) SendJSON(w http.ResponseWriter, status int, v interface{}) err
 
 	body, err := json.Marshal(v)
 	if err != nil {
-		log.Println("failed to marshal response", v, err) //nolint:gosec // the value is a response of this server
+		log.Printf("failed to marshal response of type %T: %q", v, err.Error()) //nolint:gosec // G706: a type name and a json error, no response data
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = fmt.Fprintf(w, `{"message": "%s", "code": "%s"}`, err.Error(), InternalServerError)
 		return err

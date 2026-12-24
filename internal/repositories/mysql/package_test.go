@@ -51,3 +51,18 @@ func TestPackageRepository_FindAll_LeavesOutAPackageWithoutDefinition(t *testing
 	require.Len(t, all, 1)
 	assert.Equal(t, "acme/tools", all[0].ID)
 }
+
+func TestPackageRepository_UpdatedAt_ChangesWithEachSave(t *testing.T) {
+	repo := mysql.NewPackageRepository(openTestDB(t), objectstore.NewMemoryObjectStore())
+	pkg := pkgwf.NewPackage("acme/tools",
+		pkgwf.NewFunction("fetch", pkgwf.FunctionMetadata{Transport: transport.HTTP}, nil))
+	require.NoError(t, repo.Save(pkg))
+	first, err := repo.UpdatedAt()
+	require.NoError(t, err)
+	require.NoError(t, repo.Save(pkg))
+	second, err := repo.UpdatedAt()
+	require.NoError(t, err)
+
+	require.Contains(t, first, "acme/tools")
+	assert.True(t, second["acme/tools"].After(first["acme/tools"]))
+}
