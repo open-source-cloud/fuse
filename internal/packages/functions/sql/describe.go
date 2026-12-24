@@ -22,6 +22,7 @@ const (
 
 	formatDate     = "date"
 	formatDateTime = "date-time"
+	formatUUID     = "uuid"
 	kindDecimal    = "decimal"
 )
 
@@ -364,8 +365,8 @@ func valueSchema(c column) *jsonschema.Schema {
 		return &jsonschema.Schema{Type: jsonString, Format: formatDate}
 	case "datetime", "timestamp", "timestamptz":
 		return &jsonschema.Schema{Type: jsonString, Format: formatDateTime}
-	case "uuid":
-		return &jsonschema.Schema{Type: jsonString, Format: "uuid"}
+	case formatUUID:
+		return &jsonschema.Schema{Type: jsonString, Format: formatUUID}
 	case "json", "jsonb":
 		return &jsonschema.Schema{Types: []string{jsonObject, jsonArray}}
 	}

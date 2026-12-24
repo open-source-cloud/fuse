@@ -55,6 +55,9 @@ type workerHandlerRegistrationParams struct {
 	DataModelHandlerFactory             *handlers.DataModelHandlerFactory
 	DataModelVersionsHandlerFactory     *handlers.DataModelVersionsHandlerFactory
 	DataModelFromSQLHandlerFactory      *handlers.DataModelFromSQLHandlerFactory
+	DataTablesHandlerFactory            *handlers.DataTablesHandlerFactory
+	DataTableHandlerFactory             *handlers.DataTableHandlerFactory
+	DataTableQueryHandlerFactory        *handlers.DataTableQueryHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
@@ -105,6 +108,9 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.DataModelHandlerName, p.DataModelHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelVersionsHandlerName, p.DataModelVersionsHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelFromSQLHandlerName, p.DataModelFromSQLHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTablesHandlerName, p.DataTablesHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableHandlerName, p.DataTableHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableQueryHandlerName, p.DataTableQueryHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
@@ -155,6 +161,9 @@ var WorkerModule = fx.Module(
 		handlers.NewDataModelHandler,
 		handlers.NewDataModelVersionsHandler,
 		handlers.NewDataModelFromSQLHandler,
+		handlers.NewDataTablesHandler,
+		handlers.NewDataTableHandler,
+		handlers.NewDataTableQueryHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,

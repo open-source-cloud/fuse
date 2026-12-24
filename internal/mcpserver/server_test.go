@@ -64,6 +64,14 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"created":true}`))
 	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/data-tables/{table}/query", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"rows":[]}`))
+	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/data-tables/{table}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"name":"products"}`))
+	}).Methods(http.MethodPut)
 	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
@@ -150,10 +158,10 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{
 		"cancel_replay_batch", "cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package",
-		"get_replay_batch", "get_schema",
-		"get_workflow", "get_workflow_trace", "list_awakeables", "list_data_models", "list_packages",
-		"list_schemas", "list_workflows", "replay_workflow", "replay_workflows", "resolve_awakeable", "retry_workflow", "trigger_workflow",
-		"upsert_data_model", "upsert_schema", "validate_schema",
+		"get_replay_batch", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"list_data_models", "list_data_tables", "list_packages", "list_schemas", "list_workflows",
+		"query_data_table", "replay_workflow", "replay_workflows", "resolve_awakeable", "retry_workflow",
+		"trigger_workflow", "upsert_data_model", "upsert_data_table", "upsert_schema", "validate_schema",
 	}, names)
 }
 
@@ -312,6 +320,18 @@ func TestNewHandler_DataModelTools(t *testing.T) {
 			args:   map[string]any{"modelId": "customer", "driver": "mysql", "credential": "erp", "table": "customers", "dryRun": true},
 			method: http.MethodPost, path: "/v1/data-models/customer/from-sql",
 			body: map[string]any{"driver": "mysql", "credential": "erp", "table": "customers", "dryRun": true},
+		},
+		{
+			tool:   "upsert_data_table",
+			args:   map[string]any{"name": "products", "dataModel": "product", "table": "sales.products", "key": []any{"code"}, "credential": "erp"},
+			method: http.MethodPut, path: "/v1/data-tables/products",
+			body: map[string]any{"dataModel": "product", "table": "sales.products", "key": []any{"code"}, "credential": "erp"},
+		},
+		{
+			tool:   "query_data_table",
+			args:   map[string]any{"table": "products", "where": map[string]any{"code": map[string]any{"startsWith": "84"}}, "sort": []any{map[string]any{"field": "code"}}, "limit": 5},
+			method: http.MethodPost, path: "/v1/data-tables/products/query",
+			body: map[string]any{"where": map[string]any{"code": map[string]any{"startsWith": "84"}}, "sort": []any{map[string]any{"field": "code"}}, "limit": float64(5)},
 		},
 	}
 	for _, tt := range tests {

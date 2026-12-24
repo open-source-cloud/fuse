@@ -62,6 +62,10 @@ func (p *functions) target(input *workflow.FunctionInput) (*modelTable, error) {
 	if boolInput(input, "readOnly") {
 		return nil, ErrReadOnly
 	}
+	return p.openTable(input)
+}
+
+func (p *functions) openTable(input *workflow.FunctionInput) (*modelTable, error) {
 	reference := input.GetStr("dataModel")
 	if strings.TrimSpace(reference) == "" {
 		return nil, errors.New("dataModel is required")

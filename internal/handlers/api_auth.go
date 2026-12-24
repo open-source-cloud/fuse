@@ -26,6 +26,8 @@ const (
 
 	// A2APath is where workflows published as agents are mounted (ADR-0063).
 	A2APath = "/a2a/"
+
+	dataTablesPathPrefix = "/v1/data-tables/"
 )
 
 type apiKeyContextKey struct{}
@@ -38,7 +40,7 @@ func APIKeyFromContext(ctx context.Context) (*auth.APIKey, bool) {
 
 // RequiredScope returns the scope a request needs, and false when the route is open.
 // Every /v1 route needs a key except webhooks, which verify their own signatures. Key
-// management needs admin, reads need read, everything else needs write. CORS preflight
+// management needs admin, reads need read, a query of a data table too, and everything else needs write. CORS preflight
 // requests carry no credentials, so they stay open. The MCP and A2A endpoints need read to
 // connect; each call that changes something then goes through the API with the same key, so writes
 // still need write.
@@ -56,10 +58,20 @@ func RequiredScope(r *http.Request) (auth.Scope, bool) {
 	if path == apiKeysPathPrefix || strings.HasPrefix(path, apiKeysPathPrefix+"/") {
 		return auth.ScopeAdmin, true
 	}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || isDataTableQuery(r) {
 		return auth.ScopeRead, true
 	}
 	return auth.ScopeWrite, true
+}
+
+// isDataTableQuery reports whether the request only reads although it has a body.
+func isDataTableQuery(r *http.Request) bool {
+	if r.Method != http.MethodPost && r.Method != MethodQuery {
+		return false
+	}
+	name, ok := strings.CutPrefix(r.URL.Path, dataTablesPathPrefix)
+	name, isQuery := strings.CutSuffix(name, "/query")
+	return ok && isQuery && name != "" && !strings.Contains(name, "/")
 }
 
 // NewAPIKeyMiddleware returns middleware that authenticates /v1 requests with

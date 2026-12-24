@@ -44,6 +44,7 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:        {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.CreateTableFunctionID: {}, // as sql/exec
 	sqlpkg.PackageID + "/" + sqlpkg.SaveRowsFunctionID:    {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.FindRowsFunctionID:    {}, // the dsn would come from the model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID:       {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
 

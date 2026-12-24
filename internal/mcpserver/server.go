@@ -114,6 +114,17 @@ type (
 		ModelID string `json:"modelId" jsonschema:"the name of the data model to create or update"`
 		dtos.DataModelFromSQLRequest
 	}
+	dataTableRef struct {
+		Table string `json:"table" jsonschema:"the data table name, from list_data_tables"`
+	}
+	upsertDataTableInput struct {
+		Name string `json:"name" jsonschema:"the data table name: lower case letters, digits, -, _ and ."`
+		dtos.DataTableRequest
+	}
+	queryDataTableInput struct {
+		dataTableRef
+		dtos.DataTableQueryRequest
+	}
 	resolveAwakeableInput struct {
 		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on, from list_awakeables"`
 		Data        map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
@@ -269,6 +280,7 @@ func (t *tools) register(s *mcp.Server) {
 	})
 
 	t.registerDataModels(s, readOnly)
+	t.registerDataTables(s, readOnly)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_awakeables",
@@ -320,6 +332,34 @@ func (t *tools) registerDataModels(s *mcp.Server, readOnly *mcp.ToolAnnotations)
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in dataModelFromSQLInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/data-models/"+url.PathEscape(in.ModelID)+"/from-sql", in.DataModelFromSQLRequest)
+	})
+}
+
+func (t *tools) registerDataTables(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
+	const path = "/v1/data-tables"
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_data_tables",
+		Description: "List the tables that query_data_table can read, with the data model of their rows.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, path, nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "upsert_data_table",
+		Description: "Say that a table of a database may be queried, or replace what was said before. " +
+			"It does not make or change the table itself.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertDataTableInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPut, path+"/"+url.PathEscape(in.Name), in.DataTableRequest)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "query_data_table",
+		Description: "Read the rows of a data table that fit a filter, page by page. get_data_model shows the fields.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in queryDataTableInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, path+"/"+url.PathEscape(in.Table)+"/query", in.DataTableQueryRequest)
 	})
 }
 

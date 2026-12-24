@@ -205,6 +205,7 @@ func TestListTools_NoSQLFunctions(t *testing.T) {
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.CreateTableFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.SaveRowsFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.FindRowsFunctionID)
 }
 
 func TestListTools_NoHTTPDownload(t *testing.T) {
