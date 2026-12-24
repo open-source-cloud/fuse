@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/signals"
@@ -46,7 +47,12 @@ func TestWorkflowSupervisor_CancelIsStoredForTheReplicaThatRunsTheWorkflow(t *te
 			wf.SetState(tt.state)
 			require.NoError(t, repo.Save(wf))
 			store := &storedSignals{}
-			sup := &WorkflowSupervisor{workflowRepository: repo, signalStore: store}
+			sup := &WorkflowSupervisor{
+				config:             &config.Config{},
+				workflowRepository: repo,
+				signalStore:        store,
+				slots:              repositories.NewMemorySlotRepository(),
+			}
 			sup.Process = &elsewhereProcess{subwfProcess{log: &subwfLog{}}}
 
 			err := sup.HandleMessage(gen.PID{}, messaging.NewCancelWorkflowMessage(wf.ID(), "test"))

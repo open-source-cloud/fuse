@@ -364,7 +364,8 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 
 #### Limit simultaneous runs
 
-`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+`concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
+replicas. The others wait their turn, oldest first for each key.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -376,8 +377,22 @@ runs up to two executions per customer. It can combine fields
 (`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
 
 Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
-happens, with a warning in the log, when the expression fails. Limits count per replica, not across
-replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+happens, with a warning in the log, when the expression fails.
+
+- An execution that waits has the status `untriggered` and can be cancelled. Its `timeout` starts to
+  count when it starts to run.
+- An execution holds its slot until it finishes, fails or is cancelled, also while it sleeps or
+  waits for an approval or a sub-workflow.
+- With a database, the queue survives a restart. When a replica dies, its executions keep their slots
+  and go on elsewhere, or after a restart when there is one replica.
+- Saving the schema with another `limit` changes it for those that wait. Without `concurrency`, all of
+  them start.
+- A manual retry of a failed node, and an execution that was running before the limit was added,
+  count but do not wait, so the limit can be passed for a while.
+- A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
+  start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
 
 ### Validate schema
 

@@ -4,31 +4,35 @@ import (
 	"testing"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestWorkflowSupervisor_DuplicateReason(t *testing.T) {
-	a := &WorkflowSupervisor{
-		workflowActors: map[workflow.ID]gen.PID{"running": {}},
-		releaseMap:     map[workflow.ID]func(){"slotted": func() {}},
-		queuedTriggers: map[workflow.ID]struct{}{"queued": {}},
-	}
-	tests := []struct {
-		name     string
-		id       workflow.ID
-		requeued bool
-		drop     bool
-	}{
-		{name: "an instance already runs on this node", id: "running", drop: true},
-		{name: "a concurrency slot is already held for it", id: "slotted", drop: true},
-		{name: "a new trigger while one waits for a slot", id: "queued", drop: true},
-		{name: "the waiting trigger itself retries", id: "queued", requeued: true},
-		{name: "a new workflow", id: "new"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.drop, a.duplicateReason(tt.id, tt.requeued) != "")
-		})
-	}
+// Going on to the schema or to StartChild panics here, since this supervisor was never initialized.
+func TestWorkflowSupervisor_HandleTrigger_DropsADuplicate(t *testing.T) {
+	a := &WorkflowSupervisor{workflowActors: map[workflow.ID]gen.PID{"running": {}}}
+	a.Process = &subwfProcess{log: &subwfLog{}}
+
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("schema", "running"), nil)
+
+	assert.Len(t, a.workflowActors, 1)
+
+	a.queuedTriggers = map[workflow.ID]struct{}{"retried": {}}
+	a.handleTrigger(messaging.NewTriggerWorkflowMessage("schema", "retried"), nil)
+	assert.Len(t, a.workflowActors, 1, "the other try of it is still to come")
+}
+
+func TestWorkflowSupervisor_StartAdmitted_WaitsForTheEarlierInstance(t *testing.T) {
+	process := &cleanerProcess{claimProcess: claimProcess{log: &claimLog{}}}
+	a := &WorkflowSupervisor{workflowActors: map[workflow.ID]gen.PID{"stopping": {}}}
+	a.Process = process
+
+	a.startAdmitted(admittedWorkflow{schemaID: "schema", workflowID: "stopping"})
+	require.Equal(t, admittedWorkflow{schemaID: "schema", workflowID: "stopping", attempt: 1}, process.scheduled)
+
+	process.scheduled = nil
+	a.startAdmitted(admittedWorkflow{schemaID: "schema", workflowID: "stopping", attempt: admittedMaxAttempts})
+	assert.Nil(t, process.scheduled, "it does not try forever")
 }
