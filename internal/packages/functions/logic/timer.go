@@ -16,6 +16,7 @@ const TimerFunctionID = "timer"
 func TimerFunctionMetadata() workflow.FunctionMetadata {
 	return workflow.FunctionMetadata{
 		Transport: transport.Internal,
+		Resumable: true,
 		Input: workflow.InputMetadata{
 			CustomParameters: false,
 			Parameters: []workflow.ParameterSchema{
