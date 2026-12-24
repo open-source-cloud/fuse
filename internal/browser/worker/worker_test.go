@@ -158,3 +158,42 @@ func TestRedactURLs(t *testing.T) {
 	assert.Contains(t, got, "wss://x.io/s?[redacted]")
 	assert.Contains(t, got, "http://plain.io/p")
 }
+
+func screenshotRequest(file string, accepts bool) transport.ExecuteRequest {
+	req := runRequest(map[string]any{"steps": []any{
+		map[string]any{"action": "goto", "url": "https://example.com"},
+		map[string]any{"action": "screenshot", "file": file, "name": "home"},
+	}})
+	req.AcceptsFiles = accepts
+	return req
+}
+
+func TestWorker_ReturnsAScreenshotAsAFile(t *testing.T) {
+	body, err := json.Marshal(screenshotRequest("./shots/home.png", true))
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+
+	New(browsertest.NewEngine(), Config{}).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodPost, transport.ExecutePath, bytes.NewReader(body)))
+
+	var out transport.ExecuteResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	assert.Equal(t, map[string]any{"home": map[string]any{
+		"file": "shots/home.png", "contentType": "image/png", "size": float64(4),
+	}}, out.Data["results"])
+	assert.Equal(t, []transport.OutputFile{{File: "shots/home.png", Content: []byte("\x89PNG")}}, out.Files)
+}
+
+func TestWorker_RefusesAFileItCannotDeliver(t *testing.T) {
+	engine := browsertest.NewEngine()
+	w := New(engine, Config{})
+
+	_, out := call(t, w, "", screenshotRequest("home.png", false))
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], "cannot save")
+
+	_, out = call(t, w, "", screenshotRequest("../home.png", true))
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Empty(t, engine.Calls, "no browser is started for it")
+}

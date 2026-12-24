@@ -88,7 +88,7 @@ func ChatFunctionMetadata() workflow.FunctionMetadata {
 					Name:        "usage",
 					Type:        "map",
 					Required:    false,
-					Description: "Token usage: promptTokens, completionTokens, totalTokens",
+					Description: "Token usage: promptTokens, completionTokens, totalTokens, cachedTokens",
 				},
 			},
 			Edges: make([]workflow.OutputEdgeMetadata, 0),

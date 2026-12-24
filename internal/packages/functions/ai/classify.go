@@ -45,7 +45,7 @@ func ClassifyFunctionMetadata() workflow.FunctionMetadata {
 			Parameters: []workflow.ParameterSchema{
 				{Name: "output", Type: "map", Required: true, Description: "{label, confidence, accepted}. suggestedLabel is the model's label when fallbackLabel replaced it; probabilities by label come from decision models"},
 				{Name: "model", Type: "string", Required: true, Description: "The model that answered"},
-				{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens"},
+				{Name: "usage", Type: "map", Required: false, Description: "Token usage: promptTokens, completionTokens, totalTokens, cachedTokens"},
 			},
 			Edges:                  []workflow.OutputEdgeMetadata{},
 			ConditionalOutput:      true,
