@@ -542,3 +542,15 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 	}
 	return out
 }
+
+// Shared reports whether every node reads and writes the same database.
+func (c DatabaseConfig) Shared() bool {
+	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
+}
+
+// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
+// With a shared database every node reads them from there. Subscribing to the events of another node
+// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
+func (c *Config) ReplicatesSchemas() bool {
+	return c.Cluster.Enabled && !c.Database.Shared()
+}

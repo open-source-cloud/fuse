@@ -210,11 +210,6 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Options: opts,
 		},
 		{
-			Name:    actornames.SchemaReplicationActorName,
-			Factory: app.schemaReplicationSup.Factory,
-			Options: opts,
-		},
-		{
 			Name:    actornames.CronSchedulerName,
 			Factory: app.cronScheduler.Factory,
 			Options: opts,
@@ -234,6 +229,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Factory: app.emailReceiver.Factory,
 			Options: opts,
 		},
+	}
+	if app.config.ReplicatesSchemas() {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.SchemaReplicationActorName,
+			Factory: app.schemaReplicationSup.Factory,
+			Options: opts,
+		})
 	}
 	if app.idempotencyCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
