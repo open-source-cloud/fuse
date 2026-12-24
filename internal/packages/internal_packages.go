@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
@@ -131,6 +132,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),
+		document.New(p.files),
 		aws.New(p.files, p.cloud),
 		gcp.New(p.files, p.cloud),
 		azure.New(p.files, p.cloud),

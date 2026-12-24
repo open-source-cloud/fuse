@@ -397,3 +397,66 @@ func TestXLSXWrite_AppendRefusesExpandingSheet(t *testing.T) {
 	assert.Equal(t, workflow.FunctionError, out.Status)
 	assert.Contains(t, out.Data["error"], sheet.ErrXLSXTooLarge.Error())
 }
+
+func TestXLSXWrite_FormatsMakeNumbersAndDates(t *testing.T) {
+	out := run(t, newStore(), sheet.XLSXWriteFunctionID, map[string]any{
+		"columns": []any{"name", "total", "due"},
+		"rows": []any{
+			map[string]any{"name": "Ana", "total": "1234.5", "due": "2026-12-23"},
+			map[string]any{"name": "Bia", "total": 10.0, "due": "soon"},
+		},
+		"formats": map[string]any{"total": `"R$" #,##0.00`, "due": "dd/mm/yyyy"},
+	})
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+
+	f, err := excelize.OpenReader(bytes.NewReader(mustDecode(t, out.Data["contentBase64"].(string))))
+	require.NoError(t, err)
+	rows, err := f.GetRows("Sheet1")
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"name", "total", "due"}, {"Ana", "R$ 1,234.50", "23/12/2026"}, {"Bia", "R$ 10.00", "soon"}}, rows)
+	raw, err := f.GetCellValue("Sheet1", "B2", excelize.Options{RawCellValue: true})
+	require.NoError(t, err)
+	assert.Equal(t, "1234.5", raw)
+}
+
+func TestXLSXWrite_StyleOnlyOnNewSheets(t *testing.T) {
+	store := newStore()
+	write := func(data map[string]any) *excelize.File {
+		data["rows"], data["file"] = []any{map[string]any{"a": "a long text in a cell"}}, "x.xlsx"
+		out := run(t, store, sheet.XLSXWriteFunctionID, data)
+		require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+		content, err := store.Get(context.Background(), "x.xlsx")
+		require.NoError(t, err)
+		f, err := excelize.OpenReader(bytes.NewReader(content))
+		require.NoError(t, err)
+		return f
+	}
+
+	plain := write(map[string]any{"style": false})
+	panes, err := plain.GetPanes("Sheet1")
+	require.NoError(t, err)
+	assert.False(t, panes.Freeze)
+
+	appended := write(map[string]any{"append": true})
+	panes, err = appended.GetPanes("Sheet1")
+	require.NoError(t, err)
+	assert.False(t, panes.Freeze, "an existing sheet keeps its look")
+
+	styled := write(map[string]any{})
+	panes, err = styled.GetPanes("Sheet1")
+	require.NoError(t, err)
+	assert.True(t, panes.Freeze)
+	width, err := styled.GetColWidth("Sheet1", "A")
+	require.NoError(t, err)
+	assert.InDelta(t, 24, width, 0.01)
+}
+
+func TestXLSXWrite_BadFormats(t *testing.T) {
+	for _, formats := range []any{"0.00", map[string]any{"nope": "0.00"}, map[string]any{"a": 1.0}} {
+		out := run(t, newStore(), sheet.XLSXWriteFunctionID, map[string]any{
+			"rows": []any{map[string]any{"a": 1.0}}, "formats": formats,
+		})
+		assert.Equal(t, workflow.FunctionError, out.Status)
+		assert.Contains(t, out.Data["error"], "formats must be")
+	}
+}

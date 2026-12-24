@@ -5,6 +5,7 @@ go 1.26.12
 require (
 	cloud.google.com/go/pubsub/v2 v2.10.0
 	cloud.google.com/go/storage v1.71.1
+	codeberg.org/go-pdf/fpdf v0.12.0
 	ergo.services/application/observer v0.1.0
 	ergo.services/ergo v1.999.320
 	ergo.services/registrar/etcd v0.2.0
@@ -48,6 +49,7 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/wk8/go-ordered-map/v2 v2.1.8
 	github.com/xuri/excelize/v2 v2.11.1
+	github.com/yuin/goldmark v1.8.8
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -55,6 +57,7 @@ require (
 	go.uber.org/fx v1.24.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.61.0
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
