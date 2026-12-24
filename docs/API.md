@@ -125,6 +125,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
