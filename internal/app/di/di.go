@@ -120,9 +120,10 @@ func provideInternalPackages(
 
 // blockInternalDatabaseForSQL makes the sql package refuse the engine's own database, so a
 // workflow can never read or change schemas, runs, credentials or API keys through sql/query or
-// sql/exec.
+// sql/exec. Databases the operator names in SQL_ALLOWED_DATABASES may share its MySQL server.
 func blockInternalDatabaseForSQL(cfg *config.Config) {
 	sqlpkg.BlockInternalDatabases(cfg.Database.PostgresDSN, cfg.Database.MySQLDSN, os.Getenv("DATABASE_URL"))
+	sqlpkg.AllowDatabases(cfg.SQL.AllowedDatabases...)
 }
 
 // closeSQLPoolsOnStop closes the sql package's connection pools on shutdown.

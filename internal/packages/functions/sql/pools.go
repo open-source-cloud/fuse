@@ -155,12 +155,16 @@ func openHardened(name, dsn string) (*sql.DB, error) {
 		}
 		cfg.MultiStatements = false
 		cfg.AllowAllFiles = false
-		if guarding() {
+		shared := sharesServer(name, dsn)
+		if guarding() && !shared {
 			cfg.DialFunc = guardedDialer(cfg.Timeout)
 		}
 		connector, err := mysql.NewConnector(cfg)
 		if err != nil {
 			return nil, errors.New("open mysql connection: invalid dsn")
+		}
+		if shared {
+			return sql.OpenDB(isolatedConnector{connector}), nil
 		}
 		return sql.OpenDB(connector), nil
 	default:
