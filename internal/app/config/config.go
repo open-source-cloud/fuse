@@ -49,12 +49,19 @@ type (
 		Cloud       CloudConfig
 		SSH         SSHConfig
 		Email       EmailConfig
+		Files       FilesConfig
 		PDF         PDFConfig
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+	}
+
+	// FilesConfig limits the files nodes exchange by key (ADR-0019).
+	FilesConfig struct {
+		// MaxSizeMB is the largest file a function reads or downloads. The file is held in memory.
+		MaxSizeMB int `env:"FILES_MAX_SIZE_MB" envDefault:"100"`
 	}
 
 	// PDFConfig limits the pdf package (ADR-0045).
@@ -261,12 +268,24 @@ type (
 		Driver      string `env:"OBJECT_STORE_DRIVER" envDefault:"memory"`
 		KeyPrefix   string `env:"OBJECT_STORE_KEY_PREFIX"`
 		FSBasePath  string `env:"OBJECT_STORE_FS_BASE_PATH" envDefault:"./data/fuse"`
-		S3Bucket    string `env:"OBJECT_STORE_S3_BUCKET" envDefault:"fuse-data"`
+		S3Bucket    string `env:"OBJECT_STORE_S3_BUCKET"`
 		S3Endpoint  string `env:"OBJECT_STORE_S3_ENDPOINT"`
-		S3Region    string `env:"OBJECT_STORE_S3_REGION" envDefault:"us-east-1"`
+		S3Region    string `env:"OBJECT_STORE_S3_REGION"`
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// Platform holds the variables managed platforms inject when a bucket is attached.
+		Platform PlatformBucketConfig
+	}
+
+	// PlatformBucketConfig is the bucket a managed platform (Laravel Cloud) attaches. The s3 driver
+	// uses each value whose OBJECT_STORE_S3_* variable is unset, so nothing has to be copied.
+	PlatformBucketConfig struct {
+		Bucket    string `env:"AWS_BUCKET"`
+		Endpoint  string `env:"AWS_ENDPOINT"`
+		Region    string `env:"AWS_DEFAULT_REGION"`
+		AccessKey string `env:"AWS_ACCESS_KEY_ID"`
+		SecretKey string `env:"AWS_SECRET_ACCESS_KEY"`
 	}
 
 	// IdempotencyConfig configuration for idempotency key tracking

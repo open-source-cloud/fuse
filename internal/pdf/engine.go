@@ -38,6 +38,8 @@ const (
 	// maxPixels caps one rendered page. A page may declare any size, so the resolution is
 	// lowered to stay under it.
 	maxPixels = 40_000_000
+	// maxPagesOpen is how many pages are read before the document is reopened to free memory.
+	maxPagesOpen = 50
 	// minTextChars is how many letters and digits a page needs to count as having text. A
 	// scanned page often carries a short stamp or page number as real text.
 	minTextChars = 20
@@ -101,9 +103,13 @@ type Session struct {
 
 // Document is an open PDF. It is valid until the function given to Engine.Do returns.
 type Document struct {
-	session *Session
-	ref     references.FPDF_DOCUMENT
-	pages   int
+	session  *Session
+	ref      references.FPDF_DOCUMENT
+	pages    int
+	data     []byte
+	password string
+	current  int // page last read
+	turned   int // pages read since the document was opened
 }
 
 // Do runs fn with a new sandboxed instance and discards the instance afterwards. It waits for a
@@ -170,6 +176,18 @@ func closeQuietly(pool pdfium.Pool) {
 
 // Open opens a document. data is read on demand and must not change while the session is used.
 func (s *Session) Open(data []byte, password string) (*Document, error) {
+	ref, err := s.open(data, password)
+	if err != nil {
+		return nil, err
+	}
+	count, err := s.instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: ref})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return &Document{session: s, ref: ref, pages: count.PageCount, data: data, password: password, current: -1}, nil
+}
+
+func (s *Session) open(data []byte, password string) (references.FPDF_DOCUMENT, error) {
 	req := &requests.OpenDocument{FileReader: bytes.NewReader(data), FileReaderSize: int64(len(data))}
 	if password != "" {
 		req.Password = &password
@@ -177,15 +195,33 @@ func (s *Session) Open(data []byte, password string) (*Document, error) {
 	opened, err := s.instance.OpenDocument(req)
 	if err != nil {
 		if errors.Is(err, pdfiumerrors.ErrPassword) {
-			return nil, ErrPassword
+			return "", ErrPassword
 		}
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	count, err := s.instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: opened.Document})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	return opened.Document, nil
+}
+
+// turnTo prepares to read a page (0 based). PDFium keeps the fonts and images of every page it
+// read until the document is closed, so a long document is reopened now and then. Without this a
+// newspaper of hundreds of pages goes over the memory limit.
+func (d *Document) turnTo(index int) error {
+	if index == d.current {
+		return nil
 	}
-	return &Document{session: s, ref: opened.Document, pages: count.PageCount}, nil
+	if d.turned >= maxPagesOpen {
+		if _, err := d.session.instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.ref}); err != nil {
+			return fmt.Errorf("read page %d: %w", index+1, err)
+		}
+		ref, err := d.session.open(d.data, d.password)
+		if err != nil {
+			return fmt.Errorf("read page %d: %w", index+1, err)
+		}
+		d.ref, d.turned = ref, 0
+	}
+	d.current = index
+	d.turned++
+	return nil
 }
 
 // PageCount returns the number of pages.
@@ -213,6 +249,9 @@ func (d *Document) Metadata() map[string]string {
 
 // Text returns the plain text of a page (0 based), in the order the file stores it.
 func (d *Document) Text(index int) (string, error) {
+	if err := d.turnTo(index); err != nil {
+		return "", err
+	}
 	res, err := d.session.instance.GetPageText(&requests.GetPageText{Page: d.page(index)})
 	if err != nil {
 		return "", fmt.Errorf("read page %d: %w", index+1, err)
@@ -225,6 +264,9 @@ func (d *Document) Text(index int) (string, error) {
 func (d *Document) LacksText(index int, text string) (bool, error) {
 	if countAlphanumeric(text) >= minTextChars {
 		return false, nil
+	}
+	if err := d.turnTo(index); err != nil {
+		return false, err
 	}
 	objects, err := d.session.instance.FPDFPage_CountObjects(&requests.FPDFPage_CountObjects{Page: d.page(index)})
 	if err != nil {
@@ -259,6 +301,9 @@ func (d *Document) LacksText(index int, text string) (bool, error) {
 // Render draws a page (0 based) in gray. The resolution is lowered when the page would be over
 // the pixel limit; the resolution used is returned.
 func (d *Document) Render(index, dpi int) (*image.Gray, int, error) {
+	if err := d.turnTo(index); err != nil {
+		return nil, 0, err
+	}
 	size, err := d.session.instance.GetPageSize(&requests.GetPageSize{Page: d.page(index)})
 	if err != nil {
 		return nil, 0, fmt.Errorf("read page %d: %w", index+1, err)

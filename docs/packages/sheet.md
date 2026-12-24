@@ -10,6 +10,9 @@ in node payloads. Keys are relative paths such as `imports/clientes.csv` and liv
 `files/` prefix of the configured object store (`OBJECT_STORE_DRIVER`). A key cannot start with
 `/` or contain `..`, so a node cannot reach engine data.
 
+A file can have up to 100 MiB. `FILES_MAX_SIZE_MB` changes the limit. A file is held in memory while
+a node uses it, so give the server room for it.
+
 Small files can also be passed inline: `content` (CSV text) or `contentBase64` (XLSX). When a
 write has no `file`, the result comes back inline the same way.
 
@@ -66,7 +69,7 @@ Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
 
 ## Limits
 
-Files and inline content are read up to 100 MiB. An XLSX may unzip to at most 64 MiB in total
+Files and inline content are read up to 100 MiB (`FILES_MAX_SIZE_MB`). An XLSX may unzip to at most 64 MiB in total
 and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
 
 Before an XLSX is opened, its raw XML is checked: per sheet, the cells up to each row's last used
