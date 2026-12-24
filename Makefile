@@ -52,7 +52,7 @@ e2e-down:
 
 # The suite against a running stack, with the AWS emulator that comes with it.
 e2e-test:
-	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 \
+	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 E2E_A2A_SELF_URL=http://127.0.0.1:9090 \
 		go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
 
 # Build the image, start the stack, run every E2E test, tear down.
