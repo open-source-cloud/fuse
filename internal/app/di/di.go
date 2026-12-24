@@ -16,6 +16,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -102,6 +103,7 @@ func provideInternalPackages(
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
 			Timeout:                 cfg.Cloud.Timeout,
 		},
+		A2A: a2a.Options{AllowedPrivateNetworks: cfg.A2A.AllowedPrivateNetworks},
 		SSH: ssh.Options{
 			Conn:           sshconn.Options{AllowedPrivateNetworks: cfg.SSH.AllowedPrivateNetworks},
 			AllowedHosts:   cfg.SSH.ExecAllowedHosts,

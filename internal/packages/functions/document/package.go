@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/open-source-cloud/fuse/internal/document"
@@ -78,10 +79,10 @@ func metadata(params []workflow.ParameterSchema, output ...workflow.ParameterSch
 	return workflow.FunctionMetadata{
 		Transport: transport.Internal,
 		Input: workflow.InputMetadata{
-			Parameters: append(common, params...),
+			Parameters: slices.Concat(common, params),
 			Edges:      workflow.InputEdgeMetadata{Parameters: []workflow.ParameterSchema{}},
 		},
-		Output: workflow.OutputMetadata{Parameters: append(outputs, output...), Edges: []workflow.OutputEdgeMetadata{}},
+		Output: workflow.OutputMetadata{Parameters: slices.Concat(outputs, output), Edges: []workflow.OutputEdgeMetadata{}},
 	}
 }
 

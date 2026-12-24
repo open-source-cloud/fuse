@@ -2,7 +2,7 @@
 # Build from the repository root:
 #   docker build -f deploy/browser-worker/Dockerfile -t fuse-browser:dev .
 
-FROM golang:1.26 AS build
+FROM golang:1.27 AS build
 
 WORKDIR /app
 

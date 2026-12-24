@@ -84,6 +84,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			agent_runs,
 			approval_recipients,
 			approvals,
+			failure_notices,
+			workflow_failures,
 			node_heartbeats,
 			graph_schema_nodes,
 			graph_schema_metadata,

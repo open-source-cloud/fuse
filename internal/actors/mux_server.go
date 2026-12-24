@@ -16,6 +16,7 @@ import (
 	"github.com/swaggo/swag/v2"
 
 	_ "github.com/open-source-cloud/fuse/docs" // Import generated docs
+	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/handlers"
@@ -36,10 +37,11 @@ type muxServer struct {
 	ergoCollector *metrics.ErgoNodeCollector
 	apiKeys       services.APIKeyService
 	tracker       *activity.Tracker
+	agents        a2aserver.Options
 }
 
 // NewMuxServerFactory creates a new MuxServerFactory
-func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker) *MuxServerFactory {
+func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker, agents a2aserver.Options) *MuxServerFactory {
 	return &MuxServerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &muxServer{
@@ -48,6 +50,7 @@ func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *m
 				fuseMetrics: fuseMetrics,
 				apiKeys:     apiKeys,
 				tracker:     tracker,
+				agents:      agents,
 			}
 		},
 	}
@@ -93,6 +96,17 @@ func (m *muxServer) Init(_ ...any) error {
 		m.Log().Info("MCP server available at %s", handlers.MCPPath)
 	}
 
+	// /a2a/{schemaID}: workflows whose schema publishes them as an agent. Calls that change
+	// something go back into this router, as the MCP tools do.
+	if m.config.A2A.Enabled {
+		m.agents.API = muxRouter
+		m.agents.KeysRequired = m.config.APIAuth.Enabled
+		m.agents.MaxWait = m.config.A2A.MaxWait
+		m.agents.BaseURL = m.publicBaseURL
+		a2aserver.Register(muxRouter, handlers.A2APath, m.agents)
+		m.Log().Info("workflows published as agents are available under %s", handlers.A2APath)
+	}
+
 	// When FUSE is hosted under a reverse-proxy path prefix (e.g. /fuse), the /docs redirect and
 	// the Swagger UI spec URL must carry that prefix or the browser drops it. The prefix comes from
 	// the proxy's X-Forwarded-Prefix header when set, else SERVER_BASE_PATH.
@@ -115,7 +129,7 @@ func (m *muxServer) Init(_ ...any) error {
 		if prefix == "" {
 			prefix = configuredBasePath
 		}
-		http.Redirect(w, r, prefix+"/docs/index.html", http.StatusMovedPermanently)
+		http.Redirect(w, r, prefix+"/docs/index.html", http.StatusMovedPermanently) //nolint:gosec // the prefix comes from the reverse proxy
 	})
 	// The UI loads its spec relatively ("doc.json" resolves under <prefix>/docs/) so it works
 	// behind any prefix; a configured base path makes it explicit/absolute.
@@ -194,28 +208,11 @@ func patchSwaggerServer(doc string, r *http.Request, configuredBasePath string) 
 		return doc
 	}
 
-	host := firstForwardedValue(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = r.Host
-	}
+	scheme, host, prefix := servedAt(r, configuredBasePath)
 	if host != "" {
 		spec["host"] = host
 	}
-
-	scheme := firstForwardedValue(r.Header.Get("X-Forwarded-Proto"))
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
 	spec["schemes"] = []string{scheme}
-
-	prefix := strings.TrimRight(firstForwardedValue(r.Header.Get("X-Forwarded-Prefix")), "/")
-	if prefix == "" {
-		prefix = configuredBasePath
-	}
 	if prefix == "" {
 		prefix = "/"
 	}
@@ -226,6 +223,37 @@ func patchSwaggerServer(doc string, r *http.Request, configuredBasePath string) 
 		return doc
 	}
 	return string(patched)
+}
+
+// publicBaseURL is the address of the engine for whoever made the request: PUBLIC_URL when it is
+// set, else what the proxy headers and the request say.
+func (m *muxServer) publicBaseURL(r *http.Request) string {
+	if public := strings.TrimRight(m.config.Server.PublicURL, "/"); public != "" {
+		return public
+	}
+	scheme, host, prefix := servedAt(r, strings.TrimRight(m.config.Server.BasePath, "/"))
+	return scheme + "://" + host + prefix
+}
+
+// servedAt returns the scheme, host and path prefix the caller used, from the reverse proxy's
+// forwarding headers when there are any.
+func servedAt(r *http.Request, configuredBasePath string) (scheme, host, prefix string) {
+	host = firstForwardedValue(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = r.Host
+	}
+	scheme = firstForwardedValue(r.Header.Get("X-Forwarded-Proto"))
+	if scheme == "" {
+		scheme = "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+	}
+	prefix = strings.TrimRight(firstForwardedValue(r.Header.Get("X-Forwarded-Prefix")), "/")
+	if prefix == "" {
+		prefix = configuredBasePath
+	}
+	return scheme, host, prefix
 }
 
 // firstForwardedValue returns the first entry of a possibly comma-separated forwarding header
