@@ -106,6 +106,11 @@ continues the batch, and no execution is replayed twice.
 
 An execution that cannot be replayed is `skipped` with a `reason`, and the batch goes on.
 
+## From an AI agent
+
+The [MCP server](API.md#mcp-server) has the same calls as tools: `replay_workflow`, `replay_workflows`,
+`get_replay_batch` and `cancel_replay_batch`.
+
 ## Executions that were deleted
 
 A replay needs the data of the original. After `EXECUTION_RETENTION` that data is gone, and the replay
