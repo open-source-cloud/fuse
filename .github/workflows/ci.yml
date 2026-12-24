@@ -132,6 +132,9 @@ jobs:
         # Root, because the test creates a database and a user.
         run: make test-mysql-sql
 
+      - name: Run queue tests against RabbitMQ and NATS
+        run: make brokers-up test-brokers
+
   # Stage 3: Build and push PR preview image (PRs only)
   pr-image:
     needs: functional
