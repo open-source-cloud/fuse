@@ -37,6 +37,7 @@ type workerHandlerRegistrationParams struct {
 	RetryNodeHandlerFactory             *handlers.RetryNodeHandlerFactory
 	RetryWorkflowHandlerFactory         *handlers.RetryWorkflowHandlerFactory
 	ListExecutionsHandlerFactory        *handlers.ListExecutionsHandlerFactory
+	ListWorkflowsHandlerFactory         *handlers.ListWorkflowsHandlerFactory
 	WorkflowTraceHandlerFactory         *handlers.WorkflowTraceHandlerFactory
 	SchemaTracesHandlerFactory          *handlers.SchemaTracesHandlerFactory
 	WebhookHandlerFactory               *handlers.WebhookHandlerFactory
@@ -82,6 +83,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RetryNodeHandlerName, p.RetryNodeHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryWorkflowHandlerName, p.RetryWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListExecutionsHandlerName, p.ListExecutionsHandlerFactory.Factory)
+	w.AddFactory(handlers.ListWorkflowsHandlerName, p.ListWorkflowsHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowTraceHandlerName, p.WorkflowTraceHandlerFactory.Factory)
 	w.AddFactory(handlers.SchemaTracesHandlerName, p.SchemaTracesHandlerFactory.Factory)
 	w.AddFactory(handlers.WebhookHandlerName, p.WebhookHandlerFactory.Factory)
@@ -127,6 +129,7 @@ var WorkerModule = fx.Module(
 		handlers.NewRetryNodeHandlerFactory,
 		handlers.NewRetryWorkflowHandlerFactory,
 		handlers.NewListExecutionsHandlerFactory,
+		handlers.NewListWorkflowsHandlerFactory,
 		handlers.NewWorkflowTraceHandlerFactory,
 		handlers.NewSchemaTracesHandlerFactory,
 		handlers.NewWebhookHandlerFactory,
@@ -174,6 +177,7 @@ var ActorModule = fx.Module(
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
+		actors.NewConcurrencyQueueFactory,
 		actors.NewOrphanCleanerFactory,
 	),
 )

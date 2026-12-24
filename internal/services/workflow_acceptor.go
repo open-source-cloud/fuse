@@ -49,7 +49,7 @@ func (s *workflowAcceptor) Accept(schemaID string, id workflow.ID, input map[str
 	if err := s.workflows.Create(wf); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
-	// Without the claim another node would take a workflow that waits here for a concurrency slot.
+	// Without the claim another node would take a workflow whose start is late here.
 	if _, err := s.claims.ClaimWorkflow(s.nodeID, id.String()); err != nil {
 		log.Warn().Err(err).Str("workflowId", id.String()).Msg("accepted workflow was not claimed; any node may start it")
 	}

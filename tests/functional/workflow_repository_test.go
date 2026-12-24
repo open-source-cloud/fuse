@@ -2,6 +2,7 @@ package functional_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -236,6 +237,43 @@ func contractTestWorkflowRepository(t *testing.T, newRepo func() repositories.Wo
 		require.NoError(t, err)
 		assert.Empty(t, result.Items)
 		assert.Equal(t, 0, result.Total)
+	})
+
+	t.Run("FindExecutions lists every schema, newest first, without a schema filter", func(t *testing.T) {
+		reset()
+		repo := newRepo()
+		first, second := newTestWorkflow(t), newTestWorkflow(t)
+		saveWf(t, repo, first)
+		time.Sleep(2 * time.Millisecond)
+		saveWf(t, repo, second)
+
+		result, err := repo.FindExecutions(repositories.ExecutionListFilter{})
+
+		require.NoError(t, err)
+		require.Len(t, result.Items, 2)
+		assert.Equal(t, second.ID().String(), result.Items[0].WorkflowID)
+		assert.Equal(t, first.ID().String(), result.Items[1].WorkflowID)
+	})
+
+	t.Run("FindExecutions filters by creation time", func(t *testing.T) {
+		reset()
+		repo := newRepo()
+		saveWf(t, repo, newTestWorkflow(t))
+		hourAgo, inAnHour := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+
+		for name, tt := range map[string]struct {
+			filter repositories.ExecutionListFilter
+			want   int
+		}{
+			"inside the range": {repositories.ExecutionListFilter{From: hourAgo, To: inAnHour}, 1},
+			"before from":      {repositories.ExecutionListFilter{From: inAnHour}, 0},
+			"after to":         {repositories.ExecutionListFilter{To: hourAgo}, 0},
+		} {
+			result, err := repo.FindExecutions(tt.filter)
+			require.NoError(t, err, name)
+			assert.Equal(t, tt.want, result.Total, name)
+			assert.Len(t, result.Items, tt.want, name)
+		}
 	})
 
 	t.Run("FindExecutions defaults page and size", func(t *testing.T) {
