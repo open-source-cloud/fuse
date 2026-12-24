@@ -23,6 +23,9 @@ const (
 
 	// MCPPath is where the MCP server is mounted (#105).
 	MCPPath = "/mcp"
+
+	// A2APath is where workflows published as agents are mounted (ADR-0063).
+	A2APath = "/a2a/"
 )
 
 type apiKeyContextKey struct{}
@@ -36,14 +39,15 @@ func APIKeyFromContext(ctx context.Context) (*auth.APIKey, bool) {
 // RequiredScope returns the scope a request needs, and false when the route is open.
 // Every /v1 route needs a key except webhooks, which verify their own signatures. Key
 // management needs admin, reads need read, everything else needs write. CORS preflight
-// requests carry no credentials, so they stay open. The MCP endpoint needs read to connect;
-// each tool call then goes through the API with the same key, so writes still need write.
+// requests carry no credentials, so they stay open. The MCP and A2A endpoints need read to
+// connect; each call that changes something then goes through the API with the same key, so writes
+// still need write.
 func RequiredScope(r *http.Request) (auth.Scope, bool) {
 	path := r.URL.Path
 	if r.Method == http.MethodOptions {
 		return "", false
 	}
-	if path == MCPPath {
+	if path == MCPPath || strings.HasPrefix(path, A2APath) {
 		return auth.ScopeRead, true
 	}
 	if !strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v1/hooks/") {

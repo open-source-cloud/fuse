@@ -12,20 +12,25 @@ import (
 var (
 	// ErrGraphIDIsEmpty return when ID is empty
 	ErrGraphIDIsEmpty = errors.New("ID is empty")
+	// ErrNullGraphSchema is returned when the JSON of a schema is null instead of an object
+	ErrNullGraphSchema = errors.New("a workflow schema must be a JSON object, not null")
 )
 
 // GraphSchema represents a data structure containing nodes and edges, identified by a unique ID and optionally named.
 type GraphSchema struct {
 	ID            string                         `json:"id" validate:"required"`
 	Name          string                         `json:"name" validate:"required,lte=100"`
-	Nodes         []*NodeSchema                  `json:"nodes" validate:"required,dive"`
-	Edges         []*EdgeSchema                  `json:"edges" validate:"required,dive"`
+	Nodes         []*NodeSchema                  `json:"nodes" validate:"required,dive,required"`
+	Edges         []*EdgeSchema                  `json:"edges" validate:"required,dive,required"`
 	Metadata      map[string]string              `json:"metadata,omitempty"`
 	Tags          map[string]string              `json:"tags,omitempty"`
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
 	Concurrency   *pkgworkflow.ConcurrencyConfig `json:"concurrency,omitempty"`
 	SpendLimit    *pkgworkflow.SpendLimitConfig  `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
+	OnFailure     *OnFailureConfig               `json:"onFailure,omitempty"`
+	// A2A publishes the workflow as an agent (ADR-0063)
+	A2A *A2AConfig `json:"a2a,omitempty"`
 }
 
 // NewGraphSchemaFromJSON creates a new graph schema from a JSON specification
@@ -35,13 +40,22 @@ func NewGraphSchemaFromJSON(jsonSpec []byte) (*GraphSchema, error) {
 	if err != nil {
 		return nil, err
 	}
+	if schema == nil {
+		return nil, ErrNullGraphSchema
+	}
 	return schema, nil
 }
 
 // Validate validates the graph schema
 func (f *GraphSchema) Validate() error {
 	validate := validator.New(validator.WithRequiredStructEnabled())
-	return validate.Struct(f)
+	if err := validate.Struct(f); err != nil {
+		return err
+	}
+	if f.OnFailure != nil {
+		return ValidateFailureNotify(f.OnFailure.Notify)
+	}
+	return nil
 }
 
 // Clone clones the graph schema and returns a new instance
@@ -58,13 +72,15 @@ func (f *GraphSchema) Clone() GraphSchema {
 	}
 
 	clone := GraphSchema{
-		ID:       f.ID,
-		Name:     f.Name,
-		Nodes:    nodes,
-		Edges:    edges,
-		Metadata: maps.Clone(f.Metadata),
-		Tags:     maps.Clone(f.Tags),
-		Timeout:  f.Timeout,
+		ID:        f.ID,
+		Name:      f.Name,
+		Nodes:     nodes,
+		Edges:     edges,
+		Metadata:  maps.Clone(f.Metadata),
+		Tags:      maps.Clone(f.Tags),
+		Timeout:   f.Timeout,
+		OnFailure: f.OnFailure.clone(),
+		A2A:       f.A2A.Clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency

@@ -149,7 +149,13 @@ drivers with the smallest, most incremental change and gives B and C a stable se
   `fuse credentials` CLI manage them. Three reference forms — input-mapping `source:"credential"`,
   the `{{credential:id.field}}` token (`pkg/secrets/credential.go`), and
   `LLM_<PROVIDER>_CREDENTIAL=<id>` — all resolve through the existing environment-scoped resolver.
-  Only **Infisical** (the read-only external backend, option C) remains scheduled.
+- **Phase 3, external backends shipped**: `SECRETS_DRIVER=vault` (HashiCorp Vault or OpenBao, KV version 2)
+  and `SECRETS_DRIVER=infisical` (`internal/secretstore`), both read-only and built on the official Go client
+  of each product. Values are managed in the external service, so `fuse secrets` and writes to
+  `/v1/credentials` are refused. A credential field is one key of the folder `cred/<id>`. A value is kept in
+  memory for `SECRETS_CACHE_TTL` (30s), which is the longest a rotated secret takes to reach new runs.
+  An error of the service is not a missing secret: the lookup fails with the reason. A cloud KMS holds keys,
+  not secrets, so it is not a backend here. Setup: [docs/DEPLOYMENT.md](../DEPLOYMENT.md#secrets).
 - Supersedes [ADR-0008](0008-settings-environments-and-secrets-management.md) (which recorded the
   problem and deferred the decision).
 - Current state this changes: `internal/app/config/config.go` (env-var secrets),
