@@ -12,14 +12,16 @@ import (
 var (
 	// ErrGraphIDIsEmpty return when ID is empty
 	ErrGraphIDIsEmpty = errors.New("ID is empty")
+	// ErrNullGraphSchema is returned when the JSON of a schema is null instead of an object
+	ErrNullGraphSchema = errors.New("a workflow schema must be a JSON object, not null")
 )
 
 // GraphSchema represents a data structure containing nodes and edges, identified by a unique ID and optionally named.
 type GraphSchema struct {
 	ID            string                         `json:"id" validate:"required"`
 	Name          string                         `json:"name" validate:"required,lte=100"`
-	Nodes         []*NodeSchema                  `json:"nodes" validate:"required,dive"`
-	Edges         []*EdgeSchema                  `json:"edges" validate:"required,dive"`
+	Nodes         []*NodeSchema                  `json:"nodes" validate:"required,dive,required"`
+	Edges         []*EdgeSchema                  `json:"edges" validate:"required,dive,required"`
 	Metadata      map[string]string              `json:"metadata,omitempty"`
 	Tags          map[string]string              `json:"tags,omitempty"`
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
@@ -35,6 +37,9 @@ func NewGraphSchemaFromJSON(jsonSpec []byte) (*GraphSchema, error) {
 	err := json.Unmarshal(jsonSpec, &schema)
 	if err != nil {
 		return nil, err
+	}
+	if schema == nil {
+		return nil, ErrNullGraphSchema
 	}
 	return schema, nil
 }

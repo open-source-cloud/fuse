@@ -1,0 +1,148 @@
+package actors
+
+import (
+	"fmt"
+	"time"
+
+	"ergo.services/ergo/act"
+	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
+	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/rs/zerolog/log"
+)
+
+const (
+	// cleanupTick is how often the cleaner checks whether a cleanup is due.
+	cleanupTick = 30 * time.Second
+	// cleanupBatchSize bounds how many executions one message deletes, so a shutdown does not
+	// wait for a long backlog.
+	cleanupBatchSize = 50
+	// cleanupBatchPause leaves room for other queries between two batches.
+	cleanupBatchPause = 100 * time.Millisecond
+)
+
+// ExecutionCleanerFactory is the factory for the ExecutionCleaner.
+type ExecutionCleanerFactory ActorFactory[*ExecutionCleaner]
+
+// NewExecutionCleanerFactory creates the factory. It is empty, and the actor is not started, when
+// executions are kept forever or there is no database (store is nil).
+func NewExecutionCleanerFactory(
+	cfg *config.Config,
+	store repositories.RetentionRepository,
+	tracker *activity.Tracker,
+) *ExecutionCleanerFactory {
+	if cfg.Retention.Period <= 0 {
+		return &ExecutionCleanerFactory{}
+	}
+	if store == nil {
+		log.Warn().Msg("EXECUTION_RETENTION is ignored: it needs DB_DRIVER postgres or mysql")
+		return &ExecutionCleanerFactory{}
+	}
+	return &ExecutionCleanerFactory{
+		Factory: func() gen.ProcessBehavior {
+			return &ExecutionCleaner{config: cfg.Retention, store: store, tracker: tracker}
+		},
+	}
+}
+
+// cleanupTickMsg checks whether a cleanup is due.
+type cleanupTickMsg struct{}
+
+// cleanupBatchMsg deletes the next batch of the cleanup in progress.
+type cleanupBatchMsg struct{}
+
+// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056).
+// It runs on every replica: a row lock makes sure only one of them deletes an execution.
+type ExecutionCleaner struct {
+	act.Actor
+
+	config  config.RetentionConfig
+	store   repositories.RetentionRepository
+	tracker *activity.Tracker
+
+	lastRun time.Time
+	// afterRowID is where the next batch starts, so an execution that cannot be deleted does not
+	// hold back the ones after it
+	afterRowID int64
+	deleted    int
+	failed     int
+}
+
+// Init schedules the first check.
+func (a *ExecutionCleaner) Init(_ ...any) error {
+	a.Log().Info("starting execution cleaner (retention: %s, every: %s)", a.config.Period, a.config.CleanupInterval)
+	if _, err := a.SendAfter(a.PID(), cleanupTickMsg{}, cleanupTick); err != nil {
+		return fmt.Errorf("failed to schedule cleanup: %w", err)
+	}
+	return nil
+}
+
+// HandleMessage starts a cleanup when one is due and works through it batch by batch.
+func (a *ExecutionCleaner) HandleMessage(_ gen.PID, message any) error {
+	switch message.(type) {
+	case cleanupTickMsg:
+		if a.due() {
+			a.lastRun = time.Now()
+			a.afterRowID, a.deleted, a.failed = 0, 0, 0
+			a.next()
+			return nil
+		}
+		a.schedule(cleanupTickMsg{}, cleanupTick)
+	case cleanupBatchMsg:
+		a.next()
+	default:
+		a.Log().Warning("unknown message type: %T", message)
+	}
+	return nil
+}
+
+// due waits for the idle check of an idle engine, so the cleanup does not wake a sleeping
+// database a second time (ADR-0051).
+func (a *ExecutionCleaner) due() bool {
+	return time.Since(a.lastRun) >= a.config.CleanupInterval && a.tracker.DatabaseAwake(2*cleanupTick)
+}
+
+// next deletes one batch and schedules what comes after it.
+func (a *ExecutionCleaner) next() {
+	if a.cleanBatch() {
+		a.schedule(cleanupBatchMsg{}, cleanupBatchPause)
+		return
+	}
+	if a.deleted > 0 || a.failed > 0 {
+		a.Log().Info("deleted %d execution(s) that ended more than %s ago, %d failed", a.deleted, a.config.Period, a.failed)
+	}
+	a.schedule(cleanupTickMsg{}, cleanupTick)
+}
+
+// cleanBatch reports whether there may be more to delete.
+func (a *ExecutionCleaner) cleanBatch() bool {
+	expired, err := a.store.FindExpired(a.config.Period, a.afterRowID, cleanupBatchSize)
+	if err != nil {
+		a.Log().Error("failed to find expired executions: %s", err)
+		return false
+	}
+	for _, e := range expired {
+		a.afterRowID = e.RowID
+		deleted, err := a.store.Delete(e.WorkflowID, a.config.Period)
+		switch {
+		case err != nil:
+			a.failed++
+			a.Log().Error("failed to delete expired execution %s: %s", e.WorkflowID, err)
+		case deleted:
+			a.deleted++
+		}
+	}
+	return len(expired) == cleanupBatchSize
+}
+
+func (a *ExecutionCleaner) schedule(message any, after time.Duration) {
+	if _, err := a.SendAfter(a.PID(), message, after); err != nil {
+		a.Log().Error("failed to schedule cleanup: %s", err)
+	}
+}
+
+// Terminate is called when the actor stops.
+func (a *ExecutionCleaner) Terminate(reason error) {
+	a.Log().Info("execution cleaner terminated: %s", reason)
+}

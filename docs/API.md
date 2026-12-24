@@ -4,9 +4,24 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
-**Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications.
+**Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications, with no
+dependencies outside the standard library ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)):
 
-**OpenAPI:** With the server running, use Swagger UI at `/docs` (see [README.md](../README.md) and [docs/README.md](README.md)).
+```go
+import "github.com/open-source-cloud/fuse/pkg/fuse"
+
+client, err := fuse.NewClient("http://localhost:9090", fuse.WithAPIKey(os.Getenv("FUSE_API_KEY")))
+if err != nil {
+	return err
+}
+run, err := client.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: "my-workflow"})
+if err != nil {
+	return err
+}
+status, err := client.WaitForWorkflow(ctx, run.WorkflowID, time.Second)
+```
+
+**OpenAPI:** With the server running, use Swagger UI at `/docs` (see [docs/README.md](README.md)).
 
 ---
 

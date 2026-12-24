@@ -79,7 +79,9 @@ copying [`template.md`](template.md).
 | 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0052 | [Documents from Markdown, with our own Word and PowerPoint writers](0052-documents-from-markdown.md) | Accepted | 2026-12-23 |
+| 0056 | [Ended executions are deleted after a retention period](0056-execution-retention.md) | Accepted | 2026-12-24 |
 | 0053 | [Alpine for the runtime image](0053-alpine-runtime-image.md) | Accepted | 2026-12-24 |
+| 0054 | [Cloudflare packages over its REST API](0054-cloudflare-over-its-rest-api.md) | Accepted | 2026-12-24 |
 | 0055 | [Cloudflare Browser Run without a worker](0055-cloudflare-browser-run-package.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 
