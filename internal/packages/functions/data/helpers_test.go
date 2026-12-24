@@ -18,9 +18,14 @@ type (
 // runInput executes one data function.
 func runInput(t *testing.T, fn string, input obj) workflow.FunctionOutput {
 	t.Helper()
+	return runPackage(t, data.New(nil), fn, input)
+}
+
+func runPackage(t *testing.T, pkg *workflow.Package, fn string, input obj) workflow.FunctionOutput {
+	t.Helper()
 	in, err := workflow.NewFunctionInputWith(input)
 	require.NoError(t, err)
-	for _, f := range data.New().Functions {
+	for _, f := range pkg.Functions {
 		if f.ID == fn {
 			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: in})
 			require.NoError(t, err)

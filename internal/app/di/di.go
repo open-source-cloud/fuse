@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
@@ -86,6 +87,7 @@ func provideInternalPackages(
 	credentials services.CredentialService,
 	secretStore secrets.SecretStore,
 	approvals repositories.ApprovalRepository,
+	dataModels *datamodel.Registry,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
@@ -94,6 +96,7 @@ func provideInternalPackages(
 		Credentials: credentials,
 		Secrets:     secretStore,
 		Approvals:   approvals,
+		DataModels:  dataModels,
 		PublicURL:   cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,

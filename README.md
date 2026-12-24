@@ -39,6 +39,7 @@ Details and exit criteria in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Schema versioning** — Version, activate, and rollback workflow definitions
 - **High availability** — Multi-node clustering with ergo, claim-based workflow distribution, etcd or static peer discovery
 - **AI nodes**: LLM chat, agents with tools, structured output and usage tracking in the core ([data nodes](docs/AI-DATA.md): `ai/extract`, `ai/transform`, `ai/classify`, `ai/decide`)
+- **Data models**: named, versioned JSON Schemas to validate data and map SQL rows to objects ([data models](docs/DATA-MODELS.md))
 - **Fiscal notes**: NF-e, NFC-e and NFS-e XML read by code, with a model only to find fields in unknown layouts ([fiscal](docs/packages/fiscal.md))
 - **Helm chart** — Production-ready Kubernetes deployment (standalone or clustered StatefulSet)
 - **Runs anywhere**: static binary and a small Alpine image, 100% container and Kubernetes compatible; also runs on Laravel Cloud
@@ -110,6 +111,8 @@ make ha-down    # Tear down
 | `GET` | `/v1/packages` | List function packages |
 | `GET` | `/v1/packages/{packageID}` | Get a package |
 | `PUT` | `/v1/packages/{packageID}` | Register or update a package |
+| `GET`/`PUT`/`DELETE` | `/v1/data-models/{model}` | Read, save or delete a [data model](docs/DATA-MODELS.md) |
+| `POST` | `/v1/data-models/{model}/from-sql` | Make a data model from a table or query |
 | `POST` | `/v1/workflows/{workflowID}/execs/{execID}` | Submit async function result |
 | `GET` | `/v1/workflows/{workflowID}/awakeables` | List what a workflow is waiting on |
 | `POST` | `/v1/awakeables/{awakeableID}/resolve` | Answer a waiting workflow |
