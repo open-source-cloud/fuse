@@ -9,6 +9,11 @@ type FunctionMetadata struct {
 	Output    OutputMetadata `json:"output,omitempty"`
 	// HTTP describes the request a transport.REST function sends. Nil for other transports.
 	HTTP *HTTPOperation `json:"http,omitempty"`
+	// Resumable says that an async function works inside the engine's own process, so its result is
+	// lost when that process stops. The engine then runs the step again with the same execution id.
+	// Leave it false for a function that waits for somebody outside the engine, or that must not run
+	// twice (ADR-0010).
+	Resumable bool `json:"resumable,omitempty"`
 }
 
 // InputMetadata represents one Input or Result Metadata descriptor

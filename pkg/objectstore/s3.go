@@ -22,12 +22,15 @@ type S3Config struct {
 	AccessKey string
 	SecretKey string
 	UseSSL    bool
+	// RejectHTML refuses HTML files with ErrHTMLRefused, for providers that do not allow them.
+	RejectHTML bool
 }
 
 // S3ObjectStore stores objects in an S3-compatible service (AWS S3, MinIO, LocalStack).
 type S3ObjectStore struct {
-	client *minio.Client
-	bucket string
+	client     *minio.Client
+	bucket     string
+	rejectHTML bool
 }
 
 // normalizeS3Endpoint converts OBJECT_STORE_S3_ENDPOINT values into the host:port
@@ -92,11 +95,14 @@ func NewS3ObjectStore(ctx context.Context, cfg S3Config) (*S3ObjectStore, error)
 		}
 	}
 
-	return &S3ObjectStore{client: client, bucket: cfg.Bucket}, nil
+	return &S3ObjectStore{client: client, bucket: cfg.Bucket, rejectHTML: cfg.RejectHTML}, nil
 }
 
 // Put uploads data to the S3 bucket under the given key.
 func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error {
+	if s.rejectHTML && isHTML(key, data) {
+		return fmt.Errorf("objectstore/s3: put %q: %w", key, ErrHTMLRefused)
+	}
 	reader := bytes.NewReader(data)
 	_, err := s.client.PutObject(ctx, s.bucket, key, reader, int64(len(data)), minio.PutObjectOptions{
 		ContentType: "application/json",

@@ -129,6 +129,11 @@ drivers with the smallest, most incremental change and gives B and C a stable se
   Postgres `EnvironmentRepository` + migration `000010` seeding `default`, `EnvironmentService`,
   CRUD at `/v1/environments`) makes environments declarable, and triggers naming an unknown
   environment are rejected (HTTP 400).
+- **Secrets on retry and resume**: the journal only has `***` in place of a secret, so a step that
+  runs again (automatic or manual retry, or a step cut off by a restart) reads its secrets again
+  through the same input mappings (`internal/workflow/restore_secrets.go`). The other inputs stay as
+  journaled. A manual retry therefore uses a rotated secret, and a step whose secret cannot be read
+  fails with the name of the input and never sends `***`.
 - **Phase 3 — per-context LLM provider keys shipped**: a provider's API key / base URL
   (`LLM_<PROVIDER>_API_KEY`, `LLM_<PROVIDER>_BASE_URL`) may be a `{{secret:NAME}}` reference
   resolved from the `SecretStore` against the running workflow's `environment`. `provideLLMRegistry`
@@ -149,7 +154,18 @@ drivers with the smallest, most incremental change and gives B and C a stable se
   `fuse credentials` CLI manage them. Three reference forms — input-mapping `source:"credential"`,
   the `{{credential:id.field}}` token (`pkg/secrets/credential.go`), and
   `LLM_<PROVIDER>_CREDENTIAL=<id>` — all resolve through the existing environment-scoped resolver.
-  Only **Infisical** (the read-only external backend, option C) remains scheduled.
+- **Phase 3, external backends shipped**: `SECRETS_DRIVER=vault` (HashiCorp Vault or OpenBao, KV version 2)
+  and `SECRETS_DRIVER=infisical` (`internal/secretstore`), both read-only and built on the official Go client
+  of each product. Values are managed in the external service, so `fuse secrets` and writes to
+  `/v1/credentials` are refused. A credential field is one key of the folder `cred/<id>`. A value is kept in
+  memory for `SECRETS_CACHE_TTL` (30s), which is the longest a rotated secret takes to reach new runs.
+  The secret managers of the clouds are backends too: `aws-secrets-manager`, `aws-parameter-store`,
+  `gcp-secret-manager` and `azure-key-vault`, with the official SDKs and the identity of the machine. A
+  credential is one JSON secret there, since each secret is billed and rotated alone, except in Parameter
+  Store. Names that are missing in an external service fall back to `FUSE_SECRET_*`, so a running
+  installation can move its secrets one by one; an error does not fall back.
+  An error of the service is not a missing secret: the lookup fails with the reason. A cloud KMS holds keys,
+  not secrets, so it is not a backend here. Setup: [docs/DEPLOYMENT.md](../DEPLOYMENT.md#secrets).
 - Supersedes [ADR-0008](0008-settings-environments-and-secrets-management.md) (which recorded the
   problem and deferred the decision).
 - Current state this changes: `internal/app/config/config.go` (env-var secrets),

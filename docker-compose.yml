@@ -4,17 +4,22 @@
 #   infra   – PostgreSQL + S3 (rustfs) + etcd         (standalone infra for local dev)
 #   ha      – 3 Fuse nodes (HA) + infra               (build from source, HA cluster)
 #   e2e     – 3 Fuse nodes (HA) + infra + migrate     (pre-built image, CI/E2E)
+#   e2e-mysql – the same as e2e, on MySQL             (needs E2E_DB_DRIVER=mysql)
+#   cloud   – AWS, GCP and Azure emulators            (for `make test-cloud`)
 #
 # Examples:
 #   docker compose --profile infra up -d                # infra only (local dev, run fuse on host)
 #   docker compose --profile ha up --build -d           # full HA cluster built from source
 #   docker compose --profile e2e up -d --wait           # E2E with pre-built fuse-app:test image
+#   E2E_DB_DRIVER=mysql docker compose --profile e2e-mysql up -d --wait   # the same on MySQL
 #
 # Ports:
 #   PostgreSQL → localhost:5432
 #   S3 (rustfs) → localhost:9000
 #   etcd → localhost:2379
 #   fuse-1 → localhost:9091   fuse-2 → localhost:9092   fuse-3 → localhost:9093
+#   MySQL → localhost:3306
+#   AWS emulator → localhost:4566   GCP → localhost:4588   Azure → localhost:4577
 #   nginx LB (ha) → localhost:9090  (round-robins across the 3 ha nodes)
 
 # ─── Shared environment blocks ──────────────────────────────────────────────
@@ -56,16 +61,24 @@ x-fuse-env-common: &fuse-env-common
   OBJECT_STORE_ORPHAN_AGE: "${OBJECT_STORE_ORPHAN_AGE:-0}"
   EXECUTION_RETENTION: "${EXECUTION_RETENTION:-0}"
 
+# The database of the e2e stack. E2E_DB_DRIVER goes with the profile: postgres with e2e, mysql
+# with e2e-mysql. Only the database of the profile runs, so a mismatch fails at the migration.
+x-fuse-env-e2e-db: &fuse-env-e2e-db
+  DB_DRIVER: "${E2E_DB_DRIVER:-postgres}"
+  DB_POSTGRES_DSN: "postgres://fuse:fuse@postgres:5432/fuse?sslmode=disable&search_path=fuse_e2e"
+  DB_MYSQL_DSN: "fuse:fuse@tcp(mysql:3306)/fuse"
+
 # E2E variant: separate PG schema, shorter HA intervals for faster tests.
 x-fuse-env-e2e: &fuse-env-e2e
-  <<: *fuse-env-common
+  <<: [*fuse-env-e2e-db, *fuse-env-common]
   LOG_LEVEL: "debug"
   SHUTDOWN_TIMEOUT: "10s"
-  DB_POSTGRES_DSN: "postgres://fuse:fuse@postgres:5432/fuse?sslmode=disable&search_path=fuse_e2e"
   OBJECT_STORE_S3_BUCKET: "fuse-e2e"
   HA_HEARTBEAT_INTERVAL: "5s"
   HA_CLAIM_SWEEP_INTERVAL: "3s"
   HA_LEASE_TIMEOUT: "15s"
+  # The A2A test has the engine call a workflow it publishes itself.
+  A2A_ALLOWED_PRIVATE_NETWORKS: "127.0.0.0/8"
 
 # ─── Shared service templates ───────────────────────────────────────────────
 
@@ -102,6 +115,8 @@ x-fuse-e2e-service: &fuse-e2e-service
       condition: service_healthy
     etcd:
       condition: service_healthy
+    aws:
+      condition: service_healthy
   healthcheck:
     test: ["CMD", "/fuse", "health"]
     interval: 5s
@@ -132,11 +147,11 @@ services:
       timeout: 3s
       retries: 5
 
-  # MySQL 8.4 for DB_DRIVER=mysql (opt-in: `make mysql-up`).
+  # MySQL 8.4 for DB_DRIVER=mysql (opt-in: `make mysql-up`, `make e2e-local E2E_DB_DRIVER=mysql`).
   mysql:
     image: mysql:8.4
     container_name: fuse-mysql
-    profiles: ["mysql"]
+    profiles: ["mysql", "e2e-mysql"]
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     environment:
@@ -157,7 +172,7 @@ services:
   s3:
     image: rustfs/rustfs:latest
     container_name: fuse-s3
-    profiles: ["infra", "ha", "e2e"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql"]
     ports:
       - "${S3_PORT:-9000}:9000"
     environment:
@@ -181,7 +196,7 @@ services:
   etcd:
     image: quay.io/coreos/etcd:v3.5.21
     container_name: fuse-etcd
-    profiles: ["infra", "ha", "e2e"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql"]
     ports:
       - "${ETCD_PORT:-2379}:2379"
     command:
@@ -197,6 +212,42 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  # ─── Cloud emulators ────────────────────────────────────────────────────
+  # Floci: MIT, no account and no token, so a pull request from a fork can run them.
+
+  aws:
+    image: floci/floci:2.7.0
+    container_name: fuse-aws
+    profiles: ["cloud", "e2e", "e2e-mysql"]
+    ports:
+      - "${AWS_EMULATOR_PORT:-4566}:4566"
+    environment:
+      FLOCI_STORAGE_MODE: memory
+    networks:
+      - fuse-network
+
+  gcp:
+    image: floci/floci-gcp:0.16.0
+    container_name: fuse-gcp
+    profiles: ["cloud"]
+    ports:
+      - "${GCP_EMULATOR_PORT:-4588}:4588"
+    environment:
+      FLOCI_GCP_STORAGE_MODE: memory
+    networks:
+      - fuse-network
+
+  azure:
+    image: floci/floci-az:0.20.0
+    container_name: fuse-azure
+    profiles: ["cloud"]
+    ports:
+      - "${AZURE_EMULATOR_PORT:-4577}:4577"
+    environment:
+      FLOCI_AZ_STORAGE_MODE: memory
+    networks:
+      - fuse-network
 
   # ─── E2E init containers ────────────────────────────────────────────────
 
@@ -218,16 +269,20 @@ services:
 
   fuse-migrate:
     image: fuse-app:test
-    profiles: ["e2e"]
+    profiles: ["e2e", "e2e-mysql"]
     command: ["/fuse", "migrate"]
     restart: "no"
     environment:
-      DB_POSTGRES_DSN: "postgres://fuse:fuse@postgres:5432/fuse?sslmode=disable&search_path=fuse_e2e"
+      <<: *fuse-env-e2e-db
     networks:
       - fuse-network
     depends_on:
       fuse-pg-init:
         condition: service_completed_successfully
+        required: false
+      mysql:
+        condition: service_healthy
+        required: false
 
   # ─── HA profile: 3 Fuse nodes (built from source) ────────────────────────
 
@@ -306,7 +361,7 @@ services:
     <<: *fuse-e2e-service
     container_name: fuse-e2e-1
     hostname: fuse-e2e-node-1
-    profiles: ["e2e"]
+    profiles: ["e2e", "e2e-mysql"]
     ports:
       - "9091:9090"
     environment:
@@ -317,7 +372,7 @@ services:
     <<: *fuse-e2e-service
     container_name: fuse-e2e-2
     hostname: fuse-e2e-node-2
-    profiles: ["e2e"]
+    profiles: ["e2e", "e2e-mysql"]
     ports:
       - "9092:9090"
     environment:
@@ -328,7 +383,7 @@ services:
     <<: *fuse-e2e-service
     container_name: fuse-e2e-3
     hostname: fuse-e2e-node-3
-    profiles: ["e2e"]
+    profiles: ["e2e", "e2e-mysql"]
     ports:
       - "9093:9090"
     environment:

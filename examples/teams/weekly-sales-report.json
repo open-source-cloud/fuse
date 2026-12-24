@@ -1,0 +1,84 @@
+{
+  "id": "weekly-sales-report",
+  "name": "Data: weekly sales report by e-mail",
+  "triggerConfig": { "type": "cron", "cron": {"expression": "0 7 * * 1", "timezone": "America/Sao_Paulo"} },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "sales", "function": "fuse/pkg/sql/query" },
+    { "id": "totals", "function": "fuse/pkg/data/aggregate" },
+    { "id": "ranking", "function": "fuse/pkg/data/sort" },
+    { "id": "sheet", "function": "fuse/pkg/sheet/xlsx-write" },
+    { "id": "send", "function": "fuse/pkg/email/send" }
+  ],
+  "edges": [
+    {
+      "id": "start-sales",
+      "from": "start",
+      "to": "sales",
+      "input": [
+        { "source": "schema", "value": "postgres", "mapTo": "driver" },
+        { "source": "credential", "variable": "shop-db.dsn", "mapTo": "dsn" },
+        {
+          "source": "schema",
+          "value": "SELECT customer, total::float8 AS total FROM orders WHERE ordered_at >= now() - interval '7 days'",
+          "mapTo": "sql"
+        },
+        { "source": "schema", "value": 100000, "mapTo": "limit" }
+      ]
+    },
+    {
+      "id": "sales-totals",
+      "from": "sales",
+      "to": "totals",
+      "input": [
+        { "source": "flow", "variable": "sales.rows", "mapTo": "items" },
+        { "source": "schema", "value": ["customer"], "mapTo": "groupBy" },
+        {
+          "source": "schema",
+          "value": [{"op": "count", "as": "orders"}, {"op": "sum", "field": "total", "as": "total"}],
+          "mapTo": "values"
+        }
+      ]
+    },
+    {
+      "id": "totals-ranking",
+      "from": "totals",
+      "to": "ranking",
+      "input": [
+        { "source": "flow", "variable": "totals.items", "mapTo": "items" },
+        { "source": "schema", "value": [{"field": "total", "order": "desc"}], "mapTo": "by" }
+      ]
+    },
+    {
+      "id": "ranking-sheet",
+      "from": "ranking",
+      "to": "sheet",
+      "input": [
+        { "source": "flow", "variable": "ranking.items", "mapTo": "rows" },
+        { "source": "schema", "value": ["customer", "orders", "total"], "mapTo": "columns" },
+        { "source": "schema", "value": "Sales", "mapTo": "sheet" },
+        { "source": "schema", "value": {"total": "#,##0.00"}, "mapTo": "formats" },
+        { "source": "schema", "value": "reports/weekly-sales.xlsx", "mapTo": "file" }
+      ]
+    },
+    {
+      "id": "sheet-send",
+      "from": "sheet",
+      "to": "send",
+      "input": [
+        { "source": "schema", "value": "localhost", "mapTo": "host" },
+        { "source": "schema", "value": 1025, "mapTo": "port" },
+        { "source": "schema", "value": "none", "mapTo": "security" },
+        { "source": "schema", "value": "workflows@example.com", "mapTo": "from" },
+        { "source": "schema", "value": ["sales@example.com"], "mapTo": "to" },
+        { "source": "schema", "value": "Sales of the last 7 days", "mapTo": "subject" },
+        {
+          "source": "schema",
+          "value": "The totals per customer are in the attached spreadsheet, largest first.",
+          "mapTo": "text"
+        },
+        { "source": "schema", "value": ["reports/weekly-sales.xlsx"], "mapTo": "attachments" }
+      ]
+    }
+  ]
+}
