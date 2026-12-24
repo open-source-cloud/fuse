@@ -29,22 +29,42 @@ type Options struct {
 	// included (issue #155). The worker points it at its egress proxy, which checks the address
 	// each connection really dials, so redirects and DNS rebinding cannot reach private networks.
 	Proxy string
+	// CDPURL, when set, is the DevTools address of a browser that runs elsewhere, such as
+	// Cloudflare Browser Run. No local Chromium starts: every session connects to this address
+	// and closes the remote browser when it ends. ExecutablePath, Headless and Proxy do not
+	// apply, so the remote side decides which networks the browser can reach.
+	CDPURL string
+	// CDPToken, when set, is sent to CDPURL as a bearer token.
+	CDPToken string
 }
 
-// Engine runs one Chromium process and gives each session its own browser context.
+// Engine gives each session its own browser context, in one local Chromium process or in a
+// remote browser opened for that session.
 type Engine struct {
-	pw           *pw.Playwright
+	pw *pw.Playwright
+	// browser is the local Chromium. It is nil when sessions use a remote browser.
 	browser      pw.Browser
+	remote       *remote
 	requestCheck browser.URLCheck
 }
 
 var _ browser.Engine = (*Engine)(nil)
 
-// New starts the Playwright driver and Chromium.
+// New starts the Playwright driver, and Chromium unless the browser is remote.
 func New(opts Options) (*Engine, error) {
+	var far *remote
+	if opts.CDPURL != "" {
+		var err error
+		if far, err = newRemote(opts.CDPURL, opts.CDPToken); err != nil {
+			return nil, err
+		}
+	}
 	p, err := pw.Run(&pw.RunOptions{DriverDirectory: opts.DriverDirectory, SkipInstallBrowsers: true})
 	if err != nil {
 		return nil, fmt.Errorf("start playwright: %w", err)
+	}
+	if far != nil {
+		return &Engine{pw: p, remote: far, requestCheck: opts.RequestCheck}, nil
 	}
 	launch := pw.BrowserTypeLaunchOptions{Headless: pw.Bool(opts.Headless)}
 	if opts.ExecutablePath != "" {
@@ -79,20 +99,26 @@ func (e *Engine) NewSession(ctx context.Context, opts browser.SessionOptions) (b
 	if opts.Viewport != nil {
 		ctxOpts.Viewport = &pw.Size{Width: opts.Viewport.Width, Height: opts.Viewport.Height}
 	}
-	bctx, err := e.browser.NewContext(ctxOpts)
+	b, closeBrowser, err := e.sessionBrowser(ctx)
 	if err != nil {
+		return nil, err
+	}
+	bctx, err := b.NewContext(ctxOpts)
+	if err != nil {
+		_ = closeBrowser()
 		return nil, fmt.Errorf("new browser context: %w", err)
 	}
+	closeAll := func() error { return errors.Join(bctx.Close(), closeBrowser()) }
 	if err := e.guardRequests(ctx, bctx); err != nil {
-		_ = bctx.Close()
+		_ = closeAll()
 		return nil, err
 	}
 	page, err := bctx.NewPage()
 	if err != nil {
-		_ = bctx.Close()
+		_ = closeAll()
 		return nil, fmt.Errorf("new page: %w", err)
 	}
-	s := &session{ctx: bctx, page: page, done: make(chan struct{})}
+	s := &session{page: page, closeAll: closeAll, done: make(chan struct{})}
 	if opts.StepTimeout > 0 {
 		// Passed on every call: playwright-go locators do not apply the page default timeout.
 		s.timeout = pw.Float(float64(opts.StepTimeout.Milliseconds()))
@@ -106,6 +132,18 @@ func (e *Engine) NewSession(ctx context.Context, opts browser.SessionOptions) (b
 		}
 	}()
 	return s, nil
+}
+
+// sessionBrowser returns the browser of a new session and how to let go of it.
+func (e *Engine) sessionBrowser(ctx context.Context) (pw.Browser, func() error, error) {
+	if e.remote == nil {
+		return e.browser, func() error { return nil }, nil
+	}
+	b, err := e.remote.connect(ctx, e.pw.Chromium)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b, func() error { return closeRemote(b) }, nil
 }
 
 // guardRequests routes every request and websocket of the context through the request check.
@@ -138,12 +176,15 @@ func (e *Engine) guardRequests(ctx context.Context, bctx pw.BrowserContext) erro
 
 // Close stops Chromium and the driver.
 func (e *Engine) Close() error {
+	if e.browser == nil {
+		return e.pw.Stop()
+	}
 	return errors.Join(e.browser.Close(), e.pw.Stop())
 }
 
 type session struct {
-	ctx       pw.BrowserContext
 	page      pw.Page
+	closeAll  func() error
 	timeout   *float64
 	closeOnce sync.Once
 	done      chan struct{}
@@ -237,7 +278,7 @@ func (s *session) Title(_ context.Context) (string, error) { return s.page.Title
 func (s *session) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.done)
-		s.closeErr = s.ctx.Close()
+		s.closeErr = s.closeAll()
 	})
 	return s.closeErr
 }

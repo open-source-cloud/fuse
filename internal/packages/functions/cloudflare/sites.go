@@ -20,16 +20,15 @@ func dnsOperations() []operation {
 			bodyParam("type", typeString, "type", "Record type, such as A, CNAME, TXT or MX"),
 			bodyParam("name", typeString, "name", "Full name, such as www.example.com"),
 			bodyParam("content", typeString, "content", "Value of the record"),
-		}
-		for i := range params {
-			params[i].Required = required
-		}
-		return append(params,
 			bodyParam("ttl", typeInt, "ttl", "Seconds to cache the record. 1 lets Cloudflare choose (default)"),
 			bodyParam("proxied", typeBool, "proxied", "Send the traffic through Cloudflare (default false)"),
 			bodyParam("priority", typeInt, "priority", "Priority, for MX records"),
 			bodyParam("comment", typeString, "comment", "Note kept with the record"),
-		)
+		}
+		for i := range params[:3] { // type, name and content
+			params[i].Required = required
+		}
+		return params
 	}
 	described := []output{
 		out("recordId", typeString, "result.id", "Id of the record"),

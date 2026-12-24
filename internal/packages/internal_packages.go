@@ -1,6 +1,8 @@
 package packages
 
 import (
+	"slices"
+
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
@@ -12,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare"
+	cfbrowser "github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare/browser"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
@@ -133,7 +136,7 @@ type DefaultInternalPackages struct {
 func (p *DefaultInternalPackages) List() []*workflow.Package {
 	emailPkg := email.New(email.Options{Files: p.files})
 	whatsappPkg := whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials})
-	list := []*workflow.Package{
+	return slices.Concat([]*workflow.Package{
 		debug.New(),
 		logic.New(),
 		http.New(p.files),
@@ -155,6 +158,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
+		cfbrowser.New(p.files, cfbrowser.Options{}),
 		emailPkg,
 		telegram.New(p.files),
 		whatsappPkg,
@@ -165,8 +169,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 			SendWhatsAppText:     functionOf(whatsappPkg, "send-text"),
 			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
 		}),
-	}
-	return append(list, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud})...)
+	}, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud}))
 }
 
 // functionOf returns a function of a package, so another package can reuse it.
