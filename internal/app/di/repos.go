@@ -32,6 +32,7 @@ var RepoModule = fx.Module(
 		provideApprovalRepository,
 		provideSpendRepository,
 		provideFailureRepository,
+		provideTestSetRepository,
 		provideRetentionRepository,
 	),
 )
@@ -220,6 +221,19 @@ func provideSpendRepository(p repoParams) repositories.SpendRepository {
 	}
 	log.Debug().Msg("using memory spend repository")
 	return repositories.NewMemorySpendRepository()
+}
+
+func provideTestSetRepository(p repoParams) repositories.TestSetRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres test set repository")
+		return postgres.NewTestSetRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql test set repository")
+		return mysql.NewTestSetRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory test set repository")
+	return repositories.NewMemoryTestSetRepository()
 }
 
 func provideFailureRepository(p repoParams) repositories.FailureRepository {

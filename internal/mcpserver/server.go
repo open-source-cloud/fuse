@@ -54,10 +54,13 @@ func NewServer(api http.Handler) *mcp.Server {
 			"a node can use, validate_schema to check a schema and fix all of its problems, upsert_schema " +
 			"to save it, trigger_workflow to run it, and " +
 			"get_workflow or get_workflow_trace to follow the run. A sleeping workflow may wait for an " +
-			"answer: list_awakeables gives the id that resolve_awakeable needs.",
+			"answer: list_awakeables gives the id that resolve_awakeable needs. To check a new prompt or model, " +
+			"save the expected answers with save_test_set and save_test_examples, then use run_test_set and " +
+			"compare_test_runs.",
 	})
 	t := &tools{api: api}
 	t.register(server)
+	t.registerTestSets(server)
 	return server
 }
 

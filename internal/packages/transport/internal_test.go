@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"testing"
 
 	"ergo.services/ergo/gen"
@@ -113,4 +114,49 @@ func TestExecuteSync_NilFunctionReturnsError(t *testing.T) {
 
 	_, err := tr.ExecuteSync(execInfo)
 	require.ErrorIs(t, err, errNilFunction)
+}
+
+func TestExecuteAndWait(t *testing.T) {
+	t.Parallel()
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	output := workflow.NewFunctionSuccessOutput(map[string]any{"ok": true})
+	tests := map[string]struct {
+		ctx  context.Context
+		fn   workflow.Function
+		want string // the error
+	}{
+		"answers at once": {ctx: context.Background(), fn: func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.FunctionResult{Output: output}, nil
+		}},
+		"answers later, and twice": {ctx: context.Background(), fn: func(info *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			go func() {
+				info.Finish(output)
+				info.Finish(workflow.FunctionOutput{})
+			}()
+			return workflow.NewFunctionResultAsync(), nil
+		}},
+		"never answers": {ctx: ended, fn: func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			return workflow.NewFunctionResultAsync(), nil
+		}, want: "context canceled"},
+		"panics": {ctx: context.Background(), fn: func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			panic("boom")
+		}, want: "boom"},
+		"no function": {ctx: context.Background(), want: errNilFunction.Error()},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tr := &InternalFunctionTransport{fn: tt.fn}
+
+			got, err := tr.ExecuteAndWait(tt.ctx, workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", nil))
+
+			if tt.want != "" {
+				require.ErrorContains(t, err, tt.want)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, output, got)
+		})
+	}
 }

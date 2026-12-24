@@ -50,6 +50,7 @@ type workerHandlerRegistrationParams struct {
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
+	TestSetHandlers                     handlers.TestSetHandlers
 	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
 	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
 }
@@ -93,6 +94,9 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
+	for name, factory := range p.TestSetHandlers {
+		w.AddFactory(name, factory)
+	}
 	return w
 }
 
@@ -132,6 +136,7 @@ var WorkerModule = fx.Module(
 		handlers.NewCredentialHandler,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
+		handlers.NewTestSetHandlers,
 		handlers.NewApprovalPageHandlerFactory,
 		handlers.NewWorkflowApprovalsHandlerFactory,
 		newWorkers,

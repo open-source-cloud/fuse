@@ -120,9 +120,10 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"get_package", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
-		"list_packages", "list_schemas", "resolve_awakeable", "trigger_workflow", "upsert_schema",
-		"validate_schema",
+		"cancel_test_run", "compare_test_runs", "get_package", "get_schema", "get_test_run", "get_test_set",
+		"get_workflow", "get_workflow_trace", "list_awakeables", "list_packages", "list_schemas",
+		"list_test_results", "list_test_runs", "list_test_sets", "resolve_awakeable", "run_test_set",
+		"save_test_examples", "save_test_set", "trigger_workflow", "upsert_schema", "validate_schema",
 	}, names)
 }
 
@@ -278,4 +279,56 @@ func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
 	assert.Equal(t, http.MethodPost, call.method)
 	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
 	assert.Equal(t, schema, call.body)
+}
+
+func TestTestSetTools_CallTheAPI(t *testing.T) {
+	tests := map[string]struct {
+		args         map[string]any
+		method, path string
+		query, body  string
+	}{
+		"save_test_set": {
+			args:   map[string]any{"testSetId": "a b", "schemaId": "s", "step": "sort", "checks": []any{map[string]any{"name": "team", "field": "output.label", "kind": "label"}}},
+			method: "PUT", path: "/v1/test-sets/a b",
+			body: `{"schemaId":"s","step":"sort","checks":[{"name":"team","field":"output.label","kind":"label"}]}`,
+		},
+		"save_test_examples": {
+			args:   map[string]any{"testSetId": "t", "examples": []any{map[string]any{"input": map[string]any{"input": "hi"}, "expected": map[string]any{"team": nil}}}},
+			method: "PUT", path: "/v1/test-sets/t/examples",
+			body: `{"examples":[{"input":{"input":"hi"},"expected":{"team":null}}]}`,
+		},
+		"run_test_set": {
+			args:   map[string]any{"testSetId": "t", "name": "n", "overrides": []any{map[string]any{"step": "sort", "input": "temperature", "value": 0}}},
+			method: "POST", path: "/v1/test-sets/t/runs",
+			body: `{"name":"n","overrides":[{"step":"sort","input":"temperature","value":0}]}`,
+		},
+		"list_test_sets":    {method: "GET", path: "/v1/test-sets"},
+		"get_test_set":      {args: map[string]any{"testSetId": "t"}, method: "GET", path: "/v1/test-sets/t"},
+		"list_test_runs":    {args: map[string]any{"testSetId": "t"}, method: "GET", path: "/v1/test-sets/t/runs"},
+		"get_test_run":      {args: map[string]any{"runId": "r"}, method: "GET", path: "/v1/test-runs/r"},
+		"list_test_results": {args: map[string]any{"runId": "r", "status": "failed", "limit": 5}, method: "GET", path: "/v1/test-runs/r/results", query: "limit=5&status=failed"},
+		"cancel_test_run":   {args: map[string]any{"runId": "r"}, method: "POST", path: "/v1/test-runs/r/cancel"},
+		"compare_test_runs": {args: map[string]any{"baseRunId": "r", "candidateRunId": "q"}, method: "GET", path: "/v1/test-runs/r/compare/q"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var method, path, query, body string
+			api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				method, path, query, body = r.Method, r.URL.Path, r.URL.RawQuery, string(raw)
+				_, _ = io.WriteString(w, "{}")
+			})
+
+			res, err := connect(t, api).CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: tt.args})
+
+			require.NoError(t, err)
+			require.False(t, res.IsError, textOf(t, res))
+			assert.Equal(t, []string{tt.method, tt.path, tt.query}, []string{method, path, query})
+			if tt.body == "" {
+				assert.Empty(t, body)
+			} else {
+				assert.JSONEq(t, tt.body, body)
+			}
+		})
+	}
 }

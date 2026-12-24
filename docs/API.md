@@ -70,7 +70,7 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+`resolve_awakeable`, and the ones that save, run or cancel tests) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -89,6 +89,16 @@ same machine, turn the keys on.
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+| `list_test_sets` | `GET /v1/test-sets` |
+| `get_test_set` | `GET /v1/test-sets/{testSetID}` |
+| `save_test_set` | `PUT /v1/test-sets/{testSetID}` |
+| `save_test_examples` | `PUT /v1/test-sets/{testSetID}/examples` |
+| `run_test_set` | `POST /v1/test-sets/{testSetID}/runs` |
+| `list_test_runs` | `GET /v1/test-sets/{testSetID}/runs` |
+| `get_test_run` | `GET /v1/test-runs/{runID}` |
+| `list_test_results` | `GET /v1/test-runs/{runID}/results` |
+| `cancel_test_run` | `POST /v1/test-runs/{runID}/cancel` |
+| `compare_test_runs` | `GET /v1/test-runs/{runID}/compare/{otherID}` |
 
 ---
 
@@ -584,6 +594,27 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
   -H "Content-Type: application/json" \
   -d '{"data":{"approved":true}}'
 ```
+
+---
+
+## Test sets
+
+Saved examples that score the AI steps of a workflow. [AI-TESTS.md](AI-TESTS.md) explains them with an
+example.
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/test-sets` | Lists the test sets |
+| `PUT`, `GET`, `DELETE /v1/test-sets/{testSetID}` | Saves, reads or deletes one, with its examples and runs |
+| `PUT /v1/test-sets/{testSetID}/examples` | Adds up to 500 examples, or replaces the ones with the same id. The body has up to 32 MiB |
+| `GET /v1/test-sets/{testSetID}/examples` | Lists the examples (`offset`, `limit` up to 200) |
+| `DELETE /v1/test-sets/{testSetID}/examples/{exampleID}` | Deletes an example. Past runs keep its result |
+| `POST /v1/test-sets/{testSetID}/runs` | Starts a run and answers `202` |
+| `GET /v1/test-sets/{testSetID}/runs` | Lists the runs, newest first |
+| `GET /v1/test-runs/{runID}` | The state and the score so far |
+| `GET /v1/test-runs/{runID}/results` | The answer of each example (`status`, `offset`, `limit` up to 200) |
+| `POST /v1/test-runs/{runID}/cancel` | Stops a run |
+| `GET /v1/test-runs/{runID}/compare/{otherID}` | Two runs on the examples both of them tried |
 
 ---
 

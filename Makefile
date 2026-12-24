@@ -8,7 +8,7 @@ SWAG := $(shell go env GOPATH)/bin/swag
 SWAG_VERSION ?= v2.0.0
 
 # Parse API packages explicitly. With multiple -d entries, -g is relative to the first dir (cmd/fuse).
-SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow
+SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/testset,./internal/workflow,./pkg/workflow
 
 run: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go

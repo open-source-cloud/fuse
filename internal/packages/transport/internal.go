@@ -1,6 +1,9 @@
 package transport
 
 import (
+	"context"
+	"fmt"
+
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
@@ -76,4 +79,40 @@ func (t *InternalFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo
 		log.Error().Msg("synchronous tool invocation attempted async Finish; ignored (only sync functions are exposed as tools)")
 	}
 	return t.fn(execInfo)
+}
+
+// ExecuteAndWait runs the function outside the actor system and waits for its output, also when it
+// completes through Finish. A panic of the function becomes an error.
+func (t *InternalFunctionTransport) ExecuteAndWait(ctx context.Context, execInfo *workflow.ExecutionInfo) (output workflow.FunctionOutput, err error) {
+	if execInfo == nil {
+		return output, errNilExecutionInfo
+	}
+	if t.fn == nil {
+		return output, errNilFunction
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("function panicked: %v", r)
+		}
+	}()
+	finished := make(chan workflow.FunctionOutput, 1)
+	execInfo.Finish = func(result workflow.FunctionOutput) {
+		select {
+		case finished <- result:
+		default: // only the first result counts
+		}
+	}
+	result, err := t.fn(execInfo)
+	if err != nil {
+		return output, err
+	}
+	if !result.Async {
+		return result.Output, nil
+	}
+	select {
+	case output = <-finished:
+		return output, nil
+	case <-ctx.Done():
+		return output, ctx.Err()
+	}
 }

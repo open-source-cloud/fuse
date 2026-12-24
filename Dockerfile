@@ -15,7 +15,7 @@ COPY pkg /app/pkg
 # Install swag v2, generate Swagger 2.0 docs, and build (single layer for smaller image / Sonar Docker rules).
 RUN go mod download \
 	&& go install github.com/swaggo/swag/v2/cmd/swag@latest \
-	&& swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow \
+	&& swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/testset,./internal/workflow,./pkg/workflow \
 	&& CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o bin/fuse /app/cmd/fuse/main.go
 
 ## Runnable container

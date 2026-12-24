@@ -28,11 +28,13 @@ func NewSpendRepository(db *sql.DB) *SpendRepository {
 func (r *SpendRepository) Add(c spend.Charge) error {
 	ctx := context.Background()
 	err := withTx(ctx, r.db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO ai_run_spend (workflow_id, cost_nano_usd) VALUES (?, ?) AS new
-			ON DUPLICATE KEY UPDATE cost_nano_usd = ai_run_spend.cost_nano_usd + new.cost_nano_usd
-		`, c.WorkflowID, int64(c.Cost)); err != nil {
-			return err
+		if c.WorkflowID != "" {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO ai_run_spend (workflow_id, cost_nano_usd) VALUES (?, ?) AS new
+				ON DUPLICATE KEY UPDATE cost_nano_usd = ai_run_spend.cost_nano_usd + new.cost_nano_usd
+			`, c.WorkflowID, int64(c.Cost)); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO ai_daily_spend (day, schema_id, cost_nano_usd) VALUES (?, ?, ?) AS new

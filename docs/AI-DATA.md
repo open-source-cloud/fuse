@@ -117,6 +117,10 @@ an answer:
 The request only goes to backends that neither keep it nor train on it. Set `zeroDataRetention` to false
 to allow others. See [ai-decide-example.json](../examples/workflows/ai-decide-example.json).
 
+## Test a change
+
+To score a new prompt or model on saved examples before you use it, see [test sets](AI-TESTS.md).
+
 ## Batches with foreach
 
 Put the node right after a `system/foreach` node and map the current item on the `each` edge:

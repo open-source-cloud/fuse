@@ -22,6 +22,8 @@ import (
 // The database is migrated and every table is emptied before each test.
 
 var allTables = []string{
+	"test_run_score_labels", "test_run_scores", "test_run_results", "test_runs",
+	"test_set_examples", "test_set_checks", "test_sets",
 	"ai_run_spend", "ai_daily_spend",
 	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
 	"credential_fields", "credentials", "environments", "secrets",

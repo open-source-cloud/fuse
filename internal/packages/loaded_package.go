@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actor"
@@ -58,6 +59,20 @@ func (p *LoadedPackage) ExecuteFunctionSync(functionID string, execInfo *workflo
 	}
 
 	return function.Transport.ExecuteSync(execInfo)
+}
+
+// ExecuteFunctionAndWait runs a function outside the actor system and waits for its output. Only
+// functions that are part of the engine can run this way.
+func (p *LoadedPackage) ExecuteFunctionAndWait(ctx context.Context, functionID string, execInfo *workflow.ExecutionInfo) (workflow.FunctionOutput, error) {
+	function, exists := p.Functions[functionID]
+	if !exists {
+		return workflow.FunctionOutput{}, fmt.Errorf("function %s not found", functionID)
+	}
+	internal, ok := function.Transport.(*transport.InternalFunctionTransport)
+	if !ok {
+		return workflow.FunctionOutput{}, fmt.Errorf("function %s is not part of the engine", functionID)
+	}
+	return internal.ExecuteAndWait(ctx, execInfo)
 }
 
 // MapToRegistryPackage converts from pkg/packages.Package into internal/packages.LoadedPackage

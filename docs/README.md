@@ -27,7 +27,7 @@ make swagger
 Or run directly after `make install-swag` (see `SWAG_DIRS` in the root `Makefile`):
 
 ```bash
-$(go env GOPATH)/bin/swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow
+$(go env GOPATH)/bin/swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/testset,./internal/workflow,./pkg/workflow
 ```
 
 ## Viewing Documentation

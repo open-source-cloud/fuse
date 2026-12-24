@@ -30,12 +30,14 @@ func NewSpendRepository(pool *pgxpool.Pool) *SpendRepository {
 func (r *SpendRepository) Add(c spend.Charge) error {
 	ctx := context.Background()
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ai_run_spend (workflow_id, cost_nano_usd) VALUES ($1, $2)
-			ON CONFLICT (workflow_id) DO UPDATE
-				SET cost_nano_usd = ai_run_spend.cost_nano_usd + EXCLUDED.cost_nano_usd
-		`, c.WorkflowID, int64(c.Cost)); err != nil {
-			return err
+		if c.WorkflowID != "" {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO ai_run_spend (workflow_id, cost_nano_usd) VALUES ($1, $2)
+				ON CONFLICT (workflow_id) DO UPDATE
+					SET cost_nano_usd = ai_run_spend.cost_nano_usd + EXCLUDED.cost_nano_usd
+			`, c.WorkflowID, int64(c.Cost)); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO ai_daily_spend (day, schema_id, cost_nano_usd) VALUES ($1, $2, $3)

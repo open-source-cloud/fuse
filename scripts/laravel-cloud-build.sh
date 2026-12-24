@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 # Keep in sync with github.com/swaggo/swag/v2 in go.mod.
 SWAG_VERSION="${SWAG_VERSION:-v2.0.0-rc5}"
-SWAG_DIRS="./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow"
+SWAG_DIRS="./cmd/fuse,./internal/handlers,./internal/dtos,./internal/testset,./internal/workflow,./pkg/workflow"
 OUTPUT="${OUTPUT:-app}"
 
 go run "github.com/swaggo/swag/v2/cmd/swag@${SWAG_VERSION}" init -q -g main.go -o docs/ -d "${SWAG_DIRS}"

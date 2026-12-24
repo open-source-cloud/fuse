@@ -285,3 +285,20 @@ func (s failingStore) Totals(string, string, time.Time) (spend.Totals, error) {
 	}
 	return spend.Totals{}, errStore
 }
+
+func TestTestRunHasItsOwnTotal(t *testing.T) {
+	limit := spend.LimitsFrom(&workflow.SpendLimitConfig{RunUSD: dollars(0.4)})
+	first := spend.WithRun(context.Background(), spend.NewTestRun("s", limit))
+	second := spend.WithRun(context.Background(), spend.NewTestRun("s", limit))
+	store := repositories.NewMemorySpendRepository()
+	p := guarded(t, store, llm.ProviderOpenRouter, newBackend(t, withCost), engineLimits{})
+
+	require.NoError(t, ask(first, p))
+	require.ErrorIs(t, ask(first, p), spend.ErrLimitReached)
+	require.NoError(t, ask(second, p), "another example starts from zero")
+
+	totals, err := store.Totals("", "s", time.Now())
+	require.NoError(t, err)
+	assert.Zero(t, totals.Run)
+	assert.Equal(t, spend.FromFloat(0.8), totals.SchemaDay)
+}
