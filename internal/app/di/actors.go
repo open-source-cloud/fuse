@@ -169,6 +169,7 @@ var ActorModule = fx.Module(
 		actors.NewEventTriggerFactory,
 		actors.NewQueueTriggerFactory,
 		actors.NewEmailReceiverFactory,
+		actors.NewIdempotencyCleanerFactory,
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
