@@ -17,3 +17,10 @@ type Store interface {
 	// Used by cron/event triggers for cross-node deduplication.
 	CheckAndSet(key string, workflowID string, ttl time.Duration) (existingID string, existed bool)
 }
+
+// ExpiredDeleter is a Store that keeps expired keys until it is told to delete them.
+type ExpiredDeleter interface {
+	// DeleteExpired deletes up to limit expired keys and returns how many it found. A key that
+	// is taken over at the same moment is kept.
+	DeleteExpired(limit int) (int, error)
+}

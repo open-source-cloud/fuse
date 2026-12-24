@@ -18,7 +18,9 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # E2E also runs on pull requests, and a fork can name its branch main. Only the run after CI on
+    # main may release.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run'
     permissions:
       contents: write
     outputs:
@@ -43,6 +45,15 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           allow-initial-development-versions: true
+
+      - name: Publish the written release notes
+        if: steps.semantic.outputs.version != ''
+        # The image must be published even when the notes are not: the generated list stays.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.semantic.outputs.version }}
+        run: ./scripts/publish-release-notes.sh "$VERSION"
 
   deploy:
     runs-on: ubuntu-latest
@@ -113,6 +124,8 @@ jobs:
     needs: [release, deploy]
     if: needs.release.outputs.released == 'true'
     environment: prod
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository

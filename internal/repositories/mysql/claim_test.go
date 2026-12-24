@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
+	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
 
@@ -151,4 +152,26 @@ func TestClaimRepository_ALiveNodeKeepsAWorkflowThatOutlivesTheLease(t *testing.
 	assert.Empty(t, sweptAlive, "the owner still sends heartbeats")
 	assert.False(t, stolen, "the owner still sends heartbeats")
 	assert.Len(t, sweptDead, 1, "the owner is dead")
+}
+
+func TestWorkflowRepository_SaveOfAnEndedWorkflowFreesItsClaim(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	claims := mysql.NewClaimRepository(db, time.Hour)
+	workflows := mysql.NewWorkflowRepository(db, store)
+	for state, free := range map[workflow.State]bool{
+		workflow.StateSleeping: false, workflow.StateFinished: true, workflow.StateError: true, workflow.StateCancelled: true,
+	} {
+		wf := saveWorkflow(t, db, store, "wf-"+state.String())
+		owned, err := claims.ClaimWorkflow("node-a", wf.ID().String())
+		require.NoError(t, err)
+		require.True(t, owned)
+
+		wf.SetState(state)
+		require.NoError(t, workflows.Save(wf))
+
+		taken, err := claims.ClaimWorkflow("node-b", wf.ID().String())
+		require.NoError(t, err)
+		assert.Equal(t, free, taken, state)
+	}
 }

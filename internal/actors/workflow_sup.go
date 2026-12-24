@@ -12,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/internal/signals"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -26,6 +27,7 @@ func NewWorkflowSupervisorFactory(
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory,
 	graphService services.GraphService,
 	concurrencyMgr *concurrency.Manager,
+	signalStore repositories.SignalRepository,
 ) *WorkflowSupervisorFactory {
 	return &WorkflowSupervisorFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -35,6 +37,7 @@ func NewWorkflowSupervisorFactory(
 				workflowInstanceSup: workflowInstanceSup,
 				graphService:        graphService,
 				concurrencyManager:  concurrencyMgr,
+				signalStore:         signalStore,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				releaseMap:          make(map[workflow.ID]func()),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
@@ -52,6 +55,7 @@ type WorkflowSupervisor struct {
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory
 	graphService        services.GraphService
 	concurrencyManager  *concurrency.Manager
+	signalStore         repositories.SignalRepository // nil with the memory driver
 
 	workflowActors map[workflow.ID]gen.PID
 	releaseMap     map[workflow.ID]func()
@@ -63,6 +67,7 @@ type WorkflowSupervisor struct {
 // may be free. It is told apart from a new trigger for the same workflow, which is dropped.
 type requeuedTrigger struct {
 	message messaging.Message
+	slotKey string
 }
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
@@ -97,7 +102,7 @@ func (a *WorkflowSupervisor) Init(_ ...any) (act.SupervisorSpec, error) {
 // gen.TerminateReasonShutdown. Any other - for abnormal termination.
 func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 	if rq, requeued := message.(requeuedTrigger); requeued {
-		a.handleTrigger(rq.message, true)
+		a.handleTrigger(rq.message, &rq)
 		return nil
 	}
 	msg, ok := message.(messaging.Message)
@@ -110,7 +115,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 
 	switch msg.Type {
 	case messaging.TriggerWorkflow:
-		a.handleTrigger(msg, false)
+		a.handleTrigger(msg, nil)
 	case messaging.RecoverWorkflows:
 		a.recoverWorkflows()
 	case messaging.CancelWorkflow:
@@ -121,7 +126,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		}
 		handlerName := actornames.WorkflowHandlerName(cancelMsg.WorkflowID)
 		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil {
-			a.Log().Warning("cancel requested for unknown/finished workflow %s: %s", cancelMsg.WorkflowID, sendErr)
+			a.cancelElsewhere(cancelMsg)
 		}
 	case messaging.RetryNode:
 		retryMsg, err := msg.RetryNodeMessage()
@@ -151,6 +156,26 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 	}
 
 	return nil
+}
+
+// cancelElsewhere leaves a cancel for the replica that runs the workflow.
+func (a *WorkflowSupervisor) cancelElsewhere(msg messaging.CancelWorkflowMessage) {
+	if a.signalStore == nil {
+		a.Log().Warning("cancel requested for unknown/finished workflow %s", msg.WorkflowID)
+		return
+	}
+	wf, err := a.workflowRepository.Get(msg.WorkflowID.String())
+	if err != nil || wf == nil || wf.State().IsTerminal() {
+		a.Log().Warning("cancel requested for unknown/finished workflow %s: %v", msg.WorkflowID, err)
+		return
+	}
+	sig, err := signals.NewCancel(msg.WorkflowID, msg.Reason)
+	if err == nil {
+		_, err = a.signalStore.Enqueue(sig)
+	}
+	if err != nil {
+		a.Log().Error("failed to pass on the cancel of workflow %s: %s", msg.WorkflowID, err)
+	}
 }
 
 // Terminate invoked on a termination process
@@ -228,8 +253,10 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 // handleTrigger starts the workflow of a trigger message, or requeues it while the schema's
 // concurrency limit is full. A new trigger for a workflow that already runs here, holds a slot
 // or waits in the requeue loop is a duplicate (for example a redelivered queue message) and is
-// dropped, so it can neither take a second slot nor start the workflow twice.
-func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool) {
+// dropped, so it can neither take a second slot nor start the workflow twice. waiting is set when
+// msg comes from the requeue loop, and carries the concurrency key found the first time.
+func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *requeuedTrigger) {
+	requeued := waiting != nil
 	triggerMsg, err := msg.TriggerWorkflowMessage()
 	if err != nil {
 		a.Log().Error("failed to get trigger workflow message from message: %s", msg)
@@ -255,10 +282,11 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool)
 
 	// Check workflow-level concurrency limit
 	if gErr == nil && graph.Schema().Concurrency != nil {
-		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, graph.Schema().Concurrency.Limit)
+		slotKey := a.slotKey(graph.Schema().Concurrency.Key, triggerMsg, waiting)
+		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, slotKey, graph.Schema().Concurrency.Limit)
 		if !ok {
 			a.Log().Info("concurrency limit reached for schema %s, requeueing trigger for workflow %s", triggerMsg.SchemaID, id)
-			if _, retryErr := a.SendAfter(a.PID(), requeuedTrigger{message: msg}, 500*time.Millisecond); retryErr != nil {
+			if _, retryErr := a.SendAfter(a.PID(), requeuedTrigger{message: msg, slotKey: slotKey}, 500*time.Millisecond); retryErr != nil {
 				a.Log().Error("failed to requeue trigger for workflow %s: %s", id, retryErr)
 				delete(a.queuedTriggers, id)
 				return
@@ -278,6 +306,19 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, requeued bool)
 			delete(a.releaseMap, id)
 		}
 	}
+}
+
+// slotKey returns the value of the concurrency key for a trigger. A key that cannot be read puts
+// the workflow in the group without a key, so it still counts against a limit.
+func (a *WorkflowSupervisor) slotKey(expression string, trigger messaging.TriggerWorkflowMessage, waiting *requeuedTrigger) string {
+	if waiting != nil {
+		return waiting.slotKey
+	}
+	key, err := internalworkflow.ConcurrencyKey(expression, trigger.Input)
+	if err != nil {
+		a.Log().Warning("workflow %s shares the concurrency limit of runs without a key: %s", trigger.WorkflowID, err)
+	}
+	return key
 }
 
 // duplicateReason says why a trigger for workflowID must be dropped, or returns "" when it

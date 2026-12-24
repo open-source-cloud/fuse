@@ -1,6 +1,6 @@
 # 0050. A deterministic data package, with bounded expr-lang expressions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: FUSE maintainers
 
@@ -61,8 +61,8 @@ The list functions are written on the standard library, `x/text` for sorting tex
 - Bad: expr checks time only between loop passes. One built-in call over a very large list runs to
   its end, which the input limits keep finite.
 - Bad: a reshaping that jq writes in one line may take two nodes.
-- Neutral: edge conditions and `logic/if` still have no time limit. They can use the same wrapper
-  later.
+- Good: edge conditions, event filters and `logic/if` use the same wrapper, with a limit of 5
+  seconds (`internal/condition`, added on 2026-12-24).
 
 ## Pros and Cons of the Options
 
