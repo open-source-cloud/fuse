@@ -71,6 +71,7 @@ copying [`template.md`](template.md).
 | 0042 | [Agent tool credentials bound on the node](0042-agent-tool-credentials-bound-on-the-node.md) | Proposed | 2026-12-20 |
 | 0051 | [An idle engine stops polling the database](0051-idle-engine-stops-polling-the-database.md) | Accepted | 2026-12-23 |
 | 0050 | [A deterministic data package, with bounded expr-lang expressions](0050-deterministic-data-package.md) | Proposed | 2026-12-23 |
+| 0043 | [Rules for outgoing SSH connections](0043-outgoing-ssh-connections.md) | Proposed | 2026-12-23 |
 
 ### Proposed backlog (not yet implemented)
 

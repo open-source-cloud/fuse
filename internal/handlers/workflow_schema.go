@@ -111,8 +111,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 // isInvalidSchema reports whether a save failed because of what the schema says, so the caller
 // can fix it, and not because of the engine.
 func isInvalidSchema(err error) bool {
-	return errors.Is(err, workflow.ErrSQLTextNotStatic) ||
-		errors.Is(err, workflow.ErrAgentToolConfigNotStatic) ||
+	return workflow.IsStaticInputError(err) ||
 		errors.Is(err, workflow.ErrInvalidFunctionFormat) ||
 		errors.Is(err, packages.ErrLoadedPackageNotFound) ||
 		errors.Is(err, packages.ErrLoadedFunctionNotFound)
