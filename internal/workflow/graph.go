@@ -140,6 +140,10 @@ func (g *Graph) UpdateNodeMetadata(nodeID string, metadata *packages.FunctionMet
 	}
 
 	node.functionMetadata = metadata
+	if metadata != nil && !node.IsConditional() && hasConditions(node) {
+		// This function ignores the conditions, so branches that looked exclusive run together.
+		g.calculateThreads()
+	}
 
 	return nil
 }
@@ -177,6 +181,10 @@ func (g *Graph) calculateThreads() {
 	// Visited tracks if a node+thread+parentThreads combination has already been explored.
 	// Prevents redundant work and handles graphs with cycles.
 	visited := make(map[string]map[string]bool) // node.ID() -> visit key -> bool
+
+	for _, node := range g.nodes {
+		node.thread, node.parentThreads = 0, nil
+	}
 
 	var threadCounter uint16 // Used to issue new, unique thread IDs as needed
 
@@ -267,26 +275,16 @@ func (g *Graph) calculateThreads() {
 			}
 		}
 
-		// Handle forks (multiple outgoing edges for the same condition—i.e., parallel branches or conditional branches)
-		// Group outgoing edges by their condition label
-		condGroups := make(map[string][]*Edge)
-		for _, edge := range node.OutputEdges() {
-			condName := ""
-			if edge.Condition() != nil {
-				condName = edge.Condition().Name
-			}
-			condGroups[condName] = append(condGroups[condName], edge)
-		}
-		for _, edges := range condGroups {
+		// Handle forks: branches that can run together get a thread each, the others continue this one.
+		for _, edges := range branchGroups(node) {
 			if len(edges) == 1 {
 				// Simple outgoing edge, continue the current thread
 				walk(edges[0].To(), thread, nil, inPath)
-			} else if len(edges) > 1 {
-				// Fork: each branch gets a new thread, inheriting from this node
-				for _, edge := range edges {
-					tID := newThreadID()
-					walk(edge.To(), tID, nil, inPath)
-				}
+				continue
+			}
+			// Fork: each branch gets a new thread, inheriting from this node
+			for _, edge := range edges {
+				walk(edge.To(), newThreadID(), nil, inPath)
 			}
 		}
 		// Finished exploring from this node in the current traversal, pop from inPath
