@@ -778,8 +778,31 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 	}
 }
 
+// failOnInputError fails a step whose input has a value of the wrong type, instead of running its
+// function. The failure takes the path of any failed function, so an error edge can catch it.
+func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAction) bool {
+	message := a.workflow.InputError(action.FunctionExecID)
+	if message == "" {
+		return false
+	}
+	result := workflow.FunctionResult{Output: workflow.FunctionOutput{
+		Status: workflow.FunctionError,
+		Data:   map[string]any{"error": message},
+	}}
+	resultMsg := messaging.NewFunctionResultMessage(a.workflow.ID(), action.ThreadID, action.FunctionExecID, result)
+	if err := a.Send(a.PID(), resultMsg); err != nil {
+		a.Log().Error("failed to report the input error of exec %s: %s", action.FunctionExecID, err)
+		return true
+	}
+	a.workflow.SetState(internalworkflow.StateRunning)
+	return true
+}
+
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+	if a.failOnInputError(execAction) {
+		return
+	}
 
 	// Intercept system functions — they are handled directly, not dispatched to the pool
 	switch execAction.FunctionID {
@@ -1139,7 +1162,7 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	a.persistJournal()
 
 	// Sub-workflows inherit the parent's environment so secret resolution stays consistent (ADR-0031).
-	triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childWorkflowID, a.workflow.Environment())
+	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childWorkflowID, action.Input, a.workflow.Environment())
 	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow: %s", err)
 		return
@@ -1193,7 +1216,7 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 	child, err := a.workflowRepository.Get(childID.String())
 	switch {
 	case errors.Is(err, repositories.ErrWorkflowNotFound):
-		triggerMsg := messaging.NewTriggerWorkflowWithEnvMessage(action.SchemaID, childID, a.workflow.Environment())
+		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
 			return
@@ -1334,6 +1357,9 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 	state.StartBatch(iterThreadID, batchIndex)
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
 
+	if a.failOnInputError(runAction) {
+		return
+	}
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
 	execFnMsg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), runAction, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
 	if err := a.Send(workflowPool, execFnMsg); err != nil {

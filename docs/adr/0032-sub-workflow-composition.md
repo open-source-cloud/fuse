@@ -46,7 +46,8 @@ emits a `RunSubWorkflowAction`; the parent's `WorkflowHandler.handleSubWorkflowA
    (Postgres table `sub_workflow_refs`, migration `000001`).
 2. Appends a `subworkflow:started` journal entry (`JournalSubWorkflowStarted`) for replay.
 3. Triggers the child through the **normal trigger path**
-   (`messaging.NewTriggerWorkflowWithEnvMessage`), so the child is an ordinary workflow instance
+   (`messaging.NewTriggerWorkflowWithInputAndEnvMessage`) with the step's `input` as the child's
+   trigger data, so the child is an ordinary workflow instance
    with its own actor tree, journal, version, concurrency, and timeout — and **inherits the
    parent's environment** ([ADR-0031](0031-settings-secrets-and-environments.md)).
 
