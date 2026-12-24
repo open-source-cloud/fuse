@@ -124,10 +124,3 @@ func TestMultiNode_AwakeableResolvedOnNonOwnerNode(t *testing.T) {
 		other, owner, statusOf(resp))
 	require.Equal(t, "finished", resp.Status)
 }
-
-func statusOf(resp *WorkflowStatusResponse) string {
-	if resp == nil {
-		return "unknown"
-	}
-	return resp.Status
-}

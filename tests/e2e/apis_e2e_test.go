@@ -255,6 +255,26 @@ func TestE2E_POST_v1_workflows_cancel(t *testing.T) {
 	assert.Equal(t, "cancelled", resp.Status)
 }
 
+func TestE2E_cancelSleepingWorkflow_staysCancelled(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+
+	// Arrange
+	wfID := UpsertAndTriggerExampleWorkflow(t, client, base, WorkflowsDirForTests(t), "awakeable-test")
+	_, err := WaitForWorkflowStatus(client, base, wfID, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err)
+
+	// Act
+	code, body, err := POSTJSON(client, fmt.Sprintf("%s/v1/workflows/%s/cancel", base, wfID), []byte(`{"reason":"e2e"}`))
+
+	// Assert
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code, "body=%s", string(body))
+	resp, err := WaitForWorkflowTerminal(client, base, wfID, DefaultStatusTimeout)
+	require.NoError(t, err)
+	assert.Equal(t, "cancelled", resp.Status)
+}
+
 func TestE2E_POST_v1_workflows_execs_asyncResult(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
