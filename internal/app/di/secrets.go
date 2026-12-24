@@ -1,6 +1,7 @@
 package di
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/secretstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
@@ -25,6 +27,7 @@ var SecretsModule = fx.Module(
 
 type secretStoreParams struct {
 	fx.In
+	LC     fx.Lifecycle
 	Config *config.Config
 	Pool   *pgxpool.Pool `optional:"true"`
 	MySQL  *sql.DB       `optional:"true"`
@@ -32,7 +35,8 @@ type secretStoreParams struct {
 
 // provideSecretStore selects the secret backend by SECRETS_DRIVER, mirroring the
 // object-store driver pattern. Postgres and MySQL encrypt at rest (AES-256-GCM); they
-// fall back to memory (with a warning) if no DB pool is available.
+// fall back to memory (with a warning) if no DB pool is available. Vault and Infisical are
+// read-only.
 func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 	switch p.Config.Secrets.Driver {
 	case "postgres":
@@ -57,6 +61,23 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 		}
 		log.Info().Str("environment", p.Config.Environment).Msg("using mysql (encrypted) secret store")
 		return mysql.NewSecretStore(p.MySQL, cipher), nil
+	case "vault":
+		store, err := secretstore.NewVault(secretstore.VaultConfig(p.Config.Secrets.Vault))
+		if err != nil {
+			return nil, err
+		}
+		log.Info().Str("environment", p.Config.Environment).Msg("using vault (read-only) secret store")
+		return secretstore.WithCache(store, p.Config.Secrets.CacheTTL), nil
+	case "infisical":
+		ctx, cancel := context.WithCancel(context.Background())
+		p.LC.Append(fx.StopHook(cancel))
+		store, err := secretstore.NewInfisical(ctx, secretstore.InfisicalConfig(p.Config.Secrets.Infisical))
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		log.Info().Str("environment", p.Config.Environment).Msg("using infisical (read-only) secret store")
+		return secretstore.WithCache(store, p.Config.Secrets.CacheTTL), nil
 	default:
 		log.Debug().Str("environment", p.Config.Environment).Msg("using memory secret store")
 		return secrets.NewMemorySecretStoreFromEnv(p.Config.Environment), nil
