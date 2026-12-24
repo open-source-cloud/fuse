@@ -151,6 +151,7 @@ func TestConfigValidate_Retention(t *testing.T) {
 	tests := []struct {
 		name     string
 		period   time.Duration
+		chats    time.Duration
 		interval time.Duration
 		wantErr  string
 	}{
@@ -158,11 +159,14 @@ func TestConfigValidate_Retention(t *testing.T) {
 		{name: "a month", period: 720 * time.Hour, interval: time.Hour},
 		{name: "too short", period: time.Minute, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
 		{name: "negative", period: -time.Hour, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
+		{name: "only conversations", chats: 720 * time.Hour, interval: time.Hour},
+		{name: "conversations too short", chats: time.Minute, interval: time.Hour, wantErr: "CONVERSATION_RETENTION"},
+		{name: "conversations without an interval", chats: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 		{name: "no interval", period: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := config.Config{Retention: config.RetentionConfig{Period: tt.period, CleanupInterval: tt.interval}}
+			cfg := config.Config{Retention: config.RetentionConfig{Period: tt.period, Conversations: tt.chats, CleanupInterval: tt.interval}}
 
 			err := cfg.Validate()
 

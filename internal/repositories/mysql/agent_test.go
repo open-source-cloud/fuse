@@ -16,9 +16,12 @@ func TestAgentRepository(t *testing.T) {
 	})
 	db := openTestDB(t)
 	store := objectstore.NewMemoryObjectStore()
-	repotest.Agents(t, mysql.NewAgentRepository(db), func(t *testing.T) pkgwf.ID {
+	repo := mysql.NewAgentRepository(db)
+	newWorkflow := func(t *testing.T) pkgwf.ID {
 		id := pkgwf.NewID()
 		saveWorkflow(t, db, store, id.String())
 		return id
-	})
+	}
+	repotest.Agents(t, repo, newWorkflow)
+	repotest.Conversations(t, repo, newWorkflow)
 }

@@ -26,6 +26,9 @@ const (
 
 	// A2APath is where workflows published as agents are mounted (ADR-0063).
 	A2APath = "/a2a/"
+
+	// ChatPath is where the chats with agents are mounted (ADR-0072).
+	ChatPath = "/v1/chat/"
 )
 
 type apiKeyContextKey struct{}

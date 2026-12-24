@@ -132,6 +132,13 @@ func (c *schemaChecker) checkStaticInputs() {
 	}
 }
 
+// checkChat reports the chat block that CheckChat refuses.
+func (c *schemaChecker) checkChat() {
+	if err := c.schema.CheckChat(); err != nil {
+		c.fail(ProblemInvalidChat, "chat", "%s", err)
+	}
+}
+
 // checkA2A reports the a2a block that CheckA2A refuses.
 func (c *schemaChecker) checkA2A() {
 	if err := c.schema.CheckA2A(); err != nil {

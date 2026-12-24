@@ -91,6 +91,8 @@ type InternalOptions struct {
 	Approvals approval.Store
 	// Agents keeps ai/agent runs so they survive a restart (ADR-0070)
 	Agents agents.Store
+	// Live shows the answers of conversations while they are written (ADR-0072)
+	Live *agents.Live
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
 	A2A a2a.Options
 	// PublicURL is the engine's address on the internet, used in approval links
@@ -116,7 +118,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets, opts.Agents),
+		agent:       agentOptions(opts.Secrets, opts.Agents, opts.Live),
 		approvals:   opts.Approvals,
 		a2a:         opts.A2A,
 		publicURL:   opts.PublicURL,

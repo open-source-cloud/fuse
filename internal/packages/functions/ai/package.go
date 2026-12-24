@@ -20,6 +20,8 @@ type Options struct {
 	// Agents keeps agent runs so they survive a restart (ADR-0070). Without it they are kept in
 	// memory.
 	Agents agents.Store
+	// Live shows the answers of conversations while they are written (ADR-0072).
+	Live *agents.Live
 }
 
 // New creates a new ai Package. The LLM provider registry is closed over by the

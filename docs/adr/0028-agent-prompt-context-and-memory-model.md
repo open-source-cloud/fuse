@@ -1,6 +1,6 @@
 # 0028. Agent prompt / context & conversation-memory model
 
-- Status: Accepted (Option A — bounded context-assembly policy — shipped; session store / RAG deferred)
+- Status: Accepted (Option A — bounded context-assembly policy — and Option B — session store — shipped; RAG deferred)
 - Date: 2026-06-02
 - Deciders: FUSE maintainers
 
@@ -68,7 +68,8 @@ multi-turn requirements are concrete.
 ## More Information
 
 - **Option B, first part**: since [ADR-0070](0070-agent-runs-survive-a-restart.md) the session of a
-  run is stored, through adk-go's session service. Sessions shared by several runs come next.
+  run is stored, through adk-go's session service. Since
+  [ADR-0072](0072-chat-with-agents.md) runs of the same conversation share one.
 - **Option A shipped**: `ai/agent` accepts optional `maxContextTokens` (an approximate token budget)
   and `contextStrategy` (`drop-oldest` default | `summarize`). Before each completion the running
   transcript is bounded by `trimContext` (`internal/packages/functions/ai/context.go`), which
@@ -76,7 +77,7 @@ multi-turn requirements are concrete.
   oldest middle turns; `summarize` replaces them with one LLM-generated summary turn (an extra,
   opt-in model call — recorded as a `steps` entry). Token estimation is a coarse ~4-chars/token
   heuristic, centralized so a real tokenizer can replace it. Absent budget = unchanged behavior.
-  **Deferred**: Option B (persisted cross-run session store) and Option C (vector/RAG memory).
+  **Deferred**: Option C (vector/RAG memory).
 - Current assembly: `internal/packages/functions/ai/agent.go` (per-run message slice).
 - Related: [ADR-0007](0007-agent-reasoning-loop-and-tools-from-functions.md),
   [ADR-0019](0019-object-store-payload-externalization.md),

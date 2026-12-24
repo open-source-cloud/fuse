@@ -79,6 +79,8 @@ type Event struct {
 type EventFilter struct {
 	// After keeps the events at or after this time.
 	After time.Time
+	// AfterSequence keeps the events with a higher number.
+	AfterSequence int64
 	// Last keeps only this many of the latest events.
 	Last int
 }
@@ -215,4 +217,5 @@ type RunStore interface {
 type Store interface {
 	SessionStore
 	RunStore
+	ConversationStore
 }

@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -26,22 +27,23 @@ const (
 type ExecutionCleanerFactory ActorFactory[*ExecutionCleaner]
 
 // NewExecutionCleanerFactory creates the factory. It is empty, and the actor is not started, when
-// executions are kept forever or there is no database (store is nil).
+// executions and conversations are kept forever or there is no database (store is nil).
 func NewExecutionCleanerFactory(
 	cfg *config.Config,
 	store repositories.RetentionRepository,
+	agents repositories.AgentRepository,
 	tracker *activity.Tracker,
 ) *ExecutionCleanerFactory {
-	if cfg.Retention.Period <= 0 {
+	if cfg.Retention.Period <= 0 && cfg.Retention.Conversations <= 0 {
 		return &ExecutionCleanerFactory{}
 	}
 	if store == nil {
-		log.Warn().Msg("EXECUTION_RETENTION is ignored: it needs DB_DRIVER postgres or mysql")
+		log.Warn().Msg("EXECUTION_RETENTION and CONVERSATION_RETENTION are ignored: they need DB_DRIVER postgres or mysql")
 		return &ExecutionCleanerFactory{}
 	}
 	return &ExecutionCleanerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &ExecutionCleaner{config: cfg.Retention, store: store, tracker: tracker}
+			return &ExecutionCleaner{config: cfg.Retention, store: store, agents: agents, tracker: tracker}
 		},
 	}
 }
@@ -52,13 +54,15 @@ type cleanupTickMsg struct{}
 // cleanupBatchMsg deletes the next batch of the cleanup in progress.
 type cleanupBatchMsg struct{}
 
-// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056).
+// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056) and
+// conversations nobody used for CONVERSATION_RETENTION (ADR-0072).
 // It runs on every replica: a row lock makes sure only one of them deletes an execution.
 type ExecutionCleaner struct {
 	act.Actor
 
 	config  config.RetentionConfig
 	store   repositories.RetentionRepository
+	agents  repositories.AgentRepository
 	tracker *activity.Tracker
 
 	lastRun time.Time
@@ -71,7 +75,7 @@ type ExecutionCleaner struct {
 
 // Init schedules the first check.
 func (a *ExecutionCleaner) Init(_ ...any) error {
-	a.Log().Info("starting execution cleaner (retention: %s, every: %s)", a.config.Period, a.config.CleanupInterval)
+	a.Log().Info("starting execution cleaner (executions: %s, conversations: %s, every: %s)", a.config.Period, a.config.Conversations, a.config.CleanupInterval)
 	if _, err := a.SendAfter(a.PID(), cleanupTickMsg{}, cleanupTick); err != nil {
 		return fmt.Errorf("failed to schedule cleanup: %w", err)
 	}
@@ -85,6 +89,7 @@ func (a *ExecutionCleaner) HandleMessage(_ gen.PID, message any) error {
 		if a.due() {
 			a.lastRun = time.Now()
 			a.afterRowID, a.deleted, a.failed = 0, 0, 0
+			a.cleanConversations()
 			a.next()
 			return nil
 		}
@@ -115,8 +120,26 @@ func (a *ExecutionCleaner) next() {
 	a.schedule(cleanupTickMsg{}, cleanupTick)
 }
 
+// cleanConversations deletes the conversations nobody uses anymore.
+func (a *ExecutionCleaner) cleanConversations() {
+	if a.config.Conversations <= 0 {
+		return
+	}
+	deleted, err := a.agents.DeleteIdleConversations(context.Background(), time.Now().Add(-a.config.Conversations))
+	if err != nil {
+		a.Log().Error("failed to delete idle conversations: %s", err)
+		return
+	}
+	if deleted > 0 {
+		a.Log().Info("deleted %d conversation(s) without a message for %s", deleted, a.config.Conversations)
+	}
+}
+
 // cleanBatch reports whether there may be more to delete.
 func (a *ExecutionCleaner) cleanBatch() bool {
+	if a.config.Period <= 0 {
+		return false
+	}
 	expired, err := a.store.FindExpired(a.config.Period, a.afterRowID, cleanupBatchSize)
 	if err != nil {
 		a.Log().Error("failed to find expired executions: %s", err)

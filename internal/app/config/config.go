@@ -389,6 +389,9 @@ type (
 		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
 		// CleanupInterval is how often expired executions are looked for.
 		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
+		// Conversations is how long a conversation with an agent is kept after its last message
+		// (0 = forever). It is separate because a conversation outlives its executions (ADR-0072).
+		Conversations time.Duration `env:"CONVERSATION_RETENTION" envDefault:"0"`
 	}
 
 	// HAConfig configuration for high availability mode
@@ -454,11 +457,14 @@ func (c *Config) Validate() error {
 const MinExecutionRetention = time.Hour
 
 func (r RetentionConfig) validate() error {
-	if r.Period == 0 {
+	if r.Period == 0 && r.Conversations == 0 {
 		return nil
 	}
-	if r.Period < MinExecutionRetention {
+	if r.Period != 0 && r.Period < MinExecutionRetention {
 		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.Conversations != 0 && r.Conversations < MinExecutionRetention {
+		return fmt.Errorf("CONVERSATION_RETENTION must be 0 or at least %s", MinExecutionRetention)
 	}
 	if r.CleanupInterval < time.Minute {
 		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")

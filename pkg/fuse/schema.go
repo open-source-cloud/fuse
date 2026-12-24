@@ -13,8 +13,9 @@ type Schema struct {
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
-	OnFailure *OnFailure `json:"onFailure,omitempty"`
-	A2A       *A2AConfig `json:"a2a,omitempty"`
+	OnFailure *OnFailure  `json:"onFailure,omitempty"`
+	A2A       *A2AConfig  `json:"a2a,omitempty"`
+	Chat      *ChatConfig `json:"chat,omitempty"`
 }
 
 // OnFailure says who is told when a workflow ends in error. An empty Notify turns the notices off.
@@ -45,6 +46,14 @@ type A2AConfig struct {
 type A2AQuestion struct {
 	Node   string `json:"node"`
 	Prompt string `json:"prompt"`
+}
+
+// ChatConfig lets people and apps talk to the agents of a workflow, at /v1/chat/{schemaID}.
+type ChatConfig struct {
+	Enabled     bool   `json:"enabled"`
+	Environment string `json:"environment,omitempty"`
+	// ShowTools also gives the caller the tool calls of the agent, with their arguments and results.
+	ShowTools bool `json:"showTools,omitempty"`
 }
 
 // Node is one step of a schema: it runs a function from a registered package.

@@ -19,6 +19,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/chatserver"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/mcpserver"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -38,10 +39,11 @@ type muxServer struct {
 	apiKeys       services.APIKeyService
 	tracker       *activity.Tracker
 	agents        a2aserver.Options
+	chats         chatserver.Options
 }
 
 // NewMuxServerFactory creates a new MuxServerFactory
-func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker, agents a2aserver.Options) *MuxServerFactory {
+func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker, agents a2aserver.Options, chats chatserver.Options) *MuxServerFactory {
 	return &MuxServerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &muxServer{
@@ -51,6 +53,7 @@ func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *m
 				apiKeys:     apiKeys,
 				tracker:     tracker,
 				agents:      agents,
+				chats:       chats,
 			}
 		},
 	}
@@ -106,6 +109,11 @@ func (m *muxServer) Init(_ ...any) error {
 		a2aserver.Register(muxRouter, handlers.A2APath, m.agents)
 		m.Log().Info("workflows published as agents are available under %s", handlers.A2APath)
 	}
+
+	// /v1/chat/{schemaID}: people and apps talk to the agents of a workflow (ADR-0072).
+	m.chats.API = muxRouter
+	m.chats.DefaultEnvironment = m.config.Environment
+	chatserver.Register(muxRouter, handlers.ChatPath, m.chats)
 
 	// When FUSE is hosted under a reverse-proxy path prefix (e.g. /fuse), the /docs redirect and
 	// the Swagger UI spec URL must carry that prefix or the browser drops it. The prefix comes from

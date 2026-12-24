@@ -23,8 +23,6 @@ import (
 // execution id. The agent then reads its session and goes on from the last stored turn.
 
 const (
-	// agentRunUser owns the sessions that belong to one node execution.
-	agentRunUser = "run"
 	// repeatRefused is what the model reads when it asks for a cut off call again.
 	repeatRefused = "not run: the same call was cut off before and may already have taken effect"
 	// toolCrashed hides the panic text, which may hold anything the tool was working with.
@@ -67,7 +65,7 @@ func openRun(ctx context.Context, store agents.Store, execInfo *workflow.Executi
 	r := &agentRun{
 		store:     store,
 		key:       agents.RunKey{WorkflowID: execInfo.WorkflowID, ExecID: execInfo.ExecID},
-		session:   agents.SessionKey{App: agentName, User: agentRunUser, ID: execInfo.ExecID.String()},
+		session:   agents.RunSessionKey(execInfo.ExecID),
 		sessions:  agents.NewSessionService(store),
 		countedAt: now,
 		seen:      make(map[string]int),

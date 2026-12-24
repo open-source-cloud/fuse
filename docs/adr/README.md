@@ -90,6 +90,7 @@ copying [`template.md`](template.md).
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0070 | [Agent runs survive a restart](0070-agent-runs-survive-a-restart.md) | Accepted | 2026-12-24 |
 | 0071 | [The engine runs the slow tools of an agent](0071-the-engine-runs-the-slow-tools-of-an-agent.md) | Accepted | 2026-12-24 |
+| 0072 | [Chat with agents](0072-chat-with-agents.md) | Accepted | 2026-12-24 |
 
 ### Proposed backlog (not yet implemented)
 

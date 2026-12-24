@@ -232,6 +232,7 @@ func traceCtxNewWorkflowFunc(t *testing.T, provider *tracing.Provider, fn workfl
 func traceCtxExecuteMessage(wfID workflow.ID, execID workflow.ExecID) messaging.Message {
 	return messaging.NewExecuteFunctionMessage(
 		wfID,
+		"schema",
 		&workflowactions.RunFunctionAction{
 			ThreadID:       1,
 			FunctionID:     traceCtxFullFunctionID,

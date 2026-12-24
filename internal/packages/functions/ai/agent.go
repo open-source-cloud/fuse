@@ -69,6 +69,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "timeout", Type: "string", Required: false, Default: defaultAgentTimeout.String(), Description: "Working time the whole run may take, restarts included, as a duration such as 90s, 30m or 12h (max 720h)"},
 				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages, of fuse/pkg/data and slow tools such as system/sleep are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
+				{Name: "conversation", Type: "string", Required: false, Description: "Optional id of the conversation this message belongs to, usually mapped from the trigger. The agent then remembers the earlier messages with the same id in this workflow and environment, within maxContextTokens (32000 when absent). Empty means no memory"},
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
@@ -136,6 +137,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			trace:            trace,
 		}
 		allowed, modelName := allowedToolSet(input), input.GetStr("model")
+		conversationID := input.GetStr("conversation")
 
 		// Provider resolution and the reasoning loop run in their own goroutine and report back
 		// via Finish so the WorkflowFunc pool worker is freed immediately (mirrors ai/chat).
@@ -148,6 +150,10 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 					return nil, err
 				}
 				executor.saved = run
+				executor.chat, err = openConversation(execInfo.Context(), opts, run, execInfo, conversationID, userInput, executor.maxContextTokens)
+				if err != nil {
+					return nil, err
+				}
 				executor.addFunctionTools(tools.ListTools(), allowed)
 
 				ctx, cancel := context.WithTimeout(execInfo.Context(), timeout-run.worked)
@@ -179,6 +185,10 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 				log.Error().Err(err).Str("provider", providerName).Msg("ai/agent failed")
 				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: %v", err)))
 				return
+			}
+			if err := executor.chat.finish(execInfo.Context()); err != nil {
+				// The answer is still worth giving, but the next message will not know about this one.
+				log.Error().Err(err).Str("workflowID", execInfo.WorkflowID.String()).Msg("ai/agent: could not add the answer to its conversation")
 			}
 			execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
 				"output": output,
@@ -212,6 +222,7 @@ type agentExecutor struct {
 	bound        map[string]boundTool // tool name -> bound inputs
 	trace        *agentTrace
 	saved        *agentRun
+	chat         *agentConversation // nil without a conversation
 
 	maxContextTokens int
 	contextStrategy  string
@@ -263,7 +274,7 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 	}
 	history.trace(e.trace, e.toolID)
 	if history.answer != nil {
-		e.conversation = history.contents[:len(history.contents)-1]
+		e.conversation = e.chat.before(systemInstruction(e.systemPrompt), history.contents[:len(history.contents)-1])
 		return history.answer, nil
 	}
 	if history.turns >= e.maxIters {
@@ -286,7 +297,7 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 	}
 	worker, err := llmagent.New(llmagent.Config{
 		Name:                  agentName,
-		Model:                 agentModel{e.model},
+		Model:                 agentModel{e.model, e.chat},
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: e.temp},
 		Tools:                 offered,
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{e.beginTurn, e.setSystemPrompt, e.applyContextPolicy},
@@ -325,6 +336,9 @@ func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message 
 	var answer *genai.Content
 	called := false
 	limits := agent.RunConfig{MaxLLMCalls: e.maxIters - e.saved.turn}
+	if e.chat.watched() {
+		limits.StreamingMode = agent.StreamingModeSSE
+	}
 	for event, err := range r.Run(ctx, e.saved.session.User, e.saved.session.ID, message, limits) {
 		if e.saved.failure != nil {
 			return nil, e.saved.failure
@@ -335,6 +349,10 @@ func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message 
 		if err != nil {
 			return nil, fmt.Errorf("completion failed: %w", err)
 		}
+		if event.Partial { // agentModel showed it; the whole turn follows
+			continue
+		}
+		e.chat.changed()
 		if event.Content != nil && len(functionCalls(event.Content)) > 0 {
 			called, answer = true, nil
 			continue
@@ -365,17 +383,27 @@ func runInOrder(ctx context.Context, tasks []func(context.Context)) {
 
 // agentModel asks again when the model writes tool arguments that are not JSON. adk-go fails the
 // whole run on them, but small models make this mistake and recover once told.
-type agentModel struct{ *meteredModel }
+type agentModel struct {
+	*meteredModel
+	chat *agentConversation // gets the text of a streamed turn while it is written
+}
 
 // GenerateContent runs one model turn, repeating it up to maxArgumentRepairs times.
 func (m agentModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		for attempt := 0; ; attempt++ {
 			var badArguments error
+			var draft strings.Builder
 			for resp, err := range m.meteredModel.GenerateContent(ctx, req, stream) {
 				if errors.Is(err, openaimodel.ErrFunctionCallArgs) && attempt < maxArgumentRepairs {
 					badArguments = err
 					break
+				}
+				if err == nil && resp.Partial {
+					if text := contentText(resp.Content); text != "" {
+						draft.WriteString(text)
+						m.chat.draft(draft.String())
+					}
 				}
 				if !yield(resp, err) {
 					return
@@ -426,6 +454,7 @@ func (e *agentExecutor) applyContextPolicy(ctx agent.Context, req *model.LLMRequ
 	if e.droppedTurns > 0 {
 		req.Contents = append([]*genai.Content{e.taskTurn(req.Contents[0])}, req.Contents[headTurns+e.droppedTurns:]...)
 	}
+	req.Contents = e.chat.before(systemInstruction(e.systemPrompt), req.Contents)
 	e.conversation = req.Contents
 	return nil, nil
 }

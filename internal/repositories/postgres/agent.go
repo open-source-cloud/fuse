@@ -94,6 +94,10 @@ func (r *AgentRepository) Events(ctx context.Context, key agents.SessionKey, fil
 		args = append(args, filter.After.UTC())
 		query += fmt.Sprintf(` AND e.occurred_at >= $%d`, len(args))
 	}
+	if filter.AfterSequence > 0 {
+		args = append(args, filter.AfterSequence)
+		query += fmt.Sprintf(` AND e.sequence > $%d`, len(args))
+	}
 	query += ` ORDER BY e.sequence DESC`
 	if filter.Last > 0 {
 		args = append(args, filter.Last)

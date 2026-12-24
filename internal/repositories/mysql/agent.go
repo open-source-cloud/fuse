@@ -96,6 +96,10 @@ func (r *AgentRepository) Events(ctx context.Context, key agents.SessionKey, fil
 		query += ` AND e.occurred_at >= ?`
 		args = append(args, filter.After.UTC())
 	}
+	if filter.AfterSequence > 0 {
+		args = append(args, filter.AfterSequence)
+		query += ` AND e.sequence > ?`
+	}
 	query += ` ORDER BY e.sequence DESC`
 	if filter.Last > 0 {
 		query += ` LIMIT ?`

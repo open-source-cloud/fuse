@@ -12,7 +12,10 @@ func TestMemoryAgentRepository(t *testing.T) {
 	repotest.AgentSessions(t, func(*testing.T) repositories.AgentRepository {
 		return repositories.NewMemoryAgentRepository()
 	})
-	repotest.Agents(t, repositories.NewMemoryAgentRepository(), func(*testing.T) workflow.ID {
+	repo := repositories.NewMemoryAgentRepository()
+	newWorkflow := func(*testing.T) workflow.ID {
 		return workflow.NewID()
-	})
+	}
+	repotest.Agents(t, repo, newWorkflow)
+	repotest.Conversations(t, repo, newWorkflow)
 }

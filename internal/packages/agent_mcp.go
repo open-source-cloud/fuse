@@ -55,9 +55,9 @@ func (r storeRefResolver) ResolveRefs(ctx context.Context, environment, s string
 }
 
 // agentOptions builds the ai package options from the engine services.
-func agentOptions(store secrets.SecretStore, runs agents.Store) ai.Options {
+func agentOptions(store secrets.SecretStore, runs agents.Store, live *agents.Live) ai.Options {
 	if store == nil {
-		return ai.Options{Agents: runs}
+		return ai.Options{Agents: runs, Live: live}
 	}
-	return ai.Options{Agents: runs, Refs: storeRefResolver{store: store}, MCP: agentMCPClient{}}
+	return ai.Options{Agents: runs, Live: live, Refs: storeRefResolver{store: store}, MCP: agentMCPClient{}}
 }

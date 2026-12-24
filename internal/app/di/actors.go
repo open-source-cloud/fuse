@@ -7,6 +7,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
+	"github.com/open-source-cloud/fuse/internal/agents"
+	"github.com/open-source-cloud/fuse/internal/chatserver"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -144,6 +146,7 @@ var ActorModule = fx.Module(
 	fx.Provide(
 		activity.NewTracker,
 		provideA2AOptions,
+		provideChatOptions,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -171,6 +174,16 @@ func provideA2AOptions(
 	awakeables repositories.AwakeableRepository,
 ) a2aserver.Options {
 	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables}
+}
+
+// provideChatOptions gives the chats what they read from. The HTTP server fills in the rest.
+func provideChatOptions(
+	graphs services.GraphService,
+	workflows repositories.WorkflowRepository,
+	runs repositories.AgentRepository,
+	live *agents.Live,
+) chatserver.Options {
+	return chatserver.Options{Graphs: graphs, Workflows: workflows, Agents: runs, Live: live}
 }
 
 type pgListenerFactoryParams struct {

@@ -20,8 +20,11 @@ type ExecutionInfo struct {
 	// resolve per-context capabilities (e.g. LLM provider keys) without the function touching the
 	// secret store; it is scope data, not a secret.
 	Environment string
-	Input       *FunctionInput
-	Finish      func(FunctionOutput)
+	// SchemaID is the schema of the running workflow. The engine sets it for the functions of a
+	// workflow; it is empty when a function runs outside of one.
+	SchemaID string
+	Input    *FunctionInput
+	Finish   func(FunctionOutput)
 
 	ctx context.Context
 }

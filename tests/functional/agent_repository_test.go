@@ -18,9 +18,12 @@ func TestPostgresAgentRepository(t *testing.T) {
 	pool := setupTestPool(t)
 	store := testObjectStore()
 	ensureWorkflow := pgEnsureWorkflow(postgres.NewWorkflowRepository(pool, store), postgres.NewGraphRepository(pool, store))
-	repotest.Agents(t, postgres.NewAgentRepository(pool), func(t *testing.T) workflow.ID {
+	repo := postgres.NewAgentRepository(pool)
+	newWorkflow := func(t *testing.T) workflow.ID {
 		id := workflow.NewID()
 		ensureWorkflow(t, id.String())
 		return id
-	})
+	}
+	repotest.Agents(t, repo, newWorkflow)
+	repotest.Conversations(t, repo, newWorkflow)
 }

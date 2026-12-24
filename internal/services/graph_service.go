@@ -222,6 +222,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	if err := schema.CheckA2A(); err != nil {
 		return nil, err
 	}
+	if err := schema.CheckChat(); err != nil {
+		return nil, err
+	}
 
 	graph, err := gs.graphRepo.FindByID(schema.ID)
 	if err != nil {

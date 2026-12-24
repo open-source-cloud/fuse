@@ -11,6 +11,7 @@ import (
 // ExecuteFunctionMessage defines a ExecuteFunction message
 type ExecuteFunctionMessage struct {
 	WorkflowID  workflow.ID     `json:"workflow_id"`
+	SchemaID    string          `json:"schema_id"`
 	ExecID      workflow.ExecID `json:"exec_id"`
 	ThreadID    uint16          `json:"thread_id"`
 	PackageID   string          `json:"package_id"`
@@ -23,7 +24,7 @@ type ExecuteFunctionMessage struct {
 // environment is the workflow's resolution scope (ADR-0031), carried to the function so the
 // engine can resolve per-context capabilities. Pass a non-nil traceCarrier to propagate the
 // calling span's context to the worker.
-func NewExecuteFunctionMessage(workflowID workflow.ID, execAction *workflowactions.RunFunctionAction, environment string, traceCarrier map[string]string) Message {
+func NewExecuteFunctionMessage(workflowID workflow.ID, schemaID string, execAction *workflowactions.RunFunctionAction, environment string, traceCarrier map[string]string) Message {
 	lastSlashIndex := strings.LastIndex(execAction.FunctionID, "/")
 
 	return Message{
@@ -31,6 +32,7 @@ func NewExecuteFunctionMessage(workflowID workflow.ID, execAction *workflowactio
 		TraceCarrier: traceCarrier,
 		Args: ExecuteFunctionMessage{
 			WorkflowID:  workflowID,
+			SchemaID:    schemaID,
 			ExecID:      execAction.FunctionExecID,
 			ThreadID:    execAction.ThreadID,
 			PackageID:   execAction.FunctionID[:lastSlashIndex],

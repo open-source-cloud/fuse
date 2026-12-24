@@ -19,6 +19,7 @@ type MemoryStore struct {
 	sessions map[SessionKey]*memorySession
 	shared   map[stateKey][]byte
 	runs     map[RunKey]*memoryRun
+	turns    []Turn // in the order they started
 }
 
 type memorySession struct {
@@ -94,13 +95,19 @@ func (r *MemoryStore) ListSessions(_ context.Context, app, user string) ([]*Sess
 func (r *MemoryStore) DeleteSession(_ context.Context, key SessionKey) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.deleteSession(key)
+	return nil
+}
+
+// deleteSession removes a session. The caller holds the lock.
+func (r *MemoryStore) deleteSession(key SessionKey) {
 	delete(r.sessions, key)
+	r.turns = slices.DeleteFunc(r.turns, func(t Turn) bool { return t.Conversation == key })
 	for k := range r.shared {
 		if k.scope == ScopeSession && k.app == key.App && k.user == key.User && k.id == key.ID {
 			delete(r.shared, k)
 		}
 	}
-	return nil
 }
 
 // Events returns the events of a session, oldest first.
@@ -113,7 +120,7 @@ func (r *MemoryStore) Events(_ context.Context, key SessionKey, filter EventFilt
 	}
 	found := make([]Event, 0, len(stored.events))
 	for _, e := range stored.events {
-		if !e.OccurredAt.Before(filter.After) {
+		if !e.OccurredAt.Before(filter.After) && e.Sequence > filter.AfterSequence {
 			found = append(found, e)
 		}
 	}

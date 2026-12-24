@@ -74,6 +74,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.FailureNotify{}, engine.FailureNotify{}},
 		{fuse.A2AConfig{}, engine.A2AConfig{}},
 		{fuse.A2AQuestion{}, engine.A2AQuestion{}},
+		{fuse.ChatConfig{}, engine.ChatConfig{}},
 		{fuse.CronTrigger{}, engine.CronConfig{}},
 		{fuse.WebhookTrigger{}, engine.WebhookConfig{}},
 		{fuse.WebhookVerify{}, engine.WebhookVerify{}},

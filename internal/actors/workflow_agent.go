@@ -37,6 +37,20 @@ const (
 	maxAgentDepth = 8
 )
 
+// dropOpenTurns closes the conversation turns of an ended workflow that got no answer: its agent
+// failed or the workflow was cancelled.
+func (a *WorkflowHandler) dropOpenTurns() {
+	if a.agentRepo == nil {
+		return
+	}
+	if schema := a.workflow.Graph().Schema(); !schema.HasAgents() {
+		return
+	}
+	if err := a.agentRepo.DropTurns(context.Background(), a.workflow.ID(), time.Now()); err != nil {
+		a.Log().Error("failed to close the conversation turns of workflow %s: %s", a.workflow.ID(), err)
+	}
+}
+
 // parkAgent runs after an agent stopped to wait for its slow tools.
 func (a *WorkflowHandler) parkAgent(execID workflow.ExecID) {
 	waits, err := a.agentRepo.Waits(context.Background(), agents.RunKey{WorkflowID: a.workflow.ID(), ExecID: execID})
@@ -355,7 +369,7 @@ func (a *WorkflowHandler) startFunctionWait(w *agents.Wait) {
 	action := &workflowactions.RunFunctionAction{
 		ThreadID: w.ExecID.Thread(), FunctionID: w.FunctionID, FunctionExecID: w.ExecID, Args: args,
 	}
-	msg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), action, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
+	msg := messaging.NewExecuteFunctionMessage(a.workflow.ID(), a.workflow.Graph().ID(), action, a.workflow.Environment(), a.tracingProvider.InjectCarrier(a.spanCtx))
 	if err := a.Send(WorkflowFuncPoolName(a.workflow.ID()), msg); err != nil {
 		a.finishWait(w, failedOutput(fmt.Sprintf("start %s: %s", w.FunctionID, err)))
 		return

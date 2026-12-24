@@ -59,6 +59,7 @@ x-fuse-env-common: &fuse-env-common
   IDLE_AFTER: "${IDLE_AFTER:-5m}"
   IDLE_CHECK_INTERVAL: "${IDLE_CHECK_INTERVAL:-1h}"
   EXECUTION_RETENTION: "${EXECUTION_RETENTION:-0}"
+  CONVERSATION_RETENTION: "${CONVERSATION_RETENTION:-0}"
 
 # The database of the e2e stack. E2E_DB_DRIVER goes with the profile: postgres with e2e, mysql
 # with e2e-mysql. Only the database of the profile runs, so a mismatch fails at the migration.

@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -98,10 +99,37 @@ func TestExecutionCleaner_DoesNotWakeTheDatabase(t *testing.T) {
 	assert.Equal(t, 1, repo.finds, "the idle check has just used the database")
 }
 
+type idleConversations struct {
+	repositories.AgentRepository
+	before []time.Time
+}
+
+func (r *idleConversations) DeleteIdleConversations(_ context.Context, before time.Time) (int64, error) {
+	r.before = append(r.before, before)
+	return 1, nil
+}
+
+func TestExecutionCleaner_ConversationsHaveTheirOwnPeriod(t *testing.T) {
+	repo, conversations := &fakeRetentionRepo{}, &idleConversations{}
+	actor, _ := newCleaner(repo, config.IdleConfig{})
+	actor.agents = conversations
+
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	assert.Empty(t, conversations.before, "conversations are kept unless asked otherwise")
+
+	actor.config.Period, actor.config.Conversations, actor.lastRun = 0, 48*time.Hour, time.Time{}
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	require.Len(t, conversations.before, 1)
+	assert.WithinDuration(t, time.Now().Add(-48*time.Hour), conversations.before[0], time.Minute)
+	assert.Equal(t, 1, repo.finds, "executions are kept")
+}
+
 func TestNewExecutionCleanerFactory_OffWithoutPeriodOrDatabase(t *testing.T) {
 	on := &config.Config{Retention: config.RetentionConfig{Period: 24 * time.Hour, CleanupInterval: time.Hour}}
 
-	assert.Nil(t, NewExecutionCleanerFactory(&config.Config{}, &fakeRetentionRepo{}, nil).Factory)
-	assert.Nil(t, NewExecutionCleanerFactory(on, nil, nil).Factory)
-	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil).Factory)
+	assert.Nil(t, NewExecutionCleanerFactory(&config.Config{}, &fakeRetentionRepo{}, nil, nil).Factory)
+	assert.Nil(t, NewExecutionCleanerFactory(on, nil, nil, nil).Factory)
+	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
+	on.Retention = config.RetentionConfig{Conversations: 24 * time.Hour, CleanupInterval: time.Hour}
+	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
 }
