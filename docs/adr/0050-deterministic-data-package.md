@@ -1,6 +1,6 @@
 # 0050. A deterministic data package, with bounded expr-lang expressions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Deciders: FUSE maintainers
 
