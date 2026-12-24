@@ -77,7 +77,6 @@ and Service Bus queues, which have no push, needs no public URL, and gives backp
   SQS visibility timeout (or Service Bus lock duration) must be longer than that, or another
   replica receives the message meanwhile. That replica then waits on the same workflow id.
 - Bad: a credential rotation is picked up only when the schema changes or the engine restarts.
-- Neutral: Pub/Sub push is a follow-up; it already works through a webhook trigger.
 
 ## Update 2026-12-24: Kafka, RabbitMQ and NATS JetStream
 
@@ -96,6 +95,16 @@ consumer interface and the same rule: ack only when the workflow is saved.
 - RabbitMQ hands back a returned message at once, so a failed message is kept and tried again. One
   without a `messageId` gets a random id. A hash of the body, as for the other drivers, would drop
   the second of two equal messages.
+
+## Update 2026-12-24: signed Pub/Sub push
+
+A `webhook` trigger takes Pub/Sub push with `verify.type` `google` and `format` `pubsub`.
+
+- The token is checked with Google's own library, and then the e-mail of the service account. Any Google
+  customer can get a token for any audience, so the audience alone proves nothing. Both are required.
+- The message id gives the workflow id, as in the pull drivers, so a repeated push starts nothing. The
+  answer waits up to 5 seconds for the workflow to be saved, below the 10 seconds Pub/Sub gives by default.
+- SNS and Event Grid sign in other ways and stay as plain webhooks.
 
 ## More Information
 

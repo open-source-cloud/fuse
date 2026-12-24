@@ -505,6 +505,9 @@ Routes are looked up on every request, so a schema saved on any replica is route
   - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
     `toleranceSeconds` (default 300).
   - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
+  - `google`: the ID token that Google sends in `Authorization` (Pub/Sub push, Cloud Scheduler, Cloud
+    Tasks, Eventarc). Needs `audience` and `serviceAccount`, both required, and no `secret`.
+- `format`: `pubsub` for a Pub/Sub push subscription. See [push delivery](triggers/queue.md#push-delivery).
 - `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
   with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
 - `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
