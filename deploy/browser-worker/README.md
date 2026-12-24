@@ -105,11 +105,12 @@ closes it. The first step is `goto`.
 | `text` | `selector` (optional) | Visible text of the element or page. |
 | `html` | `selector` (optional) | Outer HTML of the element, or the page. |
 | `extract` | `fields` (`{"name": "css"}` or `"css@attribute"`), `selector` (rows, optional) | A list of objects, one per row; one object without `selector`. |
-| `screenshot` | `fullPage` (optional) | Base64 PNG. |
+| `screenshot` | `fullPage`, `file` (both optional) | With `file`, the engine saves the PNG in its object store under that key and the value is `{file, contentType, size}`. Without it, the PNG as base64. |
 
 Reading steps store their value under `name` (default: the action) in `results`. The output is
 `{url, title, results}`. A run takes at most 50 steps, and an answer larger than 15 MB (for
-example many full page screenshots) fails the call instead of reaching the engine's 16 MB limit.
+example many full page screenshots) fails the call instead of reaching the engine's 16 MB limit. That includes screenshots with a
+`file`, which travel in the same answer. An AI agent that uses `run` as a tool cannot give a `file`.
 
 ```json
 {

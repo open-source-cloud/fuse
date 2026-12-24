@@ -129,6 +129,11 @@ drivers with the smallest, most incremental change and gives B and C a stable se
   Postgres `EnvironmentRepository` + migration `000010` seeding `default`, `EnvironmentService`,
   CRUD at `/v1/environments`) makes environments declarable, and triggers naming an unknown
   environment are rejected (HTTP 400).
+- **Secrets on retry and resume**: the journal only has `***` in place of a secret, so a step that
+  runs again (automatic or manual retry, or a step cut off by a restart) reads its secrets again
+  through the same input mappings (`internal/workflow/restore_secrets.go`). The other inputs stay as
+  journaled. A manual retry therefore uses a rotated secret, and a step whose secret cannot be read
+  fails with the name of the input and never sends `***`.
 - **Phase 3 — per-context LLM provider keys shipped**: a provider's API key / base URL
   (`LLM_<PROVIDER>_API_KEY`, `LLM_<PROVIDER>_BASE_URL`) may be a `{{secret:NAME}}` reference
   resolved from the `SecretStore` against the running workflow's `environment`. `provideLLMRegistry`

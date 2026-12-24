@@ -156,7 +156,7 @@ Environment variables are injected from a ConfigMap (`values.yaml` key `env`). D
 Probes (defaults in `values.yaml`):
 
 - **Liveness:** `GET /health` on the HTTP port  
-- **Readiness:** `GET /health` on the HTTP port  
+- **Readiness:** `GET /readyz` on the HTTP port, 503 until the node can start workflows and reach its database  
 
 Tune `initialDelaySeconds`, `resources`, and `affinity` for your SLOs.
 

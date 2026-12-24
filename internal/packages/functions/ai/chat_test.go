@@ -36,7 +36,7 @@ func TestChat_SuccessDeliversOutputViaFinish(t *testing.T) {
 	assert.True(t, async)
 	assert.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Equal(t, "the answer is 42", out.Data["output"], "reasoning is not part of the answer")
-	assert.Equal(t, map[string]any{"promptTokens": 3, "completionTokens": 4, "totalTokens": 7}, out.Data["usage"])
+	assert.Equal(t, map[string]any{"promptTokens": 3, "completionTokens": 4, "totalTokens": 7, "cachedTokens": 0}, out.Data["usage"])
 
 	assert.Equal(t, []string{"big-one"}, m.asked)
 	require.Len(t, m.requests, 1)
