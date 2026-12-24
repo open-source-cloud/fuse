@@ -325,13 +325,25 @@ func (d *document) parameters(item, op map[string]any) ([]map[string]any, error)
 	return merged, nil
 }
 
+const multipartFormData = "multipart/form-data"
+
+const fileInputHelp = "A file: its key, or an object with file, content or contentBase64, and optionally filename and contentType."
+
+// isBinary tells a file from text: format binary in OpenAPI 3.0, contentMediaType without an
+// encoding in 3.1.
+func isBinary(schema map[string]any) bool {
+	return asString(schema["format"]) == "binary" ||
+		(asString(schema["contentMediaType"]) != "" && asString(schema["contentEncoding"]) == "" && fuseType(schema) != "map[string]any")
+}
+
 func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.HTTPRequestBody, error) {
 	content := asMap(body["content"])
 	contentType := d.pickContentType(content)
 	if contentType == "" {
 		return nil, fmt.Errorf("request body has no content type")
 	}
-	if strings.HasPrefix(contentType, "multipart/") {
+	mediaType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	if strings.HasPrefix(mediaType, "multipart/") && mediaType != multipartFormData {
 		return nil, fmt.Errorf("request body %s is not supported", clip(contentType, maxReasonNameBytes))
 	}
 	if !d.emit(len(contentType)) {
@@ -342,7 +354,7 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 	spec := &workflow.HTTPRequestBody{ContentType: contentType}
 
 	props := asMap(schema["properties"])
-	structured := contentType == "application/x-www-form-urlencoded" || isJSON(contentType)
+	structured := contentType == "application/x-www-form-urlencoded" || isJSON(contentType) || mediaType == multipartFormData
 	if structured && len(props) > 0 && len(props) <= maxBodyFields && schema["oneOf"] == nil && schema["anyOf"] == nil && !b.collides(sortedKeys(props)) {
 		requiredList := asSlice(schema["required"])
 		if !d.charge(len(requiredList)) {
@@ -354,25 +366,38 @@ func (d *document) requestBody(body map[string]any, b *inputBuilder) (*workflow.
 		}
 		for _, name := range sortedKeys(props) {
 			prop := d.resolve(props[name])
-			input := b.add(name, "", workflow.ParameterSchema{
+			field := workflow.ParameterSchema{
 				Type:        fuseType(prop),
 				Required:    required && requiredFields[name],
 				Description: describe(asString(prop["description"]), prop),
 				Default:     scalarDefault(prop["default"]),
-			})
+			}
+			isFile := mediaType == multipartFormData && (isBinary(prop) || isBinary(d.resolve(prop["items"])))
+			if isFile {
+				field.Type, field.Description = "any", strings.TrimSpace(fileInputHelp+" "+asString(field.Description))
+			}
+			input := b.add(name, "", field)
 			if d.err != nil {
 				return nil, nil
 			}
-			spec.Fields = append(spec.Fields, workflow.HTTPBodyField{Input: input, Name: name})
+			spec.Fields = append(spec.Fields, workflow.HTTPBodyField{Input: input, Name: name, File: isFile})
 		}
 		return spec, nil
 	}
+	if mediaType == multipartFormData {
+		return nil, fmt.Errorf("request body %s does not list its fields", multipartFormData)
+	}
 
-	spec.Input = b.add("body", "request", workflow.ParameterSchema{
+	whole := workflow.ParameterSchema{
 		Type:        fuseType(schema),
 		Required:    required,
 		Description: describe(asString(body["description"]), schema),
-	})
+	}
+	if isBinary(schema) || (len(schema) == 0 && mediaType == "application/octet-stream") {
+		spec.File = true
+		whole.Type, whole.Description = "any", strings.TrimSpace(fileInputHelp+" "+whole.Description)
+	}
+	spec.Input = b.add("body", "request", whole)
 	return spec, nil
 }
 
@@ -408,14 +433,55 @@ func (d *document) auth(op map[string]any, b *inputBuilder) []workflow.HTTPAuth 
 			}
 			auth.Input = b.add(name, "auth", workflow.ParameterSchema{
 				Type:     "string",
-				Required: len(alternatives) == 1 && len(names) == 1,
+				Required: len(alternatives) == 1 && len(names) == 1 && clientCredentialsFlow(scheme) == nil,
 				Description: strings.TrimSpace(kind + ". Use a {{credential:ID.FIELD}} reference. " +
 					clip(asString(scheme["description"]), maxDescriptionBytes)),
 			})
 			auths = append(auths, auth)
+			if client := d.clientCredentials(scheme, asSlice(asMap(alt)[name]), b, name); client != nil {
+				auths = append(auths, *client)
+			}
 		}
 	}
 	return auths
+}
+
+func clientCredentialsFlow(scheme map[string]any) map[string]any {
+	if asString(scheme["type"]) != "oauth2" {
+		return nil
+	}
+	flow := asMap(asMap(scheme["flows"])["clientCredentials"])
+	if asString(flow["tokenUrl"]) == "" {
+		return nil
+	}
+	return flow
+}
+
+// clientCredentials adds a second input for an OAuth scheme that gives out tokens to a client id and
+// secret, so the node does not need a token that expires.
+func (d *document) clientCredentials(scheme map[string]any, scopes []any, b *inputBuilder, name string) *workflow.HTTPAuth {
+	flow := clientCredentialsFlow(scheme)
+	if flow == nil {
+		return nil
+	}
+	auth := &workflow.HTTPAuth{Scheme: workflow.HTTPAuthClientCredentials, TokenURL: asString(flow["tokenUrl"])}
+	size := len(auth.TokenURL)
+	if len(auth.TokenURL) > maxURLBytes || !d.charge(len(scopes)) {
+		return nil
+	}
+	for _, scope := range scopes {
+		auth.Scopes = append(auth.Scopes, asString(scope))
+		size += len(asString(scope))
+	}
+	if !d.emit(size) {
+		return nil
+	}
+	auth.Input = b.add(name+"Client", "auth", workflow.ParameterSchema{
+		Type: "string",
+		Description: "OAuth client as client_id:client_secret, instead of an access token. Fuse gets the token. " +
+			"Use {{credential:ID.clientId}}:{{credential:ID.clientSecret}}",
+	})
+	return auth
 }
 
 func securityAuth(scheme map[string]any) (workflow.HTTPAuth, string) {

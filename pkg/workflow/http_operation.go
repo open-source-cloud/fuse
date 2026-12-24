@@ -16,6 +16,9 @@ const (
 	HTTPAuthBasic = "basic"
 	// HTTPAuthAPIKey sends the input as-is in the header, query parameter or cookie Name.
 	HTTPAuthAPIKey = "apiKey"
+	// HTTPAuthClientCredentials trades the input, "client_id:client_secret", for an access token at
+	// TokenURL (OAuth 2.0 client credentials) and sends that as a bearer token.
+	HTTPAuthClientCredentials = "oauth2ClientCredentials"
 )
 
 type (
@@ -47,21 +50,29 @@ type (
 		ContentType string          `json:"contentType" validate:"required"`
 		Input       string          `json:"input,omitempty"`
 		Fields      []HTTPBodyField `json:"fields,omitempty" validate:"dive"`
+		// File is true when Input is a file to send as the body: a file key, or an object with
+		// file, content or contentBase64.
+		File bool `json:"file,omitempty"`
 	}
 
 	// HTTPBodyField maps the function input Input to the body property Name.
 	HTTPBodyField struct {
 		Input string `json:"input" validate:"required"`
 		Name  string `json:"name" validate:"required"`
+		// File is true for a file part of a multipart body, given as in HTTPRequestBody.File.
+		File bool `json:"file,omitempty"`
 	}
 
 	// HTTPAuth sends the function input Input as a credential. Nodes usually fill it with a
 	// {{credential:ID.FIELD}} reference, so the value never appears in the schema.
 	HTTPAuth struct {
 		Input  string `json:"input" validate:"required"`
-		Scheme string `json:"scheme" validate:"required,oneof=bearer basic apiKey"`
-		// In and Name place an apiKey credential; unused for bearer and basic.
+		Scheme string `json:"scheme" validate:"required,oneof=bearer basic apiKey oauth2ClientCredentials"`
+		// In and Name place an apiKey credential; unused for the other schemes.
 		In   string `json:"in,omitempty"`
 		Name string `json:"name,omitempty"`
+		// TokenURL and Scopes are for oauth2ClientCredentials. TokenURL may be relative to the base URL.
+		TokenURL string   `json:"tokenUrl,omitempty" validate:"required_if=Scheme oauth2ClientCredentials"`
+		Scopes   []string `json:"scopes,omitempty"`
 	}
 )

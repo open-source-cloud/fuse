@@ -80,7 +80,7 @@ func TestRESTFunctionTransport_ExecuteSync_BuildsRequestFromInputs(t *testing.T)
 	})
 
 	// Act
-	result, err := NewRESTFunctionTransport(op).ExecuteSync(execInfo)
+	result, err := NewRESTFunctionTransport(op, nil).ExecuteSync(execInfo)
 
 	// Assert
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestRESTFunctionTransport_ExecuteSync_APIKeyAndBasicAuth(t *testing.T) {
 			srv, got := newCapturingServer(t, http.StatusOK, `{}`)
 			op := &workflow.HTTPOperation{BaseURL: srv.URL, Method: "GET", Path: "/x", Auth: []workflow.HTTPAuth{tt.auth}}
 
-			_, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{"key": "k1"}))
+			_, err := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{"key": "k1"}))
 
 			require.NoError(t, err)
 			tt.assert(t, got)
@@ -151,7 +151,7 @@ func TestRESTFunctionTransport_ExecuteSync_FormBodyAndBaseURLOverride(t *testing
 		Body:    &workflow.HTTPRequestBody{ContentType: "application/x-www-form-urlencoded", Input: "body"},
 	}
 
-	_, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{
+	_, err := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{
 		"baseUrl": srv.URL,
 		"body":    map[string]any{"grant_type": "client_credentials"},
 	}))
@@ -165,7 +165,7 @@ func TestRESTFunctionTransport_ExecuteSync_Non2xxIsFunctionError(t *testing.T) {
 	srv, _ := newCapturingServer(t, http.StatusNotFound, `{"message": "no pet"}`)
 	op := &workflow.HTTPOperation{BaseURL: srv.URL, Method: "GET", Path: "/pets/1"}
 
-	result, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{}))
+	result, err := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{}))
 
 	require.NoError(t, err)
 	assert.Equal(t, workflow.FunctionError, result.Output.Status)
@@ -194,7 +194,7 @@ func TestRESTFunctionTransport_ExecuteSync_MissingPathParamOrBaseURLFails(t *tes
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := NewRESTFunctionTransport(tt.op).ExecuteSync(restExecInfo(t, map[string]any{}))
+			result, err := NewRESTFunctionTransport(tt.op, nil).ExecuteSync(restExecInfo(t, map[string]any{}))
 
 			require.NoError(t, err)
 			assert.Equal(t, workflow.FunctionError, result.Output.Status)
@@ -204,10 +204,10 @@ func TestRESTFunctionTransport_ExecuteSync_MissingPathParamOrBaseURLFails(t *tes
 }
 
 func TestRESTFunctionTransport_ExecuteSync_NilOperationOrExecInfo(t *testing.T) {
-	_, err := NewRESTFunctionTransport(nil).ExecuteSync(restExecInfo(t, map[string]any{}))
+	_, err := NewRESTFunctionTransport(nil, nil).ExecuteSync(restExecInfo(t, map[string]any{}))
 	assert.ErrorIs(t, err, errNilHTTPOperation)
 
-	_, err = NewRESTFunctionTransport(&workflow.HTTPOperation{}).ExecuteSync(nil)
+	_, err = NewRESTFunctionTransport(&workflow.HTTPOperation{}, nil).ExecuteSync(nil)
 	assert.ErrorIs(t, err, errNilExecutionInfo)
 }
 
@@ -217,7 +217,7 @@ func TestRESTFunctionTransport_ExecuteSync_ResponseOverCapIsMarkedTruncated(t *t
 	op := &workflow.HTTPOperation{BaseURL: srv.URL, Method: "GET", Path: "/big"}
 
 	// Act
-	result, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{}))
+	result, err := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{}))
 
 	// Assert
 	require.NoError(t, err)
@@ -262,7 +262,7 @@ func TestRESTFunctionTransport_ExecuteSync_DoesNotFollowRedirectToAnotherHost(t 
 	}
 
 	// Act
-	result, err := NewRESTFunctionTransport(op).ExecuteSync(restExecInfo(t, map[string]any{"key": "k1"}))
+	result, err := NewRESTFunctionTransport(op, nil).ExecuteSync(restExecInfo(t, map[string]any{"key": "k1"}))
 
 	// Assert
 	if err == nil {
