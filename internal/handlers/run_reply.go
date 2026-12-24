@@ -22,8 +22,6 @@ import (
 const (
 	// InvalidInput is the error code for data that does not fit what a workflow declares.
 	InvalidInput = "INVALID_INPUT"
-	// UnsupportedMediaType is the error code for a body that is not JSON.
-	UnsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
 	// PayloadTooLarge is the error code for a body over the size limit.
 	PayloadTooLarge = "PAYLOAD_TOO_LARGE"
 	// MethodNotAllowed is the error code for a method a webhook does not serve.

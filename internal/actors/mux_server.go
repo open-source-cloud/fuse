@@ -3,6 +3,7 @@ package actors
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,6 +193,9 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 	handler := handlers.NewLaterMiddleware(workerPool)
 	if webWorker.MaxBody > 0 {
 		handler = handlers.NewBodyLimitMiddleware(webWorker.MaxBody)(handler)
+	}
+	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
+		handler = handlers.QueryAsPost(handler)
 	}
 	mux.Handle(webWorker.Pattern, handler)
 

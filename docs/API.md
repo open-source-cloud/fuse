@@ -71,7 +71,8 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
-`create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
+`create_data_model_from_sql`, `upsert_data_table`) needs `write`, and errors come back with the same codes as
+the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -96,6 +97,9 @@ same machine, turn the keys on.
 | `get_data_model` | `GET /v1/data-models/{model}` |
 | `upsert_data_model` | `PUT /v1/data-models/{model}` |
 | `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
+| `list_data_tables` | `GET /v1/data-tables` |
+| `upsert_data_table` | `PUT /v1/data-tables/{table}` |
+| `query_data_table` | `POST /v1/data-tables/{table}/query` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
@@ -373,7 +377,8 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 
 #### Limit simultaneous runs
 
-`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+`concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
+replicas. The others wait their turn, oldest first for each key.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -385,8 +390,22 @@ runs up to two executions per customer. It can combine fields
 (`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
 
 Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
-happens, with a warning in the log, when the expression fails. Limits count per replica, not across
-replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+happens, with a warning in the log, when the expression fails.
+
+- An execution that waits has the status `untriggered` and can be cancelled. Its `timeout` starts to
+  count when it starts to run.
+- An execution holds its slot until it finishes, fails or is cancelled, also while it sleeps or
+  waits for an approval or a sub-workflow.
+- With a database, the queue survives a restart. When a replica dies, its executions keep their slots
+  and go on elsewhere, or after a restart when there is one replica.
+- Saving the schema with another `limit` changes it for those that wait. Without `concurrency`, all of
+  them start.
+- A manual retry of a failed node, and an execution that was running before the limit was added,
+  count but do not wait, so the limit can be passed for a while.
+- A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
+  start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
 
 ### Validate schema
 
@@ -450,6 +469,14 @@ under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 
+## Data tables
+
+Rows that workflows keep in your database, read with a filter over `POST` or the HTTP `QUERY` method. The
+calls under `/v1/data-tables` are in [Data tables](DATA-TABLES.md#query-rows), and so is
+[`/v1/graphql`](DATA-TABLES.md#graphql), which reads them with GraphQL.
+
+---
+
 ## Packages
 
 ### List packages
@@ -496,7 +523,7 @@ How an operation becomes a function:
 - The function id is the `operationId` (or `<method>-<path>` when there is none).
 - Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
 - A JSON, form or multipart body with properties becomes one input per top-level property; any other body is one `body` input.
-- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/files.md), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
+- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/sheet.md#files), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
 - An OAuth scheme with the `clientCredentials` flow gets a second input, `<scheme>Client`. Fill it with `"{{credential:ID.clientId}}:{{credential:ID.clientSecret}}"` and Fuse gets the access token, keeps it until it expires and gets a new one when the API refuses it. An access token in the first input wins.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).

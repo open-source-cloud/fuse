@@ -459,6 +459,24 @@ func TestE2E_feature_ai_answersInEveryNode(t *testing.T) {
 	assert.Contains(t, toJSON(t, output(t, trace, "agent")["steps"]), "sum", "the agent called the tool")
 }
 
+// The first call spends more than the limit of the run, so the second one is refused before it is made.
+func TestE2E_feature_ai_spendLimitStopsTheNextCall(t *testing.T) {
+	t.Parallel()
+	limit := 0.0000001
+	schema := chain("ai-spend-limit",
+		step{"first", "fuse/pkg/ai/chat", aiInputs(t, inputs{"input": "Reply with the single word: ready"})},
+		step{"second", "fuse/pkg/ai/chat", aiInputs(t, inputs{"input": "Reply with the single word: ready"})},
+	)
+	schema.SpendLimit = &fuse.SpendLimit{RunUSD: &limit}
+
+	trace := waitTrace(t, startSchema(t, schema), failed)
+
+	assert.NotEmpty(t, output(t, trace, "first")["output"])
+	last := trace.Steps[len(trace.Steps)-1]
+	assert.Equal(t, "second", last.FunctionNodeID)
+	assert.Contains(t, toJSON(t, last), "AI spending limit reached")
+}
+
 func TestE2E_feature_ai_decides(t *testing.T) {
 	t.Parallel()
 	model := requireEnv(t, "E2E_DECISION_MODEL")

@@ -32,6 +32,7 @@ type RetentionStores struct {
 	Approvals  repositories.ApprovalRepository
 	Signals    repositories.SignalRepository
 	Claims     repositories.ClaimRepository
+	Slots      repositories.SlotRepository
 	// SetAge makes a workflow look last touched that long ago.
 	SetAge func(t *testing.T, workflowID string, age time.Duration)
 	// CountRows counts the rows of a table.
@@ -42,6 +43,7 @@ type RetentionStores struct {
 var executionTables = []string{
 	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
+	"concurrency_slots",
 }
 
 // brokenStore fails to delete, like a bucket that cannot be reached.
@@ -186,6 +188,7 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	require.NoError(t, err)
 	_, err = s.Signals.Enqueue(sig)
 	require.NoError(t, err)
+	require.NoError(t, s.Slots.Take(repositories.SlotRequest{WorkflowID: id, SchemaID: "schema", Limit: 1}))
 	snapshot := "workflows/" + id + "/execution-snapshot.json"
 	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
 	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))

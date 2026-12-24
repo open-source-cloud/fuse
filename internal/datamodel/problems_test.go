@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const orderSchema = `{
+const problemsSchema = `{
 	"type": "object",
 	"required": ["customer", "items"],
 	"properties": {
@@ -30,7 +30,7 @@ const orderSchema = `{
 }`
 
 var orderModels = saved{
-	"order":    orderSchema,
+	"order":    problemsSchema,
 	"customer": `{"allOf": [{"$ref": "fuse://data-models/person"}, {"properties": {"taxId": {"type": "string"}}}]}`,
 	"person":   `{"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}`,
 }

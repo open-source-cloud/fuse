@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -301,7 +302,7 @@ func (c *Compiled) nullable(p place) bool {
 			continue
 		}
 		for _, option := range append(append([]*jsonschema.Schema{p.schema}, p.schema.AnyOf...), p.schema.OneOf...) {
-			if hasType(option, typeNull) {
+			if hasType(option, typeNull) || option.Type == "" && len(option.Types) == 0 && slices.Contains(option.Enum, nil) {
 				return true
 			}
 		}
@@ -533,11 +534,12 @@ func parseJSON(text string) (any, error) {
 	if dec.More() {
 		return nil, errors.New("more than one JSON value")
 	}
-	return plainNumbers(v), nil
+	return PlainNumbers(v), nil
 }
 
-// plainNumbers keeps whole numbers exact, which decoding to float64 would not.
-func plainNumbers(v any) any {
+// PlainNumbers turns json.Number into int64 or float64. Whole numbers stay exact, which they
+// would not when decoded to float64.
+func PlainNumbers(v any) any {
 	switch t := v.(type) {
 	case json.Number:
 		if i, err := t.Int64(); err == nil {
@@ -547,11 +549,11 @@ func plainNumbers(v any) any {
 		return f
 	case []any:
 		for i := range t {
-			t[i] = plainNumbers(t[i])
+			t[i] = PlainNumbers(t[i])
 		}
 	case map[string]any:
 		for k := range t {
-			t[k] = plainNumbers(t[k])
+			t[k] = PlainNumbers(t[k])
 		}
 	}
 	return v

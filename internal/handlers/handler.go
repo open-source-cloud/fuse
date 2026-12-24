@@ -66,7 +66,7 @@ func (h *Handler) SendJSON(w http.ResponseWriter, status int, v interface{}) err
 
 func writeJSON(w http.ResponseWriter, status int, v any) error {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, QUERY")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Accept", "application/json")
