@@ -412,8 +412,10 @@ How an operation becomes a function:
 
 - The function id is the `operationId` (or `<method>-<path>` when there is none).
 - Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
-- A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
+- A JSON, form or multipart body with properties becomes one input per top-level property; any other body is one `body` input.
+- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/files.md), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
+- An OAuth scheme with the `clientCredentials` flow gets a second input, `<scheme>Client`. Fill it with `"{{credential:ID.clientId}}:{{credential:ID.clientSecret}}"` and Fuse gets the access token, keeps it until it expires and gets a new one when the API refuses it. An access token in the first input wins.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).
 - `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes. To give such a tool a credential, bind the input on the agent node with `toolBindings` (ADR-0042); the model then never sees it.
 - The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output. A body over 10 MB is cut, kept as text, and `truncated` is set.
@@ -422,7 +424,7 @@ How an operation becomes a function:
 
 Limits: at most 1,000 operations and 50,000 function inputs per document, and a body with more than 128 properties becomes one `body` input. The conversion has a fixed work budget and the generated package is capped at about 8 MB; past any of these the import returns `400`. Descriptions are cut at 1 KB and list at most 20 enum values, a default is kept only when it is a scalar up to 256 bytes, and a server URL or a `$ref` pointer longer than 2 KB or 1 KB is rejected or left unresolved.
 
-Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
+Not supported yet: Swagger 2.0, multipart bodies other than `multipart/form-data`, OAuth flows that need a person to sign in, and external `$ref`s.
 
 ### Package workers
 
