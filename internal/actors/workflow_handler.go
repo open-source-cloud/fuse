@@ -585,6 +585,9 @@ func (a *WorkflowHandler) handleMessage(from gen.PID, message any) error {
 func (a *WorkflowHandler) Terminate(reason error) {
 	a.untrack()
 	a.Log().Debug("%s terminated with reason: %s", a.PID(), reason)
+	if !errors.Is(reason, gen.TerminateReasonKill) { // a killed process can still be reading its mailbox
+		a.passOnUnread(a.Mailbox().Main)
+	}
 }
 
 func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {

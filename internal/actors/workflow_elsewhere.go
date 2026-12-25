@@ -2,7 +2,9 @@ package actors
 
 import (
 	"ergo.services/ergo/gen"
+	"ergo.services/ergo/lib"
 
+	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -63,5 +65,27 @@ func (a *WorkflowHandler) passOn(msg messaging.Message) {
 		childResultElsewhere(a, a.signalStore, args)
 	default:
 		a.Log().Warning("ignoring %s: this instance of the workflow is stopping", msg.Type)
+	}
+}
+
+// passOnUnread gives the supervisor the cancels and retries that this instance did not read before it
+// ended. Whoever sent them was told that they were accepted.
+func (a *WorkflowHandler) passOnUnread(unread lib.QueueMPSC) {
+	for {
+		item, more := unread.Pop()
+		if !more {
+			return
+		}
+		envelope, ok := item.(*gen.MailboxMessage)
+		if !ok {
+			continue
+		}
+		msg, ok := envelope.Message.(messaging.Message)
+		if !ok || (msg.Type != messaging.CancelWorkflow && msg.Type != messaging.RetryNode) {
+			continue
+		}
+		if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+			a.Log().Error("failed to pass on %s, which came while the workflow was stopping: %s", msg.Type, err)
+		}
 	}
 }
