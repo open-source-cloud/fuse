@@ -49,6 +49,9 @@ const ExecutionCleanerName = "execution_cleaner"
 // OrphanCleanerName is the actor that deletes stored payloads no execution points at.
 const OrphanCleanerName = "orphan_cleaner"
 
+// ReplayRunnerName is the actor that starts the replays of batches.
+const ReplayRunnerName = "replay_runner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
 

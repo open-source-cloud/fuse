@@ -930,6 +930,16 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+	if next, reused := a.workflow.CompleteReused(execAction.FunctionExecID); reused {
+		a.persistJournal()
+		if next == nil {
+			a.completeWithStepError(execAction.FunctionExecID)
+			return
+		}
+		a.advance(execAction.ThreadID, next)
+		return
+	}
+
 	if a.failOnInputError(execAction) {
 		return
 	}

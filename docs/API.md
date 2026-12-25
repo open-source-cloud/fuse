@@ -70,9 +70,9 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
-`create_data_model_from_sql`, `upsert_data_table`) needs `write`, and errors come back with the same codes as
-the REST API.
+`cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
+`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`) needs `write`,
+and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -90,6 +90,10 @@ same machine, turn the keys on.
 | `list_workflows` | `GET /v1/workflows` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
 | `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
+| `replay_workflow` | `POST /v1/workflows/{workflowID}/replay` |
+| `replay_workflows` | `POST /v1/replays` |
+| `get_replay_batch` | `GET /v1/replays/{batchID}` |
+| `cancel_replay_batch` | `POST /v1/replays/{batchID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
@@ -103,8 +107,9 @@ same machine, turn the keys on.
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
 `list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
-that a page stays small in the context of an agent. `cancel_workflow` is marked as destructive, and
-clients that follow the MCP hints ask the person before they call it.
+that a page stays small in the context of an agent. `cancel_workflow` and
+`cancel_replay_batch` are marked as destructive, and clients that follow the MCP hints ask the person
+before they call them.
 
 ---
 
@@ -648,6 +653,20 @@ curl -X POST "http://localhost:9090/v1/workflows/$WF_ID/execs/$EXEC_ID" \
 
 A step that waits for a person ([approvals](#approvals)) refuses this call with 409
 `APPROVAL_REQUIRED`: only the link sent to the person answers it.
+
+---
+
+## Replays
+
+Run an ended execution again from any step, or many of them. [REPLAY.md](REPLAY.md) explains which steps
+run and which effects are repeated.
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/workflows/{workflowID}/replay` | Replays one execution. `202` with the new `workflowId` |
+| `POST /v1/replays` | Replays many executions of a schema. `202` with a `batchId` |
+| `GET /v1/replays/{batchID}` | Progress of a batch, and its executions, 100 at a time |
+| `POST /v1/replays/{batchID}/cancel` | Stops the batch from starting more |
 
 ---
 

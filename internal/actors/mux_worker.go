@@ -402,6 +402,46 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.ReplayWorkflowHandlerName,
+				Pattern: "/v1/workflows/{workflowID}/replay",
+				Methods: []string{"POST"},
+				Timeout: 30 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayWorkflowHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ReplayBatchesHandlerName,
+				Pattern: "/v1/replays",
+				Methods: []string{"POST"},
+				Timeout: 30 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayBatchesHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ReplayBatchHandlerName,
+				Pattern: "/v1/replays/{batchID}",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayBatchHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.CancelReplayBatchHandlerName,
+				Pattern: "/v1/replays/{batchID}/cancel",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.CancelReplayBatchHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.ListAwakeablesHandlerName,
 				Pattern: "/v1/workflows/{workflowID}/awakeables",
 				Methods: []string{"GET"},

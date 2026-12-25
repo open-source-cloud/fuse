@@ -123,6 +123,8 @@ executions:
   retention: "0"
   # -- How often expired executions are looked for
   cleanupInterval: 1h
+  # -- How many replays of one batch run at a time, on all pods together
+  replayConcurrency: 5
 
 # -- Environment variables injected into the FUSE container via ConfigMap
 env:

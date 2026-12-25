@@ -174,6 +174,7 @@ type (
 		// non-serializable runtime dependency injected by the actor at Init (set on
 		// both the new and replay paths); nil when no secret store is wired.
 		secretResolver secrets.Resolver
+		replay         *replayState
 	}
 
 	// RunningState defines the Workflow running state
@@ -190,12 +191,18 @@ func (w *Workflow) Accept(input map[string]any) {
 	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
 }
 
-// Start starts a saved workflow from its journal. When the node that started it stopped before it
+// Start starts a saved workflow from its journal, which has the input it was accepted with or, for
+// a replay, what it takes from another execution (ADR-0080). When the node that started it stopped before it
 // saved the new state, the journal already has the first step, and the workflow resumes from it.
 func (w *Workflow) Start() workflowactions.Action {
 	entries := w.journal.Entries()
 	if _, started := TriggerInput(entries); started {
 		return w.Resume()
+	}
+	for _, entry := range entries {
+		if entry.Type.isReplay() {
+			w.loadReplayEntry(entry)
+		}
 	}
 	if input, accepted := AcceptedInput(entries); accepted {
 		w.triggerInput = input
@@ -207,6 +214,7 @@ func (w *Workflow) Start() workflowactions.Action {
 func (w *Workflow) Trigger() workflowactions.Action {
 	execID := workflow.NewExecID(0)
 	triggerNode := w.graph.Trigger()
+	_, _ = w.replay.startStep(triggerNode.ID(), nil, nil)
 
 	triggerThread := w.threads.New(triggerNode.thread, execID)
 	args := make(map[string]any, len(w.triggerInput))
@@ -289,11 +297,14 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 	for _, entry := range entries {
 		onIteration := loops.track(entry)
 		switch entry.Type {
+		case JournalReplayInput, JournalReplayStart, JournalReplayResult:
+			w.loadReplayEntry(entry)
 		case JournalThreadCreated:
 			execID := workflow.ExecID(entry.ExecID)
 			w.threads.New(entry.ThreadID, execID)
 		case JournalStepStarted:
 			w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, entry.ExecID, entry.Input)
+			_, _ = w.replay.startStep(entry.FunctionNodeID, nil, nil)
 			if message, ok := entry.Data[journalInputError].(string); ok {
 				w.setInputError(workflow.ExecID(entry.ExecID), message)
 			}
@@ -887,6 +898,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 		currentThread.SetCurrentExecID(execID)
 		args, inputErr = w.inputMappingFrom(w.outputsFor(currentThread), edge, edge.Input())
 	}
+	args, inputErr = w.replay.startStep(node.ID(), args, inputErr)
 
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
@@ -1209,22 +1221,25 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 
 	// Retries exhausted — check for error edges
 	w.retryTracker.Clear(execID.String())
-	errorEdges := w.findErrorEdges(node)
-	if len(errorEdges) > 0 {
-		currentThread := w.threads.Get(threadID)
-		// Mark source thread finished when error edge crosses to a different thread
-		if !currentThread.isIteration() && currentThread.ID() != errorEdges[0].To().thread {
-			currentThread.SetState(StateFinished)
-			w.journal.Append(JournalEntry{
-				Type:     JournalThreadDone,
-				ThreadID: currentThread.ID(),
-			})
-		}
-		return w.newRunFunctionAction(currentThread, errorEdges[0])
-	}
+	return w.followErrorEdge(w.threads.Get(threadID), node)
+}
 
-	// No error edges — caller sets StateError
-	return nil
+// followErrorEdge moves on from a failed step to the step its onError edge leads to. It returns nil
+// when there is no such edge: the caller sets StateError.
+func (w *Workflow) followErrorEdge(currentThread *thread, node *Node) workflowactions.Action {
+	errorEdges := w.findErrorEdges(node)
+	if len(errorEdges) == 0 {
+		return nil
+	}
+	// Mark source thread finished when error edge crosses to a different thread
+	if !currentThread.isIteration() && currentThread.ID() != errorEdges[0].To().thread {
+		currentThread.SetState(StateFinished)
+		w.journal.Append(JournalEntry{
+			Type:     JournalThreadDone,
+			ThreadID: currentThread.ID(),
+		})
+	}
+	return w.newRunFunctionAction(currentThread, errorEdges[0])
 }
 
 func (w *Workflow) getRetryPolicy(node *Node) *RetryPolicy {

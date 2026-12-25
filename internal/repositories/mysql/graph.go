@@ -39,11 +39,18 @@ func NewGraphRepository(db *sql.DB, store objectstore.ObjectStore) repositories.
 // loadActiveGraph loads and builds the graph of a schema's active definition.
 // It returns sql.ErrNoRows when there is no such schema.
 func loadActiveGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string) (*workflow.Graph, error) {
+	return loadGraph(ctx, db, definitions, schemaID, 0)
+}
+
+// loadGraph loads a version of a schema, or the active one when version is 0.
+func loadGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string, version int) (*workflow.Graph, error) {
+	query, args := `SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = ?`, []any{schemaID}
+	if version > 0 {
+		query, args = `SELECT definition_ref, created_at FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, []any{schemaID, version}
+	}
 	var defRef string
 	var updatedAt time.Time
-	if err := db.QueryRowContext(ctx,
-		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = ?`, schemaID,
-	).Scan(&defRef, &updatedAt); err != nil {
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&defRef, &updatedAt); err != nil {
 		return nil, err
 	}
 	data, err := definitions.Get(ctx, defRef, updatedAt)

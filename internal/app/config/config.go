@@ -46,6 +46,7 @@ type (
 		HA          HAConfig
 		Idle        IdleConfig
 		Retention   RetentionConfig
+		Replay      ReplayConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -431,6 +432,12 @@ type (
 		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
 	}
 
+	// ReplayConfig configures batches of replays (ADR-0080).
+	ReplayConfig struct {
+		// Concurrency is how many replays of one batch run at a time, on all nodes together.
+		Concurrency int `env:"REPLAY_CONCURRENCY" envDefault:"5"`
+	}
+
 	// HAConfig configuration for high availability mode
 	HAConfig struct {
 		Enabled            bool          `env:"HA_ENABLED" envDefault:"false"`
@@ -506,6 +513,9 @@ func (c *Config) Validate() error {
 	case "", "5m", "1h":
 	default:
 		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
+	}
+	if c.Replay.Concurrency < 1 {
+		return errors.New("REPLAY_CONCURRENCY must be at least 1")
 	}
 	return c.Retention.validate()
 }
