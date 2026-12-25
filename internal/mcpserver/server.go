@@ -57,7 +57,8 @@ func NewServer(api http.Handler) *mcp.Server {
 			"get_workflow or get_workflow_trace to follow the run. list_workflows finds past and current runs, " +
 			"for example the ones that failed; cancel_workflow stops one, and retry_workflow runs one again " +
 			"from the failed step or from the start. replay_workflow and replay_workflows run ended runs again from any step, " +
-			"also with a corrected schema. A sleeping workflow may wait for an " +
+			"also with a corrected schema. list_schedules shows what runs on a schedule; pause_schedule and " +
+			"resume_schedule control it, and backfill_schedule runs a past period. A sleeping workflow may wait for an " +
 			"answer: list_awakeables gives the id that resolve_awakeable needs.",
 	})
 	t := &tools{api: api}
@@ -281,6 +282,7 @@ func (t *tools) register(s *mcp.Server) {
 
 	t.registerRuns(s, readOnly)
 	t.registerReplays(s, readOnly)
+	t.registerSchedules(s, readOnly)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_packages",

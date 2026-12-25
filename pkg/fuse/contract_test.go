@@ -105,6 +105,15 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.RollbackSchemaRequest{}, dtos.RollbackRequest{}},
 		{fuse.RollbackSchemaResponse{}, dtos.RollbackResponse{}},
 		{fuse.Pagination{}, dtos.PaginationMetadata{}},
+		// Schedules
+		{fuse.Schedule{}, dtos.ScheduleDTO{}},
+		{fuse.ScheduleList{}, dtos.ScheduleListResponse{}},
+		{fuse.ScheduleRun{}, dtos.ScheduleRunDTO{}},
+		{fuse.ScheduleRunList{}, dtos.ScheduleRunListResponse{}},
+		{fuse.CreateBackfillRequest{}, dtos.CreateBackfillRequest{}},
+		{fuse.CreateBackfillResponse{}, dtos.CreateBackfillResponse{}},
+		{fuse.Backfill{}, dtos.BackfillDTO{}},
+		{fuse.BackfillList{}, dtos.BackfillListResponse{}},
 		// Workflows
 		{fuse.TriggerWorkflowRequest{}, dtos.TriggerWorkflowRequest{}},
 		{fuse.TriggerWorkflowResponse{}, dtos.TriggerWorkflowResponse{}},

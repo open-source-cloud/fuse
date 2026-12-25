@@ -35,6 +35,8 @@ const (
 	RetryNode MessageType = "workflow:retry-node"
 	// RunReplays tells the replay runner that there may be a new batch of replays
 	RunReplays MessageType = "replays:run"
+	// ScheduleChanged message type - a schedule was paused, resumed or got a backfill
+	ScheduleChanged MessageType = "schedule:changed"
 )
 
 // Message defines the basic Message

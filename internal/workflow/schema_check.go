@@ -152,3 +152,10 @@ func (c *schemaChecker) checkContracts() error {
 	}
 	return err
 }
+
+// checkScheduleInput reports the cron input that CheckScheduleInput refuses.
+func (c *schemaChecker) checkScheduleInput() {
+	if err := c.schema.TriggerConfig.CheckScheduleInput(); err != nil {
+		c.fail(ProblemInvalidTrigger, "triggerConfig.cron.input", "%s", err)
+	}
+}

@@ -1,6 +1,7 @@
 package repotest
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,4 +37,33 @@ func Accept(t *testing.T, workflows repositories.WorkflowRepository, journals re
 	assert.True(t, accepted)
 	assert.Equal(t, input, got)
 	assert.Empty(t, wf.Journal().NewEntries(), "the first step continues the saved journal")
+}
+
+// AcceptOnce checks that one of several nodes that save the same workflow at the same time wins.
+func AcceptOnce(t *testing.T, workflows repositories.WorkflowRepository, journals repositories.JournalRepository, graph *workflow.Graph) {
+	t.Helper()
+	id := pkgwf.NewID()
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			wf := workflow.New(id, graph, "staging")
+			wf.Accept(map[string]any{"date": "2026-12-24"})
+			errs[i] = workflows.Create(wf)
+		})
+	}
+	wg.Wait()
+
+	saved := 0
+	for _, err := range errs {
+		if err == nil {
+			saved++
+			continue
+		}
+		require.ErrorIs(t, err, repositories.ErrWorkflowExists)
+	}
+	assert.Equal(t, 1, saved)
+	entries, err := journals.LoadAll(id.String())
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
 }

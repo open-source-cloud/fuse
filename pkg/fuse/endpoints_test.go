@@ -191,6 +191,62 @@ func TestClient_Endpoints(t *testing.T) {
 			query: "limit=10&offset=20&since=2026-12-01T00%3A00%3A00Z",
 		},
 		{
+			name:   "ListSchedules",
+			call:   func(c *fuse.Client) error { _, err := c.ListSchedules(context.Background()); return err },
+			method: http.MethodGet, path: "/v1/schedules",
+		},
+		{
+			name:   "GetSchedule",
+			call:   func(c *fuse.Client) error { _, err := c.GetSchedule(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule",
+		},
+		{
+			name: "PauseSchedule",
+			call: func(c *fuse.Client) error {
+				_, err := c.PauseSchedule(context.Background(), "orders", "holiday")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/pause", wantBody: `{"reason":"holiday"}`,
+		},
+		{
+			name: "ResumeSchedule",
+			call: func(c *fuse.Client) error {
+				_, err := c.ResumeSchedule(context.Background(), "orders", true)
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/resume", wantBody: `{"runMissed":true}`,
+		},
+		{
+			name: "ListScheduleRuns",
+			call: func(c *fuse.Client) error {
+				_, err := c.ListScheduleRuns(context.Background(), "orders", fuse.ListScheduleRunsOptions{Page: 2, Size: 50})
+				return err
+			},
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule/runs", query: "page=2&size=50",
+		},
+		{
+			name: "CreateBackfill",
+			call: func(c *fuse.Client) error {
+				_, err := c.CreateBackfill(context.Background(), "orders", fuse.CreateBackfillRequest{From: "2026-12-01", To: "2026-12-23", Concurrency: 2})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/backfills",
+			wantBody: `{"from":"2026-12-01","to":"2026-12-23","concurrency":2}`, status: http.StatusAccepted,
+		},
+		{
+			name:   "ListBackfills",
+			call:   func(c *fuse.Client) error { _, err := c.ListBackfills(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule/backfills",
+		},
+		{
+			name: "CancelBackfill",
+			call: func(c *fuse.Client) error {
+				_, err := c.CancelBackfill(context.Background(), "orders", "b-1")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/backfills/b-1/cancel",
+		},
+		{
 			name: "UpsertSchema fills the ID",
 			call: func(c *fuse.Client) error {
 				_, err := c.UpsertSchema(context.Background(), "orders", fuse.Schema{Name: "Orders", Nodes: []fuse.Node{{ID: "a", Function: "fuse/pkg/debug/nil"}}, Edges: []fuse.Edge{}})

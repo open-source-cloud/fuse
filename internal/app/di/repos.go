@@ -37,6 +37,7 @@ var RepoModule = fx.Module(
 		provideDataTableRepository,
 		provideFailureRepository,
 		provideRetentionRepository,
+		provideScheduleRepository,
 		provideSlotRepository,
 		provideOrphanRepository,
 		provideReplayRepository,
@@ -284,6 +285,19 @@ func provideRetentionRepository(p repoParams) repositories.RetentionRepository {
 		return mysql.NewRetentionRepository(p.MySQL, p.Store)
 	}
 	return nil
+}
+
+func provideScheduleRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.ScheduleRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres schedule repository")
+		return postgres.NewScheduleRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql schedule repository")
+		return mysql.NewScheduleRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory schedule repository")
+	return repositories.NewMemoryScheduleRepository(workflows)
 }
 
 func provideSlotRepository(p repoParams) repositories.SlotRepository {

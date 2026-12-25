@@ -49,6 +49,7 @@ var executionDeletes = []string{
 	`DELETE FROM awakeables WHERE workflow_id = $1`,
 	`DELETE FROM approvals WHERE workflow_id = $1`,
 	`DELETE FROM workflow_signals WHERE workflow_id = $1`,
+	`DELETE FROM schedule_runs WHERE workflow_id = $1`,
 	`DELETE FROM sub_workflow_refs WHERE parent_workflow_id = $1`,
 	`DELETE FROM sub_workflow_refs WHERE child_workflow_id = $1`,
 	`DELETE FROM workflows WHERE workflow_id = $1`,

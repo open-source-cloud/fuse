@@ -68,6 +68,13 @@ type workerHandlerRegistrationParams struct {
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
 	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
 	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
+	SchedulesHandlerFactory             *handlers.SchedulesHandlerFactory
+	ScheduleHandlerFactory              *handlers.ScheduleHandlerFactory
+	PauseScheduleHandlerFactory         *handlers.PauseScheduleHandlerFactory
+	ResumeScheduleHandlerFactory        *handlers.ResumeScheduleHandlerFactory
+	ScheduleRunsHandlerFactory          *handlers.ScheduleRunsHandlerFactory
+	ScheduleBackfillsHandlerFactory     *handlers.ScheduleBackfillsHandlerFactory
+	CancelBackfillHandlerFactory        *handlers.CancelBackfillHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -123,6 +130,13 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
+	w.AddFactory(handlers.SchedulesHandlerName, p.SchedulesHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleHandlerName, p.ScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.PauseScheduleHandlerName, p.PauseScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.ResumeScheduleHandlerName, p.ResumeScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleRunsHandlerName, p.ScheduleRunsHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleBackfillsHandlerName, p.ScheduleBackfillsHandlerFactory.Factory)
+	w.AddFactory(handlers.CancelBackfillHandlerName, p.CancelBackfillHandlerFactory.Factory)
 	return w
 }
 
@@ -178,6 +192,13 @@ var WorkerModule = fx.Module(
 		handlers.NewAPIKeyHandler,
 		handlers.NewApprovalPageHandlerFactory,
 		handlers.NewWorkflowApprovalsHandlerFactory,
+		handlers.NewSchedulesHandlerFactory,
+		handlers.NewScheduleHandlerFactory,
+		handlers.NewPauseScheduleHandlerFactory,
+		handlers.NewResumeScheduleHandlerFactory,
+		handlers.NewScheduleRunsHandlerFactory,
+		handlers.NewScheduleBackfillsHandlerFactory,
+		handlers.NewCancelBackfillHandlerFactory,
 		newWorkers,
 	),
 )

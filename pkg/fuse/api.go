@@ -42,6 +42,16 @@ type API interface {
 	ActivateSchemaVersion(ctx context.Context, schemaID string, version int) (*ActivateVersionResponse, error)
 	RollbackSchema(ctx context.Context, schemaID string, req RollbackSchemaRequest) (*RollbackSchemaResponse, error)
 
+	// Schedules
+	ListSchedules(ctx context.Context) (*ScheduleList, error)
+	GetSchedule(ctx context.Context, schemaID string) (*Schedule, error)
+	PauseSchedule(ctx context.Context, schemaID, reason string) (*Schedule, error)
+	ResumeSchedule(ctx context.Context, schemaID string, runMissed bool) (*Schedule, error)
+	ListScheduleRuns(ctx context.Context, schemaID string, opts ListScheduleRunsOptions) (*ScheduleRunList, error)
+	CreateBackfill(ctx context.Context, schemaID string, req CreateBackfillRequest) (*CreateBackfillResponse, error)
+	ListBackfills(ctx context.Context, schemaID string) (*BackfillList, error)
+	CancelBackfill(ctx context.Context, schemaID, backfillID string) (*Backfill, error)
+
 	// Packages
 	RegisterPackage(ctx context.Context, packageID string, pkg Package) (*RegisterPackageResponse, error)
 	GetPackage(ctx context.Context, packageID string) (*Package, error)

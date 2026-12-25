@@ -182,12 +182,33 @@ type TriggerConfig struct {
 	Email   *EmailTrigger   `json:"email,omitempty"`
 }
 
-// CronTrigger runs a schema on a cron expression.
+// CronTrigger runs a schema on a cron expression. {{schedule.date}} and {{schedule.time}} in Input
+// become the time the run stands for. Overlap is one of the Overlap* constants and CatchUp one of
+// the CatchUp* constants.
 type CronTrigger struct {
-	Expression string         `json:"expression"`
-	Timezone   string         `json:"timezone,omitempty"`
-	Input      map[string]any `json:"input,omitempty"`
+	Expression    string         `json:"expression"`
+	Timezone      string         `json:"timezone,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Environment   string         `json:"environment,omitempty"`
+	Overlap       string         `json:"overlap,omitempty"`
+	CatchUp       string         `json:"catchUp,omitempty"`
+	CatchUpWindow string         `json:"catchUpWindow,omitempty"`
 }
+
+// What a cron trigger does when the previous run is still going.
+const (
+	OverlapAllow  = "allow"  // start another one (default)
+	OverlapSkip   = "skip"   // drop the new run
+	OverlapWait   = "wait"   // start it after the previous one
+	OverlapCancel = "cancel" // cancel the previous run
+)
+
+// What a cron trigger runs after the engine was down.
+const (
+	CatchUpNone = "none" // nothing (default)
+	CatchUpLast = "last" // the latest missed run
+	CatchUpAll  = "all"  // every missed run, oldest first
+)
 
 // WebhookTrigger runs a schema when a request reaches /v1/hooks/{Path}. Secret can hold a
 // {{secret:NAME}} or {{credential:ID.FIELD}} reference, resolved in Environment.

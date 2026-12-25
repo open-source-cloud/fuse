@@ -93,6 +93,7 @@ copying [`template.md`](template.md).
 | 0065 | [Node discovery is optional and only carries notices](0065-node-discovery-is-optional-and-only-carries-notices.md) | Accepted | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
 | 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
+| 0081 | [The state of a schedule lives in the database](0081-schedule-state-in-the-database.md) | Accepted | 2026-12-24 |
 | 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Proposed | 2026-12-24 |
 | 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |

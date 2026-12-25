@@ -18,4 +18,5 @@ func TestPostgresWorkflowRepository_Accept(t *testing.T) {
 	graph := newTestWorkflowWithID(t, workflow.NewID()).Graph()
 	require.NoError(t, postgres.NewGraphRepository(pool, store).Save(graph))
 	repotest.Accept(t, postgres.NewWorkflowRepository(pool, store), postgres.NewJournalRepository(pool, store), graph)
+	repotest.AcceptOnce(t, postgres.NewWorkflowRepository(pool, store), postgres.NewJournalRepository(pool, store), graph)
 }

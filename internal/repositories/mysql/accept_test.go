@@ -14,4 +14,5 @@ func TestWorkflowRepository_Accept(t *testing.T) {
 	store := objectstore.NewMemoryObjectStore()
 	graph := saveWorkflow(t, db, store, pkgwf.NewID().String()).Graph()
 	repotest.Accept(t, mysql.NewWorkflowRepository(db, store), mysql.NewJournalRepository(db, store), graph)
+	repotest.AcceptOnce(t, mysql.NewWorkflowRepository(db, store), mysql.NewJournalRepository(db, store), graph)
 }

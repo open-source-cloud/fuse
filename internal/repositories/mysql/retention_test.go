@@ -25,6 +25,7 @@ func TestRetentionRepository(t *testing.T) {
 			Approvals:  mysql.NewApprovalRepository(db),
 			Signals:    mysql.NewSignalRepository(db),
 			Claims:     mysql.NewClaimRepository(db, time.Minute),
+			Schedules:  mysql.NewScheduleRepository(db),
 			Slots:      mysql.NewSlotRepository(db),
 			SetAge: func(t *testing.T, workflowID string, age time.Duration) {
 				_, err := db.ExecContext(t.Context(),

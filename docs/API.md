@@ -71,7 +71,8 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
-`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`) needs `write`,
+`pause_schedule`, `resume_schedule`, `backfill_schedule`, `cancel_backfill`, `resolve_awakeable`,
+`upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`) needs `write`,
 and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
@@ -95,6 +96,13 @@ same machine, turn the keys on.
 | `replay_workflows` | `POST /v1/replays` |
 | `get_replay_batch` | `GET /v1/replays/{batchID}` |
 | `cancel_replay_batch` | `POST /v1/replays/{batchID}/cancel` |
+| `list_schedules` | `GET /v1/schedules` |
+| `list_schedule_runs` | `GET /v1/schemas/{schemaID}/schedule/runs` |
+| `pause_schedule` | `POST /v1/schemas/{schemaID}/schedule/pause` |
+| `resume_schedule` | `POST /v1/schemas/{schemaID}/schedule/resume` |
+| `backfill_schedule` | `POST /v1/schemas/{schemaID}/schedule/backfills` |
+| `list_backfills` | `GET /v1/schemas/{schemaID}/schedule/backfills` |
+| `cancel_backfill` | `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
@@ -108,8 +116,8 @@ same machine, turn the keys on.
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
 `list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
-that a page stays small in the context of an agent. `cancel_workflow` and
-`cancel_replay_batch` are marked as destructive, and clients that follow the MCP hints ask the person
+that a page stays small in the context of an agent. `cancel_workflow`, `cancel_replay_batch` and
+`cancel_backfill` are marked as destructive, and clients that follow the MCP hints ask the person
 before they call them.
 
 ---
@@ -641,8 +649,26 @@ result of the workflow: see [Workflows as APIs](WORKFLOW-APIS.md).
 
 A failed signature returns `400` (`401` with `auth`); a secret reference that cannot be resolved returns `500`.
 
-Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
-removed after startup apply without a restart. `cron.timezone` is honored.
+---
+
+## Schedules
+
+A schema with a `cron` trigger runs on a schedule. Schedules that are added, changed or removed apply
+within 30 seconds, without a restart. [Cron triggers](triggers/schedule.md) explains the fields, what
+happens to missed runs and how to get the date a run stands for.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/schedules` | Lists the schedules, whether they are paused and their next runs |
+| `GET /v1/schemas/{schemaID}/schedule` | Returns the schedule of a schema |
+| `POST /v1/schemas/{schemaID}/schedule/pause` | Starts no more runs. Optional body: `{"reason": "..."}` |
+| `POST /v1/schemas/{schemaID}/schedule/resume` | Starts again. `{"runMissed": true}` also runs the times that passed |
+| `GET /v1/schemas/{schemaID}/schedule/runs` | Lists the runs, latest first. `page` (default 1) and `size` (default 20, at most 100) |
+| `POST /v1/schemas/{schemaID}/schedule/backfills` | Runs a past period: `{"from": "2026-12-01", "to": "2026-12-23"}`. Answers `202` with how many runs it takes |
+| `GET /v1/schemas/{schemaID}/schedule/backfills` | Lists the past periods, latest first |
+| `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` | Starts no more runs of a period |
+
+A schema without a cron trigger answers `404`.
 
 ## Async function result
 

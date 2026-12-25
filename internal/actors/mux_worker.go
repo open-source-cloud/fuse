@@ -346,6 +346,76 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.SchedulesHandlerName,
+				Pattern: "/v1/schedules",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.SchedulesHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ScheduleHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ScheduleHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.PauseScheduleHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule/pause",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.PauseScheduleHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ResumeScheduleHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule/resume",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ResumeScheduleHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ScheduleRunsHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule/runs",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ScheduleRunsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ScheduleBackfillsHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule/backfills",
+				Methods: []string{"GET", "POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ScheduleBackfillsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.CancelBackfillHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.CancelBackfillHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.ListWorkflowsHandlerName,
 				Pattern: "/v1/workflows",
 				Methods: []string{"GET"},

@@ -358,6 +358,7 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
    each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
    `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
+   A cron schedule also keeps its runs in the database, see [Cron triggers](triggers/schedule.md).
 5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ### Limits of simultaneous runs

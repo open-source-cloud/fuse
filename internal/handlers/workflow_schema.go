@@ -115,6 +115,7 @@ func isInvalidSchema(err error) bool {
 		errors.Is(err, workflow.ErrInvalidFailureNotify) ||
 		errors.Is(err, workflow.ErrInvalidA2A) ||
 		errors.Is(err, workflow.ErrInvalidContract) ||
+		errors.Is(err, workflow.ErrInvalidScheduleInput) ||
 		errors.Is(err, workflow.ErrInvalidFunctionFormat) ||
 		errors.Is(err, packages.ErrLoadedPackageNotFound) ||
 		errors.Is(err, packages.ErrLoadedFunctionNotFound)

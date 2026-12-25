@@ -29,6 +29,7 @@ func TestPostgresRetentionRepository(t *testing.T) {
 			Approvals:  postgres.NewApprovalRepository(pool),
 			Signals:    postgres.NewSignalRepository(pool),
 			Claims:     postgres.NewClaimRepository(pool, time.Minute),
+			Schedules:  postgres.NewScheduleRepository(pool),
 			Slots:      postgres.NewSlotRepository(pool),
 			SetAge: func(t *testing.T, workflowID string, age time.Duration) {
 				_, err := pool.Exec(t.Context(),
