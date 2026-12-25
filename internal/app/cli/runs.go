@@ -22,6 +22,12 @@ const (
 	stepFailed    = "failed"
 )
 
+// States of a saved workflow.
+const (
+	stateOn  = "on"
+	stateOff = "off"
+)
+
 const (
 	defaultRunsShown = 20
 	maxRunsShown     = 100
@@ -188,7 +194,11 @@ func printStepData(w io.Writer, name string, data map[string]any) error {
 	if err := printJSON(&text, data); err != nil {
 		return err
 	}
-	say(w, "    %s %s", faint(name), strings.ReplaceAll(strings.TrimSpace(text.String()), "\n", "\n    "))
+	lines := strings.Split(strings.TrimSpace(text.String()), "\n")
+	for i := range lines {
+		lines[i] = clean(lines[i]) // JSON does not escape all of them
+	}
+	say(w, "    %s %s", faint(name), strings.Join(lines, "\n    "))
 	return nil
 }
 
@@ -297,11 +307,7 @@ func newWorkflowListCommand() *cobra.Command {
 			}
 			rows := [][]string{{"WORKFLOW", "STATE", "NAME"}}
 			for _, item := range list.Items {
-				state := "on"
-				if item.DisabledAt != nil { // an engine before v0.36 sends no enabled
-					state = "off"
-				}
-				rows = append(rows, []string{item.SchemaID, state, clean(item.Name)})
+				rows = append(rows, []string{item.SchemaID, onOrOff(item), clean(item.Name)})
 			}
 			return printTable(cmd.OutOrStdout(), rows)
 		},
@@ -309,6 +315,13 @@ func newWorkflowListCommand() *cobra.Command {
 	addServerFlag(cmd, &server)
 	addJSONFlag(cmd, &asJSON)
 	return cmd
+}
+
+func onOrOff(w fuse.SchemaSummary) string {
+	if w.DisabledAt != nil { // an engine before v0.36 sends no enabled
+		return stateOff
+	}
+	return stateOn
 }
 
 // completeWorkflows completes workflow ids in the shell, from the engine.
@@ -362,7 +375,7 @@ func stepLine(step fuse.TraceStep) string {
 
 func stateColor(state string) string {
 	switch state {
-	case fuse.StateFinished:
+	case fuse.StateFinished, stateOn:
 		return green(state)
 	case fuse.StateError, fuse.StateCancelled:
 		return red(state)
