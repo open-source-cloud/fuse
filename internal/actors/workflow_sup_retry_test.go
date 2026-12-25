@@ -59,3 +59,19 @@ func TestWorkflowSupervisor_SlotKey_ReadsTheSavedInput(t *testing.T) {
 	assert.NotEmpty(t, want)
 	assert.Equal(t, want, key)
 }
+
+func TestWorkflowSupervisor_CancelOfAQueuedTriggerIsKeptForItsNextTry(t *testing.T) {
+	store := &storedSignals{}
+	a := &WorkflowSupervisor{
+		queuedTriggers:    map[workflow.ID]struct{}{"wf-1": {}},
+		cancelledTriggers: map[workflow.ID]struct{}{},
+		signalStore:       store,
+	}
+	a.Process = &elsewhereProcess{subwfProcess{log: &subwfLog{}}}
+
+	err := a.HandleMessage(gen.PID{}, messaging.NewCancelWorkflowMessage("wf-1", "test"))
+
+	assert.NoError(t, err)
+	assert.Contains(t, a.cancelledTriggers, workflow.ID("wf-1"))
+	assert.Empty(t, store.all, "no other replica has it")
+}

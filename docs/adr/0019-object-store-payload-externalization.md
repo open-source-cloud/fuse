@@ -46,17 +46,34 @@ key; the blob lives in the store.
 - Good: primary store stays small; payloads scale independently and cheaply (S3); same code path
   from local dev (memory/fs) to prod (S3).
 - Good: backend is swappable by config, no code change.
-- Bad: a logical record spans two stores (row + object) → possible orphaned objects; only
-  the payloads of expired executions are cleaned up ([ADR-0056](0056-execution-retention.md)).
+- Bad: a logical record spans two stores (row + object) → possible orphaned objects. The
+  payloads of expired executions go with them ([ADR-0056](0056-execution-retention.md)), and
+  `OBJECT_STORE_ORPHAN_AGE` deletes the rest (see below).
 - Neutral: the memory/filesystem drivers are not durable/shared across nodes — HA uses S3 (or a
   shared volume) so all nodes see the same payloads.
+
+### Orphaned objects
+
+A payload is written before its row, so an engine that stops in between leaves an object that nothing
+points at. With `OBJECT_STORE_ORPHAN_AGE` set, the engine searches the store once a day, the first time
+an hour after it started. It lists the folders under `workflows/` and `awakeables/`, asks the database
+which of them it knows, and deletes the others when their newest object is older than that age.
+
+- It is off by default, and the minimum is `24h`. Two engines with different databases must not share a
+  bucket when it is on: each would delete the payloads of the other. After restoring an old database
+  backup, turn it off until the lost executions no longer matter.
+- When the store or the database gives an error, the search of that folder stops and nothing more is
+  deleted there until the next day.
+- Folders whose name is not a generated id are left alone. So are workflow and package definitions and
+  the files that nodes saved (`files/`), whose names people choose.
+- Every replica searches. Deleting a folder twice does no harm.
 
 ## Pros and Cons of the Options
 
 ### Pluggable ObjectStore (chosen)
 
 - Good: lean primary store; dev→prod parity; independent payload scaling.
-- Bad: two-store consistency; orphan cleanup not yet automated.
+- Bad: two-store consistency; orphans need a cleanup.
 
 ### Everything in Postgres
 
@@ -71,7 +88,7 @@ key; the blob lives in the store.
 ## More Information
 
 - Code: `pkg/objectstore/store.go` (interface), `s3.go` (minio-go), memory/filesystem impls;
-  `internal/app/di/objectstore.go`; payload keys in `internal/repositories/postgres/` (trace.go,
+  `internal/app/di/objectstore.go`; `internal/actors/orphan_cleaner.go`; payload keys in `internal/repositories/postgres/` (trace.go,
   graph.go, etc.). Config: `ObjectStoreConfig` (`internal/app/config/config.go`).
 - Related: [ADR-0003](0003-in-memory-repositories-by-default.md),
   [ADR-0010](0010-durable-execution-journal-and-replay.md),

@@ -142,6 +142,9 @@ jobs:
         # Root, because the test creates a database and a user.
         run: make test-mysql-sql
 
+      - name: Run queue tests against RabbitMQ and NATS
+        run: make brokers-up test-brokers
+
   # Cloud packages and queue triggers against emulators of AWS, GCP and Azure. The emulators need no
   # account and no token, so this also runs on pull requests from forks.
   cloud:
@@ -209,6 +212,9 @@ jobs:
 
       - name: Run E2E tests
         run: make e2e-test
+
+      - name: Sweep of payloads without an execution
+        run: make e2e-orphans
 
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode

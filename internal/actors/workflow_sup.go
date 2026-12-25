@@ -43,6 +43,7 @@ func NewWorkflowSupervisorFactory(
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				releaseMap:          make(map[workflow.ID]func()),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
+				cancelledTriggers:   make(map[workflow.ID]struct{}),
 			}
 		},
 	}
@@ -64,6 +65,8 @@ type WorkflowSupervisor struct {
 	releaseMap     map[workflow.ID]func()
 	// queuedTriggers are triggers waiting for a concurrency slot or for another try, by workflow id
 	queuedTriggers map[workflow.ID]struct{}
+	// cancelledTriggers are the queued triggers whose workflow was cancelled while it waited
+	cancelledTriggers map[workflow.ID]struct{}
 }
 
 // triggerRetryDelay is the pause before a trigger that could not start is tried again.
@@ -137,6 +140,11 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 			a.Log().Error("failed to get cancel workflow message: %s", err)
 			return nil
 		}
+		if _, queued := a.queuedTriggers[cancelMsg.WorkflowID]; queued {
+			// Its next try ends it, without waiting for a slot.
+			a.cancelledTriggers[cancelMsg.WorkflowID] = struct{}{}
+			return nil
+		}
 		handlerName := actornames.WorkflowHandlerName(cancelMsg.WorkflowID)
 		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil {
 			a.cancelElsewhere(cancelMsg)
@@ -157,7 +165,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 				a.Log().Error("failed to get workflow %s for retry: %s", retryMsg.WorkflowID, getErr)
 				return nil
 			}
-			if spawnErr := a.spawnWorkflowActor(wf.Graph().ID(), retryMsg.WorkflowID, wf.Environment(), nil); spawnErr != nil {
+			if spawnErr := a.spawnWorkflowActor(wf.Graph().ID(), retryMsg.WorkflowID, wf.Environment(), nil, false); spawnErr != nil {
 				a.Log().Error("failed to respawn workflow %s for retry: %s", retryMsg.WorkflowID, spawnErr)
 				return nil
 			}
@@ -259,7 +267,7 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 			a.handleTrigger(messaging.NewTriggerWorkflowMessage(schemaID, wf.ID()), nil)
 			continue
 		}
-		if spawnErr := a.spawnWorkflowActor(schemaID, wf.ID(), wf.Environment(), nil); spawnErr != nil {
+		if spawnErr := a.spawnWorkflowActor(schemaID, wf.ID(), wf.Environment(), nil, false); spawnErr != nil {
 			a.Log().Error("failed to recover workflow %s: %s", id, spawnErr)
 			a.retryStart(wf.ID(), requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(schemaID, wf.ID())})
 		}
@@ -293,6 +301,7 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		// Spawning would only fail in the handler's Init and restart the instance.
 		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
 		delete(a.queuedTriggers, id)
+		delete(a.cancelledTriggers, id)
 		return
 	}
 
@@ -301,8 +310,9 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		next = *waiting
 	}
 
-	// Check workflow-level concurrency limit
-	if gErr == nil && graph.Schema().Concurrency != nil {
+	// Check workflow-level concurrency limit. A cancelled workflow only has its end saved.
+	_, cancelled := a.cancelledTriggers[id]
+	if !cancelled && gErr == nil && graph.Schema().Concurrency != nil {
 		next.slotKey = a.slotKey(graph.Schema().Concurrency.Key, triggerMsg, waiting)
 		release, ok := a.concurrencyManager.TryAcquireWorkflow(triggerMsg.SchemaID, next.slotKey, graph.Schema().Concurrency.Limit)
 		if !ok {
@@ -314,7 +324,7 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 	}
 	delete(a.queuedTriggers, id)
 
-	if err := a.spawnWorkflowActor(triggerMsg.SchemaID, id, triggerMsg.Environment, triggerMsg.Input); err != nil {
+	if err := a.spawnWorkflowActor(triggerMsg.SchemaID, id, triggerMsg.Environment, triggerMsg.Input, cancelled); err != nil {
 		a.Log().Error("failed to spawn workflow actor for schema id %s : %s", triggerMsg.SchemaID, err)
 		// Release concurrency slot on spawn failure
 		if release, exists := a.releaseMap[id]; exists {
@@ -322,7 +332,9 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 			delete(a.releaseMap, id)
 		}
 		a.retryStart(id, next)
+		return
 	}
+	delete(a.cancelledTriggers, id)
 }
 
 // retryStart puts back a trigger whose processes did not start. The caller already told its client
@@ -331,6 +343,7 @@ func (a *WorkflowSupervisor) retryStart(id workflow.ID, trigger requeuedTrigger)
 	trigger.failedStarts++
 	if trigger.failedStarts >= maxStartAttempts {
 		a.Log().Error("giving up on workflow %s: its processes did not start in %d attempts", id, trigger.failedStarts)
+		delete(a.cancelledTriggers, id)
 		return
 	}
 	a.requeue(id, trigger)
@@ -340,6 +353,7 @@ func (a *WorkflowSupervisor) requeue(id workflow.ID, trigger requeuedTrigger) {
 	if _, err := a.SendAfter(a.PID(), trigger, triggerRetryDelay); err != nil {
 		a.Log().Error("failed to requeue trigger for workflow %s: %s", id, err)
 		delete(a.queuedTriggers, id)
+		delete(a.cancelledTriggers, id)
 		return
 	}
 	a.queuedTriggers[id] = struct{}{}
@@ -383,9 +397,11 @@ func (a *WorkflowSupervisor) duplicateReason(workflowID workflow.ID, requeued bo
 	return ""
 }
 
-func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any) error {
+// spawnWorkflowActor starts the processes of a workflow. With cancelled, a workflow that did not
+// start yet ends as cancelled instead of running.
+func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any, cancelled bool) error {
 	before := childPIDs(a.Children())
-	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input)
+	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input, cancelled)
 	if err != nil {
 		a.Log().Error("failed to spawn child for schema id %s : %s", schemaID, err)
 		return err

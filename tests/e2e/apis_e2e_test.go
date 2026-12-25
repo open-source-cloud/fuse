@@ -283,6 +283,11 @@ func TestE2E_concurrencyKey_limitsEachValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "untriggered", waiting.Status, "the same customer waits for its slot")
 
+	cancelledA := trigger("a")
+	cancel(cancelledA)
+	_, err = WaitForWorkflowStatus(client, base, cancelledA, "cancelled", DefaultStatusTimeout)
+	require.NoError(t, err, "a waiting run is cancelled without waiting for its slot")
+
 	cancel(firstA)
 	_, err = WaitForWorkflowStatus(client, base, secondA, "sleeping", DefaultStatusTimeout)
 	require.NoError(t, err, "a free slot goes to the run that waits")

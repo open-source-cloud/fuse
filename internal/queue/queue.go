@@ -1,5 +1,5 @@
-// Package queue consumes messages from cloud queues and topics (SQS, Pub/Sub, Service Bus)
-// for the queue trigger (ADR-0041). A Consumer pulls messages, runs a Handler for each one
+// Package queue consumes messages from queues and topics (SQS, Pub/Sub, Service Bus, Kafka,
+// RabbitMQ, NATS JetStream) for the queue trigger (ADR-0041). A Consumer pulls messages, runs a Handler for each one
 // with bounded concurrency, and acks a message only when its Handler returns nil.
 package queue
 
@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,6 +20,9 @@ const (
 	DriverSQS        = "sqs"
 	DriverPubSub     = "pubsub"
 	DriverServiceBus = "servicebus"
+	DriverKafka      = "kafka"
+	DriverRabbitMQ   = "rabbitmq"
+	DriverNATS       = "nats"
 )
 
 // DefaultConcurrency is the number of messages handled at once when a trigger sets none.
@@ -99,6 +103,9 @@ var CredentialFields = map[string][]string{
 	DriverSQS:        {"accessKeyId", "secretAccessKey", "sessionToken"},
 	DriverPubSub:     {"serviceAccountJson"},
 	DriverServiceBus: {"connectionString"},
+	DriverKafka:      {"username", "password", "mechanism"},
+	DriverRabbitMQ:   {"username", "password"},
+	DriverNATS:       {"username", "password", "token", "creds"},
 }
 
 // New builds the Consumer for cfg.Driver.
@@ -119,6 +126,12 @@ func New(ctx context.Context, cfg Config) (Consumer, error) {
 		return newPubSub(ctx, cfg)
 	case DriverServiceBus:
 		return newServiceBus(cfg)
+	case DriverKafka:
+		return newKafka(cfg)
+	case DriverRabbitMQ:
+		return newRabbitMQ(cfg)
+	case DriverNATS:
+		return newNATS(cfg)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownDriver, cfg.Driver)
 	}
@@ -138,8 +151,10 @@ func hasCredentials(cfg Config) bool {
 // trigger names must be the provider's own: a custom endpoint or namespace would receive the
 // server's token. A Pub/Sub trigger may also run without one against the emulator the server
 // points at with PUBSUB_EMULATOR_HOST.
+//
+// Kafka, RabbitMQ and NATS have no identity of the server to fall back to, so they need no check.
 func checkAmbient(cfg Config) error {
-	if hasCredentials(cfg) {
+	if hasCredentials(cfg) || slices.Contains([]string{DriverKafka, DriverRabbitMQ, DriverNATS}, cfg.Driver) {
 		return nil
 	}
 	if cfg.Driver == DriverPubSub && os.Getenv("PUBSUB_EMULATOR_HOST") != "" && cfg.Endpoint == "" {

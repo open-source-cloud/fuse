@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql load-test
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -39,6 +39,22 @@ FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
 	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
 
+# Queue triggers against local RabbitMQ and NATS servers (start them with `make brokers-up`). Kafka
+# runs on a fake server in `make test`; set FUSE_TEST_KAFKA=host:9092 to use a real one too.
+FUSE_TEST_RABBITMQ ?= amqp://guest:guest@localhost:5672/
+FUSE_TEST_NATS ?= nats://fuse:fuse@localhost:4222
+brokers-up:
+	docker run -d --name fuse-rabbitmq -p 5672:5672 public.ecr.aws/docker/library/rabbitmq:4
+	docker run -d --name fuse-nats -p 4222:4222 public.ecr.aws/docker/library/nats:2 -js --user fuse --pass fuse
+	@# Read the log: a command run in the container too early leaves it a cookie file of root, and it does not start.
+	timeout 120 sh -c 'until docker logs fuse-rabbitmq 2>&1 | grep -q "Server startup complete"; do sleep 1; done'
+
+brokers-down:
+	docker rm -f fuse-rabbitmq fuse-nats
+
+test-brokers: install-gotestsum docs/docs.go
+	FUSE_TEST_RABBITMQ='$(FUSE_TEST_RABBITMQ)' FUSE_TEST_NATS='$(FUSE_TEST_NATS)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/queue/...
+
 test-benchmark: docs/docs.go
 	go test -bench=. -benchmem ./...
 
@@ -53,10 +69,22 @@ e2e-up:
 e2e-down:
 	docker compose --profile $(E2E_PROFILE) down -v
 
-# The suite against a running stack, with the AWS emulator that comes with it.
+# The suite against a running stack, with the AWS emulator and the mail server that come with it.
+# The sql package is tested on MySQL, where the stack has a second database.
+E2E_SQL_DSN = $(if $(filter mysql,$(E2E_DB_DRIVER)),shop:shop-password@tcp(mysql:3306)/shop)
 e2e-test:
-	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 E2E_A2A_SELF_URL=http://127.0.0.1:9090 \
+	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 E2E_A2A_SELF_URL=http://localhost:9091 \
+		E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 E2E_SQL_DSN='$(E2E_SQL_DSN)' \
+		E2E_REJECT_HTML=1 E2E_TESSERACT=1 E2E_BROKERS=1 E2E_HOST=host.docker.internal E2E_MODEL_ADDR=:18080 \
 		go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
+
+# The sweep of payloads without an execution, on the bucket server and the database of the running
+# e2e stack. It needs the executions that e2e-test leaves there.
+E2E_ORPHANS_DSN = $(if $(filter mysql,$(E2E_DB_DRIVER)),fuse:fuse@tcp(127.0.0.1:3306)/fuse,postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable&search_path=fuse_e2e)
+e2e-orphans: docs/docs.go
+	FUSE_TEST_ORPHANS_DSN='$(E2E_ORPHANS_DSN)' FUSE_TEST_S3_ENDPOINT=http://localhost:9000 \
+		FUSE_TEST_S3_ACCESS_KEY=rustfsadmin FUSE_TEST_S3_SECRET_KEY=rustfsadmin \
+		go test ./internal/actors ./pkg/objectstore -run 'TestOrphanCleaner_Real|TestS3ObjectStore_Contract' -v -count=1
 
 # Build the image, start the stack, run every E2E test, tear down.
 e2e-local:
@@ -70,7 +98,29 @@ e2e-multinode:
 
 # Kills a node of the running e2e stack in the middle of a workflow and starts it again.
 e2e-restart:
-	go test -tags="e2e e2e_restart" ./tests/e2e -run TestRestart -v -count=1 -timeout 8m
+	E2E_MAIL_URL=http://localhost:8025 E2E_SQL_DSN='$(E2E_SQL_DSN)' go test -tags="e2e e2e_restart" ./tests/e2e -run TestRestart -v -count=1 -timeout 12m
+
+# Rehearsal of a production deployment from the fuse-app:test image: two copies on MySQL and S3 that
+# cannot reach each other. rehearsal-test runs the suite there and then load, killing a copy on the way:
+#   make rehearsal-test REHEARSAL_DURATION=4h REHEARSAL_RATE=10
+REHEARSAL_DURATION ?= 5m
+REHEARSAL_RATE ?= 5
+REHEARSAL_KILL_EVERY ?= 2m
+REHEARSAL_ENV = E2E_API_KEY=rehearsal-key-for-local-tests-only E2E_API_URL=http://localhost:9091 \
+	E2E_NODE_URLS=http://localhost:9091,http://localhost:9092 E2E_NODE_CONTAINERS=fuse-rehearsal-1,fuse-rehearsal-2 \
+	E2E_A2A_SELF_URL=http://localhost:9091 E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 \
+	E2E_SQL_DSN='shop:shop-password@tcp(mysql:3306)/shop' E2E_REJECT_HTML=1 E2E_TESSERACT=1
+
+rehearsal-up:
+	E2E_DB_DRIVER=mysql docker compose --profile rehearsal up -d --wait --wait-timeout 120
+
+rehearsal-down:
+	docker compose --profile rehearsal down -v
+
+rehearsal-test:
+	$(REHEARSAL_ENV) go test -tags="e2e e2e_slow e2e_multinode" ./tests/e2e -v -count=1 -timeout 15m
+	$(REHEARSAL_ENV) E2E_LOAD_DURATION=$(REHEARSAL_DURATION) E2E_LOAD_RATE=$(REHEARSAL_RATE) \
+		E2E_LOAD_KILL_EVERY=$(REHEARSAL_KILL_EVERY) go test -tags="e2e e2e_load" ./tests/e2e -run TestLoad -v -count=1 -timeout 0
 
 # The cloud packages and queue triggers against emulators of AWS, GCP and Azure (ADR-0062).
 cloud-up:

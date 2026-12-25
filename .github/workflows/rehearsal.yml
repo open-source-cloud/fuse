@@ -1,0 +1,56 @@
+name: Rehearsal
+
+# Two copies of the image set up as in production, with load while one of them is killed now and
+# then. Short on a pull request, and as long as you ask for when started by hand before a release.
+on:
+  pull_request:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "How long to keep the load, up to 5h"
+        default: "4h"
+      rate:
+        description: "Workflows per second"
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: "Two copies under load"
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      REHEARSAL_DURATION: ${{ inputs.duration || '3m' }}
+      REHEARSAL_RATE: ${{ inputs.rate || '5' }}
+      REHEARSAL_KILL_EVERY: ${{ inputs.duration && '10m' || '45s' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: fuse-app:test
+          cache-from: type=gha
+
+      - name: Start the two copies
+        run: make rehearsal-up
+
+      - name: Run the suite and the load
+        run: make rehearsal-test
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose --profile rehearsal logs --tail=500

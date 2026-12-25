@@ -129,6 +129,7 @@ type (
 		workflowID  workflow.ID
 		environment string
 		input       map[string]any
+		cancelled   bool // cancelled before it started
 	}
 )
 
@@ -211,6 +212,10 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	a.startRootSpan()
 
 	if a.workflow.State() == internalworkflow.StateUntriggered {
+		if msg.args.cancelled {
+			a.cancel()
+			return
+		}
 		action := a.workflow.Start()
 		a.persistJournal()
 		a.startWorkflowTimeout()
@@ -778,6 +783,12 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 		return nil
 	}
 
+	a.cancel()
+	return nil
+}
+
+// cancel ends the workflow, and its active sub-workflows, as cancelled.
+func (a *WorkflowHandler) cancel() {
 	a.workflow.SetState(internalworkflow.StateCancelled)
 	a.executionTimer.CancelAll()
 	a.cancelWaits()
@@ -793,7 +804,6 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 	}
 
 	a.sendWorkflowCompleted()
-	return nil
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {

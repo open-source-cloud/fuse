@@ -6,6 +6,7 @@
 #   e2e     – 3 Fuse nodes (HA) + infra + migrate     (pre-built image, CI/E2E)
 #   load    – 2 Fuse nodes with CPU and memory limits (pre-built image, `make load-test`)
 #   e2e-mysql – the same as e2e, on MySQL             (needs E2E_DB_DRIVER=mysql)
+#   rehearsal – 2 Fuse nodes that cannot reach each other, on MySQL and S3, set up as in production
 #   cloud   – AWS, GCP and Azure emulators            (for `make test-cloud`)
 #
 # Examples:
@@ -20,6 +21,8 @@
 #   etcd → localhost:2379
 #   fuse-1 → localhost:9091   fuse-2 → localhost:9092   fuse-3 → localhost:9093
 #   MySQL → localhost:3306
+#   Mail (e2e) → localhost:8025, SMTP receiver of fuse-e2e-1 → localhost:2525
+#   Kafka (e2e) → localhost:9094   RabbitMQ → localhost:5672   NATS → localhost:4222
 #   AWS emulator → localhost:4566   GCP → localhost:4588   Azure → localhost:4577
 #   nginx LB (ha) → localhost:9090  (round-robins across the 3 ha nodes)
 
@@ -59,6 +62,7 @@ x-fuse-env-common: &fuse-env-common
   HA_LEASE_TIMEOUT: "${HA_LEASE_TIMEOUT:-30s}"
   IDLE_AFTER: "${IDLE_AFTER:-5m}"
   IDLE_CHECK_INTERVAL: "${IDLE_CHECK_INTERVAL:-1h}"
+  OBJECT_STORE_ORPHAN_AGE: "${OBJECT_STORE_ORPHAN_AGE:-0}"
   EXECUTION_RETENTION: "${EXECUTION_RETENTION:-0}"
 
 # The database of the e2e stack. E2E_DB_DRIVER goes with the profile: postgres with e2e, mysql
@@ -78,6 +82,48 @@ x-fuse-env-e2e: &fuse-env-e2e
   HA_CLAIM_SWEEP_INTERVAL: "3s"
   HA_LEASE_TIMEOUT: "15s"
   # The A2A test has the engine call a workflow it publishes itself.
+  A2A_ALLOWED_PRIVATE_NETWORKS: "127.0.0.0/8"
+  # Approval links open on the first node.
+  PUBLIC_URL: "http://localhost:9091"
+  EMAIL_SMTP_ADDR: ":2525"
+  SQL_ALLOWED_DATABASES: "shop"
+  OBJECT_STORE_S3_REJECT_HTML: "true"
+  # Two model providers that are a server of the test, on the machine that runs it.
+  LLM_OPENAI_ENABLED: "true"
+  LLM_OPENAI_API_KEY: "test"
+  LLM_OPENAI_BASE_URL: "http://host.docker.internal:18080/v1"
+  LLM_OPENAI_MODEL: "stub"
+  LLM_OPENAI_JSON_SCHEMA_OUTPUT: "true"
+  LLM_ANTHROPIC_ENABLED: "true"
+  LLM_ANTHROPIC_API_KEY: "test"
+  LLM_ANTHROPIC_BASE_URL: "http://host.docker.internal:18080"
+  LLM_ANTHROPIC_MODEL: "stub"
+  LLM_ANTHROPIC_JSON_SCHEMA_OUTPUT: "true"
+  LLM_ANTHROPIC_PROMPT_CACHE: "1h"
+  LLM_PRICES: "openai/*=1000:1000,anthropic/*=1000:1000"
+
+# Rehearsal of a production deployment: two copies behind a load balancer with a shared database and
+# bucket, no cluster between them, API keys enforced and HTML refused by the bucket.
+x-fuse-env-rehearsal: &fuse-env-rehearsal
+  HOST: "0.0.0.0"
+  LOG_LEVEL: "info"
+  DB_DRIVER: "mysql"
+  DB_MYSQL_DSN: "fuse:fuse@tcp(mysql:3306)/fuse"
+  OBJECT_STORE_DRIVER: "s3"
+  OBJECT_STORE_S3_BUCKET: "fuse-rehearsal"
+  OBJECT_STORE_S3_ENDPOINT: "s3:9000"
+  OBJECT_STORE_S3_REGION: "us-east-1"
+  OBJECT_STORE_S3_ACCESS_KEY: "rustfsadmin"
+  OBJECT_STORE_S3_SECRET_KEY: "rustfsadmin"
+  OBJECT_STORE_S3_REJECT_HTML: "true"
+  HA_ENABLED: "true"
+  API_AUTH_ENABLED: "true"
+  API_AUTH_ADMIN_KEY: "rehearsal-key-for-local-tests-only"
+  PUBLIC_URL: "http://localhost:9091"
+  EMAIL_SMTP_ADDR: ":2525"
+  SQL_ALLOWED_DATABASES: "shop"
+  EXECUTION_RETENTION: "1h"
+  EXECUTION_CLEANUP_INTERVAL: "5m"
   A2A_ALLOWED_PRIVATE_NETWORKS: "127.0.0.0/8"
 
 # Load test variant: LOAD_DB_DRIVER picks the database, and the engine settings are the defaults.
@@ -117,6 +163,8 @@ x-fuse-ha-service: &fuse-ha-service
 x-fuse-e2e-service: &fuse-e2e-service
   image: fuse-app:test
   restart: "no"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   networks:
     - fuse-network
   depends_on:
@@ -127,6 +175,8 @@ x-fuse-e2e-service: &fuse-e2e-service
     etcd:
       condition: service_healthy
     aws:
+      condition: service_healthy
+    mail:
       condition: service_healthy
   healthcheck:
     test: ["CMD", "/fuse", "health"]
@@ -150,6 +200,19 @@ x-fuse-load-service: &fuse-load-service
     timeout: 3s
     retries: 12
     start_period: 30s
+
+x-fuse-rehearsal-service: &fuse-rehearsal-service
+  image: fuse-app:test
+  profiles: ["rehearsal"]
+  restart: "no"
+  mem_limit: "${REHEARSAL_MEMORY:-2g}"
+  depends_on:
+    fuse-migrate:
+      condition: service_completed_successfully
+    s3:
+      condition: service_healthy
+    mail:
+      condition: service_healthy
 
 # ─── Infrastructure services ────────────────────────────────────────────────
 
@@ -178,7 +241,7 @@ services:
   mysql:
     image: mysql:8.4
     container_name: fuse-mysql
-    profiles: ["mysql", "e2e-mysql", "load"]
+    profiles: ["mysql", "e2e-mysql", "rehearsal", "load"]
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     environment:
@@ -188,8 +251,11 @@ services:
       MYSQL_PASSWORD: fuse
     volumes:
       - fuse-mysql-data:/var/lib/mysql
+      - ./deploy/e2e/shop.sql:/docker-entrypoint-initdb.d/shop.sql:ro
     networks:
       - fuse-network
+      - copy-1
+      - copy-2
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -ufuse -pfuse --silent"]
       interval: 5s
@@ -199,7 +265,7 @@ services:
   s3:
     image: rustfs/rustfs:latest
     container_name: fuse-s3
-    profiles: ["infra", "ha", "e2e", "e2e-mysql", "load"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql", "rehearsal", "load"]
     ports:
       - "${S3_PORT:-9000}:9000"
     environment:
@@ -209,6 +275,8 @@ services:
       RUSTFS_VOLUMES: "/data"
     networks:
       - fuse-network
+      - copy-1
+      - copy-2
     healthcheck:
       test:
         [
@@ -239,6 +307,71 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  # Mailpit keeps every message it gets and delivers none, so no test can write to a real person.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    container_name: fuse-mail
+    profiles: ["e2e", "e2e-mysql", "rehearsal"]
+    ports:
+      - "${MAIL_PORT:-8025}:8025"
+    networks:
+      - fuse-network
+      - copy-1
+      - copy-2
+
+  # ─── Message brokers ────────────────────────────────────────────────────
+
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: fuse-kafka
+    profiles: ["e2e", "e2e-mysql"]
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENERS: "INSIDE://:19092,HOST://:9094,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INSIDE://kafka:19092,HOST://localhost:9094"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INSIDE:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INSIDE"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms384m"
+    networks:
+      - fuse-network
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9094"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4
+    container_name: fuse-rabbitmq
+    profiles: ["e2e", "e2e-mysql"]
+    ports:
+      - "5672:5672"
+    networks:
+      - fuse-network
+    # Not rabbitmq-diagnostics: run too early, it leaves a cookie file of root and the server stops.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/5672"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  nats:
+    image: nats:2
+    container_name: fuse-nats
+    profiles: ["e2e", "e2e-mysql"]
+    command: ["-js", "--user", "fuse", "--pass", "fuse"]
+    ports:
+      - "4222:4222"
+    networks:
+      - fuse-network
 
   # ─── Cloud emulators ────────────────────────────────────────────────────
   # Floci: MIT, no account and no token, so a pull request from a fork can run them.
@@ -296,7 +429,7 @@ services:
 
   fuse-migrate:
     image: fuse-app:test
-    profiles: ["e2e", "e2e-mysql"]
+    profiles: ["e2e", "e2e-mysql", "rehearsal"]
     command: ["/fuse", "migrate"]
     restart: "no"
     environment:
@@ -390,7 +523,16 @@ services:
     hostname: fuse-e2e-node-1
     profiles: ["e2e", "e2e-mysql"]
     ports:
-      - "9091:9090"
+      - "9091:9091"
+      - "2525:2525"
+    # The same port inside and outside, so PUBLIC_URL works for the tests and for the node itself.
+    command: ["/fuse", "server", "-l", "debug", "-p", "9091"]
+    healthcheck:
+      test: ["CMD", "/fuse", "health", "-p", "9091"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     environment:
       <<: *fuse-env-e2e
       HA_NODE_ID: "fuse-e2e-node-1"
@@ -452,6 +594,45 @@ services:
       <<: *fuse-env-load
       HA_NODE_ID: "fuse-load-node-2"
 
+  # ─── Rehearsal profile: 2 copies with no network between them ───────────
+
+  fuse-rehearsal-1:
+    <<: *fuse-rehearsal-service
+    container_name: fuse-rehearsal-1
+    hostname: fuse-rehearsal-1
+    networks:
+      - copy-1
+    ports:
+      - "9091:9091"
+      - "2525:2525"
+    command: ["/fuse", "server", "-l", "info", "-p", "9091"]
+    healthcheck:
+      test: ["CMD", "/fuse", "health", "-p", "9091"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    environment:
+      <<: *fuse-env-rehearsal
+
+  fuse-rehearsal-2:
+    <<: *fuse-rehearsal-service
+    container_name: fuse-rehearsal-2
+    hostname: fuse-rehearsal-2
+    networks:
+      - copy-2
+    ports:
+      - "9092:9092"
+    command: ["/fuse", "server", "-l", "info", "-p", "9092"]
+    healthcheck:
+      test: ["CMD", "/fuse", "health", "-p", "9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    environment:
+      <<: *fuse-env-rehearsal
+
 volumes:
   fuse-pg-data:
     driver: local
@@ -460,4 +641,9 @@ volumes:
 
 networks:
   fuse-network:
+    driver: bridge
+  # One network per copy of the rehearsal. The database, the bucket and the mail server are in both.
+  copy-1:
+    driver: bridge
+  copy-2:
     driver: bridge
