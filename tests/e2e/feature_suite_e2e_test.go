@@ -209,6 +209,29 @@ func TestE2E_feature_officeFiles_areWrittenAndReadBack(t *testing.T) {
 	assert.Contains(t, output(t, trace, "csv")["content"], "007", "leading zeros are kept")
 }
 
+func TestE2E_feature_zip_isWrittenAndReadBack(t *testing.T) {
+	t.Parallel()
+
+	trace := run(t, chain("zip",
+		step{"csv", "fuse/pkg/sheet/csv-write", inputs{
+			"rows": []any{map[string]any{"id": "007"}}, "columns": []string{"id"}, "file": "e2e/feature/zip/orders.csv",
+		}},
+		step{"zip", "fuse/pkg/archive/zip-write", inputs{
+			"entries": []any{"e2e/feature/zip/orders.csv", map[string]any{"name": "notes/readme.txt", "text": "ação"}},
+			"output":  "e2e/feature/zip/all.zip",
+		}},
+		step{"read", "fuse/pkg/archive/zip-read", inputs{"file": from("zip.file")}},
+		step{"again", "fuse/pkg/archive/zip-write", inputs{"entries": from("read.entries")}},
+	))
+
+	entries := output(t, trace, "read")["entries"].([]any)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "orders.csv", entries[0].(map[string]any)["name"])
+	assert.Contains(t, entries[0].(map[string]any)["text"], "007")
+	assert.Equal(t, "ação", entries[1].(map[string]any)["text"])
+	assert.InDelta(t, 2, output(t, trace, "again")["count"], 0)
+}
+
 func TestE2E_feature_foreach_runsABodyWithTwoNodes(t *testing.T) {
 	t.Parallel()
 	schema := fuse.Schema{
