@@ -54,7 +54,7 @@ func NewAPIKeyHandler(apiKeyService services.APIKeyService) *APIKeyHandlerFactor
 // @Security BearerAuth
 // @Router /v1/api-keys/{id} [get]
 func (h *APIKeyHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, "id")
 	if err != nil {
@@ -83,7 +83,7 @@ func (h *APIKeyHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.R
 // @Security BearerAuth
 // @Router /v1/api-keys/{id} [delete]
 func (h *APIKeyHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received revoke api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received revoke api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, "id")
 	if err != nil {

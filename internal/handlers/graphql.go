@@ -56,7 +56,7 @@ func NewGraphQLHandler(service services.GraphQLService) *GraphQLHandlerFactory {
 // @Security BearerAuth
 // @Router /v1/graphql [post]
 func (h *GraphQLHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received GraphQL request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received GraphQL request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	var req dtos.GraphQLRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDataTableBytes))

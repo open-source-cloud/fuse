@@ -50,11 +50,11 @@ func (m *MemoryGraphRepository) Save(graph *workflow.Graph) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	log.Info().Msgf("saving graph %s", graph.ID())
+	log.Debug().Msgf("saving graph %s", graph.ID())
 
 	m.graphs[graph.ID()] = graph
 
-	log.Info().Msgf("graph saved %s", graph.ID())
+	log.Debug().Msgf("graph saved %s", graph.ID())
 
 	return nil
 }

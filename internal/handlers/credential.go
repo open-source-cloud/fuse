@@ -65,7 +65,7 @@ func (h *CredentialHandler) environmentParam(r *http.Request) string {
 // @Security BearerAuth
 // @Router /v1/credentials/{id} [get]
 func (h *CredentialHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, "id")
 	if err != nil {
@@ -98,7 +98,7 @@ func (h *CredentialHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *ht
 // @Security BearerAuth
 // @Router /v1/credentials/{id} [put]
 func (h *CredentialHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received upsert credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received upsert credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, "id")
 	if err != nil {
@@ -142,7 +142,7 @@ func (h *CredentialHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *ht
 // @Security BearerAuth
 // @Router /v1/credentials/{id} [delete]
 func (h *CredentialHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received delete credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received delete credential request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, "id")
 	if err != nil {

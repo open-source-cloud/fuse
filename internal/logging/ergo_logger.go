@@ -16,6 +16,10 @@ type (
 	}
 )
 
+// childStopPrefix starts the line that ergo writes for each child of a supervisor that stops, which
+// is several lines for each workflow that ends.
+const childStopPrefix = "Supervisor: terminate children"
+
 // ErgoLogger creates the logger adapter for Ergo framework
 func ErgoLogger() (gen.LoggerBehavior, error) {
 	return &ergoLogger{
@@ -24,7 +28,14 @@ func ErgoLogger() (gen.LoggerBehavior, error) {
 }
 
 func (l *ergoLogger) Log(message gen.MessageLog) {
-	event := l.eventForLevel(message.Level)
+	level := message.Level
+	if strings.HasPrefix(message.Format, childStopPrefix) {
+		level = gen.LogLevelDebug
+	}
+	event := l.eventForLevel(level)
+	for _, field := range message.Fields {
+		event = event.Str(field.Name, fmt.Sprint(field.Value))
+	}
 	source := ergoSource(message.Source, IsJSONFormat())
 	args := ergoArgs(message.Args, IsJSONFormat())
 

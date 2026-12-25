@@ -58,7 +58,7 @@ const maxDataModelBytes = 2 << 20
 // @Security BearerAuth
 // @Router /v1/data-models/{modelID} [get]
 func (h *DataModelHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	reference, err := h.GetPathParam(r, dataModelPathParam)
 	if err != nil {
@@ -85,7 +85,7 @@ func (h *DataModelHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *htt
 // @Security BearerAuth
 // @Router /v1/data-models/{modelID} [put]
 func (h *DataModelHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received save data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received save data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, dataModelPathParam)
 	if err != nil {
@@ -114,7 +114,7 @@ func (h *DataModelHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *htt
 // @Security BearerAuth
 // @Router /v1/data-models/{modelID} [delete]
 func (h *DataModelHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received delete data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received delete data model request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, dataModelPathParam)
 	if err != nil {

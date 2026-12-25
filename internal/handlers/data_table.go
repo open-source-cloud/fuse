@@ -57,7 +57,7 @@ const (
 // @Security BearerAuth
 // @Router /v1/data-tables/{table} [get]
 func (h *DataTableHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, dataTablePathParam)
 	if err != nil {
@@ -84,7 +84,7 @@ func (h *DataTableHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *htt
 // @Security BearerAuth
 // @Router /v1/data-tables/{table} [put]
 func (h *DataTableHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received save data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received save data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, dataTablePathParam)
 	if err != nil {
@@ -116,7 +116,7 @@ func (h *DataTableHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *htt
 // @Security BearerAuth
 // @Router /v1/data-tables/{table} [delete]
 func (h *DataTableHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received delete data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received delete data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, dataTablePathParam)
 	if err != nil {

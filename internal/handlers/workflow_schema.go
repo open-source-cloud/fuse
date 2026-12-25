@@ -66,14 +66,14 @@ func NewWorkflowSchemaHandlerFactory(graphService services.GraphService, telegra
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID} [put]
 func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received upsert workflow schema request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received upsert workflow schema request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"schemaID is required"})
 	}
 
-	h.Log().Info("upserting workflow schema: from %v, schemaID %v", from, schemaID)
+	h.Log().Debug("upserting workflow schema: from %v, schemaID %v", from, schemaID)
 
 	rawJSON, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -159,14 +159,14 @@ func syncTelegramWebhook(ctx context.Context, sync services.TelegramWebhookSync,
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID} [get]
 func (h *WorkflowSchemaHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get workflow schema request: from %v, remoteAddr %v", from, r.RemoteAddr)
+	h.Log().Debug("received get workflow schema request: from %v, remoteAddr %v", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"schemaID"})
 	}
 
-	h.Log().Info("fetching workflow schema: from %v, schemaID %v", from, schemaID)
+	h.Log().Debug("fetching workflow schema: from %v, schemaID %v", from, schemaID)
 
 	graph, err := h.graphService.FindByID(schemaID)
 	if err != nil {
@@ -179,7 +179,7 @@ func (h *WorkflowSchemaHandler) HandleGet(from gen.PID, w http.ResponseWriter, r
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("schema found: from %v, schemaID %v", from, schemaID)
+	h.Log().Debug("schema found: from %v, schemaID %v", from, schemaID)
 
 	return h.SendJSON(w, http.StatusOK, graph.Schema())
 }

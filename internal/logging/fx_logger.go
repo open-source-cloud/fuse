@@ -23,7 +23,7 @@ func NewFxLogger() func() fxevent.Logger {
 func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 	switch e := event.(type) {
 	case *fxevent.OnStartExecuting:
-		l.Logger.Info().
+		l.Logger.Debug().
 			Str("callee", e.FunctionName).
 			Str("caller", e.CallerName).
 			Msg("OnStart hook executing")
@@ -35,14 +35,14 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 				Str("caller", e.CallerName).
 				Msg("OnStart hook failed")
 		} else {
-			l.Logger.Info().
+			l.Logger.Debug().
 				Str("callee", e.FunctionName).
 				Str("caller", e.CallerName).
 				Str("runtime", e.Runtime.String()).
 				Msg("OnStart hook executed")
 		}
 	case *fxevent.OnStopExecuting:
-		l.Logger.Info().
+		l.Logger.Debug().
 			Str("callee", e.FunctionName).
 			Str("caller", e.CallerName).
 			Msg("OnStop hook executing")
@@ -53,20 +53,22 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 				Str("caller", e.CallerName).
 				Msg("OnStop hook failed")
 		} else {
-			l.Logger.Info().
+			l.Logger.Debug().
 				Str("callee", e.FunctionName).
 				Str("caller", e.CallerName).
 				Str("runtime", e.Runtime.String()).
 				Msg("OnStop hook executed")
 		}
 	case *fxevent.Supplied:
-		l.Logger.Err(e.Err).
-			Str("type", e.TypeName).
-			Str("module", e.ModuleName).
-			Msg("supplied")
+		if e.Err != nil {
+			l.Logger.Err(e.Err).
+				Str("type", e.TypeName).
+				Str("module", e.ModuleName).
+				Msg("supply failed")
+		}
 	case *fxevent.Provided:
 		for _, rtype := range e.OutputTypeNames {
-			l.Logger.Info().
+			l.Logger.Debug().
 				Str("constructor", e.ConstructorName).
 				Str("module", e.ModuleName).
 				Str("type", rtype).
@@ -79,7 +81,7 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 		}
 	case *fxevent.Decorated:
 		for _, rtype := range e.OutputTypeNames {
-			l.Logger.Info().
+			l.Logger.Debug().
 				Str("decorator", e.DecoratorName).
 				Str("module", e.ModuleName).
 				Str("type", rtype).
@@ -92,7 +94,7 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 		}
 	case *fxevent.Invoking:
 		// Do not log stack as it will make logs hard to read.
-		l.Logger.Info().
+		l.Logger.Debug().
 			Str("function", e.FunctionName).
 			Str("module", e.ModuleName).
 			Msg("invoking")
@@ -125,7 +127,7 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 		//	l.Logger.Err(e.Err).
 		//		Msg("start failed")
 		// } else {
-		//	l.Logger.Info().
+		//	l.Logger.Debug().
 		//		Msg("started")
 		//}
 	case *fxevent.LoggerInitialized:
@@ -133,7 +135,7 @@ func (l *ZeroLogger) LogEvent(event fxevent.Event) {
 			l.Logger.Err(e.Err).
 				Msg("custom logger initialization failed")
 		} else {
-			l.Logger.Info().
+			l.Logger.Debug().
 				Str("function", e.ConstructorName).
 				Msg(`initialized custom fxevent.Logger`)
 		}

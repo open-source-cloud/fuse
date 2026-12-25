@@ -56,7 +56,7 @@ const describeSQLTimeout = 30 * time.Second
 // @Security BearerAuth
 // @Router /v1/data-models/{modelID}/from-sql [post]
 func (h *DataModelFromSQLHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received data model from sql request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received data model from sql request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	id, err := h.GetPathParam(r, dataModelPathParam)
 	if err != nil {

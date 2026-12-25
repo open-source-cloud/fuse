@@ -84,7 +84,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 // @Security BearerAuth
 // @Router /v1/workflows/trigger [post]
 func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received trigger workflow request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received trigger workflow request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	var req dtos.TriggerWorkflowRequest
 	if err := h.BindJSON(w, r, &req); err != nil {

@@ -41,7 +41,7 @@ func NewHealthCheckHandler() *HealthCheckHandlerFactory {
 // @Success 200 {object} dtos.HealthCheckResponse
 // @Router /health [get]
 func (h *HealthCheckHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received health check request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received health check request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	return h.SendJSON(w, http.StatusOK, dtos.HealthCheckResponse{
 		Message: "OK",

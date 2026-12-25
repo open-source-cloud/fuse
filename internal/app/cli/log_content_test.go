@@ -92,7 +92,7 @@ func TestEngine_KeepsWorkflowContentOutOfTheLog(t *testing.T) {
 	logged, err := os.ReadFile(out.Name())
 	require.NoError(t, err)
 	for _, run := range runs {
-		assert.Contains(t, string(logged), "of schema "+run.schema["id"].(string), "the log of the engine was captured")
+		assert.Contains(t, string(logged), "of schema "+run.schema["id"].(string)+" ended: "+run.status, "the log of the engine was captured")
 	}
 	for line := range bytes.Lines(logged) {
 		assert.NotContains(t, string(line), private)

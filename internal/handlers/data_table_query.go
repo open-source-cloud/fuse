@@ -60,7 +60,7 @@ const dataTableQueryTimeout = 30 * time.Second
 // @Security BearerAuth
 // @Router /v1/data-tables/{table}/query [post]
 func (h *DataTableQueryHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received query data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received query data table request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, dataTablePathParam)
 	if err != nil {

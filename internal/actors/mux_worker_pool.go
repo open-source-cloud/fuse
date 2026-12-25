@@ -29,7 +29,7 @@ func NewMuxWorkerPool(workerFactory gen.ProcessFactory, config WorkerPoolConfig)
 
 // Init initializes the MuxWorkerPool
 func (w *MuxWorkerPool) Init(_ ...any) (act.PoolOptions, error) {
-	w.Log().Info("starting worker pool")
+	w.Log().Debug("starting worker pool")
 
 	opts := act.PoolOptions{
 		WorkerFactory: w.workerFactory,
