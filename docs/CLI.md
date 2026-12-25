@@ -215,7 +215,7 @@ picks a version of the workflow.
 
 ## fuse workflow list
 
-Lists the workflows saved on an engine, with `--json` for scripts.
+Lists the workflows saved on an engine and which ones are turned off, with `--json` for scripts.
 
 ## fuse diff and fuse apply
 

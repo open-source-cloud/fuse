@@ -295,9 +295,13 @@ func newWorkflowListCommand() *cobra.Command {
 				say(cmd.OutOrStdout(), "No workflows. Publish a folder of them with: fuse apply <folder>")
 				return nil
 			}
-			rows := [][]string{{"WORKFLOW", "NAME"}}
+			rows := [][]string{{"WORKFLOW", "STATE", "NAME"}}
 			for _, item := range list.Items {
-				rows = append(rows, []string{item.SchemaID, clean(item.Name)})
+				state := "on"
+				if item.DisabledAt != nil { // an engine before v0.36 sends no enabled
+					state = "off"
+				}
+				rows = append(rows, []string{item.SchemaID, state, clean(item.Name)})
 			}
 			return printTable(cmd.OutOrStdout(), rows)
 		},
