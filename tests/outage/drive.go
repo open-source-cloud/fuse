@@ -231,7 +231,9 @@ func (d *driver) watch() {
 	fails := 0
 	for ; d.running.Load(); time.Sleep(time.Second) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		err := d.db.PingContext(ctx)
+		// A ping is not enough: a cloud can have a proxy in front of the database, which answers it.
+		var one int
+		err := d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM environments").Scan(&one)
 		cancel()
 		if err != nil {
 			if fails++; fails == 2 {
