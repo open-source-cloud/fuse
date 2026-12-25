@@ -213,17 +213,8 @@ func newForecaster(r *run) (*forecaster, error) {
 	if f.until, f.hasUntil, err = r.dayInput("until"); err != nil {
 		return nil, err
 	}
-	if f.groupBy, err = r.names("groupBy"); err != nil {
-		return nil, err
-	}
-	taken := []string{"date", "value", "low", "high"}
-	for _, g := range f.groupBy {
-		if slices.Contains(taken, lastSegment(g)) {
-			return nil, fmt.Errorf("%w: groupBy cannot write a field %s: rename it with pick first", ErrInput, lastSegment(g))
-		}
-		taken = append(taken, lastSegment(g))
-	}
-	return f, nil
+	f.groupBy, err = r.groupFields("date", "value", "low", "high")
+	return f, err
 }
 
 func (f *forecaster) collect(i int, item any) error {
@@ -244,10 +235,7 @@ func (f *forecaster) collect(i int, item any) error {
 		if len(f.order) == maxSeries {
 			return fmt.Errorf("%w: at most %d series in one call: use filter first", ErrInput, maxSeries)
 		}
-		s = &series{group: map[string]any{}, buckets: map[int]*bucket{}}
-		for _, g := range f.groupBy {
-			s.group[lastSegment(g)], _ = lookup(item, g)
-		}
+		s = &series{group: groupOf(item, f.groupBy), buckets: map[int]*bucket{}}
 		f.series[key], f.order = s, append(f.order, s)
 	}
 	for _, one := range []*series{s, f.all} {

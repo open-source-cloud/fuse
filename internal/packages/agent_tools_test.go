@@ -293,7 +293,7 @@ func TestDataTools_CannotUseFiles(t *testing.T) {
 	adapter := NewAgentToolRegistry(reg)
 
 	tools := adapter.ListTools()
-	assert.Len(t, tools, 33)
+	assert.Len(t, tools, 39)
 	for _, tool := range tools {
 		assert.True(t, tool.OptIn, tool.FunctionID)
 		props, _ := tool.Parameters["properties"].(map[string]any)

@@ -20,6 +20,12 @@ const (
 	ReconcileFunctionID = "reconcile"
 	AnomaliesFunctionID = "anomalies"
 	ForecastFunctionID  = "forecast"
+	ABCFunctionID       = "abc-curve"
+	SegmentsFunctionID  = "segments"
+	ScenariosFunctionID = "scenarios"
+	ScheduleFunctionID  = "schedule"
+	ChooseFunctionID    = "choose"
+	ABTestFunctionID    = "ab-test"
 )
 
 // NewAnalysis creates the analysis package.
@@ -29,6 +35,12 @@ func NewAnalysis(store *files.Store) *workflow.Package {
 		workflow.NewFunction(ReconcileFunctionID, reconcileMetadata(), large(store, reconcile, "leftFile", "rightFile")),
 		workflow.NewFunction(AnomaliesFunctionID, anomaliesMetadata(), large(store, anomalies, "rowsFile")),
 		workflow.NewFunction(ForecastFunctionID, forecastMetadata(), large(store, forecast, "rowsFile")),
+		workflow.NewFunction(ABCFunctionID, abcMetadata(), large(store, abcCurve, "rowsFile")),
+		workflow.NewFunction(SegmentsFunctionID, segmentsMetadata(), large(store, segments, "rowsFile")),
+		workflow.NewFunction(ScenariosFunctionID, scenariosMetadata(), large(store, scenarios, "rowsFile")),
+		workflow.NewFunction(ScheduleFunctionID, scheduleMetadata(), large(store, schedule, "rowsFile")),
+		workflow.NewFunction(ChooseFunctionID, chooseMetadata(), large(store, choose, "rowsFile")),
+		workflow.NewFunction(ABTestFunctionID, abTestMetadata(), large(store, abTest, "rowsFile")),
 	)
 }
 

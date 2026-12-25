@@ -27,14 +27,16 @@ how to read them. How should FUSE answer these questions in one step?
 
 ## Decision Outcome
 
-Chosen: a package of deterministic functions, `fuse/pkg/analysis`, with `reconcile`, `anomalies` and
-`forecast`. AI can explain a result in a later node. It does not produce the numbers.
+Chosen: a package of deterministic functions, `fuse/pkg/analysis`, with `reconcile`, `anomalies`,
+`forecast`, `abc-curve`, `segments`, `scenarios`, `schedule`, `choose` and `ab-test`. AI can explain a result in a later node. It does not produce the numbers.
 
 Each function says what it does not know, in its output and not in an error, so a workflow can branch on it:
 
 - `reconcile` calls a pair `matched` only when no other record fits as well. Otherwise it is `review`.
 - `anomalies` lists the groups that are too small to judge.
 - `forecast` returns no number for a short history, and `confidence` for the rest.
+- `ab-test` has the answer `notEnough`, apart from "no difference".
+- `choose` says whether its answer is proven, and `schedule` compares it with the order given.
 
 ### How they work
 
@@ -44,6 +46,13 @@ Each function says what it does not know, in its output and not in an error, so 
 - `forecast` fits four kinds of exponential smoothing with additive errors (level, fading trend, season, both)
   and takes the one with the lowest AICc. The margin uses the larger of the error of the fit and the error
   of forecasts made again at up to 8 earlier moments.
+- `segments` compares each customer with its own usual time between purchases, and not with fixed days.
+- `schedule` starts from four simple orders and then moves and swaps jobs. The best plan cannot be proven in a
+  reasonable time.
+- `choose` is a branch and bound search over whole items. Its bound joins the limits into one.
+- `ab-test` divides its error among the variants (Bonferroni), so more of them do not mean more false winners.
+
+Searches stop after a fixed amount of work and not after a time, so a slow server gives the same answer.
 
 The code is in the package of the data functions, like `fuse/pkg/stats`, to read items and files the same way.
 
@@ -54,7 +63,7 @@ The code is in the package of the data functions, like `fuse/pkg/stats`, to read
 - Bad: we own the code of the forecast, about 300 lines. See foresight-go below.
 - Bad: `reconcile` holds both sides in memory, and matches one record with one record.
 - Bad: `matched` can still be wrong when the real pair is missing.
-- Neutral: scenarios, segments, ABC curves, planning and A/B tests can join this package later.
+- Bad: `schedule` knows no working hours, and `segments` no general clustering.
 
 ## Measurements
 
@@ -67,6 +76,12 @@ The code is in the package of the data functions, like `fuse/pkg/stats`, to read
   `review`. Before pairs with rivals went to `review`, 1,654 of 3,389 were wrong and looked sure.
 - **Time**, on 4 CPUs: 100,000 records on each side in 1.2 s, 100,000 values for anomalies in 0.3 s, and
   200 series of 36 months in 4.4 s.
+- **Schedule**, 60 queues of 6 jobs on 2 machines, against every possible plan: 886 late hours, 878 at best and
+  1,297 in the order given. 500 jobs on 6 machines took 0.3 s.
+- **Choose**, 100 choices among 12 items, against every possible one: all the best. With 2,000 items and two
+  limits it stopped after 0.6 s, at 0.03% from the most that is possible.
+- **A/B test**: the same numbers as SciPy and statsmodels. Of 1,000 tests of four equal variants, 58 named a
+  difference, where 50 are expected.
 
 Real data has not been tried. Its patterns are less regular than these.
 
@@ -97,6 +112,6 @@ Real data has not been tried. Its patterns are less regular than these.
 
 ## More Information
 
-- Code: `internal/packages/functions/data/analysis.go`, `reconcile.go`, `anomalies.go`, `forecast.go` and
-  `smoothing.go`. Docs: [`analysis.md`](../packages/analysis.md).
+- Code: `internal/packages/functions/data/analysis.go`, `reconcile.go`, `anomalies.go`, `forecast.go`,
+  `smoothing.go`, `abc.go`, `segments.go`, `scenarios.go`, `schedule.go`, `choose.go` and `abtest.go`. Docs: [`analysis.md`](../packages/analysis.md).
 - Hyndman and Athanasopoulos, [Forecasting: Principles and Practice](https://otexts.com/fpp3/), chapter 8.
