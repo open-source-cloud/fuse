@@ -108,7 +108,7 @@ func (m models) validate(r *run) (map[string]any, error) {
 		}
 		out = append(out, v)
 	}
-	return failed.output(out), nil
+	return failed.output(map[string]any{"items": out, "count": len(out)}), nil
 }
 
 func (m models) describe(r *run) (map[string]any, error) {

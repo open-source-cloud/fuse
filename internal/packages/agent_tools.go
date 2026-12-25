@@ -65,6 +65,21 @@ var authorInputs = map[string][]string{
 	sheet.PackageID + "/" + sheet.CSVReadFunctionID: {"output", "rowsKey"},
 }
 
+// fileInputs are the author inputs of every function of the data and statistics packages. Without them
+// these functions also always answer at once, as a tool must.
+var fileInputs = []string{"output", "file", "rowsFile", "rowsFiles", "leftFile", "rightFile"}
+
+func hiddenInputs(functionID string) []string {
+	if isDataTool(functionID) {
+		return fileInputs
+	}
+	return authorInputs[functionID]
+}
+
+func isDataTool(functionID string) bool {
+	return strings.HasPrefix(functionID, data.PackageID+"/") || strings.HasPrefix(functionID, data.StatsPackageID+"/")
+}
+
 // ErrNotBindable is returned by BoundTool for a function that cannot be offered with bindings.
 var ErrNotBindable = errors.New("function cannot be an agent tool")
 
@@ -104,7 +119,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 			}
 			params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
 			for name, p := range fn.Metadata.Input.Parameters {
-				if !slices.Contains(authorInputs[fullID], name) {
+				if !slices.Contains(hiddenInputs(fullID), name) {
 					params = append(params, p)
 				}
 			}
@@ -121,10 +136,10 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 }
 
 // isOptInTool reports whether an agent gets the tool only when its node names it. Imported
-// packages can add many functions, and the data package is 15 tools that every agent without an
-// allowlist would otherwise pay for in each prompt.
+// packages can add many functions, and the data and statistics packages are 30 tools that every
+// agent without an allowlist would otherwise pay for in each prompt.
 func isOptInTool(fullID string, fn *LoadedFunction) bool {
-	return fn.Metadata.Transport == pkgtransport.REST || strings.HasPrefix(fullID, data.PackageID+"/")
+	return fn.Metadata.Transport == pkgtransport.REST || isDataTool(fullID)
 }
 
 // InvokeTool runs the function with the given full id synchronously in-process and
@@ -139,7 +154,7 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 	for _, pkg := range pkgs {
 		if fn, ok := pkg.Functions[functionID]; ok {
 			if fn != nil && fn.Metadata != nil {
-				for _, name := range authorInputs[functionID] {
+				for _, name := range hiddenInputs(functionID) {
 					execInfo.Input.Set(name, nil)
 				}
 				parseTextArguments(fn.Metadata.Input.Parameters, execInfo.Input)
@@ -204,7 +219,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 	}
 	params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
 	for name, p := range fn.Metadata.Input.Parameters {
-		if _, isBound := boundSet[name]; !isBound && !slices.Contains(authorInputs[functionID], name) {
+		if _, isBound := boundSet[name]; !isBound && !slices.Contains(hiddenInputs(functionID), name) {
 			params = append(params, p)
 		}
 	}

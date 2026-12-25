@@ -26,14 +26,10 @@ const (
 var errNotNumber = errors.New("is not a number: use convert first")
 
 func aggregateMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		param("groupBy", "[]string", "Fields that form the groups. Default: one group with every item", nil),
 		required("values", typeList, "What to compute per group: a list of {op, field, as}. op is count, countDistinct, sum, avg, min, max, first, last or list. as is the name of the result, by default op_field"),
-	}, []workflow.ParameterSchema{
-		param("items", typeList, "One item per group, in order of first appearance, with the group fields and the results", nil),
-		countOutput,
-	})
+	}, nil)
 }
 
 type aggregation struct{ op, field, as string }
@@ -44,7 +40,7 @@ type group struct {
 }
 
 func aggregateItems(r *run) (map[string]any, error) {
-	items, err := r.list("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -62,40 +58,55 @@ func aggregateItems(r *run) (map[string]any, error) {
 		g := newGroup(nil, nil, aggregations)
 		order, groups[""] = append(order, g), g
 	}
-	for i, item := range items {
-		if err := r.step(); err != nil {
-			return nil, err
-		}
+	err = items.each(func(i int, item any) error {
 		key, _ := fieldsKey(item, by)
 		g := groups[key]
 		if g == nil {
 			g = newGroup(item, by, aggregations)
 			order, groups[key] = append(order, g), g
-		}
-		for j, a := range aggregations {
-			if err := g.totals[j].add(item, a); err != nil {
-				return nil, fmt.Errorf("item %d: %w", i, err)
+			if err := r.hold(len(by)+groupCost*len(aggregations), len(key)); err != nil {
+				return fmt.Errorf("%d groups: %w", len(order), err)
 			}
 		}
-	}
-	out := make([]any, len(order))
-	for i, g := range order {
 		for j, a := range aggregations {
-			v, err := g.totals[j].result(a.op)
+			held, err := g.totals[j].add(item, a)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", a.as, err)
+				return fmt.Errorf("item %d: %w", i, err)
 			}
-			g.fields[a.as] = v
+			if err := r.hold(held.values, held.text); err != nil {
+				return fmt.Errorf("%s: %w", a.as, err)
+			}
 		}
-		// first, last and several lists can repeat the same data.
-		cost := sizeOf(g.fields)
-		if err := r.budget.spend(cost.values, cost.text); err != nil {
-			return nil, err
-		}
-		out[i] = g.fields
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"items": out, "count": len(out)}, nil
+	return r.emit(func(add func(any) error) error {
+		for _, g := range order {
+			for j, a := range aggregations {
+				v, err := g.totals[j].result(a.op)
+				if err != nil {
+					return fmt.Errorf("%s: %w", a.as, err)
+				}
+				g.fields[a.as] = v
+			}
+			// first, last and several lists can repeat the same data.
+			cost := sizeOf(g.fields)
+			if err := r.budget.spend(cost.values, cost.text); err != nil {
+				return err
+			}
+			if err := add(g.fields); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
+
+// groupCost is what one running total counts as in memory, in values. Measured: 100,000 groups with two
+// exact sums took the process to 200 MB.
+const groupCost = 6
 
 func newGroup(item any, by []string, aggregations []aggregation) *group {
 	g := &group{fields: make(map[string]any, len(by)+len(aggregations)), totals: make([]accumulator, len(aggregations))}
@@ -113,12 +124,9 @@ func (r *run) aggregations(by []string) ([]aggregation, error) {
 	if len(items) == 0 {
 		return nil, fmt.Errorf("%w: values needs at least one {op, field, as}", ErrInput)
 	}
-	taken := map[string]bool{}
-	for _, f := range by {
-		if name := lastSegment(f); taken[name] {
-			return nil, fmt.Errorf("%w: two groupBy fields are named %s", ErrInput, name)
-		}
-		taken[lastSegment(f)] = true
+	taken, err := groupNames(by)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]aggregation, len(items))
 	for i, item := range items {
@@ -133,6 +141,18 @@ func (r *run) aggregations(by []string) ([]aggregation, error) {
 		out[i] = a
 	}
 	return out, nil
+}
+
+// groupNames returns the names the groupBy fields are written as, which must differ.
+func groupNames(by []string) (map[string]bool, error) {
+	taken := map[string]bool{}
+	for _, f := range by {
+		if name := lastSegment(f); taken[name] {
+			return nil, fmt.Errorf("%w: two groupBy fields are named %s", ErrInput, name)
+		}
+		taken[lastSegment(f)] = true
+	}
+	return taken, nil
 }
 
 func newAggregation(item map[string]any) (aggregation, error) {
@@ -168,14 +188,41 @@ type accumulator struct {
 	seen  map[string]struct{}
 }
 
-func (t *accumulator) add(item any, a aggregation) error {
+// add counts an item and returns how much more it now holds in memory.
+func (t *accumulator) add(item any, a aggregation) (size, error) {
 	v := item
 	if a.field != "" {
 		v, _ = lookup(item, a.field)
 	}
 	if v == nil {
-		return nil
+		return size{}, nil
 	}
+	distinct, before := len(t.seen), sizeOfHeld(t.value)
+	if err := t.include(v, a); err != nil {
+		return size{}, err
+	}
+	switch a.op {
+	case opCountDistinct:
+		if len(t.seen) > distinct {
+			return sizeOf(v), nil
+		}
+	case opList:
+		return sizeOf(v), nil
+	case opMin, opMax, opFirst, opLast:
+		after := sizeOfHeld(t.value)
+		return size{after.values - before.values, after.text - before.text}, nil
+	}
+	return size{}, nil
+}
+
+func sizeOfHeld(v any) size {
+	if v == nil {
+		return size{}
+	}
+	return sizeOf(v)
+}
+
+func (t *accumulator) include(v any, a aggregation) error {
 	t.count++
 	switch a.op {
 	case opCountDistinct:

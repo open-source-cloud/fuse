@@ -126,8 +126,8 @@ The first implementation is done when all of these pass on MySQL and PostgreSQL:
 - Good: this is the base for SQL over files, for data split by period and for jobs that run outside
   the engine.
 - Bad: a second way to pass rows, which authors have to choose.
-- Bad: `foreach`, `data/group` and `data/join` do not read these files. Grouping and joining them
-  waits for a node that queries files.
+- Bad: `foreach` does not read these files. Filtering, grouping, sorting and joining them came with
+  [ADR-0091](0091-data-frames-and-statistics.md).
 - Bad: an execution replayed after its temporary files are gone cannot start in the middle.
 - Bad: skipping to a mark reads the file from its start, since gzip has no index. Reading is much
   faster than saving, so this was accepted.
@@ -213,5 +213,4 @@ listed as files. A bucket rule that removes incomplete uploads after some days c
 
 - Existing pieces: `internal/packages/files`, `pkg/objectstore`,
   `internal/packages/functions/sql`.
-- Related: [ADR-0050](0050-deterministic-data-package.md) and ADR-0086, tables from data models,
-  which is in another line of work until both meet.
+- Related: [ADR-0050](0050-deterministic-data-package.md) and [ADR-0086](0086-tables-from-data-models.md).

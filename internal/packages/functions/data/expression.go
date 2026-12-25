@@ -76,7 +76,7 @@ func (e *expression) eval(env map[string]any) (any, error) {
 	v, err := e.machine.Run(e.program, env)
 	if err != nil {
 		if e.run.ctx.Err() != nil {
-			return nil, ErrTimeout
+			return nil, e.run.timeoutError()
 		}
 		return nil, fmt.Errorf("%w %s: %w", ErrExpression, e.name, err)
 	}

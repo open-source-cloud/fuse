@@ -18,7 +18,7 @@ type (
 // runInput executes one data function.
 func runInput(t *testing.T, fn string, input obj) workflow.FunctionOutput {
 	t.Helper()
-	return runPackage(t, data.New(nil), fn, input)
+	return runPackage(t, data.New(nil, nil), fn, input)
 }
 
 func runPackage(t *testing.T, pkg *workflow.Package, fn string, input obj) workflow.FunctionOutput {

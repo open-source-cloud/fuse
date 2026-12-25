@@ -146,6 +146,27 @@ func TestE2E_feature_dataPackage_reportsSalesFromACSV(t *testing.T) {
 	}, output(t, trace, "sort")["items"])
 }
 
+func TestE2E_feature_dataFrame_passesRowsAsFiles(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+	UpsertSchema(t, client, base, WorkflowsDirForTests(t), "data-frame-example")
+	id, final := TriggerAndWaitTerminal(t, client, base, "data-frame-example", timeout)
+	require.Equal(t, finished, final.Status)
+
+	trace, err := featureClient(t).GetWorkflowTrace(context.Background(), id)
+	require.NoError(t, err)
+
+	assert.NotContains(t, output(t, trace, "window"), "items", "only the reference travels")
+	fit := output(t, trace, "fit")
+	assert.InDelta(t, 20, fit["count"], 0)
+	assert.InDelta(t, 0.99, fit["r2"], 0.01)
+	items, ok := output(t, trace, "predict")["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 20)
+	assert.Contains(t, items[19], "predicted_total")
+	assert.Contains(t, items[19], "average")
+}
+
 func TestE2E_feature_fiscalNote_readsAmountsFromTheXML(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)

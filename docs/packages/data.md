@@ -22,6 +22,12 @@ them, for example `fuse/pkg/data/join`.
 | `aggregate` | Counts, sums and averages, by group | `items`, `groupBy`, `values` |
 | `explode` | Gives one item per entry of an inner list | `items`, `field`, `as`, `merge`, `prefix` |
 | `join` | Matches two lists by key | `left`, `right`, `on`, `type` |
+| `pivot` | Turns the values of a field into columns | `items`, `groupBy`, `column`, `field`, `op` |
+| `unpivot` | Turns columns into rows | `items`, `fields`, `nameAs`, `valueAs` |
+| `window` | Running totals, moving averages, the previous item | `items`, `groupBy`, `values` |
+| `fill` | Fills missing values | `items`, `fields`, `method`, `value` |
+| `sample` | Takes some items at random | `items`, `size`, `seed` |
+| `slice` | Takes a part of the list | `items`, `offset`, `limit` |
 | `compare` | Finds what was added, removed or changed | `before`, `after`, `by`, `fields` |
 | `concat` | Puts lists one after the other | `first`, `second`, or `lists` |
 | `merge` | Combines objects into one | `first`, `second`, or `objects` |
@@ -32,11 +38,54 @@ Functions that return a list put it in `items`, with its size in `count`. So the
 `sheet/csv-read` or `sql/query` go into `items`, and the result goes into the next function,
 `system/foreach` or `sheet/csv-write`. `transform` and `merge` return `result`.
 
+Means, correlations, regressions and other mathematics are in the
+[statistics package](stats.md).
+
 A field can be nested: `address.city`, or `phones.0` for the first entry of a list. A field whose
 name really has a dot is found first.
 
 To combine parallel branches at a join node, the node's own merge strategies
 ([ADR-0012](../adr/0012-join-merge-strategies.md)) may be enough.
+
+## Large sets of rows
+
+A list of items is held in memory and stored with the execution. For more than that, pass a
+[file of rows](../adr/0090-rows-passed-between-nodes-as-files.md): map `rowsFile` of `sql/query`,
+`sheet/csv-read` or another function here to `rowsFile`, in place of `items`. With `output: file` the
+result is a file too, and [`sql/load-rows`](../DATA-TABLES.md#load-rows) saves it to a table.
+
+| Function | What it holds in memory |
+| --- | --- |
+| `map`, `filter`, `pick`, `convert`, `explode`, `unpivot`, `sample`, `slice`, `concat` | One row |
+| `sort` | About 50 MB. The rest waits in temporary files on the disk of the server |
+| `aggregate`, `pivot`, `window`, `fill` | One entry per group |
+| `join` | The right side. Give the smaller one as `rightFile` |
+| `unique` | 16 bytes per different item, for up to 2,000,000 |
+
+`join` takes `leftFile` and `rightFile`, and `concat` a list of `rowsFiles`. A file can go in and values
+come out, as when `aggregate` turns millions of rows into 27 states. `rejected` of `filter` and `duplicates`
+of `unique` are only counted, not returned. `compare`, `transform`, `merge` and `validate` work on values.
+
+A node that holds groups can take a few hundred megabytes at that limit, about 150,000 groups with two totals.
+
+Such a node may run for 2 hours. When a restart cuts it off, it runs again from the start.
+
+### Coming from pandas
+
+| pandas | Here |
+| --- | --- |
+| `read_csv` | `sheet/csv-read` with `output: file` |
+| `df[df.x > 1]`, `query` | `filter` |
+| `assign`, `apply` by row | `map` |
+| `astype`, `to_datetime` | `convert` |
+| `groupby().agg()` | `aggregate` |
+| `merge` | `join` |
+| `sort_values`, `drop_duplicates`, `concat` | `sort`, `unique`, `concat` |
+| `pivot_table`, `melt` | `pivot`, `unpivot` |
+| `rolling`, `shift`, `diff`, `cumsum`, `pct_change` | `window` |
+| `fillna`, `ffill` | `fill` |
+| `sample`, `head`, `iloc` | `sample`, `slice` |
+| `describe`, `corr` | [`stats/describe`, `stats/correlation`](stats.md) |
 
 ## Expressions
 
@@ -100,6 +149,53 @@ of guessing:
 missing values are left out, as in SQL. `sum` and `avg` add decimals exactly, so 0.1 + 0.2 is 0.3.
 They fail on text: convert it first. Without `groupBy` there is one group with everything.
 
+## pivot and unpivot
+
+`pivot` gives one item per group and one column per value of `column`. `op` is any of `aggregate`, `sum` by
+default. A cell without items is null.
+
+```json
+{ "groupBy": ["city"], "column": "month", "field": "total", "op": "sum" }
+```
+
+The new columns are in `columns`, up to 1,000. `unpivot` does the opposite: each field in `fields` becomes an
+item with its name and its value.
+
+## window
+
+Adds a field computed from the items before, in the order they come, so use `sort` first. Each group in
+`groupBy` starts again.
+
+```json
+{
+  "groupBy": ["store"],
+  "values": [
+    { "op": "movingAvg", "field": "total", "size": 7, "as": "weekAverage" },
+    { "op": "percentChange", "field": "total", "as": "growth" }
+  ]
+}
+```
+
+| `op` | Result |
+| --- | --- |
+| `rowNumber` | 1, 2, 3 and so on |
+| `previous` | The value `size` items back, 1 by default |
+| `change`, `percentChange` | The difference to it, in value or in percent |
+| `cumulativeSum` | The sum up to this item |
+| `movingSum`, `movingAvg`, `movingMin`, `movingMax` | Over the last `size` items, with this one. Null until there are that many |
+
+Null values are left out of sums and averages.
+
+## fill
+
+`method` is `value` (writes `value`), `previous` (repeats the last value before it) or `mean` (the average of
+the field). `previous` and `mean` can work by group. Missing, null and empty text are filled.
+
+## sample and slice
+
+`sample` takes `size` items, each with the same chance, in their order. The same `seed` always takes the
+same ones, so a run can be repeated. `slice` leaves out `offset` items and returns the next `limit`.
+
 ## join
 
 `type` is `inner` (default), `left`, `right`, `full` or `anti` (left items without a match). Fields
@@ -134,9 +230,10 @@ Returns `schema`, `name` and `version` of a data model. Map `schema` to the `jso
 
 | Limit | Value |
 | --- | --- |
-| Time per node | 30 seconds |
+| Time per node | 30 seconds, or 2 hours with a file of rows |
 | Values in an input or in the output (objects, lists and cells all count) | 2,000,000 |
 | Text in an input or in the output | 64 MiB |
+| What `aggregate`, `join` and the others hold of a file | The same 2,000,000 values and 64 MiB |
 | Nesting | 100 levels |
 | Length of an expression | 10,000 characters, 500 syntax nodes |
 | Expressions in `fields` | 200 |
@@ -146,7 +243,10 @@ on every pass of a loop inside an expression.
 
 Secrets cannot be used as data, since results are stored.
 
-## Example
+## Examples
 
 [`examples/workflows/data-sales-report-example.json`](../../examples/workflows/data-sales-report-example.json)
 reads sales from a CSV in Brazilian format and returns the total per customer, largest first.
+
+[`examples/workflows/data-frame-example.json`](../../examples/workflows/data-frame-example.json) passes the
+rows as files: it reads a CSV, adds a moving average per store and fits a line that predicts the sales.

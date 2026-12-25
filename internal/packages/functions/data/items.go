@@ -7,18 +7,17 @@ import (
 )
 
 func mapMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		param("fields", typeObject, "Fields of the new item, as {name: expression}. Expressions read item, index and values, e.g. {\"total\": \"item.price * item.quantity\"}", nil),
 		param("expression", typeString, "Instead of fields: one expression whose result is the new item, e.g. item.email", nil),
 		param("keep", typeBool, "With fields: keep the item's other fields. Set false to return only the fields listed", true),
 		valuesParam,
 		onErrorParam,
-	}, append([]workflow.ParameterSchema{itemsOutput, countOutput}, errorsOutput...))
+	}, errorsOutput)
 }
 
 func mapItems(r *run) (map[string]any, error) {
-	items, err := r.list("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -45,20 +44,18 @@ func mapItems(r *run) (map[string]any, error) {
 }
 
 func filterMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		required("expression", typeString, "Condition on item, index and values. Items where it is true stay, e.g. item.total > 100 and item.status == \"paid\""),
 		valuesParam,
 		onErrorParam,
 	}, append([]workflow.ParameterSchema{
-		itemsOutput, countOutput,
-		param("rejected", typeList, "Items where the condition is false", nil),
+		param("rejected", typeList, "Items where the condition is false. Not returned with rowsFile or output file", nil),
 		param("rejectedCount", typeInt, "Number of items where the condition is false", nil),
 	}, errorsOutput...))
 }
 
 func filterItems(r *run) (map[string]any, error) {
-	items, err := r.list("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +67,7 @@ func filterItems(r *run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rejected := []any{}
+	rejected, rejectedCount := []any{}, 0
 	output, err := r.each(items, func(env map[string]any) (any, bool, error) {
 		v, err := condition.eval(env)
 		if err != nil {
@@ -81,20 +78,25 @@ func filterItems(r *run) (map[string]any, error) {
 			return nil, false, fmt.Errorf("%w: the condition must give true or false, got %s", ErrExpression, typeName(v))
 		}
 		if !pass {
-			rejected = append(rejected, env["item"])
+			rejectedCount++
+			if !r.large {
+				rejected = append(rejected, env["item"])
+			}
 		}
 		return env["item"], pass, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	output["rejected"] = rejected
-	output["rejectedCount"] = len(rejected)
+	if !r.large {
+		output["rejected"] = rejected
+	}
+	output["rejectedCount"] = rejectedCount
 	return output, nil
 }
 
 // each calls fn with the variables of every item and collects the values it wants to include.
-func (r *run) each(items []any, fn func(env map[string]any) (v any, include bool, err error)) (map[string]any, error) {
+func (r *run) each(items *source, fn func(env map[string]any) (v any, include bool, err error)) (map[string]any, error) {
 	values, err := r.object("values")
 	if err != nil {
 		return nil, err
@@ -103,18 +105,20 @@ func (r *run) each(items []any, fn func(env map[string]any) (v any, include bool
 	if err != nil {
 		return nil, err
 	}
-	out := make([]any, 0, len(items))
-	for i, item := range items {
-		v, include, err := fn(map[string]any{"item": item, "index": i, "values": values})
-		if err != nil {
-			if err := failed.add(i, err); err != nil {
-				return nil, err
+	out, err := r.emit(func(add func(any) error) error {
+		return items.each(func(i int, item any) error {
+			v, include, err := fn(map[string]any{"item": item, "index": i, "values": values})
+			if err != nil {
+				return failed.add(i, err)
 			}
-			continue
-		}
-		if include {
-			out = append(out, v)
-		}
+			if !include {
+				return nil
+			}
+			return add(v)
+		})
+	})
+	if err != nil {
+		return nil, err
 	}
 	return failed.output(out), nil
 }
@@ -151,19 +155,18 @@ func transformData(r *run) (map[string]any, error) {
 }
 
 func pickMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		param("fields", "[]string", "Fields to keep. address.city reads a nested field and is written as city. Default: every field", nil),
 		param("omit", "[]string", "Fields to remove, instead of fields", nil),
 		param("rename", typeObject, "New names, as {field: newName}", nil),
-	}, []workflow.ParameterSchema{itemsOutput, countOutput})
+	}, nil)
 }
 
 // pickField is one field of the result of pick: where it is read and how it is written.
 type pickField struct{ from, to string }
 
 func pickFields(r *run) (map[string]any, error) {
-	items, err := r.objects("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -189,21 +192,21 @@ func pickFields(r *run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]any, len(items))
-	for i, item := range items {
-		if err := r.step(); err != nil {
-			return nil, err
-		}
-		if fields != nil {
-			out[i], err = r.picked(item, chosen)
-		} else {
-			out[i], err = renamed(item, omit, chosen)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("item %d: %w", i, err)
-		}
-	}
-	return map[string]any{"items": out, "count": len(out)}, nil
+	return r.emit(func(add func(any) error) error {
+		return items.eachObject(func(i int, item map[string]any) error {
+			var out map[string]any
+			var err error
+			if fields != nil {
+				out, err = r.picked(item, chosen)
+			} else {
+				out, err = renamed(item, omit, chosen)
+			}
+			if err != nil {
+				return fmt.Errorf("item %d: %w", i, err)
+			}
+			return add(out)
+		})
+	})
 }
 
 // pickList resolves the written name of each field and refuses two fields with the same one.

@@ -178,7 +178,7 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 
 func TestListTools_DataFunctionsAreOptIn(t *testing.T) {
 	reg := newTestRegistry(t)
-	reg.Register(data.New(nil))
+	reg.Register(data.New(nil, nil))
 
 	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
@@ -277,6 +277,37 @@ func TestCSVReadTool_CannotWriteFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Output.Data["count"])
 	assert.Contains(t, result.Output.Data, "rows")
+	exists, err := store.Exists(t.Context(), "important.csv")
+	require.NoError(t, err)
+	assert.False(t, exists)
+}
+
+func TestDataTools_CannotUseFiles(t *testing.T) {
+	t.Parallel()
+	store := files.New(objectstore.NewMemoryObjectStore())
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(data.New(nil, store))
+	reg.Register(data.NewStats(store))
+	adapter := NewAgentToolRegistry(reg)
+
+	tools := adapter.ListTools()
+	assert.Len(t, tools, 30)
+	for _, tool := range tools {
+		assert.True(t, tool.OptIn, tool.FunctionID)
+		props, _ := tool.Parameters["properties"].(map[string]any)
+		for _, name := range fileInputs {
+			assert.NotContains(t, props, name, tool.FunctionID)
+		}
+	}
+	input, err := workflow.NewFunctionInputWith(map[string]any{
+		"items": []any{map[string]any{"a": 1}}, "by": "a", "output": "file", "file": "important.csv",
+	})
+	require.NoError(t, err)
+	result, err := adapter.InvokeTool("fuse/pkg/data/sort", &workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+
+	require.NoError(t, err)
+	assert.False(t, result.Async)
+	assert.Contains(t, result.Output.Data, "items")
 	exists, err := store.Exists(t.Context(), "important.csv")
 	require.NoError(t, err)
 	assert.False(t, exists)
