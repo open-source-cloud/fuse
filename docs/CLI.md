@@ -377,6 +377,10 @@ DB_DRIVER=postgres DB_POSTGRES_DSN='postgres://fuse:password@localhost:5432/fuse
 
 It has no command to go back. Back up the database first.
 
+A database that a newer version of Fuse migrated is left as it is, and Fuse starts with a warning. An older
+replica can so restart during a rolling update, and you can go back to the version before. Versions before
+v0.37.0 do not start then.
+
 ## fuse seed examples
 
 Saves each `.json` file of a folder as a workflow. A workflow with the same ID gets a new version.

@@ -11,12 +11,15 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5" // pgx v5 driver for migrate
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/rs/zerolog/log"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
 )
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
 // RunMigrations applies all pending database migrations using the embedded SQL files.
+// A database that a newer version migrated is left as it is.
 func RunMigrations(dsn string) error {
 	source, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {
@@ -36,6 +39,16 @@ func RunMigrations(dsn string) error {
 			log.Warn().Err(dbErr).Msg("close migration database")
 		}
 	}()
+
+	newerVersion, newer, err := repositories.NewerDatabase(m, source)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	if newer {
+		// This is an older replica in a rolling update, or a way back to the version before.
+		log.Warn().Uint("version", newerVersion).Msg("a newer version of Fuse migrated the database; starting without migrations")
+		return nil
+	}
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		return fmt.Errorf("postgres: run migrations: %w", err)
