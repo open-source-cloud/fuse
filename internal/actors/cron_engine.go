@@ -116,6 +116,10 @@ func (e *cronEngine) delay() time.Duration {
 		wait = cronBusyInterval
 	}
 	now := e.now()
+	// A step for a slot that was due does not put off the next sync.
+	if left := cronSyncInterval - now.Sub(e.lastSync); left > 0 {
+		wait = min(wait, left)
+	}
 	for _, entry := range e.entries {
 		if next := entry.next(); !next.IsZero() {
 			until := next.Sub(now)

@@ -223,6 +223,15 @@ func TestCronEngine_WaitsUntilTheNextSlot(t *testing.T) {
 	assert.Equal(t, 10*time.Second, c.engines[0].step(false))
 }
 
+func TestCronEngine_ARunDoesNotPutOffTheNextSync(t *testing.T) {
+	c := newCronCluster(t, 1, dailyCron(nil))
+	synced := c.clock
+
+	c.clock = synced.Add(25 * time.Second)
+
+	assert.Equal(t, 5*time.Second, c.engines[0].step(false))
+}
+
 func TestCronEngine_IdleLeavesTheDatabaseAlone(t *testing.T) {
 	c := newCronCluster(t, 1, dailyCron(nil))
 	e := c.engines[0]
