@@ -35,3 +35,5 @@ data/fuse
 # Laravel Cloud build output (scripts/laravel-cloud-build.sh)
 /app
 .upgrade-from/
+coverage/
+reports/

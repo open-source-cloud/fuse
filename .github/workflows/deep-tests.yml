@@ -1,0 +1,123 @@
+name: Deep tests
+
+# What takes too long for each pull request: every night, by hand, and when these tests change. GitHub
+# runs the schedule from main only, so start it by hand on a release branch before the release.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_time:
+        description: "How long each fuzz test runs"
+        default: "5m"
+  pull_request:
+    paths:
+      - .github/workflows/deep-tests.yml
+      - scripts/check-races.sh
+      - scripts/coverage.sh
+      - scripts/mutation.sh
+      - deploy/e2e/**
+
+permissions:
+  contents: read
+
+jobs:
+  measured:
+    name: "Races in the built engine, and coverage"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Run the e2e suite on the measured engine
+        run: make e2e-measured
+
+      - name: Start the databases
+        run: make infra-up mysql-up
+
+      - name: Join the coverage of all tests
+        env:
+          DB_POSTGRES_DSN: postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable
+          # Root, because the tests of the sql package create a database and a user.
+          DB_MYSQL_DSN: root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
+          FUSE_TEST_MYSQL_DSN: root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
+        run: |
+          make coverage
+          cat reports/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results for the summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-measured
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  fuzz:
+    name: "Random input, for longer"
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Fuzz
+        run: make fuzz FUZZ_TIME=${{ inputs.fuzz_time || (github.event_name == 'schedule' && '5m' || '30s') }}
+
+      - name: Keep the input that broke something
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-findings
+          path: "**/testdata/fuzz/**"
+
+  mutation:
+    name: "Mistakes that no test notices"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Run the mutation tests
+        run: |
+          make mutation
+          cat reports/mutation/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results for the summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-mutation
+          path: reports/mutation/
+          if-no-files-found: ignore
+          retention-days: 7

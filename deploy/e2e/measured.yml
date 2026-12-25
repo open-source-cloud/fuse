@@ -1,0 +1,11 @@
+# On top of docker-compose.yml, for an engine built by deploy/e2e/measured.Dockerfile: each node
+# writes the lines it ran to /coverage when it stops, and data races to its log. See make e2e-measured.
+x-measured: &measured
+  image: fuse-app:measured
+  volumes:
+    - ./coverage/e2e:/coverage
+
+services:
+  fuse-e2e-1: *measured
+  fuse-e2e-2: *measured
+  fuse-e2e-3: *measured
