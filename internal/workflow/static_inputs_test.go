@@ -6,10 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func sqlSchema(m InputMapping) *GraphSchema {
+func sqlSchema(function string, m InputMapping) *GraphSchema {
 	return &GraphSchema{
 		ID:    "s",
-		Nodes: []*NodeSchema{{ID: "start", Function: "fuse/pkg/debug/nil"}, {ID: "q", Function: "fuse/pkg/sql/query"}},
+		Nodes: []*NodeSchema{{ID: "start", Function: "fuse/pkg/debug/nil"}, {ID: "q", Function: function}},
 		Edges: []*EdgeSchema{{ID: "e1", From: "start", To: "q", Input: []InputMapping{
 			{Source: SourceCredential, Variable: "erp.dsn", MapTo: "dsn"},
 			{Source: SourceFlow, Variable: "start.id", MapTo: "args"},
@@ -32,14 +32,16 @@ func TestGraphSchema_CheckStaticInputs(t *testing.T) {
 		{"not a string", InputMapping{Source: SourceSchema, Value: []any{"SELECT 1"}, MapTo: "sql"}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := sqlSchema(tt.m).CheckStaticInputs()
-			if tt.ok {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorIs(t, err, ErrSQLTextNotStatic)
-			}
-		})
+		for _, function := range []string{"fuse/pkg/sql/query", "fuse/pkg/sql/exec", "fuse/pkg/cloudflare/d1/query"} {
+			t.Run(tt.name+" in "+function, func(t *testing.T) {
+				err := sqlSchema(function, tt.m).CheckStaticInputs()
+				if tt.ok {
+					assert.NoError(t, err)
+				} else {
+					assert.ErrorIs(t, err, ErrSQLTextNotStatic)
+				}
+			})
+		}
 	}
 }
 

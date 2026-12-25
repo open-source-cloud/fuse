@@ -1,6 +1,7 @@
 package sql_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -81,14 +82,14 @@ func TestWritesFile(t *testing.T) {
 }
 
 // engines returns the databases to run the integration tests against. Set DB_POSTGRES_DSN and
-// DB_MYSQL_DSN (with parseTime=true) to enable them.
+// DB_MYSQL_DSN or FUSE_TEST_MYSQL_DSN (with parseTime=true) to enable them.
 func engines(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	if dsn := os.Getenv("DB_POSTGRES_DSN"); dsn != "" {
 		out[sqlpkg.DriverPostgres] = dsn
 	}
-	if dsn := os.Getenv("DB_MYSQL_DSN"); dsn != "" {
+	if dsn := cmp.Or(os.Getenv("DB_MYSQL_DSN"), os.Getenv("FUSE_TEST_MYSQL_DSN")); dsn != "" {
 		out[sqlpkg.DriverMySQL] = dsn
 	}
 	if len(out) == 0 {
