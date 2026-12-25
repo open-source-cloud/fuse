@@ -27,7 +27,7 @@ func cancelElsewhere(a logSender, workflows repositories.WorkflowRepository, sto
 		a.Log().Warning("cancel requested for unknown/finished workflow %s: %v", msg.WorkflowID, err)
 		return
 	}
-	sig, err := signals.NewCancel(msg.WorkflowID, msg.Reason)
+	sig, err := signals.NewCancel(msg)
 	if err == nil {
 		_, err = store.Enqueue(sig)
 		tellPeers(a, cluster.NoticeSignalStored)

@@ -31,7 +31,7 @@ var allTables = []string{
 	"agent_turns", "agent_tool_waits", "agent_tool_calls", "agent_runs", "agent_shared_state", "agent_session_state", "agent_session_events", "agent_sessions",
 	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
 	"credential_fields", "credentials", "environments", "secrets",
-	"execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
+	"execution_trace_undos", "execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
 	"package_functions", "package_tags", "packages", "awakeables",
 	"graph_schema_versions", "graph_schema_nodes", "graph_schema_metadata", "graph_schema_tags",
 	"schedule_runs", "schedule_backfills", "schedules",

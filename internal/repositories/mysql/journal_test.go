@@ -72,6 +72,13 @@ func TestJournalRepository_StoresEveryEntryType(t *testing.T) {
 		workflow.JournalForEachIterationStarted,
 		workflow.JournalForEachIterationCompleted,
 		workflow.JournalForEachCompleted,
+		workflow.JournalUndoBegun,
+		workflow.JournalUndoStarted,
+		workflow.JournalUndoAccepted,
+		workflow.JournalUndoRetrying,
+		workflow.JournalUndoCompleted,
+		workflow.JournalUndoFailed,
+		workflow.JournalUndoSkipped,
 	}
 
 	var sequence uint64

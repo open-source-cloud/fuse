@@ -175,6 +175,7 @@ type (
 		// both the new and replay paths); nil when no secret store is wired.
 		secretResolver secrets.Resolver
 		replay         *replayState
+		undo           *undoRun // nil until the execution starts to undo its steps
 	}
 
 	// RunningState defines the Workflow running state
@@ -614,6 +615,18 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *s
 
 // SetResultFor sets the result of a function execution in the workflow's AuditLog
 func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow.FunctionResult) {
+	w.setResult(functionExecID, result, nil)
+}
+
+// SetTimedOut fails a step that gave no result in time. The journal keeps that apart from other
+// failures, because the function may have done its work (ADR-0095).
+func (w *Workflow) SetTimedOut(functionExecID workflow.ExecID) {
+	w.setResult(functionExecID, &workflow.FunctionResult{
+		Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": "execution timeout exceeded"}),
+	}, map[string]any{journalTimedOut: true})
+}
+
+func (w *Workflow) setResult(functionExecID workflow.ExecID, result *workflow.FunctionResult, data map[string]any) {
 	entry, exists := w.applyResult(functionExecID, result)
 	if !exists {
 		return
@@ -629,6 +642,7 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         functionExecID.String(),
 		Result:         result,
+		Data:           data,
 	})
 }
 
@@ -687,6 +701,9 @@ func (w *Workflow) AggregatedOutputSnapshot() map[string]any {
 func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Action, error) {
 	if w.State() != StateError {
 		return nil, fmt.Errorf("cannot retry node: workflow is in state %s, expected error", w.State())
+	}
+	if WasUndone(w.journal.Entries()) {
+		return nil, ErrUndone
 	}
 
 	// Look up the failed exec in the audit log
@@ -837,26 +854,37 @@ func (w *Workflow) SetState(state State) {
 // Fail ends the workflow in error for a reason that is not the failure of a step. The reason shows in
 // its trace.
 func (w *Workflow) Fail(reason string) {
+	w.failAt("", reason)
+}
+
+// failAt is Fail for an end that also names the node behind it.
+func (w *Workflow) failAt(nodeID, reason string) {
+	data := map[string]any{"error": reason}
+	if nodeID != "" {
+		data["node"] = nodeID
+	}
 	w.state.mu.Lock()
 	w.state.currentState = StateError
 	w.state.mu.Unlock()
 	w.journal.Append(JournalEntry{
 		Type:  JournalStateChanged,
 		State: StateError,
-		Data:  map[string]any{"error": reason},
+		Data:  data,
 	})
 }
 
-// FailReason returns the reason given to Fail, or "" when a step is what failed.
-func (w *Workflow) FailReason() string {
+// FailReason returns the reason given to Fail, or "" when a step is what failed. The node is the one
+// named with the reason, if any.
+func (w *Workflow) FailReason() (nodeID, reason string) {
 	entries := w.journal.Entries()
 	for i := len(entries) - 1; i >= 0; i-- {
 		if entries[i].Type == JournalStateChanged {
-			reason, _ := entries[i].Data["error"].(string)
-			return reason
+			reason, _ = entries[i].Data["error"].(string)
+			nodeID, _ = entries[i].Data["node"].(string)
+			return nodeID, reason
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // AllThreadsFinished returns true if all threads in this workflow have reached the finished state

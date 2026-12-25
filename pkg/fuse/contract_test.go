@@ -61,6 +61,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		// Schemas
 		{fuse.Schema{}, engine.GraphSchema{}},
 		{fuse.Node{}, engine.NodeSchema{}},
+		{fuse.Undo{}, engine.UndoConfig{}},
 		{fuse.Edge{}, engine.EdgeSchema{}},
 		{fuse.EdgeCondition{}, engine.EdgeCondition{}},
 		{fuse.InputMapping{}, engine.InputMapping{}},
@@ -148,6 +149,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.ExecutionSummary{}, repositories.ExecutionListItem{}},
 		{fuse.ExecutionTrace{}, engine.ExecutionTrace{}},
 		{fuse.TraceStep{}, engine.ExecutionStepTrace{}},
+		{fuse.StepUndo{}, engine.StepUndoTrace{}},
 		{fuse.TraceList{}, dtos.TraceListResponse{}},
 		{fuse.ExecutionSnapshot{}, engine.ExecutionSnapshot{}},
 		{fuse.SnapshotThread{}, engine.SnapshotThread{}},

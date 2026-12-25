@@ -44,7 +44,7 @@ type RetentionStores struct {
 
 // executionTables are the tables that hold rows of one execution on both databases.
 var executionTables = []string{
-	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps",
+	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps", "execution_trace_undos",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
 	"concurrency_slots", "schedule_runs", "debounce_windows", "debounce_events",
 }
@@ -173,6 +173,7 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 		WorkflowID: id, SchemaID: "schema", Status: workflow.StateFinished, TriggeredAt: now,
 		Steps: []workflow.ExecutionStepTrace{{
 			ExecID: execID.String(), FunctionNodeID: "node", StartedAt: now, Input: payload, Status: "completed", Attempt: 1,
+			Undo: &workflow.StepUndoTrace{ExecID: pkgwf.NewExecID(1).String(), Function: "x/undo", Status: workflow.UndoDone, StartedAt: now, Input: payload, Attempt: 1},
 		}},
 	}))
 	awakeableID := pkgwf.NewID().String()

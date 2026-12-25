@@ -50,9 +50,9 @@ func TestSignalMessage_RejectsUnknownKind(t *testing.T) {
 }
 
 func TestCancelSignal_RebuildsTheMessage(t *testing.T) {
-	first, err := signals.NewCancel("wf-1", "not needed")
+	first, err := signals.NewCancel(messaging.CancelWorkflowMessage{WorkflowID: "wf-1", Reason: "not needed", SkipUndo: true})
 	require.NoError(t, err)
-	second, err := signals.NewCancel("wf-1", "not needed")
+	second, err := signals.NewCancel(messaging.CancelWorkflowMessage{WorkflowID: "wf-1", Reason: "not needed", SkipUndo: true})
 	require.NoError(t, err)
 	msg, err := first.Message()
 	require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestCancelSignal_RebuildsTheMessage(t *testing.T) {
 	assert.NotEqual(t, first.Key, second.Key, "a retried workflow can be cancelled again")
 	args, err := msg.CancelWorkflowMessage()
 	require.NoError(t, err)
-	assert.Equal(t, messaging.CancelWorkflowMessage{WorkflowID: "wf-1", Reason: "not needed"}, args)
+	assert.Equal(t, messaging.CancelWorkflowMessage{WorkflowID: "wf-1", Reason: "not needed", SkipUndo: true}, args)
 }
 
 func TestSubWorkflowCompletedSignal_RebuildsTheMessage(t *testing.T) {

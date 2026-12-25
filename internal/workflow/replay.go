@@ -79,6 +79,9 @@ type (
 		started map[string]bool
 		// loopOutputs has the last result of each step inside a loop.
 		loopOutputs map[string]*workflow.FunctionResult
+		// order has the steps of started, the first to start first.
+		order  []string
+		undone *undoneSteps
 	}
 )
 
@@ -101,6 +104,9 @@ func PlanReplay(graph *Graph, journal []JournalEntry, opts ReplayOptions) (*Repl
 	results := source.reusable(graph, starts, downstream, opts)
 	for _, nodeID := range opts.KeepResults {
 		result := source.saved[nodeID]
+		if source.undone.nodes[nodeID] {
+			return nil, replayError("step %q was undone, so its result cannot be kept", nodeID)
+		}
 		if !graph.canReuse(nodeID, result) {
 			return nil, replayError("step %q has no saved result to keep", nodeID)
 		}
@@ -120,7 +126,7 @@ func PlanReplay(graph *Graph, journal []JournalEntry, opts ReplayOptions) (*Repl
 		if err != nil {
 			return nil, err
 		}
-		if err := checkReplayStarts(starts, first); err != nil {
+		if err := source.checkReplayStarts(starts, first); err != nil {
 			return nil, err
 		}
 		plan.Reused = reused
@@ -233,11 +239,13 @@ func readReplaySource(journal []JournalEntry, fromNode string) *replaySource {
 		saved:       map[string]*workflow.FunctionResult{},
 		started:     map[string]bool{},
 		loopOutputs: map[string]*workflow.FunctionResult{},
+		undone:      newUndoneSteps(),
 	}
 	loops := iterationThreads{}
 	for i := range journal {
 		entry := &journal[i]
 		onIteration := loops.track(*entry)
+		s.undone.read(entry)
 		if onIteration {
 			if entry.Type == JournalStepCompleted && entry.Result != nil && !isAccepted(entry.Result) {
 				s.loopOutputs[entry.FunctionNodeID] = entry.Result
@@ -246,6 +254,7 @@ func readReplaySource(journal []JournalEntry, fromNode string) *replaySource {
 		}
 		s.read(entry, fromNode)
 	}
+	s.undone.forget(s)
 	return s
 }
 
@@ -264,13 +273,17 @@ func (s *replaySource) read(entry *JournalEntry, fromNode string) {
 		if entry.FunctionNodeID == fromNode {
 			s.before = maps.Clone(s.saved)
 		}
-		s.started[entry.FunctionNodeID] = true
+		if !s.started[entry.FunctionNodeID] {
+			s.started[entry.FunctionNodeID] = true
+			s.order = append(s.order, entry.FunctionNodeID)
+		}
 		delete(s.saved, entry.FunctionNodeID)
 	case JournalStepRetrying:
 		delete(s.saved, entry.FunctionNodeID)
 	case JournalStepCompleted, JournalStepFailed:
 		if entry.Result != nil && !isAccepted(entry.Result) {
 			s.saved[entry.FunctionNodeID] = entry.Result
+			s.undone.execs[entry.Result] = entry.ExecID
 		}
 	}
 }
@@ -293,7 +306,7 @@ func (s *replaySource) startNodes(graph *Graph, opts ReplayOptions) ([]string, e
 	if len(starts) == 0 {
 		return nil, replayError("no step of the execution failed or was left unfinished")
 	}
-	return starts, nil
+	return s.undone.withoutLater(graph, s.order, starts), nil
 }
 
 // reusable returns the results to use again: those of steps that do not come after a start step,
@@ -363,7 +376,7 @@ func replayEntries(graph *Graph, input map[string]any, starts []string, override
 
 // checkReplayStarts makes sure the saved results lead to every start step and to nothing before it.
 // They do not when the workflow took another path, or when the new version has new steps on the way.
-func checkReplayStarts(starts, first []string) error {
+func (s *replaySource) checkReplayStarts(starts, first []string) error {
 	for _, nodeID := range starts {
 		if slices.Contains(first, nodeID) {
 			continue
@@ -371,8 +384,12 @@ func checkReplayStarts(starts, first []string) error {
 		if len(first) == 0 {
 			return replayError("the saved results do not lead to step %q", nodeID)
 		}
-		return replayError("step %q would only run after %s, which has no saved result: start from there",
-			nodeID, strings.Join(first, ", "))
+		reason := "has no saved result"
+		if slices.ContainsFunc(first, func(id string) bool { return s.undone.nodes[id] }) {
+			reason = "was undone"
+		}
+		return replayError("step %q would only run after %s, which %s: start from there",
+			nodeID, strings.Join(first, ", "), reason)
 	}
 	return nil
 }
@@ -490,7 +507,7 @@ func (w *Workflow) CompleteReused(execID workflow.ExecID) (next workflowactions.
 	if !found || t == nil || t.isIteration() {
 		return nil, false
 	}
-	w.SetResultFor(execID, saved.result)
+	w.setResult(execID, saved.result, map[string]any{journalReused: true})
 	if saved.result.Output.Status == workflow.FunctionSuccess {
 		return w.Next(entry.ThreadID), true
 	}

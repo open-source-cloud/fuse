@@ -33,6 +33,7 @@ const (
 	ProblemInvalidContract   = "invalid_contract"
 	ProblemInvalidChat       = "invalid_chat"
 	ProblemInvalidQueueing   = "invalid_queueing"
+	ProblemInvalidUndo       = "invalid_undo"
 	ProblemInvalidGraph      = "invalid_graph"
 	ProblemUnreachableNode   = "unreachable_node"
 	ProblemInvalidMapping    = "invalid_mapping"
@@ -101,6 +102,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkEdgeEnds()
 	c.checkFunctions()
 	c.checkStaticInputs()
+	c.checkUndo()
 	c.checkA2A()
 	if err := c.checkContracts(); err != nil {
 		return nil, err
@@ -118,6 +120,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkReachability()
 	c.checkMappings()
 	c.checkRequiredInputs()
+	c.checkUndoInputs()
 	c.checkConditions()
 	c.checkLoops()
 	c.checkTrigger()
@@ -149,6 +152,7 @@ type schemaChecker struct {
 	nodes     map[string]*NodeSchema                // by id
 	functions map[string]*packages.FunctionMetadata // by node id, only the ones found
 	edges     []checkedEdge                         // edges whose two ends exist
+	undos     []checkedEdge                         // edges that carry the input of an undo
 	before    map[string]map[string]bool            // answers of mayRunBefore, by node id
 }
 

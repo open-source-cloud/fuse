@@ -90,6 +90,21 @@ type Node struct {
 	Retry    *RetryPolicy `json:"retry,omitempty"`
 	Timeout  *NodeTimeout `json:"timeout,omitempty"`
 	Merge    *Merge       `json:"merge,omitempty"`
+	// Undo runs when the workflow fails or is cancelled after this node ended.
+	Undo *Undo `json:"undo,omitempty"`
+}
+
+// Undo is the function that undoes what a node did. The last node to end is undone first.
+type Undo struct {
+	Function string `json:"function"`
+	// Input can read the output of the node and of the nodes before it.
+	Input []InputMapping `json:"input,omitempty"`
+	// Retry is 3 more tries when nil.
+	Retry *RetryPolicy `json:"retry,omitempty"`
+	// Timeout limits one try, to 5 minutes when nil.
+	Timeout *NodeTimeout `json:"timeout,omitempty"`
+	// EvenIfFailed also undoes a node that failed, or that ended in a way nobody knows.
+	EvenIfFailed bool `json:"evenIfFailed,omitempty"`
 }
 
 // RetryPolicy controls how a failed node is retried.

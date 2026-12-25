@@ -59,6 +59,12 @@ func toSum(input string) string {
 	return schemaOf(nilNode+","+sumNode, `{"id":"e1","from":"start","to":"sum","input":[`+input+`]}`, "")
 }
 
+// withUndo gives the middle of three steps an undo.
+func withUndo(undo string) string {
+	return schemaOf(nilNode+`,{"id":"sum","function":"fuse/pkg/logic/sum","undo":`+undo+`},`+endNode,
+		`{"id":"e1","from":"start","to":"sum","input":[{"source":"schema","value":[1],"mapTo":"values"}]},{"id":"e2","from":"sum","to":"end"}`, "")
+}
+
 func fromIf(conditional string) string {
 	return schemaOf(nilNode+","+ifNode+","+endNode, startToIf+`,{"id":"e2","from":"if","to":"end","conditional":`+conditional+`}`, "")
 }
@@ -213,6 +219,21 @@ func TestCheckSchema_Problems(t *testing.T) {
 				`,{"id":"e2","from":"loop","to":"wait","conditional":{"name":"each","value":"each"}},{"id":"e3","from":"wait","to":"rand"},{"id":"e4","from":"wait","to":"end"}`, ""),
 			want: []string{"warning invalid_loop edges[1].to", "warning invalid_loop nodes[2]"},
 		},
+		// Undo
+		{name: "undo", schema: withUndo(`{"function":"fuse/pkg/http/request","input":[` +
+			`{"source":"schema","value":"https://example.com","mapTo":"host"},{"source":"flow","variable":"sum.sum","mapTo":"path"}]}`)},
+		{name: "undo without a function", schema: withUndo(`{}`), want: []string{"error invalid_value nodes[1].undo.function"}},
+		{name: "undo with an unknown function", schema: withUndo(`{"function":"system/nope"}`), want: []string{"error unknown_function nodes[1].undo.function"}},
+		{name: "undo with a pause", schema: withUndo(`{"function":"system/sleep"}`),
+			want: []string{"error invalid_undo nodes[1].undo.function", "warning missing_input nodes[1].undo"}},
+		{name: "undo without a required input", schema: withUndo(`{"function":"fuse/pkg/logic/sum"}`), want: []string{"warning missing_input nodes[1].undo"}},
+		{name: "undo with an unknown input", schema: withUndo(`{"function":"fuse/pkg/logic/sum","input":[` +
+			`{"source":"schema","value":[1],"mapTo":"values"},{"source":"schema","value":1,"mapTo":"more"}]}`),
+			want: []string{"warning unknown_input nodes[1].undo.input[1].mapTo"}},
+		{name: "undo that reads a later step", schema: withUndo(`{"function":"fuse/pkg/logic/sum","input":[{"source":"flow","variable":"end.x","mapTo":"values"}]}`),
+			want: []string{"warning output_not_ready nodes[1].undo.input[0].variable"}},
+		{name: "undo with a sub-workflow that is not saved", schema: withUndo(`{"function":"system/subworkflow","input":[{"source":"schema","value":"lost","mapTo":"schemaId"}]}`),
+			want: []string{"warning unknown_schema nodes[1].undo.input[0].value"}},
 		// Triggers
 		{name: "cron", schema: withTrigger(`{"type":"cron","cron":{"expression":"*/5 * * * *","timezone":"America/Sao_Paulo"}}`)},
 		{name: "cron with seconds", schema: withTrigger(`{"type":"cron","cron":{"expression":"0 */5 * * * *"}}`), want: []string{"warning invalid_trigger triggerConfig.cron"}},

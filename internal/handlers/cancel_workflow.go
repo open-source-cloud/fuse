@@ -42,12 +42,12 @@ func NewCancelWorkflowHandlerFactory(workflowRepo repositories.WorkflowRepositor
 
 // HandlePost handles the cancel workflow endpoint (POST /v1/workflows/{workflowID}/cancel)
 // @Summary Cancel workflow execution
-// @Description Requests cancellation of a workflow instance that has not ended. Cancelling a cancelled one changes nothing.
+// @Description Requests cancellation of a workflow instance that has not ended. Cancelling a cancelled one changes nothing. Steps with an undo are undone first, and the instance is running until then, unless skipUndo is set.
 // @Tags workflows
 // @Accept json
 // @Produce json
 // @Param workflowID path string true "Workflow ID"
-// @Param request body dtos.CancelWorkflowRequest false "Optional cancellation reason"
+// @Param request body dtos.CancelWorkflowRequest false "Optional reason, and whether to skip the undo"
 // @Success 200 {object} dtos.CancelWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
@@ -80,6 +80,9 @@ func (h *CancelWorkflowHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *
 	}
 
 	cancelMsg := messaging.NewCancelWorkflowMessage(workflow.ID(workflowID), req.Reason)
+	if req.SkipUndo {
+		cancelMsg = messaging.NewCancelWithoutUndoMessage(workflow.ID(workflowID), req.Reason)
+	}
 	if err := h.Send(WorkflowSupervisorName, cancelMsg); err != nil {
 		return h.SendInternalError(w, err)
 	}

@@ -56,6 +56,8 @@ Exit criterion: 14 days on staging without a stuck execution.
       ([ADR-0058](adr/0058-ai-spending-limits.md)).
 - [x] Validate a workflow schema without saving it
       ([ADR-0059](adr/0059-schema-validation-without-saving.md)).
+- [x] [Undo the finished steps](UNDO.md) when a workflow fails or is cancelled
+      ([ADR-0095](adr/0095-undo-steps-of-a-failed-execution.md)).
 
 Exit criterion: 30 days in production without a lost execution.
 

@@ -313,6 +313,7 @@ the user is and which `threadId` they may use, and call Fuse from there.
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
 | `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
+| `WORKFLOW_UNDONE` | 409 | A retry of the failed step of a workflow that [undid](UNDO.md) its steps |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -436,6 +437,9 @@ curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
 Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
 the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
 
+Finished steps that have an `undo` are [undone](UNDO.md) first, and the run is `running` until then. With
+`"skipUndo": true` they stay as they are. That also stops a run that is undoing its steps.
+
 An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
 
 ### Retry a run
@@ -448,7 +452,8 @@ An unknown run answers 404, and one that already finished or failed answers 409 
 | `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
 
 The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
-read `error` for about a second after the answer, until the step starts.
+read `error` for about a second after the answer, until the step starts. A run that [undid](UNDO.md) any of
+its steps answers 409 `WORKFLOW_UNDONE` to `from-failed`: [replay](REPLAY.md) it instead.
 
 ---
 
@@ -994,7 +999,7 @@ example.
 ## Schema structure (reference)
 
 - **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
-- **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
+- **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`, `undo` ([undo steps](UNDO.md)).
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
 - **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.

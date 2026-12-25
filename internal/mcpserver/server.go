@@ -102,6 +102,7 @@ type (
 	cancelWorkflowInput struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from trigger_workflow or list_workflows"`
 		Reason     string `json:"reason,omitempty" jsonschema:"why the run is cancelled"`
+		SkipUndo   bool   `json:"skipUndo,omitempty" jsonschema:"true leaves what the finished steps did as it is, and stops a run that is undoing its steps"`
 	}
 	retryWorkflowInput struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from list_workflows"`
@@ -404,12 +405,13 @@ func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "cancel_workflow",
-		Description: "Cancel a running or sleeping workflow and its sub-workflows. It cannot be undone, and what the " +
-			"finished steps did stays done. The engine stops the run after it answers: check with get_workflow.",
+		Description: "Cancel a running or sleeping workflow and its sub-workflows. It cannot be taken back. " +
+			"Finished steps that have an undo are undone first, unless skipUndo is true, and the run stays running until then; " +
+			"what the other steps did stays done. The engine stops the run after it answers: check with get_workflow.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelWorkflowInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/cancel",
-			dtos.CancelWorkflowRequest{Reason: in.Reason})
+			dtos.CancelWorkflowRequest{Reason: in.Reason, SkipUndo: in.SkipUndo})
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -417,7 +419,7 @@ func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 		Description: "Run a workflow again. from-failed continues a workflow in the error state from the step that failed, " +
 			"under the same id, and its state can still read error for about a second after the answer. from-scratch starts " +
 			"a new run with the same input and answers its newWorkflowId. Steps that run again repeat what they did before, " +
-			"such as sending a message.",
+			"such as sending a message. from-failed is refused when steps of the run were undone: use replay_workflow.",
 		InputSchema: retryWorkflowInputSchema(),
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in retryWorkflowInput) (*mcp.CallToolResult, any, error) {

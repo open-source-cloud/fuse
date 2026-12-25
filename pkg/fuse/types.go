@@ -243,6 +243,22 @@ type TraceStep struct {
 	Status         string          `json:"status"`
 	Attempt        int             `json:"attempt"`
 	Error          *string         `json:"error,omitempty"`
+	Undo           *StepUndo       `json:"undo,omitempty"`
+}
+
+// StepUndo says how a step was undone. Status is "running", "undone", "failed", "unknown" (nobody knows
+// if the step did its work, so it was left alone) or "stopped" (the undoing was cancelled).
+type StepUndo struct {
+	ExecID      string          `json:"execId,omitempty"`
+	Function    string          `json:"function"`
+	Status      string          `json:"status"`
+	StartedAt   time.Time       `json:"startedAt"`
+	CompletedAt *time.Time      `json:"completedAt,omitempty"`
+	Duration    *string         `json:"duration,omitempty"`
+	Attempt     int             `json:"attempt"`
+	Input       map[string]any  `json:"input,omitempty"`
+	Output      *FunctionOutput `json:"output,omitempty"`
+	Error       *string         `json:"error,omitempty"`
 }
 
 // ListTracesOptions filters ListSchemaTraces. Zero values are left out.

@@ -10,6 +10,8 @@ import (
 type CancelWorkflowMessage struct {
 	WorkflowID workflow.ID
 	Reason     string
+	// SkipUndo leaves what the finished steps did as it is (ADR-0095)
+	SkipUndo bool
 }
 
 // NewCancelWorkflowMessage creates a new CancelWorkflow message
@@ -20,6 +22,15 @@ func NewCancelWorkflowMessage(workflowID workflow.ID, reason string) Message {
 			WorkflowID: workflowID,
 			Reason:     reason,
 		},
+	}
+}
+
+// NewCancelWithoutUndoMessage creates a CancelWorkflow message that undoes no step, and stops a workflow
+// that is undoing its steps.
+func NewCancelWithoutUndoMessage(workflowID workflow.ID, reason string) Message {
+	return Message{
+		Type: CancelWorkflow,
+		Args: CancelWorkflowMessage{WorkflowID: workflowID, Reason: reason, SkipUndo: true},
 	}
 }
 

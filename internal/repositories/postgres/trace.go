@@ -69,6 +69,9 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 	}
 
 	// Delete existing steps (full replace on each save)
+	if _, err = tx.Exec(ctx, `DELETE FROM execution_trace_undos WHERE workflow_id = $1`, trace.WorkflowID); err != nil {
+		return fmt.Errorf("postgres/trace: delete undos: %w", err)
+	}
 	_, err = tx.Exec(ctx, `DELETE FROM execution_trace_steps WHERE workflow_id = $1`, trace.WorkflowID)
 	if err != nil {
 		return fmt.Errorf("postgres/trace: delete steps: %w", err)
@@ -90,6 +93,9 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 		if err != nil {
 			return fmt.Errorf("postgres/trace: insert step %s: %w", step.ExecID, err)
 		}
+		if err := insertUndo(ctx, tx, trace.WorkflowID, step.ExecID, step.Undo, *refs[i].undo); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit(ctx)
@@ -98,6 +104,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 // traceRefs are the object store keys of a step's payloads, nil for the ones it does not have.
 type traceRefs struct {
 	input, output *string
+	undo          *traceRefs // of the undo of the step
 }
 
 func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.ExecutionTrace) ([]traceRefs, error) {
@@ -115,6 +122,11 @@ func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.Execut
 				return nil, err
 			}
 		}
+		undo, err := storeUndo(batch, trace.WorkflowID, step.Undo)
+		if err != nil {
+			return nil, err
+		}
+		refs[i].undo = &undo
 	}
 	return refs, batch.Store(ctx)
 }
@@ -288,7 +300,10 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/trace: steps: %w", err)
 	}
-	return steps, r.loadStepPayloads(ctx, steps, refs)
+	if err := r.loadStepPayloads(ctx, steps, refs); err != nil {
+		return nil, err
+	}
+	return steps, r.loadUndos(ctx, workflowID, steps)
 }
 
 // loadStepPayloads fills the inputs and outputs of steps, reading several at once.
