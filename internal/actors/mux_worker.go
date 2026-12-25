@@ -106,7 +106,7 @@ func NewWorkers() *Workers {
 			{
 				Name:    handlers.WorkflowSchemaHandlerName,
 				Pattern: "/v1/schemas/{schemaID}",
-				Methods: []string{"PUT", "GET"},
+				Methods: []string{"PUT", "GET", "DELETE"},
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WorkflowSchemaHandlerPoolName,
@@ -342,6 +342,26 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.ListExecutionsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DisableSchemaHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/disable",
+				Methods: []string{"POST"},
+				Timeout: 20 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DisableSchemaHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.EnableSchemaHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/enable",
+				Methods: []string{"POST"},
+				Timeout: 20 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.EnableSchemaHandlerPoolName,
 					PoolSize: 3,
 				},
 			},

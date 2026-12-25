@@ -36,6 +36,8 @@ is already running ends on the version it started with, and new executions use t
   published. `--strict` treats warnings as errors.
 - Files are compared with the active version. The order of the fields and spaces are not differences.
 - A workflow without a file is never deleted or changed.
+- A workflow that is [turned off](API.md#turn-a-workflow-off-and-on) stays off when a new version is published.
+  One that was deleted on the engine and still has a file is new again, and turned on: delete its file too.
 - A change made directly on the engine shows in the next diff, and the next apply replaces it with the file.
   The replaced version stays in the engine: `GET /v1/schemas/{schemaID}/versions` lists them, with the `--comment`
   of each publish.

@@ -80,6 +80,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 // @Success 202 {object} dtos.TriggerWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/trigger [post]
@@ -137,7 +138,7 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		return h.sendDeduplicated(w, r, req.SchemaID, workflowID.String(), wait)
 	}
 	if err != nil {
-		return h.SendInternalError(w, err)
+		return h.sendNotAccepted(w, req.SchemaID, err)
 	}
 	h.startAccepted(req.SchemaID, workflowID, req.Input, environment)
 
@@ -149,9 +150,9 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	})
 }
 
-// refuseInput answers a request for a schema that does not exist, or whose input does not fit the
-// one the schema declares, and reports whether it did. The workflow starts after this
-// response, so both are caught here for the caller to know.
+// refuseInput answers a request for a schema that does not exist or is turned off, or whose input does
+// not fit the one the schema declares, and reports whether it did. The workflow starts after this
+// response, so all of it is caught here for the caller to know.
 func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.TriggerWorkflowRequest) (bool, error) {
 	graph, err := h.graphService.FindByID(req.SchemaID)
 	if errors.Is(err, repositories.ErrGraphNotFound) {
@@ -159,6 +160,9 @@ func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.Tri
 	}
 	if err != nil {
 		return true, h.SendInternalError(w, err)
+	}
+	if graph.Disabled() != nil {
+		return true, h.sendNotAccepted(w, req.SchemaID, services.ErrSchemaDisabled)
 	}
 	schema := graph.Schema()
 	err = h.contracts.Input(&schema, req.Input)
@@ -219,6 +223,21 @@ func (h *TriggerWorkflowHandler) sendDeduplicated(w http.ResponseWriter, r *http
 		Code:         "OK",
 		Deduplicated: true,
 	})
+}
+
+// sendNotAccepted answers a request for a new execution that was not accepted.
+func (h *Handler) sendNotAccepted(w http.ResponseWriter, schemaID string, err error) error {
+	switch {
+	case errors.Is(err, services.ErrSchemaDisabled):
+		return h.SendJSON(w, http.StatusConflict, dtos.ErrorResponse{
+			Message: fmt.Sprintf("workflow %s is turned off and starts nothing new", schemaID),
+			Code:    WorkflowDisabled, Fields: []string{"schemaID"},
+		})
+	case errors.Is(err, repositories.ErrGraphNotFound):
+		return h.SendNotFound(w, fmt.Sprintf("schema %s not found", schemaID), []string{"schemaID"})
+	default:
+		return h.SendInternalError(w, err)
+	}
 }
 
 // startAccepted tells the workflow supervisor to start a workflow that is already saved. When the
