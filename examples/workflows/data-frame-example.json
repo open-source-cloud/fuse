@@ -1,0 +1,191 @@
+{
+  "id": "data-frame-example",
+  "name": "Moving average and regression over a file of rows",
+  "nodes": [
+    {
+      "id": "trigger",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "read",
+      "function": "fuse/pkg/sheet/csv-read"
+    },
+    {
+      "id": "convert",
+      "function": "fuse/pkg/data/convert"
+    },
+    {
+      "id": "sort",
+      "function": "fuse/pkg/data/sort"
+    },
+    {
+      "id": "window",
+      "function": "fuse/pkg/data/window"
+    },
+    {
+      "id": "fit",
+      "function": "fuse/pkg/stats/regression"
+    },
+    {
+      "id": "predict",
+      "function": "fuse/pkg/stats/predict"
+    }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "read",
+      "input": [
+        {
+          "source": "schema",
+          "value": "store;day;visits;total\nNorth;2026-12-01;100;1200\nNorth;2026-12-02;107;1289\nNorth;2026-12-03;114;1378\nNorth;2026-12-04;121;1467\nNorth;2026-12-05;105;1280\nNorth;2026-12-06;112;1369\nNorth;2026-12-07;119;1458\nNorth;2026-12-08;103;1271\nNorth;2026-12-09;110;1360\nNorth;2026-12-10;117;1449\nSouth;2026-12-01;60;720\nSouth;2026-12-02;67;809\nSouth;2026-12-03;74;898\nSouth;2026-12-04;81;987\nSouth;2026-12-05;65;800\nSouth;2026-12-06;72;889\nSouth;2026-12-07;79;978\nSouth;2026-12-08;63;791\nSouth;2026-12-09;70;880\nSouth;2026-12-10;77;969\n",
+          "mapTo": "content"
+        },
+        {
+          "source": "schema",
+          "value": ";",
+          "mapTo": "delimiter"
+        },
+        {
+          "source": "schema",
+          "value": "file",
+          "mapTo": "output"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000002",
+      "from": "read",
+      "to": "convert",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "read.rowsFile",
+          "mapTo": "rowsFile"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "field": "visits",
+              "type": "int"
+            },
+            {
+              "field": "total",
+              "type": "number"
+            }
+          ],
+          "mapTo": "fields"
+        },
+        {
+          "source": "schema",
+          "value": "file",
+          "mapTo": "output"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000003",
+      "from": "convert",
+      "to": "sort",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "convert.rowsFile",
+          "mapTo": "rowsFile"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "store",
+            "day"
+          ],
+          "mapTo": "by"
+        },
+        {
+          "source": "schema",
+          "value": "file",
+          "mapTo": "output"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000004",
+      "from": "sort",
+      "to": "window",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "sort.rowsFile",
+          "mapTo": "rowsFile"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "store"
+          ],
+          "mapTo": "groupBy"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "op": "movingAvg",
+              "field": "total",
+              "size": 3,
+              "as": "average"
+            }
+          ],
+          "mapTo": "values"
+        },
+        {
+          "source": "schema",
+          "value": "file",
+          "mapTo": "output"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000005",
+      "from": "window",
+      "to": "fit",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "window.rowsFile",
+          "mapTo": "rowsFile"
+        },
+        {
+          "source": "schema",
+          "value": "total",
+          "mapTo": "target"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "visits"
+          ],
+          "mapTo": "features"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-4444-7000-a001-000000000006",
+      "from": "fit",
+      "to": "predict",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "window.rowsFile",
+          "mapTo": "rowsFile"
+        },
+        {
+          "source": "flow",
+          "variable": "fit.model",
+          "mapTo": "model"
+        }
+      ]
+    }
+  ]
+}

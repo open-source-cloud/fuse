@@ -85,6 +85,7 @@ require (
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.45.0
+	gonum.org/v1/gonum v0.18.0
 	google.golang.org/adk/v2 v2.11.0
 	google.golang.org/api v0.319.0
 	google.golang.org/genai v1.82.0

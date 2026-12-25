@@ -10,8 +10,12 @@ Package id: `fuse/pkg/http`
 ## download
 
 Inputs: `url`, `file` (the key to save to, see [files](sheet.md#files)), `headers`, `timeout`
-(seconds for the whole download, default 60, at most 600) and `maxBytes` (default and maximum
-the [file limit](sheet.md#files), 100 MiB unless `FILES_MAX_SIZE_MB` changes it). An existing file under the key is replaced.
+(seconds for the whole download, default 60, at most 600) and `maxBytes`. An existing file under the key is replaced.
+
+The download goes to the store in parts, so its size does not depend on the memory of the server. By
+default it stops at the [file limit](sheet.md#files), 100 MiB unless `FILES_MAX_SIZE_MB` changes it,
+since most nodes cannot read a larger file. For one that reads in parts, such as `sheet/csv-read` with
+`output: file`, set `maxBytes` higher, up to `FILES_MAX_STREAM_SIZE_MB` (10240 MiB).
 
 Output: `file`, `size`, `sha256` (in hexadecimal), `contentType` and `status`. The next node reads the file by its key.
 A bucket that [refuses HTML](sheet.md#files) makes the step fail when the answer is a web page.

@@ -13,7 +13,8 @@ in node payloads. Keys are relative paths such as `imports/clientes.csv` and liv
 `/` or contain `..`, so a node cannot reach engine data.
 
 A file can have up to 100 MiB. `FILES_MAX_SIZE_MB` changes the limit. A file is held in memory while
-a node uses it, so give the server room for it.
+a node uses it, so give the server room for it. `csv-read` with `output: file` and `http/download`
+work in parts instead, up to `FILES_MAX_STREAM_SIZE_MB` (10240).
 
 Some storage providers do not allow HTML files. With `OBJECT_STORE_S3_REJECT_HTML=true`, the `s3`
 driver refuses a file named `.html`, `.htm` or `.xhtml`, and any file whose content is an HTML page,
@@ -50,6 +51,14 @@ row by row and stops at `limit` rows or 1,000,000 cells; `truncated` tells you t
 `rows` goes straight into `system/foreach` for row by row work, or into `ai/extract` and
 `ai/transform`.
 
+### Large CSV files
+
+`csv-read` with `output` set to `file` reads a CSV of any size and writes its rows to a file, holding
+one row in memory at a time. It returns `rowsFile`, a reference to that file, in place of `rows`. The
+file is described under [large results](sql.md#large-results) of the SQL package. `limit` has no
+default here and there is no limit of cells. It needs a header. Set `rowsKey` to keep the file of rows
+under a key of yours. Without it the file is deleted with the execution. A read stops after 30 minutes.
+
 ### Writing
 
 Inputs: `rows` (objects or lists), `columns` (order of object keys; default is every key,
@@ -76,7 +85,8 @@ Output: `file` or the inline content, `count` (data rows) and `size` in bytes.
 
 ## Limits
 
-Files and inline content are read up to 100 MiB (`FILES_MAX_SIZE_MB`). An XLSX may unzip to at most 64 MiB in total
+Files and inline content are read up to 100 MiB (`FILES_MAX_SIZE_MB`), except by `csv-read` with
+`output: file`. An XLSX may unzip to at most 64 MiB in total
 and 16 MiB per XML part, so a small file that expands to gigabytes is refused.
 
 Before an XLSX is opened, its raw XML is checked: per sheet, the cells up to each row's last used
@@ -87,7 +97,7 @@ A file past any of these fails the node before it is loaded. Parts are decoded i
 they declare (UTF-8, ISO-8859-1 and so on), and an XML part that cannot be parsed fails the node
 too, since it cannot be checked.
 
-A read keeps at most 1,000,000 cells and a row may have at most 1,000 columns (after empty cells
+A read that returns values keeps at most 1,000,000 cells and a row may have at most 1,000 columns (after empty cells
 at the end are dropped). A wider row fails the node, so a file with a cell far out to the right
 cannot make the engine allocate millions of empty cells.
 

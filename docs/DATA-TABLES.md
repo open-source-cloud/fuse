@@ -8,13 +8,14 @@ creates the table and saves the rows, and can run again without repeating any. S
 
 Tables live in the database of the credential you give, on MySQL or PostgreSQL, never in the engine's
 own. The database user needs rights to create tables for `create-table`, and only to read and write
-rows for `save-rows`. Reading needs no more than `SELECT`. Set `readOnly` in the credential to refuse
-the two nodes that write.
+rows for `save-rows` and `load-rows`. Reading needs no more than `SELECT`. Set `readOnly` in the credential to refuse
+the nodes that write.
 
 | Function | What it does |
 | --- | --- |
 | `fuse/pkg/sql/create-table` | Makes the table of a data model, or says what an existing one lacks |
 | `fuse/pkg/sql/save-rows` | Inserts rows whose key is new and updates the others |
+| `fuse/pkg/sql/load-rows` | Does the same with a file of rows of any size, in batches |
 | `fuse/pkg/sql/find-rows` | Reads the rows that fit a filter, page by page |
 
 They take `driver`, `dsn`, `timeout` and `readOnly` as [the other SQL nodes](packages/sql.md#inputs), and:
@@ -78,6 +79,32 @@ Give `rows`, a list of up to 100,000 objects. The output is `count`.
   number, date or boolean when the model asks for one.
 - The table must have a unique index on exactly the fields of `key`, as `create-table` makes. Text in
   such a key tells upper from lower case and accents apart.
+
+## load-rows
+
+Saves millions of rows without holding them in memory. Give `rowsFile`, the output of `sql/query` or
+`sheet/csv-read` with [`output: file`](packages/sql.md#large-results). The output is `count`. Without
+`dataModel` it uses the one in `rowsFile`, if the query had one.
+
+It follows the rules of `save-rows`, with these differences:
+
+- Rows are saved in batches of up to 500 rows or 4 MiB, each in its own transaction. Whoever reads the
+  table can see a load that is not done. `timeout` is the time of one batch, and a load has up to 12 hours.
+- When a row does not fit the model, the load stops and the error has its line. The batches before it stay
+  saved. After you fix the file, load it again: rows already saved are updated, not repeated.
+- When a key appears twice in the file, the last row wins.
+- After a failure or a restart, a retry of the node goes on from the last mark, which is written every five
+  seconds. The rows after the mark are saved again, with the same result.
+- Cancelling the workflow does not stop a load that is already running.
+
+| Node | Main inputs |
+| --- | --- |
+| `http/download` | `url`, `file: "customers.csv"`, `maxBytes: 5000000000` |
+| `sheet/csv-read` | `file`, `output: "file"` |
+| `sql/create-table` | `table: "customers"`, `dataModel: "customer"`, `key: ["id"]` |
+| `sql/load-rows` | the same, and `rowsFile` from `csv-read` |
+
+The column names of the CSV must be the fields of the data model.
 
 ## Example: a table of codes from a file
 

@@ -183,6 +183,14 @@ func (t *modelTable) save(ctx context.Context, rows []savedRow) error {
 	if err := t.checkUnique(ctx, tx); err != nil {
 		return err
 	}
+	if err := t.write(ctx, tx, rows); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// write saves rows with different keys.
+func (t *modelTable) write(ctx context.Context, tx *sql.Tx, rows []savedRow) error {
 	for chunk := range chunks(rows, min(maxStatementRows, maxStatementValues/len(t.columns))) {
 		if err := t.upsert(ctx, tx, chunk); err != nil {
 			return err
@@ -195,7 +203,7 @@ func (t *modelTable) save(ctx context.Context, rows []savedRow) error {
 			}
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func chunks[T any](list []T, size int) func(yield func([]T) bool) {

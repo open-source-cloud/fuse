@@ -25,13 +25,12 @@ const (
 var errConvert = errors.New("cannot read")
 
 func convertMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		required("fields", typeList, "Fields to convert: a list of {field, type}. type is string, int, number, bool, date (2026-12-23) or datetime (RFC 3339). "+
 			"Optional: decimal (\".\" or \",\", the decimal separator of the text), format (how the date is written, e.g. DD/MM/YYYY or DD/MM/YYYY HH:mm), "+
 			"timezone (of a date without one, e.g. America/Sao_Paulo) and default (used when the value is missing, null or empty)"),
 		onErrorParam,
-	}, append([]workflow.ParameterSchema{itemsOutput, countOutput}, errorsOutput...))
+	}, errorsOutput)
 }
 
 // conversion is how one field is converted.
@@ -44,7 +43,7 @@ type conversion struct {
 }
 
 func convertItems(r *run) (map[string]any, error) {
-	items, err := r.objects("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -65,19 +64,17 @@ func convertItems(r *run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]any, 0, len(items))
-	for i, item := range items {
-		if err := r.step(); err != nil {
-			return nil, err
-		}
-		converted, err := convertItem(item, conversions)
-		if err != nil {
-			if err := failed.add(i, err); err != nil {
-				return nil, err
+	out, err := r.emit(func(add func(any) error) error {
+		return items.eachObject(func(i int, item map[string]any) error {
+			converted, err := convertItem(item, conversions)
+			if err != nil {
+				return failed.add(i, err)
 			}
-			continue
-		}
-		out = append(out, converted)
+			return add(converted)
+		})
+	})
+	if err != nil {
+		return nil, err
 	}
 	return failed.output(out), nil
 }

@@ -102,7 +102,7 @@ func newTable(t *testing.T, driver, dsn string, models saved) (table string, poo
 	t.Helper()
 	pools = sqlpkg.NewPools()
 	t.Cleanup(func() { _ = pools.Close() })
-	pkg := sqlpkg.NewWithPools(pools, datamodel.NewRegistry(models))
+	pkg := sqlpkg.NewWithPools(pools, datamodel.NewRegistry(models), nil)
 	call = func(fn, sql string, extra map[string]any) workflow.FunctionOutput {
 		in := map[string]any{"driver": driver, "dsn": dsn, "sql": sql}
 		for k, v := range extra {

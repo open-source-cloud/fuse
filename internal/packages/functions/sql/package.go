@@ -8,6 +8,7 @@ package sql
 
 import (
 	"github.com/open-source-cloud/fuse/internal/datamodel"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -22,25 +23,29 @@ const (
 	CreateTableFunctionID = "create-table"
 	// SaveRowsFunctionID inserts and updates rows by key
 	SaveRowsFunctionID = "save-rows"
+	// LoadRowsFunctionID saves the rows of a file by key, in batches
+	LoadRowsFunctionID = "load-rows"
 	// FindRowsFunctionID reads rows with a filter
 	FindRowsFunctionID = "find-rows"
 )
 
-// New creates the sql package over the connection pools the engine shares.
-func New(models *datamodel.Registry) *workflow.Package {
-	return NewWithPools(defaultPools, models)
+// New creates the sql package over the connection pools the engine shares. query writes files of
+// rows to store, which may be nil.
+func New(models *datamodel.Registry, store *files.Store) *workflow.Package {
+	return NewWithPools(defaultPools, models, store)
 }
 
 // NewWithPools creates the sql package over the given pools. query finds data models in models,
 // which may be nil.
-func NewWithPools(pools *Pools, models *datamodel.Registry) *workflow.Package {
-	f := &functions{Pools: pools, models: models}
+func NewWithPools(pools *Pools, models *datamodel.Registry, store *files.Store) *workflow.Package {
+	f := &functions{Pools: pools, models: models, files: store}
 	return workflow.NewPackage(
 		PackageID,
 		workflow.NewFunction(QueryFunctionID, queryMetadata(), f.query),
 		workflow.NewFunction(ExecFunctionID, execMetadata(), f.exec),
 		workflow.NewFunction(CreateTableFunctionID, createTableMetadata(), f.createTable),
 		workflow.NewFunction(SaveRowsFunctionID, saveRowsMetadata(), f.saveRows),
+		workflow.NewFunction(LoadRowsFunctionID, loadRowsMetadata(), f.loadRows).Resumable(),
 		workflow.NewFunction(FindRowsFunctionID, findRowsMetadata(), f.findRows),
 	)
 }

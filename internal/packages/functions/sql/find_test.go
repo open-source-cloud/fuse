@@ -186,6 +186,6 @@ func TestFindRows_NamesWhatIsWrong(t *testing.T) {
 func newOfflineDatabase(t *testing.T) *database {
 	t.Helper()
 	d := &database{t: t, driver: sqlpkg.DriverMySQL, dsn: mysqlDSN, key: []any{"code", "validFrom"}, table: "products", models: productModels()}
-	d.pkg = sqlpkg.NewWithPools(sqlpkg.NewPools(), datamodel.NewRegistry(d.models))
+	d.pkg = sqlpkg.NewWithPools(sqlpkg.NewPools(), datamodel.NewRegistry(d.models), nil)
 	return d
 }

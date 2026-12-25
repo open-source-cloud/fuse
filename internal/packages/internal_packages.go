@@ -75,6 +75,9 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// MaxFileSize caps the files functions read, in bytes. 0 means files.DefaultMaxSize.
 	MaxFileSize int64
+	// MaxStreamSize caps the files functions read or write in parts, in bytes. 0 means
+	// files.DefaultMaxStreamSize.
+	MaxStreamSize int64
 	// Cloud configures the aws, gcp, azure and cloudflare packages
 	Cloud cloud.Options
 	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
@@ -104,7 +107,7 @@ func NewInternalWithOptions(
 	fuseMetrics *metrics.FuseMetrics,
 	opts InternalOptions,
 ) InternalPackages {
-	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize), pdf.New(opts.PDF)
+	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize).WithMaxStreamSize(opts.MaxStreamSize), pdf.New(opts.PDF)
 	if r, ok := registry.(FileUser); ok {
 		r.UseFiles(store)
 	}
@@ -156,12 +159,13 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
-		sqlpkg.New(p.dataModels),
+		sqlpkg.New(p.dataModels, p.files),
 		a2a.New(p.a2a),
 		brasilapi.New(),
 		sheet.New(p.files),
 		archive.New(p.files),
-		data.New(p.dataModels),
+		data.New(p.dataModels, p.files),
+		data.NewStats(p.files),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),

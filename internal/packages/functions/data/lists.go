@@ -2,6 +2,7 @@ package data
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"slices"
 
@@ -18,11 +19,10 @@ const (
 )
 
 func sortMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		param("by", typeList, "Fields to sort by, first one first: a field name, or {field, order} with order asc (default) or desc. Not needed when the items are plain values", nil),
 		param("order", typeString, "asc (default) or desc, for the fields in by that do not set their own", orderAsc),
-	}, []workflow.ParameterSchema{itemsOutput, countOutput})
+	}, nil)
 }
 
 type sortField struct {
@@ -45,7 +45,7 @@ const (
 )
 
 func sortItems(r *run) (map[string]any, error) {
-	items, err := r.list("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -53,42 +53,65 @@ func sortItems(r *run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	type row struct {
-		item any
-		keys []sortKey
+	if r.large {
+		return r.sortLarge(items, fields)
 	}
-	// The root collation orders accented letters next to the plain ones: Agua, Água, Bola.
-	collator := collate.New(language.Und)
-	var buf collate.Buffer
-	rows := make([]row, len(items))
-	for i, item := range items {
-		if err := r.step(); err != nil {
-			return nil, err
-		}
-		keys := make([]sortKey, len(fields))
-		for j, f := range fields {
-			v := item
-			if f.field != "" {
-				v, _ = lookup(item, f.field)
-			}
-			keys[j] = newSortKey(v, collator, &buf)
-			buf.Reset()
-		}
-		rows[i] = row{item: item, keys: keys}
+	keys := newKeyReader(fields)
+	rows := make([]sortRow, 0, len(items.items))
+	if err := items.each(func(_ int, item any) error {
+		rows = append(rows, sortRow{item: item, keys: keys.read(item)})
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	slices.SortStableFunc(rows, func(a, b row) int {
-		for j, f := range fields {
-			if c := compareKeys(a.keys[j], b.keys[j], f.desc); c != 0 {
-				return c
+	slices.SortStableFunc(rows, func(a, b sortRow) int { return compareRows(a.keys, b.keys, fields) })
+	return r.emit(func(add func(any) error) error {
+		for i := range rows {
+			if err := add(rows[i].item); err != nil {
+				return err
 			}
 		}
-		return 0
+		return nil
 	})
-	out := make([]any, len(rows))
-	for i := range rows {
-		out[i] = rows[i].item
+}
+
+type sortRow struct {
+	item any
+	keys []sortKey
+}
+
+// keyReader reads the values that rows are sorted by.
+type keyReader struct {
+	fields   []sortField
+	collator *collate.Collator
+	buf      collate.Buffer
+}
+
+func newKeyReader(fields []sortField) *keyReader {
+	// The root collation orders accented letters next to the plain ones: Agua, Água, Bola.
+	return &keyReader{fields: fields, collator: collate.New(language.Und)}
+}
+
+func (k *keyReader) read(item any) []sortKey {
+	keys := make([]sortKey, len(k.fields))
+	for j, f := range k.fields {
+		v := item
+		if f.field != "" {
+			v, _ = lookup(item, f.field)
+		}
+		keys[j] = newSortKey(v, k.collator, &k.buf)
+		k.buf.Reset()
 	}
-	return map[string]any{"items": out, "count": len(out)}, nil
+	return keys
+}
+
+func compareRows(a, b []sortKey, fields []sortField) int {
+	for j, f := range fields {
+		if c := compareKeys(a[j], b[j], f.desc); c != 0 {
+			return c
+		}
+	}
+	return 0
 }
 
 func (r *run) sortFields() ([]sortField, error) {
@@ -167,19 +190,21 @@ func compareKeys(a, b sortKey, desc bool) int {
 }
 
 func uniqueMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		param("by", "[]string", "Fields that make an item the same as another. Default: the whole item", nil),
 		param("keep", typeString, "Which of the repeated items stays: first (default) or last", keepFirst),
 	}, []workflow.ParameterSchema{
-		itemsOutput, countOutput,
-		param("duplicates", typeList, "Items left out", nil),
+		param("duplicates", typeList, "Items left out. Not returned with rowsFile or output file", nil),
 		param("duplicateCount", typeInt, "Number of items left out", nil),
 	})
 }
 
+// maxUniqueKeys caps the different items of a file that unique remembers. Measured: 5,000,000
+// took the process to 480 MB.
+const maxUniqueKeys = 2_000_000
+
 func uniqueItems(r *run) (map[string]any, error) {
-	items, err := r.list("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -191,45 +216,69 @@ func uniqueItems(r *run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	chosen := make(map[string]int, len(items)) // key to the index of the item that stays
-	keys := make([]string, len(items))
-	for i, item := range items {
-		if err := r.step(); err != nil {
+	// A hash instead of the key, so the memory does not depend on how long the items are.
+	keyFor := func(item any) [16]byte {
+		var key string
+		if by == nil {
+			key = keyOf(item)
+		} else {
+			key, _ = fieldsKey(item, by)
+		}
+		sum := sha256.Sum256([]byte(key))
+		return [16]byte(sum[:16])
+	}
+	chosen := map[[16]byte]int{} // key to the index of the item that stays
+	choose := func(i int, item any) error {
+		key := keyFor(item)
+		if _, seen := chosen[key]; !seen || keep == keepLast {
+			chosen[key] = i
+		}
+		if len(chosen) > maxUniqueKeys {
+			return fmt.Errorf("%w: unique can tell apart at most %d items", ErrStateTooLarge, maxUniqueKeys)
+		}
+		return nil
+	}
+	if keep == keepLast { // which one is the last is only known at the end
+		if err := items.each(choose); err != nil {
 			return nil, err
 		}
-		if by == nil {
-			keys[i] = keyOf(item)
-		} else {
-			keys[i], _ = fieldsKey(item, by)
-		}
-		if _, seen := chosen[keys[i]]; !seen || keep == keepLast {
-			chosen[keys[i]] = i
-		}
 	}
-	out := make([]any, 0, len(chosen))
-	duplicates := []any{}
-	for i, item := range items {
-		if chosen[keys[i]] == i {
-			out = append(out, item)
-		} else {
-			duplicates = append(duplicates, item)
-		}
+	duplicates, duplicateCount := []any{}, 0
+	out, err := r.emit(func(add func(any) error) error {
+		return items.each(func(i int, item any) error {
+			if keep == keepFirst {
+				if err := choose(i, item); err != nil {
+					return err
+				}
+			}
+			if chosen[keyFor(item)] == i {
+				return add(item)
+			}
+			duplicateCount++
+			if !r.large {
+				duplicates = append(duplicates, item)
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{
-		"items": out, "count": len(out),
-		"duplicates": duplicates, "duplicateCount": len(duplicates),
-	}, nil
+	if !r.large {
+		out["duplicates"] = duplicates
+	}
+	out["duplicateCount"] = duplicateCount
+	return out, nil
 }
 
 func explodeMetadata() workflow.FunctionMetadata {
-	return metadata([]workflow.ParameterSchema{
-		itemsParam,
+	return largeMetadata([]workflow.ParameterSchema{
 		required("field", typeString, "Field that holds the list, e.g. products or order.products"),
 		param("as", typeString, "Name of the field that receives each entry of the list. Default: the last part of field", nil),
 		param("merge", typeBool, "Put the fields of each entry directly on the new item, instead of under as. An entry field with the name of an existing one fails unless prefix is set", false),
 		param("prefix", typeString, "With merge: text added before the name of each entry field, e.g. product_", nil),
 		param("keepEmpty", typeBool, "Keep items whose list is empty or missing, without an entry", false),
-	}, []workflow.ParameterSchema{itemsOutput, countOutput})
+	}, nil)
 }
 
 type exploder struct {
@@ -241,7 +290,7 @@ type exploder struct {
 }
 
 func explodeItems(r *run) (map[string]any, error) {
-	items, err := r.objects("items")
+	items, err := r.itemsSource()
 	if err != nil {
 		return nil, err
 	}
@@ -267,41 +316,44 @@ func explodeItems(r *run) (map[string]any, error) {
 	if x.keepEmpty, err = r.flag("keepEmpty", false); err != nil {
 		return nil, err
 	}
-	out := []any{}
-	for i, item := range items {
-		if out, err = x.explode(out, item); err != nil {
-			return nil, fmt.Errorf("item %d: %w", i, err)
-		}
-	}
-	return map[string]any{"items": out, "count": len(out)}, nil
+	return r.emit(func(add func(any) error) error {
+		return items.eachObject(func(i int, item map[string]any) error {
+			if err := x.explode(add, item); err != nil {
+				return fmt.Errorf("item %d: %w", i, err)
+			}
+			return nil
+		})
+	})
 }
 
-func (x *exploder) explode(out []any, item map[string]any) ([]any, error) {
+func (x *exploder) explode(add func(any) error, item map[string]any) error {
 	v, _ := lookup(item, x.field)
 	list, ok := v.([]any)
 	if !ok && v != nil {
-		return nil, fmt.Errorf("%w: %s must be a list, got %s", ErrInput, x.field, typeName(v))
+		return fmt.Errorf("%w: %s must be a list, got %s", ErrInput, x.field, typeName(v))
 	}
 	base := without(item, x.field)
 	if len(list) == 0 && x.keepEmpty {
-		return append(out, base), nil
+		return add(base)
 	}
 	cost := sizeOf(base)
 	for _, entry := range list {
 		if err := x.run.step(); err != nil {
-			return nil, err
+			return err
 		}
 		total := cost.plus(sizeOf(entry))
 		if err := x.run.budget.spend(total.values, total.text); err != nil {
-			return nil, err
+			return err
 		}
 		row, err := x.row(base, entry)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, row)
+		if err := add(row); err != nil {
+			return err
+		}
 	}
-	return out, nil
+	return nil
 }
 
 func (x *exploder) row(base map[string]any, entry any) (map[string]any, error) {

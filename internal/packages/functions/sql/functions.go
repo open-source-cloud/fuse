@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/open-source-cloud/fuse/internal/datamodel"
+	"github.com/open-source-cloud/fuse/internal/packages/rowfile"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -69,10 +71,13 @@ func metadata(params, output []workflow.ParameterSchema) workflow.FunctionMetada
 
 func queryMetadata() workflow.FunctionMetadata {
 	params := append(commonParams(),
-		param("limit", "int", false, "Maximum rows returned (default 1000)", defaultLimit),
+		param("limit", "int", false, "Maximum rows returned (default 1000). With output file: default every row", nil),
+		param("output", "string", false, "values (default) returns the rows. file writes them to a file and returns rowsFile, for sets of rows too large to pass between nodes", "values"),
+		param("file", "string", false, "With output file: key to keep the file under. Default: a temporary file, deleted with the execution", nil),
 		param("dataModel", "string", false, "Data model each row becomes, e.g. customer or customer@2. Name columns after its fields, with dots for nested ones: city AS \"address.city\"", nil))
 	return metadata(params, []workflow.ParameterSchema{
-		param("rows", "[]map", false, "Rows as objects keyed by column name", nil),
+		param("rows", "[]map", false, "Rows as objects keyed by column name. Not set with output file", nil),
+		param("rowsFile", "map", false, "With output file: the reference to the rows, for the next node", nil),
 		param("columns", "[]string", false, "Column names in result order", nil),
 		param("count", "int", false, "Number of rows returned", nil),
 		param("truncated", "bool", false, "True when the query had more rows than limit", nil),
@@ -188,11 +193,15 @@ func (p *functions) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
+	toFile, err := rowfile.Wanted(input)
+	if err != nil {
+		return workflow.NewFunctionResultError(err)
+	}
 	limit := input.GetInt("limit")
-	if limit > maxLimit {
+	if limit > maxLimit && !toFile {
 		return workflow.NewFunctionResultError(ErrBadLimit)
 	}
-	if limit <= 0 {
+	if limit <= 0 && !toFile {
 		limit = defaultLimit
 	}
 
@@ -210,7 +219,12 @@ func (p *functions) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 	}
 	defer func() { _ = rows.Close() }()
 
-	output, err := scanRows(rows, limit, model)
+	var output map[string]any
+	if toFile {
+		output, err = p.writeRows(ctx, execInfo, rows, limit, model)
+	} else {
+		output, err = scanRows(rows, limit, model)
+	}
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -261,49 +275,89 @@ func execOne(ctx context.Context, req request) (sql.Result, error) {
 
 // scanRows reads up to limit rows. With a model, each row becomes the object the model describes.
 func scanRows(rows *sql.Rows, limit int, model *datamodel.Compiled) (map[string]any, error) {
-	columns, err := rows.Columns()
+	out := make([]any, 0)
+	columns, truncated, err := eachRow(rows, limit, model, func(row map[string]any) error {
+		out = append(out, row)
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	return map[string]any{"rows": out, "columns": columns, "count": len(out), "truncated": truncated}, nil
+}
+
+// writeRows saves the rows to a file and returns a reference to it, so they are never all in
+// memory. Without a limit it reads every row.
+func (p *functions) writeRows(ctx context.Context, execInfo *workflow.ExecutionInfo, rows *sql.Rows, limit int, model *datamodel.Compiled) (map[string]any, error) {
+	if limit <= 0 {
+		limit = math.MaxInt
+	}
+	modelRef := ""
+	if model != nil {
+		modelRef = fmt.Sprintf("%s@%d", model.Model.ID, model.Model.Version)
+	}
+	var columns []string
+	var truncated bool
+	ref, err := rowfile.Write(ctx, p.files, rowfile.Key(execInfo, execInfo.Input.GetStr("file")), modelRef, func(add func(any) error) error {
+		var err error
+		columns, truncated, err = eachRow(rows, limit, model, func(row map[string]any) error { return add(row) })
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"rowsFile": ref.Output(), "columns": columns, "count": ref.Count, "truncated": truncated}, nil
+}
+
+// eachRow calls each with up to limit rows and reports whether there were more.
+func eachRow(rows *sql.Rows, limit int, model *datamodel.Compiled, each func(map[string]any) error) ([]string, bool, error) {
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, false, err
 	}
 	var arrays map[int]struct{}
 	if model != nil {
 		if arrays, err = mappableColumns(rows, columns); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	out := make([]any, 0)
-	truncated := false
-	for rows.Next() {
-		if len(out) >= limit {
-			truncated = true
-			break
+	for count := 0; rows.Next(); count++ {
+		if count >= limit {
+			return columns, true, nil
 		}
-		values := make([]any, len(columns))
-		ptrs := make([]any, len(columns))
-		for i := range values {
-			ptrs[i] = &values[i]
-			if _, ok := arrays[i]; ok {
-				ptrs[i] = &arrayColumn{into: &values[i]}
-			}
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
-		}
-		row := make(map[string]any, len(columns))
-		for i, name := range columns {
-			row[name] = plainValue(values[i])
+		row, err := scanRow(rows, columns, arrays)
+		if err != nil {
+			return nil, false, err
 		}
 		if model != nil {
 			if row, err = model.Shape(row); err != nil {
-				return nil, fmt.Errorf("row %d does not fit the data model %s: %w", len(out)+1, model.Model.ID, err)
+				return nil, false, fmt.Errorf("row %d does not fit the data model %s: %w", count+1, model.Model.ID, err)
 			}
 		}
-		out = append(out, row)
+		if err := each(row); err != nil {
+			return nil, false, err
+		}
 	}
-	if err := rows.Err(); err != nil {
+	return columns, false, rows.Err()
+}
+
+func scanRow(rows *sql.Rows, columns []string, arrays map[int]struct{}) (map[string]any, error) {
+	values := make([]any, len(columns))
+	ptrs := make([]any, len(columns))
+	for i := range values {
+		ptrs[i] = &values[i]
+		if _, ok := arrays[i]; ok {
+			ptrs[i] = &arrayColumn{into: &values[i]}
+		}
+	}
+	if err := rows.Scan(ptrs...); err != nil {
 		return nil, err
 	}
-	return map[string]any{"rows": out, "columns": columns, "count": len(out), "truncated": truncated}, nil
+	row := make(map[string]any, len(columns))
+	for i, name := range columns {
+		row[name] = plainValue(values[i])
+	}
+	return row, nil
 }
 
 // plainValue turns driver values into JSON friendly ones: text instead of bytes, RFC 3339 for

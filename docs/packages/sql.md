@@ -14,6 +14,7 @@ Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
 | `fuse/pkg/sql/exec` | Runs a statement that changes data and returns rows affected |
 | `fuse/pkg/sql/create-table` | Makes the table of a [data model](../DATA-TABLES.md) |
 | `fuse/pkg/sql/save-rows` | Inserts and updates [rows by key](../DATA-TABLES.md#save-rows) |
+| `fuse/pkg/sql/load-rows` | Saves [a file of rows by key](../DATA-TABLES.md#load-rows), in batches |
 | `fuse/pkg/sql/find-rows` | Reads rows with a [filter](../DATA-TABLES.md#find-rows) instead of SQL |
 
 ### Inputs
@@ -25,7 +26,9 @@ Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses
 | `sql` | string | SQL with placeholders: `$1`, `$2` on Postgres, `?` on MySQL |
 | `args` | list | Values bound to the placeholders, in order |
 | `timeout` | int | Seconds, default 30, at most 300 |
-| `limit` | int | `query` only: maximum rows, default 1000, at most 100000 |
+| `limit` | int | `query` only: maximum rows, default 1000, at most 100000. With `output: file`, any number, default every row |
+| `output` | string | `query` only: `values` (default) or `file`. See [large results](#large-results) |
+| `file` | string | `query` only, with `output: file`: key to keep the file under |
 | `dataModel` | string | `query` only: [data model](../DATA-MODELS.md#map-rows-to-objects) each row becomes, e.g. `customer` or `customer@2` |
 | `readOnly` | bool | `exec` only: refuse to run (map it from the credential) |
 
@@ -40,7 +43,25 @@ For MySQL add `parseTime=true` to the DSN so dates come back as dates.
 back as strings and dates as RFC 3339 strings. With `dataModel`, each row is the object the model
 describes, and a row that does not fit fails the node.
 
+With `output: file` there is no `rows`. `rowsFile` holds the reference to the file instead.
+
 `exec`: `rowsAffected` and, on MySQL, `lastInsertId`.
+
+### Large results
+
+Rows returned as values are held in memory and stored with the execution. For more than some
+thousands of rows, set `output` to `file`: the rows go from the database to a file one by one, and
+the node returns a reference to it. [`load-rows`](../DATA-TABLES.md#load-rows) saves such a file to a
+table. An agent cannot ask for a file.
+
+```json
+{ "rowsFile": { "file": "tmp/<workflowId>/<execId>.jsonl.gz", "format": "jsonl", "dataModel": "customer@2", "count": 1000000 } }
+```
+
+The file is gzip JSON Lines, one object per line. Without `file` it is temporary and is deleted with
+the execution. With `file` it is kept until you delete it. When the query fails, no file is left.
+`FILES_MAX_STREAM_SIZE_MB` (10240) limits its size after compression, and `timeout` still applies to
+the whole query. See [ADR-0090](../adr/0090-rows-passed-between-nodes-as-files.md).
 
 ## Safety
 
@@ -71,7 +92,7 @@ describes, and a row that does not fit fails the node.
   schemas, runs, credentials or API keys.
 - `SQL_ALLOWED_DATABASES` lets workflows use other MySQL databases on the engine's own server, for
   a small installation with one server. See [below](#a-database-on-the-engines-server).
-- `exec`, `create-table`, `save-rows` and `find-rows` are never offered to `ai/agent` as tools. `query` is offered only when the agent node
+- `exec`, `create-table`, `save-rows`, `load-rows` and `find-rows` are never offered to `ai/agent` as tools. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
   `multiStatements`, `allowAllFiles` and `interpolateParams`, and the Postgres simple protocol.
