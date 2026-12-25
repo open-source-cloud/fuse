@@ -42,7 +42,8 @@ The design is in [ADR-0041](../adr/0041-queue-triggers.md).
 A cloud trigger without `credential` is not started by default: the server's own cloud identity belongs
 to the engine, and every schema author would share it, reading and deleting messages on any queue
 the host can reach. Set `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true` (the same switch as the cloud
-packages) only on a server where everyone who can save a schema may use that identity. The SDKs
+packages) only on a server where everyone who can save a schema may use that identity
+([setup on AWS](../DEPLOYMENT.md#running-on-aws-with-a-role)). The SDKs
 then use their normal chain: IAM roles and `AWS_*` variables, Google Application Default
 Credentials, or `DefaultAzureCredential` with `namespace`. Even then, a trigger without
 `credential` may not set `endpoint`, its SQS `queue` must be an `https://...amazonaws.com` URL and

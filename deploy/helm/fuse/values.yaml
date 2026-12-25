@@ -23,7 +23,7 @@ fullnameOverride: ""
 serviceAccount:
   # -- Whether to create a service account
   create: true
-  # -- Annotations to add to the service account
+  # -- Annotations to add to the service account, such as eks.amazonaws.com/role-arn
   annotations: {}
   # -- The name of the service account (auto-generated if empty)
   name: ""
@@ -85,11 +85,11 @@ objectStore:
   fsBasePath: /data/fuse
   # -- S3 bucket name
   s3Bucket: fuse-data
-  # -- S3 endpoint (e.g. http://minio:9000)
+  # -- S3 endpoint (e.g. http://minio:9000). Empty means AWS S3 in s3Region
   s3Endpoint: ""
   # -- S3 region
   s3Region: us-east-1
-  # -- S3 access key
+  # -- S3 access key. Empty with s3SecretKey means the AWS role of the pod
   s3AccessKey: ""
   # -- S3 secret key
   s3SecretKey: ""
