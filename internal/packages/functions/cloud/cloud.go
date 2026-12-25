@@ -123,9 +123,17 @@ type Storage interface {
 	SignURL(ctx context.Context, bucket, key, method string, expires time.Duration) (string, error)
 }
 
+// Message is what a Publisher sends
+type Message struct {
+	Body       []byte
+	Attributes map[string]string
+	// Key is the same each time the step runs again. A queue that finds repeated messages gets it.
+	Key string
+}
+
 // Publisher sends one message to a queue or topic and returns the provider's message id
 type Publisher interface {
-	Publish(ctx context.Context, target string, body []byte, attributes map[string]string) (string, error)
+	Publish(ctx context.Context, target string, msg Message) (string, error)
 }
 
 // Opener builds a client from a node's input (credentials, region, project, ...)
@@ -379,7 +387,7 @@ func PublishFunction(id string, target workflow.ParameterSchema, auth []workflow
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
-		id, err := client.Publish(ctx, to, body, input.GetMapStr("attributes"))
+		id, err := client.Publish(ctx, to, Message{Body: body, Attributes: input.GetMapStr("attributes"), Key: execInfo.StepKey})
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}

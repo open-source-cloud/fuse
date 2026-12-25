@@ -47,11 +47,12 @@ func (r *JournalRepository) Append(workflowID string, entries ...workflow.Journa
 	if isDuplicateEntry(err) {
 		stored, storedErr := r.storedEntries(ctx, workflowID, entries[0].Sequence)
 		if storedErr != nil {
-			return storedErr
+			return fmt.Errorf("%w: %w", repositories.ErrUnavailable, storedErr)
 		}
 		if n := repositories.StoredEntries(stored, entries); n > 0 {
 			return r.Append(workflowID, entries[n:]...)
 		}
+		return fmt.Errorf("%w: %w", repositories.ErrJournalConflict, err)
 	}
 	return fmt.Errorf("mysql/journal: insert %d entries: %w", len(entries), err)
 }

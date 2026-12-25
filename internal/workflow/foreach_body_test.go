@@ -59,7 +59,7 @@ func newLoopBodyWorkflow(t *testing.T) *Workflow {
 
 func startIteration(t *testing.T, wf *Workflow, item string) *workflowactions.RunFunctionAction {
 	t.Helper()
-	action, _, err := wf.StartForEachIteration("loop", map[string]any{"item": item})
+	action, _, err := wf.StartForEachIteration("", 0, "loop", map[string]any{"item": item})
 	require.NoError(t, err)
 	return action
 }

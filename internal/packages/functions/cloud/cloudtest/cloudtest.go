@@ -17,7 +17,7 @@ func Run(t *testing.T, pkg *workflow.Package, fn string, data map[string]any) wo
 	require.NoError(t, err)
 	for _, f := range pkg.Functions {
 		if f.ID == fn {
-			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", StepKey: "step-key", Input: input})
 			require.NoError(t, err)
 			return result.Output
 		}

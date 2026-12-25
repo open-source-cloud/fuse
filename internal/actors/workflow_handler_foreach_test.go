@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -230,4 +231,55 @@ func (p *waitProcess) functions() []messaging.ExecuteFunctionMessage {
 		}
 	}
 	return all
+}
+
+// orderedJournal notes how many steps were already sent off when the start of each one was stored.
+type orderedJournal struct {
+	repositories.JournalRepository
+	process *waitProcess
+	late    []string
+}
+
+func (j *orderedJournal) Append(id string, entries ...internalworkflow.JournalEntry) error {
+	for _, entry := range entries {
+		for _, sent := range j.process.functions() {
+			if entry.Type == internalworkflow.JournalStepStarted && sent.ExecID.String() == entry.ExecID {
+				j.late = append(j.late, entry.FunctionNodeID)
+			}
+		}
+	}
+	return j.JournalRepository.Append(id, entries...)
+}
+
+func TestWorkflowHandler_ForEach_GoesOnAfterARestart(t *testing.T) {
+	// Arrange
+	fixture := newWaitFixture(t)
+	fixture.graph = withoutWork(t, foreachGraph(t, "debug/nil", nil))
+	handler, process := fixture.newHandler(t)
+	order := &orderedJournal{JournalRepository: handler.journalRepo, process: process}
+	handler.journalRepo = order
+	handler.workflow.SetTriggerInput(map[string]any{"items": []any{"a", "b", "c"}})
+	handler.handleWorkflowAction(handler.workflow.Trigger())
+	answer := func(h *WorkflowHandler, run messaging.ExecuteFunctionMessage, name string) {
+		require.NoError(t, h.handleMsgFunctionResult(messaging.NewFunctionResultMessage(
+			fixture.workflowID, run.ThreadID, run.ExecID, workflow.NewFunctionResultSuccessWith(map[string]any{"name": name}))))
+	}
+	answer(handler, process.functions()[0], "a")
+	interrupted := process.functions()[1]
+
+	// Act: the replica dies while the second item runs.
+	resumed, after := fixture.restart(t)
+	again := after.functions()[0]
+	answer(resumed, again, "b")
+	answer(resumed, after.functions()[1], "c")
+
+	// Assert
+	assert.Empty(t, order.late, "a step starts only after its start is stored")
+	assert.NotEqual(t, interrupted.ExecID, again.ExecID)
+	assert.Equal(t, interrupted.StepKey, again.StepKey, "the item runs again with the same key")
+	runs := after.functions()
+	require.Len(t, runs, 3, "the finished item does not run again")
+	assert.Equal(t, "debug/end", runs[2].FunctionID)
+	results, _ := resumed.workflow.AggregatedOutputSnapshot()["loop"].(map[string]any)
+	assert.Equal(t, []any{map[string]any{"name": "a"}, map[string]any{"name": "b"}, map[string]any{"name": "c"}}, results["results"])
 }

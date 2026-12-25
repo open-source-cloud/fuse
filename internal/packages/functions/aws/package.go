@@ -50,7 +50,7 @@ func New(store *files.Store, opts cloud.Options) *workflow.Package {
 		cloud.PublishFunction(SQSSendFunctionID, cloud.Param("queueUrl", "string", "Queue URL", nil),
 			append([]workflow.ParameterSchema{
 				cloud.Param("groupId", "string", "Message group id (FIFO queues)", nil),
-				cloud.Param("deduplicationId", "string", "Deduplication id (FIFO queues without content based deduplication)", nil),
+				cloud.Param("deduplicationId", "string", "Deduplication id (FIFO queues). The default is the key of the step, which is the same when it runs again", nil),
 				cloud.Param("delaySeconds", "int", "Delay before the message is visible (0 to 900)", nil),
 			}, authParams...), cloud.Guard(opts, hasKeys, openSQS), opts),
 		cloud.PublishFunction(SNSPublishFunctionID, cloud.Param("topicArn", "string", "Topic ARN", nil),

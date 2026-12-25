@@ -54,7 +54,7 @@ func openServiceBus(_ context.Context, input *workflow.FunctionInput) (cloud.Pub
 	}, nil
 }
 
-func (p *serviceBusPublisher) Publish(ctx context.Context, queue string, body []byte, attrs map[string]string) (string, error) {
+func (p *serviceBusPublisher) Publish(ctx context.Context, queue string, m cloud.Message) (string, error) {
 	if p.close != nil {
 		defer func() { _ = p.close(ctx) }()
 	}
@@ -63,17 +63,21 @@ func (p *serviceBusPublisher) Publish(ctx context.Context, queue string, body []
 		return "", fmt.Errorf("servicebus sender: %w", err)
 	}
 	defer func() { _ = sender.Close(ctx) }()
-	id := uuid.NewString()
-	msg := &azservicebus.Message{Body: body, MessageID: &id}
+	// Service Bus drops a repeated id on a queue with duplicate detection.
+	id := m.Key
+	if id == "" {
+		id = uuid.NewString()
+	}
+	msg := &azservicebus.Message{Body: m.Body, MessageID: &id}
 	if p.sessionID != "" {
 		msg.SessionID = &p.sessionID
 	}
 	if p.contentType != "" {
 		msg.ContentType = &p.contentType
 	}
-	if len(attrs) > 0 {
-		msg.ApplicationProperties = make(map[string]any, len(attrs))
-		for k, v := range attrs {
+	if len(m.Attributes) > 0 {
+		msg.ApplicationProperties = make(map[string]any, len(m.Attributes))
+		for k, v := range m.Attributes {
 			msg.ApplicationProperties[k] = v
 		}
 	}

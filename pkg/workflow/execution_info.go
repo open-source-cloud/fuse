@@ -8,6 +8,7 @@ func NewExecutionInfo(workflowID ID, execID ExecID, environment string, input *F
 		WorkflowID:  workflowID,
 		ExecID:      execID,
 		Environment: environment,
+		StepKey:     execID.String(),
 		Input:       input,
 	}
 }
@@ -27,8 +28,12 @@ type ExecutionInfo struct {
 	Retry int
 	// AgentTool is true when an agent asked for the call, and not a node of the workflow.
 	AgentTool bool
-	Input     *FunctionInput
-	Finish    func(FunctionOutput)
+	// StepKey is the same each time this step of this execution runs: after an error, after a restart, or
+	// on another replica. A step can run again although it already did its work, so a function that changes
+	// something outside sends the key along, or checks whether it did the work for this key before.
+	StepKey string
+	Input   *FunctionInput
+	Finish  func(FunctionOutput)
 
 	ctx context.Context
 }

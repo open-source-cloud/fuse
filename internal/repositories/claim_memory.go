@@ -20,7 +20,12 @@ func (r *MemoryClaimRepository) ClaimWorkflow(_, _ string) (bool, error) {
 	return true, nil
 }
 
-// ReleaseWorkflows is a no-op in memory mode.
+// OpenWorkflows returns none, because nothing is claimed.
+func (r *MemoryClaimRepository) OpenWorkflows(_ string) ([]string, error) {
+	return nil, nil
+}
+
+// ReleaseWorkflows is a no-op.
 func (r *MemoryClaimRepository) ReleaseWorkflows(_ string) error {
 	return nil
 }

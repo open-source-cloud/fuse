@@ -78,7 +78,7 @@ func TestStartForEachIteration_ReturnsActionForBodyNode(t *testing.T) {
 	wf := New(workflow.NewID(), g, "default")
 
 	input := map[string]any{"item": "hello", "index": 0, "total": 1, "isLast": true}
-	action, threadID, err := wf.StartForEachIteration("foreach1", input)
+	action, threadID, err := wf.StartForEachIteration("", 0, "foreach1", input)
 
 	require.NoError(t, err)
 	assert.NotNil(t, action)
@@ -91,10 +91,10 @@ func TestStartForEachIteration_AllocatesUniqueThreads(t *testing.T) {
 	g := buildForEachGraph(t)
 	wf := New(workflow.NewID(), g, "default")
 
-	_, threadID1, err := wf.StartForEachIteration("foreach1", map[string]any{"index": 0})
+	_, threadID1, err := wf.StartForEachIteration("", 0, "foreach1", map[string]any{"index": 0})
 	require.NoError(t, err)
 
-	_, threadID2, err := wf.StartForEachIteration("foreach1", map[string]any{"index": 1})
+	_, threadID2, err := wf.StartForEachIteration("", 0, "foreach1", map[string]any{"index": 1})
 	require.NoError(t, err)
 
 	assert.NotEqual(t, threadID1, threadID2)
@@ -104,7 +104,7 @@ func TestStartForEachIteration_WritesJournalEntries(t *testing.T) {
 	g := buildForEachGraph(t)
 	wf := New(workflow.NewID(), g, "default")
 
-	_, threadID, err := wf.StartForEachIteration("foreach1", map[string]any{"item": "x"})
+	_, threadID, err := wf.StartForEachIteration("", 0, "foreach1", map[string]any{"item": "x"})
 	require.NoError(t, err)
 
 	entries := wf.Journal().Entries()
@@ -129,7 +129,7 @@ func TestStartForEachIteration_ErrorOnMissingNode(t *testing.T) {
 	g := buildForEachGraph(t)
 	wf := New(workflow.NewID(), g, "default")
 
-	_, _, err := wf.StartForEachIteration("does-not-exist", nil)
+	_, _, err := wf.StartForEachIteration("", 0, "does-not-exist", nil)
 	assert.Error(t, err)
 }
 
@@ -161,7 +161,7 @@ func TestStartForEachIteration_ErrorOnMissingEachEdge(t *testing.T) {
 	require.NoError(t, err)
 
 	wf := New(workflow.NewID(), g, "default")
-	_, _, err = wf.StartForEachIteration("foreach1", nil)
+	_, _, err = wf.StartForEachIteration("", 0, "foreach1", nil)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "each")
 }
@@ -272,11 +272,11 @@ func TestForEach_FullCycleRoutes_ToDoneEdge(t *testing.T) {
 	wf.auditLog.NewEntry(0, "foreach1", forEachExecID.String(), map[string]any{"items": []any{"a", "b"}})
 
 	// Spawn iteration threads.
-	action0, tid0, err := wf.StartForEachIteration("foreach1", map[string]any{"item": "a", "index": 0})
+	action0, tid0, err := wf.StartForEachIteration("", 0, "foreach1", map[string]any{"item": "a", "index": 0})
 	require.NoError(t, err)
 	require.NotNil(t, action0)
 
-	action1, tid1, err := wf.StartForEachIteration("foreach1", map[string]any{"item": "b", "index": 1})
+	action1, tid1, err := wf.StartForEachIteration("", 0, "foreach1", map[string]any{"item": "b", "index": 1})
 	require.NoError(t, err)
 	require.NotNil(t, action1)
 
@@ -328,7 +328,7 @@ func TestStartForEachIteration_AppliesEachEdgeInputMappings(t *testing.T) {
 	wf := New(workflow.NewID(), g, "default")
 	iterInput := map[string]any{"item": "Acme, 10 USD", "index": 2, "total": 3, "isLast": true}
 
-	action, threadID, err := wf.StartForEachIteration("foreach1", iterInput)
+	action, threadID, err := wf.StartForEachIteration("", 0, "foreach1", iterInput)
 
 	require.NoError(t, err)
 	assert.Equal(t, "Acme, 10 USD", action.Args["text"])

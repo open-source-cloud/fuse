@@ -43,6 +43,7 @@ func NewApp(
 	executionCleaner *actors.ExecutionCleanerFactory,
 	concurrencyQueue *actors.ConcurrencyQueueFactory,
 	workerTaskWatch *actors.WorkerTaskWatchFactory,
+	openRunWatch *actors.OpenRunWatchFactory,
 	orphanCleaner *actors.OrphanCleanerFactory,
 	replayRunner *actors.ReplayRunnerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
@@ -74,6 +75,7 @@ func NewApp(
 		executionCleaner:   executionCleaner,
 		concurrencyQueue:   concurrencyQueue,
 		workerTaskWatch:    workerTaskWatch,
+		openRunWatch:       openRunWatch,
 		orphanCleaner:      orphanCleaner,
 		replayRunner:       replayRunner,
 		cronScheduler:      cronScheduler,
@@ -195,6 +197,7 @@ type Fuse struct {
 	executionCleaner   *actors.ExecutionCleanerFactory
 	concurrencyQueue   *actors.ConcurrencyQueueFactory
 	workerTaskWatch    *actors.WorkerTaskWatchFactory
+	openRunWatch       *actors.OpenRunWatchFactory
 	orphanCleaner      *actors.OrphanCleanerFactory
 	replayRunner       *actors.ReplayRunnerFactory
 	cronScheduler      *actors.CronSchedulerFactory
@@ -261,6 +264,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.WorkerTaskWatchName,
 			Factory: app.workerTaskWatch.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.OpenRunWatchName,
+			Factory: app.openRunWatch.Factory,
 			Options: opts,
 		},
 	}

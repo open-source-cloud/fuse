@@ -80,7 +80,7 @@ func saveWrite(db *sql.DB, opts repositories.StoreOptions, write repositories.Wr
 	} else {
 		err = commitWrites(context.Background(), db, write)
 	}
-	if err != nil && !wasRolledBack(err) {
+	if err != nil && !repositories.RefusedForItsData(err) {
 		return fmt.Errorf("%w: %w", repositories.ErrUnavailable, err)
 	}
 	return err

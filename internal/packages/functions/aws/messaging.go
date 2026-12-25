@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -23,6 +24,15 @@ func optional(s string) *string {
 		return nil
 	}
 	return aws.String(s)
+}
+
+// deduplicationID gives a message of a FIFO queue or topic the key of its step, so that a repeated step
+// adds no second message within the five minutes AWS looks back. Others refuse the field.
+func deduplicationID(target, chosen, stepKey string) string {
+	if chosen == "" && strings.HasSuffix(target, ".fifo") {
+		return stepKey
+	}
+	return chosen
 }
 
 type sqsPublisher struct {
@@ -47,15 +57,15 @@ func openSQS(ctx context.Context, input *workflow.FunctionInput) (cloud.Publishe
 	}, nil
 }
 
-func (p *sqsPublisher) Publish(ctx context.Context, queueURL string, body []byte, attrs map[string]string) (string, error) {
+func (p *sqsPublisher) Publish(ctx context.Context, queueURL string, msg cloud.Message) (string, error) {
 	in := &sqs.SendMessageInput{
-		QueueUrl: aws.String(queueURL), MessageBody: aws.String(string(body)),
-		MessageGroupId: optional(p.groupID), MessageDeduplicationId: optional(p.deduplicationID),
+		QueueUrl: aws.String(queueURL), MessageBody: aws.String(string(msg.Body)),
+		MessageGroupId: optional(p.groupID), MessageDeduplicationId: optional(deduplicationID(queueURL, p.deduplicationID, msg.Key)),
 		DelaySeconds: int32(min(max(p.delay, 0), 900)), //nolint:gosec // bounded to 900
 	}
-	if len(attrs) > 0 {
-		in.MessageAttributes = make(map[string]sqstypes.MessageAttributeValue, len(attrs))
-		for k, v := range attrs {
+	if len(msg.Attributes) > 0 {
+		in.MessageAttributes = make(map[string]sqstypes.MessageAttributeValue, len(msg.Attributes))
+		for k, v := range msg.Attributes {
 			in.MessageAttributes[k] = sqstypes.MessageAttributeValue{DataType: aws.String(stringType), StringValue: aws.String(v)}
 		}
 	}
@@ -87,14 +97,15 @@ func openSNS(ctx context.Context, input *workflow.FunctionInput) (cloud.Publishe
 	}, nil
 }
 
-func (p *snsPublisher) Publish(ctx context.Context, topicArn string, body []byte, attrs map[string]string) (string, error) {
+func (p *snsPublisher) Publish(ctx context.Context, topicArn string, msg cloud.Message) (string, error) {
 	in := &sns.PublishInput{
-		TopicArn: aws.String(topicArn), Message: aws.String(string(body)),
+		TopicArn: aws.String(topicArn), Message: aws.String(string(msg.Body)),
 		Subject: optional(p.subject), MessageGroupId: optional(p.groupID),
+		MessageDeduplicationId: optional(deduplicationID(topicArn, "", msg.Key)),
 	}
-	if len(attrs) > 0 {
-		in.MessageAttributes = make(map[string]snstypes.MessageAttributeValue, len(attrs))
-		for k, v := range attrs {
+	if len(msg.Attributes) > 0 {
+		in.MessageAttributes = make(map[string]snstypes.MessageAttributeValue, len(msg.Attributes))
+		for k, v := range msg.Attributes {
 			in.MessageAttributes[k] = snstypes.MessageAttributeValue{DataType: aws.String(stringType), StringValue: aws.String(v)}
 		}
 	}

@@ -20,9 +20,10 @@ type ExecuteFunctionMessage struct {
 	// SchemaID and SpendLimit say which spending limits apply to the function (ADR-0058).
 	SchemaID   string                     `json:"schema_id"`
 	SpendLimit *workflow.SpendLimitConfig `json:"spend_limit,omitempty"`
-	// Retry and AgentTool are as in workflow.ExecutionInfo.
-	Retry     int  `json:"retry,omitempty"`
-	AgentTool bool `json:"agent_tool,omitempty"`
+	// Retry, AgentTool and StepKey are as in workflow.ExecutionInfo.
+	Retry     int    `json:"retry,omitempty"`
+	AgentTool bool   `json:"agent_tool,omitempty"`
+	StepKey   string `json:"step_key,omitempty"`
 }
 
 // ExecutingWorkflow is what a function needs to know about the workflow it runs in.
@@ -33,9 +34,10 @@ type ExecutingWorkflow struct {
 	// engine can resolve per-context capabilities.
 	Environment string
 	SpendLimit  *workflow.SpendLimitConfig
-	// Retry and AgentTool say what the function runs for, as in workflow.ExecutionInfo.
+	// Retry, AgentTool and StepKey say what the function runs for, as in workflow.ExecutionInfo.
 	Retry     int
 	AgentTool bool
+	StepKey   string
 }
 
 // NewExecuteFunctionMessage creates a new ExecuteFunction message.
@@ -58,6 +60,7 @@ func NewExecuteFunctionMessage(wf ExecutingWorkflow, execAction *workflowactions
 			SpendLimit:  wf.SpendLimit,
 			Retry:       wf.Retry,
 			AgentTool:   wf.AgentTool,
+			StepKey:     wf.StepKey,
 		},
 	}
 }

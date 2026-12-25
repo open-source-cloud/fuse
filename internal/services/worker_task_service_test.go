@@ -68,7 +68,7 @@ func newWorkerTasks(options config.WorkerTasksConfig, stored map[string]string) 
 func (f workerTaskFixture) enqueue(t *testing.T, input map[string]any) {
 	t.Helper()
 	err := f.Enqueue(t.Context(), f.inbox, &workertask.Task{
-		WorkflowID: "wf-1", ExecID: "exec-1", PackageID: erp, FunctionID: "find", AcceptsFiles: true,
+		WorkflowID: "wf-1", ExecID: "exec-1", StepKey: "step-key", PackageID: erp, FunctionID: "find", AcceptsFiles: true,
 	}, input)
 	require.NoError(t, err)
 }
@@ -93,6 +93,7 @@ func TestWorkerTaskService_TakeAndFinish(t *testing.T) {
 	taken := f.take(t)
 	require.Len(t, taken, 1)
 	assert.Equal(t, map[string]any{"order": "7", "token": "s3cret"}, taken[0].Input)
+	assert.Equal(t, "step-key", taken[0].StepKey, "the worker that takes it may ask another replica")
 	assert.Empty(t, f.take(t), "a leased step is not given twice")
 
 	result := TaskResult{Output: workflow.FunctionOutput{Data: map[string]any{"total": 9}}}

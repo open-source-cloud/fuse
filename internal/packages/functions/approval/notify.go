@@ -114,7 +114,9 @@ func run(fn workflow.Function, a *approval.Approval, args map[string]any) error 
 	if err != nil {
 		return err
 	}
-	result, err := fn(workflow.NewExecutionInfo(a.WorkflowID, a.ExecID, "", input))
+	info := workflow.NewExecutionInfo(a.WorkflowID, a.ExecID, "", input)
+	info.StepKey = "" // one step sends several messages, and they must not pass for the same one
+	result, err := fn(info)
 	if err != nil {
 		return err
 	}

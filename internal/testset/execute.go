@@ -416,7 +416,7 @@ func (e *execution) startLoop(action *workflowactions.RunFunctionAction, nodeID 
 	state := internalworkflow.NewForEachState(action.FunctionExecID, action.ThreadID, nodeID, items,
 		intOf(action.Args["batchSize"]), intOf(action.Args["concurrency"]))
 	e.loops[action.FunctionExecID.String()] = state
-	for i := range state.InitialBatchCount() {
+	for _, i := range state.FirstBatches() {
 		if err := e.startIteration(state, i); err != nil {
 			return err
 		}
@@ -437,7 +437,7 @@ func (e *execution) startIteration(state *internalworkflow.ForEachState, index i
 	} else {
 		input["batch"] = batch
 	}
-	action, threadID, err := e.workflow.StartForEachIteration(state.NodeID, input)
+	action, threadID, err := e.workflow.StartForEachIteration(state.ExecID, index, state.NodeID, input)
 	if err != nil {
 		return err
 	}

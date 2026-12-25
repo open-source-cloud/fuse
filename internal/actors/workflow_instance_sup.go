@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
-	"github.com/open-source-cloud/fuse/pkg/workflow"
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
@@ -51,51 +50,25 @@ type (
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
 func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, error) {
-	if len(args) < 3 || len(args) > 6 {
-		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]")
+	if len(args) != 2 {
+		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 2 == [WorkflowHandlerInitArgs, chan gen.PID]")
 	}
-	workflowID, ok := args[0].(workflow.ID)
+	handlerInitArgs, ok := args[0].(WorkflowHandlerInitArgs)
 	if !ok {
-		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]; first arg must be a workflow.ID, got %T", args[0])
+		return act.SupervisorSpec{}, fmt.Errorf("the first init arg of the workflow instance supervisor must be a WorkflowHandlerInitArgs, got %T", args[0])
 	}
-	schemaID, ok := args[1].(string)
+	started, ok := args[1].(chan gen.PID)
 	if !ok {
-		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]; second arg must be a string, got %T", args[1])
+		return act.SupervisorSpec{}, fmt.Errorf("the second init arg of the workflow instance supervisor must be a chan gen.PID, got %T", args[1])
 	}
-	environment, ok := args[2].(string)
-	if !ok {
-		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]; third arg must be a string, got %T", args[2])
-	}
+	workflowID := handlerInitArgs.workflowID
 
 	// The input is not logged: it can hold personal data. The execution trace has it.
-	a.Log().Debug("starting process %s for workflow %s of schema %s", a.PID(), workflowID, schemaID)
+	a.Log().Debug("starting process %s for workflow %s of schema %s", a.PID(), workflowID, handlerInitArgs.schemaID)
 
-	// An optional fourth arg carries the trigger input (nil on recovery and retry).
-	var input map[string]any
-	if len(args) >= 4 {
-		input, _ = args[3].(map[string]any)
-	}
-	// An optional fifth arg asks to cancel the workflow instead of running it.
-	cancel := false
-	if len(args) >= 5 {
-		cancel, _ = args[4].(bool)
-	}
-	// An optional sixth arg is told the PID. Nobody reads it anymore when ergo restarts the instance.
-	if len(args) == 6 {
-		if started, ok := args[5].(chan gen.PID); ok {
-			select {
-			case started <- a.PID():
-			default:
-			}
-		}
-	}
-
-	handlerInitArgs := WorkflowHandlerInitArgs{
-		schemaID:    schemaID,
-		workflowID:  workflowID,
-		environment: environment,
-		input:       input,
-		cancel:      cancel,
+	select {
+	case started <- a.PID():
+	default: // nobody reads it anymore when ergo restarts the instance
 	}
 
 	// supervisor specification

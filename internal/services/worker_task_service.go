@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,7 @@ func (s *WorkerTaskService) Enqueue(ctx context.Context, sender workertask.Sende
 	if err != nil {
 		return err
 	}
+	stored.StepKey = task.StepKey
 	data, err := json.Marshal(stored)
 	if err != nil {
 		return fmt.Errorf("encode the input for the worker: %w", err)
@@ -198,6 +200,7 @@ func (s *WorkerTaskService) revealedInput(ctx context.Context, task *workertask.
 	if environment == "" {
 		environment = s.environment
 	}
+	task.StepKey = cmp.Or(input.StepKey, task.ExecID.String())
 	resolver := secrets.NewResolver(s.secrets, environment)
 	return input.Reveal(func(name string) (string, error) {
 		value, err := resolver.Resolve(ctx, task.WorkflowID.String(), name)

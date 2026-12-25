@@ -18,6 +18,7 @@ import (
 
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -155,7 +156,7 @@ func (e *emailPkg) sendResend(ctx context.Context, input *workflow.FunctionInput
 		}
 		payload["attachments"] = list
 	}
-	status, body, err := e.postJSON(ctx, e.resendBase+"/emails", key, payload)
+	status, body, err := e.postJSON(ctx, e.resendBase+"/emails", key, m.key, payload)
 	if err != nil {
 		return sendResult{}, fmt.Errorf("resend: %w", err)
 	}
@@ -193,7 +194,7 @@ func (e *emailPkg) sendCloudflare(ctx context.Context, input *workflow.FunctionI
 	}
 	url := e.cloudflareBase + "/accounts/" + account + "/email/sending/send_raw"
 	payload := map[string]any{"from": m.from.Address, "recipients": m.recipients(), "mime_message": string(raw)}
-	status, body, err := e.postJSON(ctx, url, token, payload)
+	status, body, err := e.postJSON(ctx, url, token, "", payload)
 	if err != nil {
 		return sendResult{}, fmt.Errorf("cloudflare: %w", err)
 	}
@@ -212,8 +213,9 @@ func (e *emailPkg) sendCloudflare(ctx context.Context, input *workflow.FunctionI
 	return sendResult{messageID: id, provider: out.Result}, nil
 }
 
-// postJSON sends payload with a bearer token and returns the status and body.
-func (e *emailPkg) postJSON(ctx context.Context, url, bearer string, payload any) (int, []byte, error) {
+// postJSON sends payload with a bearer token, and with a key against sending it twice when there is one.
+// It returns the status and body.
+func (e *emailPkg) postJSON(ctx context.Context, url, bearer, stepKey string, payload any) (int, []byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
@@ -224,6 +226,9 @@ func (e *emailPkg) postJSON(ctx context.Context, url, bearer string, payload any
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
+	if stepKey != "" {
+		req.Header.Set(transport.IdempotencyHeader, stepKey)
+	}
 	resp, err := e.http.Do(req)
 	if err != nil {
 		return 0, nil, err

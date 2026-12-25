@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
+
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 )
 
 type FakeSender struct {
@@ -24,5 +26,5 @@ func PublishWithFake(ctx context.Context, f *FakeSender, queue string, body []by
 		newSender: func(q string) (sbSender, error) { f.Queue = q; return f, nil },
 		sessionID: sessionID,
 	}
-	return p.Publish(ctx, queue, body, attrs)
+	return p.Publish(ctx, queue, cloud.Message{Body: body, Attributes: attrs})
 }

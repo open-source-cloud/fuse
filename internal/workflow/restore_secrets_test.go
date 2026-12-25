@@ -168,7 +168,7 @@ func TestRetryNode_UsesTheSecretOfTheEdgeTakenInALoop(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			first := secretWorkflow(t, schema, store)
 			first.Trigger()
-			start, _, err := first.StartForEachIteration("loop", map[string]any{"item": "x"})
+			start, _, err := first.StartForEachIteration("", 0, "loop", map[string]any{"item": "x"})
 			require.NoError(t, err)
 			var next workflowactions.Action
 			if name == "error" {
@@ -248,7 +248,7 @@ func TestRetryNode_SecretsOfALoopStep(t *testing.T) {
 			Input: []InputMapping{{Source: SourceSecret, Variable: "key", MapTo: "key"}}}},
 	}, store)
 	first.Trigger()
-	call, _, err := first.StartForEachIteration("loop", map[string]any{"item": "x"})
+	call, _, err := first.StartForEachIteration("", 0, "loop", map[string]any{"item": "x"})
 	require.NoError(t, err)
 	failStep(first, call)
 

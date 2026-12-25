@@ -78,7 +78,7 @@ func saveWrite(pool *pgxpool.Pool, opts repositories.StoreOptions, write reposit
 	} else {
 		err = commitWrites(context.Background(), pool, write)
 	}
-	if err != nil && !wasRolledBack(err) {
+	if err != nil && !repositories.RefusedForItsData(err) {
 		return fmt.Errorf("%w: %w", repositories.ErrUnavailable, err)
 	}
 	return err

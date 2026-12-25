@@ -79,6 +79,7 @@ func New(id workflow.ID, graph *Graph, environment string) *Workflow {
 		auditLog:         NewAuditLog(),
 		retryTracker:     NewRetryTracker(),
 		threads:          newThreads(),
+		stepKeys:         newStepKeys(),
 		aggregatedOutput: store.New(),
 		state: RunningState{
 			currentState: StateUntriggered,
@@ -161,6 +162,7 @@ type (
 		auditLog         *AuditLog
 		retryTracker     *RetryTracker
 		threads          *threads
+		stepKeys         *stepKeys
 		aggregatedOutput *store.KV
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
@@ -298,6 +300,7 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 
 	for _, entry := range entries {
 		onIteration := loops.track(entry)
+		w.stepKeys.read(&entry)
 		switch entry.Type {
 		case JournalReplayInput, JournalReplayStart, JournalReplayResult:
 			w.loadReplayEntry(entry)
@@ -727,6 +730,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 	// Generate a new exec ID for the retry
 	newExecID := workflow.NewExecID(entry.ThreadID)
 
+	w.stepKeys.retry(newExecID.String(), failedExecID.String())
 	// Record the manual retry link in the journal
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepManualRetry,
@@ -995,6 +999,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 	var inputErr error
 	if currentThread.ID() != threadID {
 		newOrCurrentThread = w.threads.New(node.thread, execID)
+		delete(w.stepKeys.iterations, node.thread)
 		w.journal.Append(JournalEntry{
 			Type:          JournalThreadCreated,
 			ThreadID:      newOrCurrentThread.ID(),
@@ -1008,6 +1013,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 	}
 	args, inputErr = w.replay.startStep(node.ID(), args, inputErr)
 
+	w.stepKeys.startStep(newOrCurrentThread.ID(), edge.To().ID(), execID.String())
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,

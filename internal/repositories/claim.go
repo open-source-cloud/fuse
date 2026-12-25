@@ -30,6 +30,9 @@ type ClaimRepository interface {
 	// about to run, so the sweep on other nodes cannot steal it (ADR-0018).
 	ClaimWorkflow(nodeID, workflowID string) (bool, error)
 
+	// OpenWorkflows returns the running and sleeping workflows that nodeID claimed.
+	OpenWorkflows(nodeID string) ([]string, error)
+
 	// ReleaseWorkflows releases all workflows claimed by the given node.
 	ReleaseWorkflows(nodeID string) error
 

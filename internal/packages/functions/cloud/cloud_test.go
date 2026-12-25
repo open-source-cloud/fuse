@@ -66,8 +66,8 @@ type memPublisher struct {
 	attrs  map[string]string
 }
 
-func (p *memPublisher) Publish(_ context.Context, target string, body []byte, attrs map[string]string) (string, error) {
-	p.target, p.body, p.attrs = target, body, attrs
+func (p *memPublisher) Publish(_ context.Context, target string, msg cloud.Message) (string, error) {
+	p.target, p.body, p.attrs = target, msg.Body, msg.Attributes
 	return "msg-1", nil
 }
 

@@ -118,6 +118,7 @@ func TestSQSSend_SendsBodyAttributesAndFIFOFields(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.body, &sent))
 	assert.JSONEq(t, `{"orderId":9}`, sent["MessageBody"].(string))
 	assert.Equal(t, "acme", sent["MessageGroupId"])
+	assert.Equal(t, "step-key", sent["MessageDeduplicationId"])
 	assert.Equal(t, "acme", sent["MessageAttributes"].(map[string]any)["tenant"].(map[string]any)["StringValue"])
 }
 
@@ -142,6 +143,7 @@ func TestSNSPublish_SendsMessage(t *testing.T) {
 	assert.Equal(t, "Publish", rec.form.Get("Action"))
 	assert.Equal(t, "disk full", rec.form.Get("Message"))
 	assert.Equal(t, "Alert", rec.form.Get("Subject"))
+	assert.False(t, rec.form.Has("MessageDeduplicationId"), "only FIFO topics take it")
 	assert.True(t, strings.HasSuffix(rec.form.Get("TopicArn"), ":alerts"))
 }
 

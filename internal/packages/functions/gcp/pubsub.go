@@ -25,7 +25,7 @@ func openPubSub(_ context.Context, input *workflow.FunctionInput) (cloud.Publish
 	return &pubsubPublisher{project: input.GetStr("project"), orderingKey: input.GetStr("orderingKey"), opts: clientOptions(input)}, nil
 }
 
-func (p *pubsubPublisher) Publish(ctx context.Context, topic string, body []byte, attrs map[string]string) (string, error) {
+func (p *pubsubPublisher) Publish(ctx context.Context, topic string, msg cloud.Message) (string, error) {
 	project := p.project
 	if parts := strings.Split(topic, "/"); len(parts) == 4 && parts[0] == "projects" && parts[2] == "topics" {
 		project = parts[1]
@@ -43,7 +43,7 @@ func (p *pubsubPublisher) Publish(ctx context.Context, topic string, body []byte
 	if p.orderingKey != "" {
 		pub.EnableMessageOrdering = true
 	}
-	id, err := pub.Publish(ctx, &pubsub.Message{Data: body, Attributes: attrs, OrderingKey: p.orderingKey}).Get(ctx)
+	id, err := pub.Publish(ctx, &pubsub.Message{Data: msg.Body, Attributes: msg.Attributes, OrderingKey: p.orderingKey}).Get(ctx)
 	if err != nil {
 		return "", fmt.Errorf("pubsub publish: %w", err)
 	}
