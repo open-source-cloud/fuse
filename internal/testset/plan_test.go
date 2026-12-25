@@ -58,5 +58,8 @@ func TestCheckAgent(t *testing.T) {
 func TestWritesFile(t *testing.T) {
 	assert.True(t, writesFile("fuse/pkg/pdf/to-text", map[string]any{"output": "a.txt"}))
 	assert.False(t, writesFile("fuse/pkg/pdf/to-text", map[string]any{"output": ""}))
+	assert.True(t, writesFile("fuse/pkg/data/sort", map[string]any{"output": "file"}))
+	assert.True(t, writesFile("fuse/pkg/sheet/csv-read", map[string]any{"output": "file"}))
+	assert.False(t, writesFile("fuse/pkg/data/sort", map[string]any{"output": "values"}))
 	assert.False(t, writesFile("fuse/pkg/ai/chat", map[string]any{"output": "x"}))
 }

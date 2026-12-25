@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -218,13 +219,17 @@ var safeFunctions = map[string]bool{
 
 func isSafe(functionID string) bool { return safeFunctions[functionID] }
 
-// fileInputs name the input that makes a safe function write a file instead of answering.
+// fileInputs name the input that makes a safe function write a file instead of answering. The data steps
+// and csv-read are not here: they write with output "file" (see writesFile), and an agent never gets that input.
 var fileInputs = map[string]string{
 	"fuse/pkg/pdf/to-markdown": "output",
 	"fuse/pkg/pdf/to-text":     "output",
 }
 
 func writesFile(functionID string, args map[string]any) bool {
+	if args["output"] == "file" && (strings.HasPrefix(functionID, "fuse/pkg/data/") || functionID == "fuse/pkg/sheet/csv-read") {
+		return true
+	}
 	name, can := fileInputs[functionID]
 	return can && args[name] != nil && args[name] != ""
 }

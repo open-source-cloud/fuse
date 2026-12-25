@@ -66,7 +66,7 @@ func newLab(t *testing.T) *lab {
 		registry.Register(pkg)
 	}
 	registry.Register(l.testPackage())
-	l.graphs = services.NewGraphService(repositories.NewMemoryGraphRepository(), registry, nil)
+	l.graphs = services.NewGraphService(repositories.NewMemoryGraphRepository(), registry)
 	l.params = testset.Params{
 		Store: repositories.NewMemoryTestSetRepository(), Objects: objectstore.NewMemoryObjectStore(), Graphs: l.graphs,
 		Packages: registry, Secrets: secrets.NewMemorySecretStore(), Environment: "default", Activity: l.busy,
