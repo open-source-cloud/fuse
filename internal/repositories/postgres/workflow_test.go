@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/open-source-cloud/fuse/internal/mocks"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
@@ -26,13 +27,14 @@ func TestWorkflowRepository_RestoreOutput(t *testing.T) {
 	missing := "workflows/missing/output.json"
 
 	tests := []struct {
-		name string
-		ref  *string
-		want map[string]any
+		name   string
+		stored repositories.StoredPayload
+		want   map[string]any
 	}{
-		{name: "loads the stored output", ref: &key, want: map[string]any{"n1": map[string]any{"answer": float64(42)}}},
-		{name: "no ref leaves output empty", ref: nil, want: map[string]any{}},
-		{name: "missing object leaves output empty", ref: &missing, want: map[string]any{}},
+		{name: "loads the stored output", stored: repositories.StoredPayload{Key: &key}, want: map[string]any{"n1": map[string]any{"answer": float64(42)}}},
+		{name: "no ref leaves output empty", stored: repositories.StoredPayload{}, want: map[string]any{}},
+		{name: "loads the output kept in the row", stored: repositories.StoredPayload{Row: []byte(`{"n1":{"answer":7}}`), Key: &missing}, want: map[string]any{"n1": map[string]any{"answer": float64(7)}}},
+		{name: "missing object leaves output empty", stored: repositories.StoredPayload{Key: &missing}, want: map[string]any{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,7 +45,7 @@ func TestWorkflowRepository_RestoreOutput(t *testing.T) {
 			wf := newOutputTestWorkflow(t)
 
 			// Act
-			err := repo.restoreOutput(ctx, wf, tt.ref)
+			err := repo.restoreOutput(ctx, wf, tt.stored)
 
 			// Assert
 			require.NoError(t, err)
@@ -61,7 +63,7 @@ func TestWorkflowRepository_RestoreOutput_CorruptObject(t *testing.T) {
 	repo := &WorkflowRepository{store: store}
 
 	// Act
-	err := repo.restoreOutput(ctx, newOutputTestWorkflow(t), &key)
+	err := repo.restoreOutput(ctx, newOutputTestWorkflow(t), repositories.StoredPayload{Key: &key})
 
 	// Assert
 	assert.Error(t, err)

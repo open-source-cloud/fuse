@@ -10,8 +10,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
-	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
-	"golang.org/x/sync/errgroup"
 )
 
 // JournalRepository implements JournalRepository backed by MySQL + ObjectStore.
@@ -126,141 +124,95 @@ func appendEntry(ctx context.Context, tx *sql.Tx, workflowID string, entry workf
 	return nil
 }
 
-type journalRow struct {
-	entry     workflow.JournalEntry
-	inputRef  *string
-	resultRef *string
-	dataRef   *string
-}
-
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.
 func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry, error) {
+	return r.load(workflowID, repositories.LoadJournalPayloads)
+}
+
+// LoadSteps retrieves the journal without the inputs, results and data of its entries.
+func (r *JournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
+	return r.load(workflowID, func(context.Context, objectstore.ObjectStore, []workflow.JournalEntry, []repositories.JournalPayloads) error {
+		return nil
+	})
+}
+
+type payloadLoader func(context.Context, objectstore.ObjectStore, []workflow.JournalEntry, []repositories.JournalPayloads) error
+
+func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) ([]workflow.JournalEntry, error) {
 	ctx := context.Background()
 
-	entryRows, err := r.loadRows(ctx, workflowID)
+	entries, payloads, err := r.loadRows(ctx, workflowID)
 	if err != nil {
 		return nil, err
 	}
-	if len(entryRows) == 0 {
+	if len(entries) == 0 {
 		return []workflow.JournalEntry{}, nil
 	}
 
-	// Fetch payloads in parallel with bounded concurrency.
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(10)
-	entries := make([]workflow.JournalEntry, len(entryRows))
-
-	for i := range entryRows {
-		entries[i] = entryRows[i].entry
-		er := entryRows[i]
-		idx := i
-
-		if er.inputRef != nil {
-			ref := *er.inputRef
-			g.Go(func() error {
-				var m map[string]any
-				if err := getJSON(gctx, r.store, ref, &m); err != nil {
-					return fmt.Errorf("fetch input seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Input = m
-				return nil
-			})
-		}
-		if er.resultRef != nil {
-			ref := *er.resultRef
-			g.Go(func() error {
-				var fr pkgwf.FunctionResult
-				if err := getJSON(gctx, r.store, ref, &fr); err != nil {
-					return fmt.Errorf("fetch result seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Result = &fr
-				return nil
-			})
-		}
-		if er.dataRef != nil {
-			ref := *er.dataRef
-			g.Go(func() error {
-				var m map[string]any
-				if err := getJSON(gctx, r.store, ref, &m); err != nil {
-					return fmt.Errorf("fetch data seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Data = m
-				return nil
-			})
-		}
+	parents, err := r.loadParentThreads(ctx, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		entries[i].ParentThreads = parents[entries[i].Sequence]
 	}
 
-	if err := g.Wait(); err != nil {
+	if err := loadPayloads(ctx, r.store, entries, payloads); err != nil {
 		return nil, fmt.Errorf("mysql/journal: fetch payloads: %w", err)
 	}
 	return entries, nil
 }
 
-// LoadSteps retrieves the journal without the inputs, results and data of its entries.
-func (r *JournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
-	rows, err := r.loadRows(context.Background(), workflowID)
-	entries := make([]workflow.JournalEntry, len(rows))
-	for i := range rows {
-		entries[i] = rows[i].entry
-	}
-	return entries, err
-}
-
-func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]journalRow, error) {
+func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT sequence, entry_type, thread_id, function_node_id, exec_id,
-		       state, input_ref, result_ref, data_ref, created_at
+		       state, input_ref, result_ref, data_ref,
+		       input_payload, result_payload, data_payload, created_at
 		FROM journal_entries
 		WHERE workflow_id = ?
 		ORDER BY sequence
 	`, workflowID)
 	if err != nil {
-		return nil, fmt.Errorf("mysql/journal: load all: %w", err)
+		return nil, nil, fmt.Errorf("mysql/journal: load all: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []journalRow
+	var entries []workflow.JournalEntry
+	var payloads []repositories.JournalPayloads
 	for rows.Next() {
-		var jr journalRow
+		var entry workflow.JournalEntry
+		var stored repositories.JournalPayloads
 		var entryType string
 		var fnNodeID, execID, state *string
 		var createdAt time.Time
 
 		if err := rows.Scan(
-			&jr.entry.Sequence, &entryType, &jr.entry.ThreadID,
+			&entry.Sequence, &entryType, &entry.ThreadID,
 			&fnNodeID, &execID, &state,
-			&jr.inputRef, &jr.resultRef, &jr.dataRef, &createdAt,
+			&stored.Input.Key, &stored.Result.Key, &stored.Data.Key,
+			&stored.Input.Row, &stored.Result.Row, &stored.Data.Row, &createdAt,
 		); err != nil {
-			return nil, fmt.Errorf("mysql/journal: scan row: %w", err)
+			return nil, nil, fmt.Errorf("mysql/journal: scan row: %w", err)
 		}
 
-		jr.entry.Type = workflow.JournalEntryType(entryType)
-		jr.entry.Timestamp = createdAt
+		entry.Type = workflow.JournalEntryType(entryType)
+		entry.Timestamp = createdAt
 		if fnNodeID != nil {
-			jr.entry.FunctionNodeID = *fnNodeID
+			entry.FunctionNodeID = *fnNodeID
 		}
 		if execID != nil {
-			jr.entry.ExecID = *execID
+			entry.ExecID = *execID
 		}
 		if state != nil {
-			jr.entry.State = workflow.State(*state)
+			entry.State = workflow.State(*state)
 		}
-		out = append(out, jr)
+		entries = append(entries, entry)
+		payloads = append(payloads, stored)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("mysql/journal: rows error: %w", err)
+		return nil, nil, fmt.Errorf("mysql/journal: rows error: %w", err)
 	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	parents, err := r.loadParentThreads(ctx, workflowID)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		out[i].entry.ParentThreads = parents[out[i].entry.Sequence]
-	}
-	return out, nil
+	return entries, payloads, nil
 }
 
 // loadParentThreads returns the parent threads of every entry in a workflow, keyed by sequence.

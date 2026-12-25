@@ -300,10 +300,24 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/trace: steps: %w", err)
 	}
+	if len(steps) == 0 {
+		return r.stepsFromJournal(workflowID)
+	}
 	if err := r.loadStepPayloads(ctx, steps, refs); err != nil {
 		return nil, err
 	}
 	return steps, r.loadUndos(ctx, workflowID, steps)
+}
+
+// stepsFromJournal builds the steps of a trace that was saved without them: the journal has the same
+// data (ADR-0102).
+func (r *TraceRepository) stepsFromJournal(workflowID string) ([]workflow.ExecutionStepTrace, error) {
+	journal := &JournalRepository{pool: r.pool, store: r.store}
+	entries, err := journal.load(workflowID, repositories.LoadJournalPayloadsLeft)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/trace: steps from the journal: %w", err)
+	}
+	return workflow.BuildTrace(workflowID, "", entries).Steps, nil
 }
 
 // loadStepPayloads fills the inputs and outputs of steps, reading several at once.
