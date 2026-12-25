@@ -109,7 +109,8 @@ copying [`template.md`](template.md).
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
 | 0092 | [Functions that answer business questions](0092-functions-that-answer-business-questions.md) | Proposed | 2026-12-25 |
 | 0093 | [Workflows are turned off and deleted by a mark, checked where a run starts](0093-turn-off-and-delete-workflows.md) | Accepted | 2026-12-25 |
-| 0096 | [Publish workflows from files with diff and apply](0096-publish-workflows-from-files.md) | Accepted | 2026-12-25 |
+| 0094 | [Priority in the queue and debounce of repeated events](0094-queue-priority-and-debounce.md) | Proposed | 2026-12-25 |
+| 0096 | [Publish workflows from files with diff and apply](0096-publish-workflows-from-files.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

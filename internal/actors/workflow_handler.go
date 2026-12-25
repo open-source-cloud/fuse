@@ -55,6 +55,7 @@ func NewWorkflowHandlerFactory(
 	contracts *contract.Checker,
 	waiting *runwait.Hub,
 	slots repositories.SlotRepository,
+	debounces repositories.DebounceRepository,
 	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
 	agentRepository repositories.AgentRepository,
@@ -81,6 +82,7 @@ func NewWorkflowHandlerFactory(
 				waiting:            waiting,
 				startSlots:         startSlots,
 				slots:              slots,
+				debounces:          debounces,
 				signalStore:        signalStore,
 				failureNotifier:    failureNotifier,
 				agentRepo:          agentRepository,
@@ -113,8 +115,9 @@ type (
 		contracts          *contract.Checker
 		waiting            *runwait.Hub // told when what callers wait for may have changed
 		slots              repositories.SlotRepository
-		holdsSlot          bool                          // counts against the concurrency limit of its schema
-		waitsForSlot       bool                          // in the queue; this instance is about to stop
+		holdsSlot          bool // counts against the concurrency limit of its schema
+		debounces          repositories.DebounceRepository
+		waitsIn            waitingPlace                  // set while it waits for its turn; this instance is about to stop
 		leaving            bool                          // this instance is about to stop and the workflow goes on in another one
 		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
@@ -237,7 +240,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		a.cancelWorkflow()
 		return
 	}
-	if !a.enterConcurrencyLimit(msg.args) {
+	if !a.enterDebounce(msg.args) || !a.enterConcurrencyLimit(msg.args) {
 		return
 	}
 	a.startRootSpan()
@@ -427,7 +430,7 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		a.passOn(msg)
 		return nil
 	}
-	if a.waitsForSlot {
+	if a.waitsIn != nil {
 		a.handleMsgWhileWaiting(msg)
 		return nil
 	}

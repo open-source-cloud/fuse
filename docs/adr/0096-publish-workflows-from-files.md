@@ -1,6 +1,6 @@
 # 0096. Publish workflows from files with diff and apply
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

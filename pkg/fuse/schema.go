@@ -13,6 +13,7 @@ type Schema struct {
 	Tags          map[string]string `json:"tags,omitempty"`
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
+	Debounce      *Debounce         `json:"debounce,omitempty"`
 	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
@@ -122,9 +123,20 @@ type Merge struct {
 }
 
 // Concurrency caps concurrent executions of a schema, optionally per Key expression.
+// Priority is an expression too: of those that wait, a higher number starts first.
 type Concurrency struct {
-	Limit int    `json:"limit"`
-	Key   string `json:"key,omitempty"`
+	Limit    int    `json:"limit"`
+	Key      string `json:"key,omitempty"`
+	Priority string `json:"priority,omitempty"`
+}
+
+// Debounce joins events that repeat into one execution: only that of the latest event runs, once no
+// other with the same Key arrived for Wait, or MaxWait after the first. Wait and MaxWait are Go
+// durations such as "30s". Key is an expression over the trigger input.
+type Debounce struct {
+	Key     string `json:"key,omitempty"`
+	Wait    string `json:"wait"`
+	MaxWait string `json:"maxWait,omitempty"`
 }
 
 // SpendLimit caps what the AI nodes of a schema may spend, in US dollars: per run, per day and per

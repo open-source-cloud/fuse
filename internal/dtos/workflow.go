@@ -89,6 +89,8 @@ type GetWorkflowResponse struct {
 	Status     string `json:"status" example:"finished"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty" example:"660e9500-f39c-52e5-b827-557766551111"`
+	// JoinedInto is the execution that ran in the place of this one, which a debounce cancelled.
+	JoinedInto string `json:"joinedInto,omitempty" example:"770e9500-f39c-52e5-b827-557766551111"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any (ADR-0057).
 	FailureNotices []FailureNoticeDTO `json:"failureNotices,omitempty"`
 }

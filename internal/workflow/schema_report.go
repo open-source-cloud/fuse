@@ -32,6 +32,7 @@ const (
 	ProblemInvalidA2A        = "invalid_a2a"
 	ProblemInvalidContract   = "invalid_contract"
 	ProblemInvalidChat       = "invalid_chat"
+	ProblemInvalidQueueing   = "invalid_queueing"
 	ProblemInvalidGraph      = "invalid_graph"
 	ProblemUnreachableNode   = "unreachable_node"
 	ProblemInvalidMapping    = "invalid_mapping"
@@ -106,6 +107,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	}
 	c.checkScheduleInput()
 	c.checkChat()
+	c.checkQueueing()
 	if !HasSchemaErrors(c.problems) {
 		// The same call a save makes, so a rule added there is never missed here.
 		if _, err := NewGraph(c.schema); err != nil {

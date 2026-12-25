@@ -158,6 +158,11 @@ func AcceptedInput(entries []JournalEntry) (map[string]any, bool) {
 	return nil, false
 }
 
+// IsReplay reports whether the journal is of an execution that replays another one.
+func IsReplay(entries []JournalEntry) bool {
+	return len(entries) > 0 && entries[0].Type.isReplay()
+}
+
 // TriggerInput returns the data the trigger delivered to a workflow, read from its journal. It
 // returns false when the trigger step never started. The trigger is the first step of a journal.
 func TriggerInput(entries []JournalEntry) (map[string]any, bool) {

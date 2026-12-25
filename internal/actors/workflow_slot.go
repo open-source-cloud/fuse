@@ -58,7 +58,7 @@ func (a *WorkflowHandler) enterConcurrencyLimit(args WorkflowHandlerInitArgs) bo
 		return true
 	}
 	a.Log().Info("workflow %s waits: the concurrency limit of schema %s is reached", args.workflowID, a.workflow.Schema().ID)
-	a.waitsForSlot = true
+	a.waitsIn = a.slots
 	a.notifyQueue()
 	a.stopInstance(args.workflowID, "waiting-for-slot")
 	return false
@@ -78,22 +78,33 @@ func (a *WorkflowHandler) takeSlot() {
 }
 
 func (a *WorkflowHandler) slotRequest() repositories.SlotRequest {
-	entries := a.workflow.Journal().Entries()
-	input, accepted := internalworkflow.AcceptedInput(entries)
-	if !accepted {
-		input, _ = internalworkflow.TriggerInput(entries) // saved by an older version
-	}
+	input := a.savedInput()
 	limit := a.workflow.Schema().Concurrency
 	key, err := internalworkflow.ConcurrencyKey(limit.Key, input)
 	if err != nil {
 		a.Log().Warning("workflow %s shares the concurrency limit of runs without a key: %s", a.workflow.ID(), err)
+	}
+	priority, err := internalworkflow.ConcurrencyPriority(limit.Priority, input)
+	if err != nil {
+		a.Log().Warning("workflow %s has the priority 0: %s", a.workflow.ID(), err)
 	}
 	return repositories.SlotRequest{
 		WorkflowID: a.workflow.ID().String(),
 		SchemaID:   a.workflow.Schema().ID,
 		Key:        storableSlotKey(key),
 		Limit:      limit.Limit,
+		Priority:   priority,
 	}
+}
+
+// savedInput returns the trigger input from the journal.
+func (a *WorkflowHandler) savedInput() map[string]any {
+	entries := a.workflow.Journal().Entries()
+	input, accepted := internalworkflow.AcceptedInput(entries)
+	if !accepted {
+		input, _ = internalworkflow.TriggerInput(entries) // saved by an older version
+	}
+	return input
 }
 
 // storableSlotKey replaces a key that the database cannot hold with its hash.
@@ -127,15 +138,15 @@ func (a *WorkflowHandler) notifyQueue() {
 // handleMsgWhileWaiting handles what arrives between entering the queue and the end of this instance.
 func (a *WorkflowHandler) handleMsgWhileWaiting(msg messaging.Message) {
 	if msg.Type != messaging.CancelWorkflow {
-		a.Log().Warning("ignoring %s: workflow %s waits for a concurrency slot", msg.Type, a.workflow.ID())
+		a.Log().Warning("ignoring %s: workflow %s waits for its turn", msg.Type, a.workflow.ID())
 		return
 	}
-	waiting, err := a.slots.Leave(resolveNodeID(a.config), a.workflow.ID().String())
+	waiting, err := a.waitsIn.Leave(resolveNodeID(a.config), a.workflow.ID().String())
 	switch {
 	case err != nil:
 		a.Log().Error("failed to cancel waiting workflow %s: %s", a.workflow.ID(), err)
 	case waiting:
-		a.waitsForSlot = false
+		a.waitsIn = nil
 		a.startRootSpan()
 		a.cancelWorkflow()
 	default:

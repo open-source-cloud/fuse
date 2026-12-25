@@ -35,6 +35,7 @@ type RetentionStores struct {
 	Claims     repositories.ClaimRepository
 	Schedules  repositories.ScheduleRepository
 	Slots      repositories.SlotRepository
+	Debounces  repositories.DebounceRepository
 	// SetAge makes a workflow look last touched that long ago.
 	SetAge func(t *testing.T, workflowID string, age time.Duration)
 	// CountRows counts the rows of a table.
@@ -45,7 +46,7 @@ type RetentionStores struct {
 var executionTables = []string{
 	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
-	"concurrency_slots", "schedule_runs",
+	"concurrency_slots", "schedule_runs", "debounce_windows", "debounce_events",
 }
 
 // brokenStore fails to delete, like a bucket that cannot be reached.
@@ -192,6 +193,8 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	require.NoError(t, err)
 	s.scheduleRun(t, id)
 	require.NoError(t, s.Slots.Take(repositories.SlotRequest{WorkflowID: id, SchemaID: "schema", Limit: 1}))
+	_, _, err = s.Debounces.Join("node", repositories.DebounceRequest{WorkflowID: id, SchemaID: "schema", Key: id, Wait: time.Hour, MaxWait: time.Hour})
+	require.NoError(t, err)
 	snapshot := "workflows/" + id + "/execution-snapshot.json"
 	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
 	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))

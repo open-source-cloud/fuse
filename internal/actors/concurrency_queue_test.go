@@ -42,10 +42,11 @@ func newQueue(t *testing.T, limit *workflow.ConcurrencyConfig) (*ConcurrencyQueu
 	cfg := &config.Config{}
 	process := &queueProcess{subwfProcess: subwfProcess{log: &subwfLog{}}}
 	queue := &ConcurrencyQueue{
-		config:  cfg,
-		slots:   repositories.NewMemorySlotRepository(),
-		graphs:  graphs,
-		tracker: activity.NewTracker(cfg),
+		config:    cfg,
+		slots:     repositories.NewMemorySlotRepository(),
+		debounces: repositories.NewMemoryDebounceRepository(),
+		graphs:    graphs,
+		tracker:   activity.NewTracker(cfg),
 	}
 	queue.Process = process
 	return queue, process, queue.slots
@@ -85,13 +86,36 @@ func TestConcurrencyQueue_UsesTheCurrentLimitOfTheSchema(t *testing.T) {
 func TestConcurrencyQueue_TickOnlyReadsTheDatabaseWithWork(t *testing.T) {
 	queue, process, slots := newQueue(t, &workflow.ConcurrencyConfig{Limit: 1})
 	require.NoError(t, queue.Init())
-	assert.True(t, queue.due(), "an earlier run may have left workflows")
+	assert.True(t, queue.due(queue.waiting), "an earlier run may have left workflows")
 
 	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueTickMsg{}))
-	assert.False(t, queue.due(), "nothing waits")
+	assert.False(t, queue.due(queue.waiting), "nothing waits")
 	assert.Len(t, process.scheduled, 2, "it keeps ticking")
 
 	enqueue(t, slots, "1", "2")
 	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueNowMsg{}))
-	assert.True(t, queue.due())
+	assert.True(t, queue.due(queue.waiting))
+}
+
+func TestConcurrencyQueue_StartsWorkflowsWhoseDebounceIsOver(t *testing.T) {
+	queue, process, _ := newQueue(t, nil)
+	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueTickMsg{}))
+	require.False(t, queue.debouncing)
+	for id, wait := range map[string]time.Duration{"now": 0, "later": time.Hour} {
+		_, _, err := queue.debounces.Join("node", repositories.DebounceRequest{
+			WorkflowID: id, SchemaID: "orders", Key: id, Wait: wait, MaxWait: wait,
+		})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, queue.HandleMessage(gen.PID{}, debounceWaitsMsg{}))
+	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueTickMsg{}))
+
+	require.Len(t, process.sent, 1)
+	assert.Equal(t, admittedWorkflow{schemaID: "orders", workflowID: "now"}, process.sent[0].message)
+	assert.True(t, queue.debouncing, "one is still open")
+	_, err := queue.debounces.Leave("node", "later")
+	require.NoError(t, err)
+	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueTickMsg{}))
+	assert.False(t, queue.debouncing, "it stops reading the database")
 }
