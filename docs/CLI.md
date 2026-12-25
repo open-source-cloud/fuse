@@ -10,6 +10,7 @@ workflow files, prepares the database and manages keys and secrets.
 | [`fuse doctor`](#fuse-doctor) | Says why an engine does not answer and how to fix it | |
 | [`fuse run`](#fuse-run) | Runs a saved workflow and follows it | A running engine |
 | [`fuse runs`](#fuse-runs) | Lists runs, and shows, cancels or repeats one | A running engine |
+| [`fuse ui`](#fuse-ui) | Shows runs, workflows and servers on a screen in the terminal | A running engine |
 | [`fuse workflow list`](#fuse-workflow-list) | Lists the saved workflows | A running engine |
 | [`fuse mcp`](#fuse-mcp) | Connects Claude Code and other AI agents to an engine | A running engine |
 | [`fuse diff`](#fuse-diff-and-fuse-apply) | Shows what a publish would change | A running engine |
@@ -213,6 +214,30 @@ fuse runs replay --from calculate-tax --keep send-email --dry-run
 
 `--from-failed` starts from the steps that failed, `--input` changes fields of the input, and `--version`
 picks a version of the workflow.
+
+## fuse ui
+
+Opens a screen in the terminal with the latest runs, the saved workflows and your servers. It asks the engine
+again every 2 seconds.
+
+```text
+fuse  production (https://fuse.example.com)
+ 1 Runs   2 Workflows   3 Servers
+
+  STATE     WORKFLOW      STARTED  TOOK   RUN
+> sleeping  send-invoice  12s ago         01a2abbc-472f-786f-9f58-553467807928
+  error     daily-report  3m ago   1.2s   01a2abbc-4706-7cdb-88fe-45661a631049
+  finished  send-invoice  5m ago   810ms  01a2abbc-46d6-7deb-8ceb-6d6c53ed0565
+
+3 runs
+enter steps   c cancel   t retry   p run again   f only failed   tab next   q quit
+```
+
+The last line has the keys of each screen. In a run, `d` shows the input and the output of each step. In
+Workflows, `r` runs one and `enter` shows its runs. In Servers, `enter` shows another engine, in this window only.
+
+It asks before it cancels, retries or repeats a run, and names the engine. It needs a terminal, so a script
+uses `fuse runs` and `fuse run`.
 
 ## fuse workflow list
 
