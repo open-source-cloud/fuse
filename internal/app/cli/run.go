@@ -131,13 +131,17 @@ func withFieldProblems(err error) error {
 
 // rememberRun makes a run the default of fuse runs show and the others.
 func rememberRun(cmd *cobra.Command, t target, workflowID string) {
-	store, err := cliconfig.DefaultStore()
-	if err == nil {
-		err = store.SetLastRun(t.URL, workflowID)
-	}
-	if err != nil { // the run started, which is what matters
+	if err := saveLastRun(t, workflowID); err != nil { // the run started, which is what matters
 		say(cmd.ErrOrStderr(), "%s this run is not remembered: %v", yellow("Warning:"), err)
 	}
+}
+
+func saveLastRun(t target, workflowID string) error {
+	store, err := cliconfig.DefaultStore()
+	if err != nil {
+		return err
+	}
+	return store.SetLastRun(t.URL, workflowID)
 }
 
 // followRun prints the steps of a run on stderr as they end, and its result on stdout.
