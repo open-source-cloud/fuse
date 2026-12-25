@@ -69,6 +69,7 @@ type load struct {
 	begun time.Time
 	nodes []*fuse.Client
 	idle  []idle
+	open  float64 // workflows of the tests before that still wait for something
 
 	mu       sync.Mutex
 	runs     []*loadRun
@@ -98,6 +99,7 @@ func newLoad(t *testing.T) *load {
 		c, err := fuse.NewClient(u, fuse.WithHTTPClient(l.hc))
 		require.NoError(t, err)
 		l.urls, l.nodes = append(l.urls, u), append(l.nodes, c)
+		l.open += l.gauge(u, "fuse_workflows_active")
 		l.idle = append(l.idle, idle{l.gauge(u, "go_goroutines"), l.gauge(u, "go_memstats_heap_inuse_bytes")})
 	}
 	return l
@@ -340,9 +342,17 @@ func TestLoad_everyAcceptedWorkflowEndsAsItShould(t *testing.T) {
 // atRest checks that a copy keeps nothing of the workflows that ended. Go gives memory back at its
 // next collection, which comes within two minutes on an idle engine.
 func (l *load) atRest() {
+	// A workflow that was open before can be on another copy now, because copies were killed.
+	assert.Eventually(l.t, func() bool {
+		var open float64
+		for _, u := range l.urls {
+			open += l.gauge(u, "fuse_workflows_active")
+		}
+		return open <= l.open
+	}, restBudget, 5*time.Second, "more than the %.0f workflows from before are active", l.open)
 	for i, u := range l.urls {
 		assert.Eventually(l.t, func() bool {
-			return l.gauge(u, "fuse_workflows_active") == 0 && l.gauge(u, "go_goroutines") > 0 &&
+			return l.gauge(u, "go_goroutines") > 0 &&
 				l.gauge(u, "go_goroutines") < l.idle[i].goroutines+restGoroutines &&
 				l.gauge(u, "go_memstats_heap_inuse_bytes") < l.idle[i].heap+restHeap
 		}, restBudget, 5*time.Second, "%s does not come to rest", u)
