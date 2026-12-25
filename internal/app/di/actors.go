@@ -73,6 +73,8 @@ type workerHandlerRegistrationParams struct {
 	TestSetHandlers                     handlers.TestSetHandlers
 	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
 	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
+	DisableSchemaHandlerFactory         *handlers.DisableSchemaHandlerFactory
+	EnableSchemaHandlerFactory          *handlers.EnableSchemaHandlerFactory
 	SchedulesHandlerFactory             *handlers.SchedulesHandlerFactory
 	ScheduleHandlerFactory              *handlers.ScheduleHandlerFactory
 	PauseScheduleHandlerFactory         *handlers.PauseScheduleHandlerFactory
@@ -137,6 +139,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
+	w.AddFactory(handlers.DisableSchemaHandlerName, p.DisableSchemaHandlerFactory.Factory)
+	w.AddFactory(handlers.EnableSchemaHandlerName, p.EnableSchemaHandlerFactory.Factory)
 	w.AddFactory(handlers.SchedulesHandlerName, p.SchedulesHandlerFactory.Factory)
 	w.AddFactory(handlers.ScheduleHandlerName, p.ScheduleHandlerFactory.Factory)
 	w.AddFactory(handlers.PauseScheduleHandlerName, p.PauseScheduleHandlerFactory.Factory)
@@ -205,6 +209,8 @@ var WorkerModule = fx.Module(
 		handlers.NewTestSetHandlers,
 		handlers.NewApprovalPageHandlerFactory,
 		handlers.NewWorkflowApprovalsHandlerFactory,
+		handlers.NewDisableSchemaHandlerFactory,
+		handlers.NewEnableSchemaHandlerFactory,
 		handlers.NewSchedulesHandlerFactory,
 		handlers.NewScheduleHandlerFactory,
 		handlers.NewPauseScheduleHandlerFactory,

@@ -108,7 +108,7 @@ func (s *DefaultScheduleService) List() ([]ScheduleInfo, error) {
 // Get returns the schedule of one schema.
 func (s *DefaultScheduleService) Get(schemaID string) (*ScheduleInfo, error) {
 	def, defErr := s.definition(schemaID)
-	if defErr != nil && !errors.Is(defErr, ErrInvalidScheduleRequest) {
+	if defErr != nil && !errors.Is(defErr, ErrInvalidScheduleRequest) && !errors.Is(defErr, ErrSchemaDisabled) {
 		return nil, defErr
 	}
 	state, err := findSchedule(s.repo, schemaID)
@@ -173,6 +173,9 @@ func (s *DefaultScheduleService) Backfills(schemaID string) ([]*schedule.Backfil
 func (s *DefaultScheduleService) Backfill(schemaID string, req BackfillRequest) (*schedule.Backfill, int, error) {
 	if req.Concurrency < 0 || req.Concurrency > maxBackfillConcurrency {
 		return nil, 0, fmt.Errorf("%w: concurrency must be between 1 and %d", ErrInvalidScheduleRequest, maxBackfillConcurrency)
+	}
+	if _, err := s.definition(schemaID); errors.Is(err, ErrSchemaDisabled) {
+		return nil, 0, err
 	}
 	def, state, err := s.load(schemaID)
 	if err != nil {
@@ -246,25 +249,30 @@ func (s *DefaultScheduleService) countSlots(def *schedule.Definition, b *schedul
 	return total - len(done), nil
 }
 
+// definition returns the schedule of a schema. For one that is turned off it returns ErrSchemaDisabled
+// too.
 func (s *DefaultScheduleService) definition(schemaID string) (*schedule.Definition, error) {
 	graph, err := s.graphs.FindByID(schemaID)
 	if err != nil {
 		return nil, err
 	}
-	cfg := cronConfig(graph)
-	if cfg == nil {
-		return nil, ErrNoCronTrigger
-	}
-	def, err := schedule.NewDefinition(schemaID, *cfg)
+	def, err := scheduleDefinition(schemaID, graph)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidScheduleRequest, err)
+	}
+	if def == nil {
+		return nil, ErrNoCronTrigger
+	}
+	if graph.Disabled() != nil {
+		return def, ErrSchemaDisabled
 	}
 	return def, nil
 }
 
 // checkScheduled returns an error when the schema has no cron trigger.
 func (s *DefaultScheduleService) checkScheduled(schemaID string) error {
-	if _, err := s.definition(schemaID); err != nil && !errors.Is(err, ErrInvalidScheduleRequest) {
+	_, err := s.definition(schemaID)
+	if err != nil && !errors.Is(err, ErrInvalidScheduleRequest) && !errors.Is(err, ErrSchemaDisabled) {
 		return err
 	}
 	return nil
@@ -273,7 +281,7 @@ func (s *DefaultScheduleService) checkScheduled(schemaID string) error {
 // load returns a schedule and its state, which it stores first when the schema was just saved.
 func (s *DefaultScheduleService) load(schemaID string) (*schedule.Definition, *schedule.State, error) {
 	def, err := s.definition(schemaID)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrSchemaDisabled) {
 		return nil, nil, err
 	}
 	state, err := findSchedule(s.repo, schemaID)

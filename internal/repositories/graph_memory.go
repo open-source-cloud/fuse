@@ -3,6 +3,7 @@ package repositories
 import (
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/rs/zerolog/log"
@@ -16,6 +17,8 @@ type MemoryGraphRepository struct {
 	graphs         map[string]*workflow.Graph
 	versions       map[string][]workflow.SchemaVersion
 	activeVersions map[string]int
+	disabled       map[string]workflow.Disabled
+	deleted        map[string]bool
 }
 
 // NewMemoryGraphRepository creates a new in-memory GraphRepository
@@ -24,7 +27,45 @@ func NewMemoryGraphRepository() GraphRepository {
 		graphs:         make(map[string]*workflow.Graph),
 		versions:       make(map[string][]workflow.SchemaVersion),
 		activeVersions: make(map[string]int),
+		disabled:       make(map[string]workflow.Disabled),
+		deleted:        make(map[string]bool),
 	}
+}
+
+// Disable turns a schema off.
+func (m *MemoryGraphRepository) Disable(id string, disabled workflow.Disabled) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, off := m.disabled[id]; !off && m.graphs[id] != nil && !m.deleted[id] {
+		m.disabled[id] = disabled
+	}
+	return nil
+}
+
+// Enable turns a schema on.
+func (m *MemoryGraphRepository) Enable(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.disabled, id)
+	return nil
+}
+
+// Delete marks a schema as deleted.
+func (m *MemoryGraphRepository) Delete(id string, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.graphs[id] != nil {
+		m.deleted[id] = true
+		delete(m.disabled, id)
+	}
+	return nil
+}
+
+func (m *MemoryGraphRepository) disabledState(id string) *workflow.Disabled {
+	if disabled, off := m.disabled[id]; off {
+		return &disabled
+	}
+	return nil
 }
 
 // FindByID retrieves a graph from the repository.
@@ -38,11 +79,16 @@ func (m *MemoryGraphRepository) FindByID(id string) (*workflow.Graph, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	graph, ok := m.graphs[id]
-	if !ok {
+	if !ok || m.deleted[id] {
 		return nil, ErrGraphNotFound
 	}
 	schema := graph.Schema()
-	return workflow.NewGraph(&schema)
+	found, err := workflow.NewGraph(&schema)
+	if err != nil {
+		return nil, err
+	}
+	found.SetDisabled(m.disabledState(id))
+	return found, nil
 }
 
 // Save stores a graph in the repository
@@ -53,6 +99,7 @@ func (m *MemoryGraphRepository) Save(graph *workflow.Graph) error {
 	log.Debug().Msgf("saving graph %s", graph.ID())
 
 	m.graphs[graph.ID()] = graph
+	delete(m.deleted, graph.ID())
 
 	log.Debug().Msgf("graph saved %s", graph.ID())
 
@@ -67,7 +114,10 @@ func (m *MemoryGraphRepository) List() ([]GraphSchemaListItem, error) {
 	out := make([]GraphSchemaListItem, 0, len(m.graphs))
 	for _, g := range m.graphs {
 		s := g.Schema()
-		out = append(out, GraphSchemaListItem{SchemaID: s.ID, Name: s.Name})
+		if m.deleted[s.ID] {
+			continue
+		}
+		out = append(out, GraphSchemaListItem{SchemaID: s.ID, Name: s.Name, Disabled: m.disabledState(s.ID)})
 	}
 	slices.SortFunc(out, func(a, b GraphSchemaListItem) int {
 		if a.SchemaID < b.SchemaID {

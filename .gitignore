@@ -1,5 +1,6 @@
 # Binary files
 bin/
+dist/
 
 # Test reports
 *.xml

@@ -232,7 +232,7 @@ func TestCronEngine_IdleLeavesTheDatabaseAlone(t *testing.T) {
 
 	assert.Equal(t, cronSyncInterval, e.step(false))
 
-	e.schedules = c.schedules
+	e.graphs, e.schedules = c.graphs, c.schedules
 	c.clock = cronTime("2026-12-20T06:00:00Z")
 	e.step(false)
 	assert.Equal(t, []string{"2026-12-20"}, c.dates(), "a slot that is due wakes it")
@@ -398,6 +398,22 @@ func TestCronEngine_BackfillLeavesOutWhatRan(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, b.Status)
 	}
+}
+
+// The replica reads the backfill, and another one starts the last run before it reads which runs are done.
+func TestCronEngine_BackfillDoesNotEndWhileAnotherReplicaStartsItsLastRun(t *testing.T) {
+	c := newCronCluster(t, 1, dailyCron(nil))
+	b := c.backfill(func(b *schedule.Backfill) { b.Concurrency = 5 })
+	late, err := c.schedules.GetBackfill(cronSchema, b.ID)
+	require.NoError(t, err)
+	c.step()
+	require.Len(t, c.dates(), 5)
+
+	c.engines[0].stepBackfill(c.engines[0].entries[cronSchema].def, late, nil)
+
+	got, err := c.schedules.GetBackfill(cronSchema, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, schedule.BackfillRunning, got.Status)
 }
 
 func TestCronEngine_StartsAgainWhatWasNotSaved(t *testing.T) {
