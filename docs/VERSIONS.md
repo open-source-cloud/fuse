@@ -87,6 +87,9 @@ This part is for people who work on Fuse.
 4. After the merge, CI and the end-to-end tests run on `main`. When they pass, the
    [CD workflow](../.github/workflows/cd.yml) creates the tag, the release, the Docker image, the Helm chart
    and the programs for macOS and Linux.
+5. [docs.uranus.com.br](https://docs.uranus.com.br/fuse/) goes out with the version. Prepare its pages while
+   the pull request is open, and publish them as soon as the tag exists. They say what came out, what works
+   and what is not tested yet. A version is not finished while the site describes the one before.
 
 A fix that cannot wait goes to `main` in its own pull request and comes out as a patch. Merge it into the
 open release branches too.
