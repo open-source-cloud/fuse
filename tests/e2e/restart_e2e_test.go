@@ -386,7 +386,11 @@ func TestRestart_allNodesKilledWhileAWorkerHasADebouncedStep_theAnswerCounts(t *
 func TestRestart_historyGoneFromTheBucket_canBeCancelled(t *testing.T) {
 	hc := NewHTTPClient()
 	owner, other := sdkClient(t, hc, "http://localhost:9091"), sdkClient(t, hc, "http://localhost:9092")
-	schema := chain("restart-no-history", step{"rest", fnSleep, inputs{"duration": "20s"}}, step{"after", fnSum, inputs{"values": []any{1, 2}}})
+	// Two fields of 5 KB: a result this large goes to the bucket, and not to the row (ADR-0102).
+	large := `"` + strings.Repeat("x", 5000) + `"`
+	schema := chain("restart-no-history",
+		step{"large", "fuse/pkg/data/transform", inputs{"data": map[string]any{"x": 1}, "fields": map[string]any{"a": large, "b": large}}},
+		step{"rest", fnSleep, inputs{"duration": "20s"}}, step{"after", fnSum, inputs{"values": []any{1, 2}}})
 	_, err := owner.UpsertSchema(t.Context(), schema.ID, schema)
 	require.NoError(t, err)
 	id := runSchema(t, owner, schema.ID)
