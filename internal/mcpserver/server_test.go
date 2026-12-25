@@ -18,6 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testAuthz is what connect sends, and every call to the API must carry on.
+const testAuthz = "Bearer fuse_key"
+
 type apiCall struct {
 	method string
 	path   string
@@ -55,7 +58,11 @@ func (f *fakeAPI) handler() http.Handler {
 	r.HandleFunc("/v1/schemas/{schemaID}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"schemaId":"` + mux.Vars(req)["schemaID"] + `"}`))
-	}).Methods(http.MethodPut)
+	}).Methods(http.MethodPut, http.MethodDelete)
+	r.HandleFunc("/v1/schemas/{schemaID}/{action:disable|enable}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	}).Methods(http.MethodPost)
 	r.HandleFunc("/v1/data-models/{modelID}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["modelID"] + `"}`))
@@ -164,7 +171,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{
 		"backfill_schedule", "cancel_backfill", "cancel_replay_batch", "cancel_test_run", "cancel_workflow",
-		"compare_test_runs", "create_data_model_from_sql", "get_data_model", "get_package", "get_replay_batch",
+		"compare_test_runs", "create_data_model_from_sql", "delete_schema", "disable_schema", "enable_schema", "get_data_model", "get_package", "get_replay_batch",
 		"get_schema", "get_test_run", "get_test_set", "get_workflow", "get_workflow_result", "get_workflow_trace",
 		"list_awakeables", "list_backfills", "list_data_models", "list_data_tables", "list_packages",
 		"list_schedule_runs", "list_schedules", "list_schemas", "list_test_results", "list_test_runs",
@@ -480,7 +487,7 @@ func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 
 			require.NoError(t, err)
 			require.False(t, res.IsError, textOf(t, res))
-			tt.want.authz = "Bearer fuse_key"
+			tt.want.authz = testAuthz
 			assert.Equal(t, tt.want, api.lastCall(t))
 		})
 	}

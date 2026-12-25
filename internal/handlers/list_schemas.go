@@ -57,7 +57,7 @@ func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 
 	dtoItems := make([]dtos.GraphSchemaSummaryDTO, len(items))
 	for i, it := range items {
-		dtoItems[i] = dtos.GraphSchemaSummaryDTO{SchemaID: it.SchemaID, Name: it.Name}
+		dtoItems[i] = dtos.GraphSchemaSummaryDTO{SchemaID: it.SchemaID, Name: it.Name, SchemaStateDTO: dtos.ToSchemaState(it.Disabled)}
 	}
 
 	h.Log().Debug("schemas listed: from %v, count %v", from, len(items))

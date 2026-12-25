@@ -45,11 +45,16 @@ func (p *recordingProcess) Send(_ any, message any) error {
 
 func newTestGraphService(t *testing.T) services.GraphService {
 	t.Helper()
+	return newTestGraphServiceOn(t, repositories.NewMemoryGraphRepository())
+}
+
+func newTestGraphServiceOn(t *testing.T, repo repositories.GraphRepository) services.GraphService {
+	t.Helper()
 	pkgRegistry := packages.NewPackageRegistry()
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
 		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry)
+	return services.NewGraphService(repo, pkgRegistry)
 }
 
 func decodeError(t *testing.T, w *httptest.ResponseRecorder) dtos.ErrorResponse {

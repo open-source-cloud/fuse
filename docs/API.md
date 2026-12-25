@@ -69,7 +69,8 @@ The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp
 HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
-same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
+same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `enable_schema`,
+`delete_schema`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
 `pause_schedule`, `resume_schedule`, `backfill_schedule`, `cancel_backfill`, `resolve_awakeable`,
 `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`, and the ones that save, run or
@@ -85,6 +86,9 @@ same machine, turn the keys on.
 | `get_schema` | `GET /v1/schemas/{schemaID}` |
 | `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
+| `disable_schema` | `POST /v1/schemas/{schemaID}/disable` |
+| `enable_schema` | `POST /v1/schemas/{schemaID}/enable` |
+| `delete_schema` | `DELETE /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow_result` | `GET /v1/workflows/{workflowID}/result` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
@@ -307,6 +311,8 @@ the user is and which `threadId` they may use, and call Fuse from there.
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
 | `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
+| `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
+| `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -559,6 +565,55 @@ its other packages and saved workflows; the key comes from `FUSE_API_KEY`. The o
 
 Returns the stored graph schema JSON (same shape as upsert body).
 
+### Turn a workflow off and on
+
+```bash
+curl -X POST http://localhost:9090/v1/schemas/daily-report/disable \
+  -d '{"reason": "The source changed its layout"}'
+
+curl -X POST http://localhost:9090/v1/schemas/daily-report/enable
+```
+
+A workflow that is off starts nothing new, on any replica, whatever would start it. `reason` is optional,
+with up to 500 characters. `GET /v1/schemas` shows `enabled`, `disabledAt` and `disableReason`, and the
+answer lists in `usedBy` the other workflows that start this one.
+
+| What would start it | While it is off |
+| --- | --- |
+| `POST /v1/workflows/trigger`, a chat message, a call over A2A, a retry from scratch | Answers `409` with `WORKFLOW_DISABLED`. A2A answers "unsupported operation" |
+| Schedule | Starts nothing. The times that pass are not run later. A new backfill answers `409`, and one in progress stops until the workflow is on |
+| Webhook | Answers `404`, as an unknown path. Another workflow can use the path |
+| Telegram | The webhook is removed from the bot, and set again when the workflow is turned on |
+| Queue | The messages stay in the queue |
+| E-mail | The recipient is refused, unless another workflow takes the address |
+| Event | It is ignored |
+| Another workflow, or an agent that asks it | The step fails, and says that the workflow is turned off |
+
+What exists already goes on:
+
+- Executions that run, sleep, or wait for an approval, an event or a concurrency slot end as usual. To
+  stop them, [cancel](#cancel-a-workflow) them.
+- A past execution can be replayed, or retried from the step that failed.
+- The schema can be read and saved. A new version stays off until you turn the workflow on.
+
+After it is turned on, the replica that got the request starts its schedule and queue at once, and the
+others within 30 seconds. A schedule that was paused before stays paused.
+
+### Delete a workflow
+
+**`DELETE /v1/schemas/{schemaID}`**
+
+It starts nothing new, as when it is off, and is not in the list any more: a request that names it answers
+`404`. Executions that exist go on, and past ones keep their history and can be replayed, so its versions
+stay in the database. The runs and the pause of its schedule are removed.
+
+When another workflow starts it as a sub-workflow or as an agent to ask, the answer is `409` with
+`WORKFLOW_IN_USE`. `?force=true` deletes it anyway, and those steps fail from then on. A workflow whose
+id is only known when the step runs is not seen, and neither is one that calls it over HTTP: for example
+an `onFailure` that posts to its webhook.
+
+Saving a schema with the same id brings it back, turned on, as its next version.
+
 ---
 
 ## Data models
@@ -754,7 +809,8 @@ happens to missed runs and how to get the date a run stands for.
 | `GET /v1/schemas/{schemaID}/schedule/backfills` | Lists the past periods, latest first |
 | `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` | Starts no more runs of a period |
 
-A schema without a cron trigger answers `404`.
+A schema without a cron trigger answers `404`. While its workflow is
+[turned off](#turn-a-workflow-off-and-on), a schedule shows that as its `error` and has no next runs.
 
 ## Async function result
 

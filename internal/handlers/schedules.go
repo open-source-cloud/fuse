@@ -237,7 +237,7 @@ func (h *scheduleHandler) sendChanged(w http.ResponseWriter, info *services.Sche
 }
 
 // wakeScheduler makes the change take effect now. Without it the scheduler sees it at its next check.
-func (h *scheduleHandler) wakeScheduler() {
+func (h *Handler) wakeScheduler() {
 	if err := h.Send(gen.Atom(actornames.CronSchedulerName), messaging.NewScheduleChangedMessage()); err != nil {
 		h.Log().Warning("failed to wake the cron scheduler: %s", err)
 	}
@@ -250,6 +250,8 @@ func (h *scheduleHandler) sendError(w http.ResponseWriter, err error) error {
 		return h.SendNotFound(w, err.Error(), []string{"schemaID"})
 	case errors.Is(err, repositories.ErrBackfillNotFound):
 		return h.SendNotFound(w, err.Error(), []string{"backfillID"})
+	case errors.Is(err, services.ErrSchemaDisabled):
+		return h.SendJSON(w, http.StatusConflict, dtos.ErrorResponse{Message: err.Error(), Code: WorkflowDisabled, Fields: []string{"schemaID"}})
 	case errors.Is(err, services.ErrInvalidScheduleRequest):
 		return h.SendBadRequest(w, err, EmptyFields)
 	default:
