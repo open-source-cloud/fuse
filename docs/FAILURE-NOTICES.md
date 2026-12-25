@@ -1,7 +1,8 @@
 # Failure notices
 
 Fuse can tell someone when a workflow fails: by e-mail, Telegram, WhatsApp or a webhook. The workflow
-says who and how in `onFailure`. A server-wide default covers the workflows that say nothing.
+says who and how in `onFailure`. A server-wide default covers the workflows that say nothing. To tell
+another system about every run, also those that work, see [run end notices](RUN-END-NOTICES.md).
 
 ```json
 {
@@ -35,8 +36,10 @@ A workflow can have up to 10 destinations. Each one is sent and tried again on i
 
 - Once per execution, when it ends in the state `error`: a step failed with no attempts left and no
   error edge, or the workflow reached its timeout.
+- After the finished steps are [undone](UNDO.md), if they have an `undo`. The error then names the steps
+  that could not be.
 - Not on each automatic retry, not when an error edge handles the failure, and not when someone
-  cancels the workflow.
+  cancels the workflow, unless a step could not be undone.
 - If you retry a node of a failed execution and it fails again, there is no second notice. A new
   execution gets its own.
 - A sub-workflow is an execution of its own. If it fails and its parent fails with it, each one

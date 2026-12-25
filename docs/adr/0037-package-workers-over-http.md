@@ -65,3 +65,8 @@ redirects, and a failed worker answer is cut to 4 KB before it reaches the node 
 - Bad: one HTTP hop per execution, and long synchronous calls hold a connection (use `202`).
 - Neutral: ADR-0025 placed the browser engine in process; with this ADR the browser runs as a
   worker that implements this protocol, and the in-process seam stays possible.
+
+## More Information
+
+- [ADR-0097](0097-workers-that-take-their-steps.md) adds the other way around: a worker that the engine cannot
+  reach asks for its steps. Both ways stay, and each function chooses one.

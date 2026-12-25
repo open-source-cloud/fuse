@@ -21,6 +21,8 @@ type Tracker struct {
 	lastActivity  time.Time
 	lastHeartbeat time.Time
 	idle          bool
+
+	unreadable map[string]struct{}
 }
 
 // NewTracker creates a Tracker for an engine that has just started.
@@ -34,6 +36,7 @@ func newTracker(cfg config.IdleConfig, now func() time.Time) *Tracker {
 		checkInterval: cfg.CheckInterval,
 		now:           now,
 		lastActivity:  now(),
+		unreadable:    make(map[string]struct{}),
 	}
 }
 
@@ -70,6 +73,33 @@ func (t *Tracker) Running() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.running
+}
+
+// SetUnreadable records whether this node could not start a workflow because its history is gone from
+// the object store. Such a workflow does not run, and the only thing left to do is to cancel it.
+func (t *Tracker) SetUnreadable(workflowID string, unreadable bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if unreadable {
+		t.unreadable[workflowID] = struct{}{}
+		return
+	}
+	delete(t.unreadable, workflowID)
+}
+
+// Unreadable reports whether SetUnreadable was called for the workflow.
+func (t *Tracker) Unreadable(workflowID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, found := t.unreadable[workflowID]
+	return found
+}
+
+// HasUnreadable reports whether SetUnreadable was called for any workflow.
+func (t *Tracker) HasUnreadable() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.unreadable) > 0
 }
 
 // Quiet reports whether this node runs nothing and nothing happened for IDLE_AFTER, so it could

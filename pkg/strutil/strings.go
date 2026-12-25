@@ -16,6 +16,15 @@ func AfterFirstDot(s string) string {
 	return s
 }
 
+// FirstRunes returns the first limit characters of s.
+func FirstRunes(s string, limit int) string {
+	if len(s) <= limit { // never fewer bytes than characters
+		return s
+	}
+	r := []rune(s)
+	return string(r[:min(limit, len(r))])
+}
+
 // SerializeString serializes a string by converting it to lowercase and trimming whitespace
 func SerializeString(str string) string {
 	if str == "" {

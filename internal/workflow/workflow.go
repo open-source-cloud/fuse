@@ -116,17 +116,14 @@ func (w *Workflow) ResolveSchemaValue(value any) (any, error) {
 		}
 		return sv.Reveal(), nil
 	}
-	resolved, err := secrets.ReplaceSecretRefs(s, reveal)
-	if err != nil {
-		return nil, err
-	}
 	// Credential refs map to the reserved cred/<id>/<field> secret name and resolve via the same
 	// environment-scoped resolver.
-	resolved, err = secrets.ReplaceCredentialRefs(resolved, reveal)
+	ref := secrets.Ref{Template: s}
+	resolved, err := ref.Read(reveal)
 	if err != nil {
 		return nil, err
 	}
-	return secrets.NewSecretValue(resolved), nil
+	return secrets.NewSecretValue(resolved).WithRef(ref), nil
 }
 
 // resolveSecret resolves a SourceSecret mapping (the secret name) to a SecretValue.
@@ -150,7 +147,8 @@ func (w *Workflow) secretValueByName(name string) (secrets.SecretValue, error) {
 	if w.secretResolver == nil {
 		return secrets.SecretValue{}, fmt.Errorf("secret %q referenced but no secret store is configured", name)
 	}
-	return w.secretResolver.Resolve(context.Background(), string(w.id), name)
+	value, err := w.secretResolver.Resolve(context.Background(), string(w.id), name)
+	return value.WithRef(secrets.Ref{Name: name}), err
 }
 
 type (
@@ -167,6 +165,8 @@ type (
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
 		triggerInput map[string]any
+		// runMetadata is what lists of runs can be filtered by, see SetRunMetadata.
+		runMetadata map[string]string
 		// inputErrors holds, by exec ID, why a step cannot run with the input it was given.
 		inputErrors map[string]string
 		state       RunningState
@@ -175,6 +175,7 @@ type (
 		// both the new and replay paths); nil when no secret store is wired.
 		secretResolver secrets.Resolver
 		replay         *replayState
+		undo           *undoRun // nil until the execution starts to undo its steps
 	}
 
 	// RunningState defines the Workflow running state
@@ -188,6 +189,7 @@ type (
 // saved before it starts can be started by any node, at any time, with Start.
 func (w *Workflow) Accept(input map[string]any) {
 	w.triggerInput = input
+	w.SetRunMetadata(input)
 	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
 }
 
@@ -614,6 +616,18 @@ func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *s
 
 // SetResultFor sets the result of a function execution in the workflow's AuditLog
 func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow.FunctionResult) {
+	w.setResult(functionExecID, result, nil)
+}
+
+// SetTimedOut fails a step that gave no result in time. The journal keeps that apart from other
+// failures, because the function may have done its work (ADR-0095).
+func (w *Workflow) SetTimedOut(functionExecID workflow.ExecID) {
+	w.setResult(functionExecID, &workflow.FunctionResult{
+		Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": "execution timeout exceeded"}),
+	}, map[string]any{journalTimedOut: true})
+}
+
+func (w *Workflow) setResult(functionExecID workflow.ExecID, result *workflow.FunctionResult, data map[string]any) {
 	entry, exists := w.applyResult(functionExecID, result)
 	if !exists {
 		return
@@ -629,6 +643,7 @@ func (w *Workflow) SetResultFor(functionExecID workflow.ExecID, result *workflow
 		FunctionNodeID: entry.FunctionNodeID,
 		ExecID:         functionExecID.String(),
 		Result:         result,
+		Data:           data,
 	})
 }
 
@@ -687,6 +702,9 @@ func (w *Workflow) AggregatedOutputSnapshot() map[string]any {
 func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Action, error) {
 	if w.State() != StateError {
 		return nil, fmt.Errorf("cannot retry node: workflow is in state %s, expected error", w.State())
+	}
+	if WasUndone(w.journal.Entries()) {
+		return nil, ErrUndone
 	}
 
 	// Look up the failed exec in the audit log
@@ -781,6 +799,60 @@ func (w *Workflow) IsCurrentExec(execID workflow.ExecID) bool {
 	return t != nil && t.State() != ThreadFinished && t.CurrentExecID() == execID
 }
 
+// FailedTries counts how many times a step, or the undo of one, failed. The journal has them, so the count is the same
+// after a restart.
+func (w *Workflow) FailedTries(execID workflow.ExecID) int {
+	failed := 0
+	for _, e := range w.journal.Entries() {
+		if e.ExecID == execID.String() && (e.Type == JournalStepFailed || e.Type == JournalUndoRetrying) {
+			failed++
+		}
+	}
+	return failed
+}
+
+// HasStep reports whether execID is a step of the workflow, or the undo of one. The calls of an agent
+// are not.
+func (w *Workflow) HasStep(execID workflow.ExecID) bool {
+	_, exists := w.auditLog.Get(execID.String())
+	return exists || w.undoFunctionOf(execID) != nil
+}
+
+// IsWorkerStep reports whether a worker takes the step, or the function that undoes one (ADR-0097).
+func (w *Workflow) IsWorkerStep(execID workflow.ExecID) bool {
+	if function := w.undoFunctionOf(execID); function != nil {
+		return function.isTakenByWorker()
+	}
+	entry, exists := w.auditLog.Get(execID.String())
+	if !exists {
+		return false
+	}
+	node, err := w.graph.FindNode(entry.FunctionNodeID)
+	return err == nil && node.isTakenByWorker()
+}
+
+// AbandonedWorkerSteps returns the unfinished steps of loop iterations that workers may still take.
+// A loop starts again from its first item when a workflow resumes, with other steps.
+func (w *Workflow) AbandonedWorkerSteps() []workflow.ExecID {
+	abandoned := make(map[workflow.ExecID]struct{})
+	loops := iterationThreads{}
+	for _, entry := range w.journal.Entries() {
+		execID := workflow.ExecID(entry.ExecID)
+		onIteration := loops.track(entry)
+		switch entry.Type {
+		case JournalStepStarted:
+			if node, err := w.graph.FindNode(entry.FunctionNodeID); onIteration && err == nil && node.isTakenByWorker() {
+				abandoned[execID] = struct{}{}
+			}
+		case JournalStepCompleted:
+			if entry.Result != nil && !entry.Result.IsAccepted() {
+				delete(abandoned, execID)
+			}
+		}
+	}
+	return slices.Collect(maps.Keys(abandoned))
+}
+
 // alreadyAdvanced reports whether a finished thread already started a thread that follows it.
 // Advancing it again on resume would run those branches twice, for example when one branch of a
 // fork is done and the other waits for an async result.
@@ -837,26 +909,37 @@ func (w *Workflow) SetState(state State) {
 // Fail ends the workflow in error for a reason that is not the failure of a step. The reason shows in
 // its trace.
 func (w *Workflow) Fail(reason string) {
+	w.failAt("", reason)
+}
+
+// failAt is Fail for an end that also names the node behind it.
+func (w *Workflow) failAt(nodeID, reason string) {
+	data := map[string]any{"error": reason}
+	if nodeID != "" {
+		data["node"] = nodeID
+	}
 	w.state.mu.Lock()
 	w.state.currentState = StateError
 	w.state.mu.Unlock()
 	w.journal.Append(JournalEntry{
 		Type:  JournalStateChanged,
 		State: StateError,
-		Data:  map[string]any{"error": reason},
+		Data:  data,
 	})
 }
 
-// FailReason returns the reason given to Fail, or "" when a step is what failed.
-func (w *Workflow) FailReason() string {
+// FailReason returns the reason given to Fail, or "" when a step is what failed. The node is the one
+// named with the reason, if any.
+func (w *Workflow) FailReason() (nodeID, reason string) {
 	entries := w.journal.Entries()
 	for i := len(entries) - 1; i >= 0; i-- {
 		if entries[i].Type == JournalStateChanged {
-			reason, _ := entries[i].Data["error"].(string)
-			return reason
+			reason, _ = entries[i].Data["error"].(string)
+			nodeID, _ = entries[i].Data["node"].(string)
+			return nodeID, reason
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // AllThreadsFinished returns true if all threads in this workflow have reached the finished state

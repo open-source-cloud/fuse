@@ -34,6 +34,7 @@ type workerHandlerRegistrationParams struct {
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
 	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
+	AISpendHandlerFactory               *handlers.AISpendHandlerFactory
 	GetWorkflowResultHandlerFactory     *handlers.GetWorkflowResultHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
 	ListAwakeablesHandlerFactory        *handlers.ListAwakeablesHandlerFactory
@@ -81,6 +82,8 @@ type workerHandlerRegistrationParams struct {
 	ScheduleRunsHandlerFactory          *handlers.ScheduleRunsHandlerFactory
 	ScheduleBackfillsHandlerFactory     *handlers.ScheduleBackfillsHandlerFactory
 	CancelBackfillHandlerFactory        *handlers.CancelBackfillHandlerFactory
+	WorkerTakeHandlerFactory            *handlers.WorkerTakeHandlerFactory
+	WorkerTaskHandlerFactory            *handlers.WorkerTaskHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -100,6 +103,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.AISpendHandlerName, p.AISpendHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowResultHandlerName, p.GetWorkflowResultHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListAwakeablesHandlerName, p.ListAwakeablesHandlerFactory.Factory)
@@ -146,6 +150,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.ScheduleRunsHandlerName, p.ScheduleRunsHandlerFactory.Factory)
 	w.AddFactory(handlers.ScheduleBackfillsHandlerName, p.ScheduleBackfillsHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelBackfillHandlerName, p.CancelBackfillHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkerTakeHandlerName, p.WorkerTakeHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkerTaskHandlerName, p.WorkerTaskHandlerFactory.Factory)
 	for name, factory := range p.TestSetHandlers {
 		w.AddFactory(name, factory)
 	}
@@ -168,6 +174,7 @@ var WorkerModule = fx.Module(
 		handlers.NewRegisterPackageHandler,
 		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
+		handlers.NewAISpendHandlerFactory,
 		handlers.NewGetWorkflowResultHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
 		handlers.NewListAwakeablesHandlerFactory,
@@ -215,6 +222,8 @@ var WorkerModule = fx.Module(
 		handlers.NewScheduleRunsHandlerFactory,
 		handlers.NewScheduleBackfillsHandlerFactory,
 		handlers.NewCancelBackfillHandlerFactory,
+		handlers.NewWorkerTakeHandlerFactory,
+		handlers.NewWorkerTaskHandlerFactory,
 		newWorkers,
 	),
 )
@@ -225,7 +234,6 @@ var ActorModule = fx.Module(
 	fx.Provide(
 		activity.NewTracker,
 		provideA2AOptions,
-		runwait.NewHub,
 		provideWaiter,
 		provideChatOptions,
 		actors.NewMuxServerSupFactory,
@@ -247,6 +255,7 @@ var ActorModule = fx.Module(
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
 		actors.NewConcurrencyQueueFactory,
+		actors.NewWorkerTaskWatchFactory,
 		actors.NewOrphanCleanerFactory,
 		actors.NewReplayRunnerFactory,
 	),

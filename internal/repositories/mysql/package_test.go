@@ -19,7 +19,8 @@ func TestPackageRepository_SaveFindDelete(t *testing.T) {
 	store := objectstore.NewMemoryObjectStore()
 	repo := mysql.NewPackageRepository(db, store)
 	pkg := pkgwf.NewPackage("acme/tools",
-		pkgwf.NewFunction("fetch", pkgwf.FunctionMetadata{Transport: transport.HTTP}, nil))
+		pkgwf.NewFunction("fetch", pkgwf.FunctionMetadata{Transport: transport.HTTP}, nil),
+		pkgwf.NewFunction("query", pkgwf.FunctionMetadata{Transport: transport.Pull}, nil))
 	pkg.Tags = map[string]string{"team": "core"}
 
 	require.NoError(t, repo.Save(pkg))

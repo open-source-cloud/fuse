@@ -12,6 +12,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -78,4 +79,21 @@ func TestSlowTools_ApprovalOffersNoAccountInputs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"expiresIn", "title"}, offeredInputs(desc.Parameters))
 	assert.Equal(t, []string{"title"}, desc.Parameters["required"])
+}
+
+func TestSlowTools_AFunctionThatWorkersTake(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(workflow.NewPackage("acme/erp", workflow.NewFunction("find", workflow.FunctionMetadata{
+		Transport: pkgtransport.Pull,
+		Input:     workflow.InputMetadata{Parameters: []workflow.ParameterSchema{{Name: "order", Type: "string"}}},
+	}, nil)))
+
+	desc, ok := toolIDSet(NewAgentToolRegistry(reg).ListTools())["acme/erp/find"]
+
+	require.True(t, ok)
+	assert.True(t, desc.Slow)
+	assert.True(t, desc.OptIn, "a node has to name it")
+	assert.True(t, desc.Restartable)
+	assert.Equal(t, []string{"order"}, offeredInputs(desc.Parameters))
 }

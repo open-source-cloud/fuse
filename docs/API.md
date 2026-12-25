@@ -42,6 +42,7 @@ Open routes: `/health`, `/healthz`, `/readyz`, `/metrics` (absent with `METRICS_
 | `read` | `GET` and `HEAD` requests |
 | `write` | Every other request (trigger, upsert, results, resolve). Implies `read` |
 | `admin` | Managing keys under `/v1/api-keys`. Implies `write` |
+| `worker` | Only taking and answering the steps of the packages in the `packages` of the key ([Workers](WORKERS.md)) |
 
 Create the first key with the CLI against the engine's database, or with the static
 `API_AUTH_ADMIN_KEY` (at least 32 characters):
@@ -67,6 +68,8 @@ With `API_AUTH_ENABLED=false` (the default, meant for local development) no key 
 
 The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
 HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
+
+To connect Claude Code, Codex, Gemini or Cursor, use [`fuse mcp install`](CLI.md#fuse-mcp).
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `enable_schema`,
@@ -94,6 +97,7 @@ same machine, turn the keys on.
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_workflows` | `GET /v1/workflows` |
+| `get_ai_spend` | `GET /v1/ai/spend` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
 | `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
 | `replay_workflow` | `POST /v1/workflows/{workflowID}/replay` |
@@ -129,7 +133,7 @@ same machine, turn the keys on.
 | `cancel_test_run` | `POST /v1/test-runs/{runID}/cancel` |
 | `compare_test_runs` | `GET /v1/test-runs/{runID}/compare/{otherID}` |
 
-`list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
+`list_workflows` returns 20 runs per page, or up to 50, without their inputs and results, so
 that a page stays small in the context of an agent. `cancel_workflow`, `cancel_replay_batch` and
 `cancel_backfill` are marked as destructive, and clients that follow the MCP hints ask the person
 before they call them.
@@ -310,9 +314,11 @@ the user is and which `threadId` they may use, and call Fuse from there.
 | `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
 | `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
+| `LEASE_LOST` | 409 | Another worker has the step, or its workflow ended |
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
 | `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
+| `WORKFLOW_UNDONE` | 409 | A retry of the failed step of a workflow that [undid](UNDO.md) its steps |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -357,7 +363,7 @@ Starts a new workflow instance for the given schema.
 
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
-waits for a concurrency slot. A `500` means that nothing was accepted, and the same request can be
+waits for a concurrency slot or for a [debounce](#join-repeated-events). A `500` means that nothing was accepted, and the same request can be
 sent again.
 
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
@@ -384,8 +390,12 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 **`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
 `202` while it goes on. `?wait=10s` waits for it.
 
-**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
-the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status`, the `metadata` of the run and, for
+an execution that failed, the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+`endNotices` lists those sent to other systems when it ended ([run end notices](RUN-END-NOTICES.md)).
+`aiSpend` is what its model calls cost. **`GET /v1/ai/spend`** adds up the cost of a period by workflow, day or
+run metadata ([what was spent](AI-DATA.md#see-what-was-spent)). An
+execution whose event was joined into a later one has `joinedInto`.
 
 ---
 
@@ -402,6 +412,9 @@ Lists the runs of every schema, newest first. All parameters are optional:
 | `schemaId` | Only runs of this schema |
 | `status` | `untriggered`, `running`, `sleeping`, `finished`, `error` or `cancelled` |
 | `from`, `to` | Only runs created in this period (RFC 3339) |
+| `environment` | Only runs of this environment |
+| `error` | Only failed runs whose error has this text, in upper or lower case |
+| `meta.NAME` | Only runs with this value of `runMetadata`, see below. With more than one, all must match |
 | `page`, `size` | Page from 1, and runs per page (20, at most 100) |
 
 ```bash
@@ -415,6 +428,9 @@ curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
       "workflowId": "550e8400-e29b-41d4-a716-446655440000",
       "schemaId": "my-workflow",
       "state": "error",
+      "environment": "default",
+      "error": "card refused",
+      "metadata": { "client": "acme", "product": "billing" },
       "createdAt": "2026-01-31T10:00:00Z",
       "updatedAt": "2026-01-31T10:00:04Z"
     }
@@ -435,7 +451,43 @@ curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
 Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
 the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
 
+Finished steps that have an `undo` are [undone](UNDO.md) first, and the run is `running` until then. With
+`"skipUndo": true` they stay as they are. That also stops a run that is undoing its steps.
+
 An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
+A run whose history was deleted from the object store cannot go on after a restart, and stays open in case
+the history comes back. A cancel ends it, without undoing its steps. The steps in its trace have no inputs
+or outputs.
+
+### Run metadata
+
+`runMetadata` in the workflow schema says which values to keep for each run, so that runs can be found by
+them:
+
+```json
+{
+  "id": "send-invoice",
+  "runMetadata": {
+    "product": "billing",
+    "client": "{{ input.client.id }}"
+  }
+}
+```
+
+`GET /v1/workflows?meta.client=acme&state=error` then returns the failed runs of that client.
+
+- A value is text with `{{ }}` expressions over the trigger input. `string`, `int`, `lower`, `upper` and
+  `trim` can be used in them.
+- A workflow has up to 10 names, of letters, digits, `_` and `-`, that start with a letter.
+- A value over 255 characters is cut. One that is empty or cannot be computed is left out and logged, and
+  the run goes on.
+- Only new runs get the values. A sub-workflow uses the `runMetadata` of its own schema.
+- The values are stored as plain text and shown to whoever can list runs. Do not keep a secret or
+  personal data in them. They are deleted with the run, except in the daily totals of
+  [what AI nodes spent](AI-DATA.md#see-what-was-spent).
+
+See [ADR-0098](adr/0098-run-metadata.md).
 
 ### Retry a run
 
@@ -447,9 +499,13 @@ An unknown run answers 404, and one that already finished or failed answers 409 
 | `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
 
 The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
-read `error` for about a second after the answer, until the step starts.
+read `error` for about a second after the answer, until the step starts. A run that [undid](UNDO.md) any of
+its steps answers 409 `WORKFLOW_UNDONE` to `from-failed`: [replay](REPLAY.md) it instead.
 
 ---
+
+**`GET /v1/workflows/{workflowID}/trace`** has each step with its input, its output and how long it took. While
+the run has not ended, it has the steps so far.
 
 ## Workflow schema
 
@@ -459,7 +515,7 @@ read `error` for about a second after the answer, until the step starts.
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md). `onEnd` says which systems to tell when it ends: see [run end notices](RUN-END-NOTICES.md).
 
 Minimal example:
 
@@ -479,10 +535,14 @@ Minimal example:
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
 
+`?comment=` keeps a comment with the new version, up to 1024 characters, for example the commit it comes from.
+
+To publish a folder of files, see [Keep workflows in Git](WORKFLOWS-IN-GIT.md).
+
 #### Limit simultaneous runs
 
 `concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
-replicas. The others wait their turn, oldest first for each key.
+replicas. The others wait their turn, oldest first for each key unless they have a `priority`.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -509,7 +569,46 @@ happens, with a warning in the log, when the expression fails.
 - A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
   start itself as a sub-workflow and wait for it: the parent can hold the last slot.
 
-How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
+`priority` is optional too. It is an expression that gives a number from -1000 to 1000, and decides
+which of those that wait for the same limit starts first:
+
+```json
+"concurrency": { "limit": 2, "priority": "input.plan == \"paid\" ? 10 : 0" }
+```
+
+Each point is worth one minute of waiting. An execution of priority 10 passes those of priority 0 that
+arrived up to 10 minutes before it, so the others still get their turn. A higher priority never stops
+an execution that already runs. When the expression fails or does not give a number, the priority is 0,
+with a warning in the log.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md) and
+[ADR-0094](adr/0094-queue-priority-and-debounce.md).
+
+#### Join repeated events
+
+`debounce` joins events that repeat into one execution, which runs once they stop arriving:
+
+```json
+"debounce": { "key": "input.orderId", "wait": "30s", "maxWait": "5m" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `wait` | How long nothing may arrive before the execution starts, from `1s` to `24h` |
+| `key` | Expression over the trigger input that says which events are the same, as in `concurrency`. Without it, all events of the workflow are |
+| `maxWait` | The longest the first event waits while others keep arriving, at most `168h`. Default: ten times `wait` |
+
+- The execution of the latest event runs, with the input of that event. The others get the status
+  `cancelled`, and `joinedInto` in `GET /v1/workflows/{workflowID}` tells which one runs in their
+  place. When yet another event follows, `joinedInto` changes to the newest.
+- While it waits, an execution has the status `untriggered`. Cancelling it drops the events that were
+  joined into it as well.
+- It works across replicas and survives a restart. It starts up to `CONCURRENCY_POLL_INTERVAL` late.
+  When a replica dies just as it receives an event, that event may run on its own, after the others.
+- With `concurrency`, the debounce comes first, and only the execution that is left asks for a slot.
+- A sub-workflow, a replay and a manual retry of a failed node start at once.
+- It is refused together with chat, A2A, a cron trigger or a webhook that replies with the result,
+  because each of their executions has to run.
 
 ### Validate schema
 
@@ -546,7 +645,7 @@ triggers that never start. The [codes](../internal/workflow/schema_report.go) do
 text of the messages.
 
 It does not check secrets, credentials or environments, the payload of the trigger, or the values
-inside an input. Like the upsert, it needs a key with the `write` scope.
+inside an input. It needs a key with the `read` scope.
 
 The same check from the command line, for one file or many:
 
@@ -740,6 +839,19 @@ Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not 
 the input and the token go to whatever endpoint a package names. The engine does not follow
 redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
 packages: registering one returns `400`, and a registration never replaces a built-in function.
+
+### Workers that ask for their steps
+
+A worker that the engine cannot reach, such as a program behind a firewall, asks for its steps instead
+([ADR-0097](adr/0097-workers-that-take-their-steps.md)). Its functions have `"transport": "pull"` and the
+package needs no `endpoint`. [Workers](WORKERS.md) has the whole protocol, the Go SDK and the settings.
+
+| Request | Does |
+| --- | --- |
+| `POST /v1/worker/take` | Gives steps to the worker, or waits for one |
+| `POST /v1/worker/tasks/{taskId}/heartbeat` | Keeps a step for longer |
+| `POST /v1/worker/tasks/{taskId}/result` | Sends the result of a step |
+| `POST /v1/worker/tasks/{taskId}/release` | Gives a step back |
 
 ---
 
@@ -949,8 +1061,8 @@ example.
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
-- **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `onEnd` ([run end notices](RUN-END-NOTICES.md)), `runMetadata` ([run metadata](#run-metadata)), `input` and `output` ([types](WORKFLOW-APIS.md)).
+- **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`, `undo` ([undo steps](UNDO.md)).
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
 - **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.

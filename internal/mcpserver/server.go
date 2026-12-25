@@ -91,17 +91,29 @@ type (
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
 		Wait       string `json:"wait,omitempty" jsonschema:"how long to wait for the workflow to end, for example 10s; the engine has its own limit"`
 	}
+	aiSpendInput struct {
+		From     string            `json:"from,omitempty" jsonschema:"first day in UTC, for example 2026-12-01; the first of this month when left out"`
+		To       string            `json:"to,omitempty" jsonschema:"last day in UTC, included; today when left out"`
+		GroupBy  string            `json:"groupBy,omitempty" jsonschema:"schema (default), day, or meta.NAME for a value of the run metadata, for example meta.client"`
+		SchemaID string            `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema"`
+		Metadata map[string]string `json:"metadata,omitempty" jsonschema:"only runs with this value of the run metadata; one name at most, and not together with groupBy meta.NAME"`
+		Limit    int               `json:"limit,omitempty" jsonschema:"most items to return, up to 1000; 100 when left out"`
+	}
 	listWorkflowsInput struct {
-		SchemaID string `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
-		Status   string `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
-		From     string `json:"from,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, for example 2026-01-31T00:00:00Z"`
-		To       string `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
-		Page     int    `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
-		Size     int    `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
+		SchemaID    string            `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
+		Status      string            `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
+		From        string            `json:"from,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, for example 2026-01-31T00:00:00Z"`
+		To          string            `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
+		Environment string            `json:"environment,omitempty" jsonschema:"only runs of this environment"`
+		Error       string            `json:"error,omitempty" jsonschema:"only failed runs whose error has this text"`
+		Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"only runs with all of these values, by name; the runMetadata of the schema says which names its runs have"`
+		Page        int               `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
+		Size        int               `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
 	}
 	cancelWorkflowInput struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from trigger_workflow or list_workflows"`
 		Reason     string `json:"reason,omitempty" jsonschema:"why the run is cancelled"`
+		SkipUndo   bool   `json:"skipUndo,omitempty" jsonschema:"true leaves what the finished steps did as it is, and stops a run that is undoing its steps"`
 	}
 	retryWorkflowInput struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from list_workflows"`
@@ -192,12 +204,32 @@ func retryWorkflowInputSchema() *jsonschema.Schema {
 	return schema
 }
 
-func (in listWorkflowsInput) query() string {
+func (in aiSpendInput) query() string {
 	q := url.Values{}
-	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To} {
+	for key, value := range map[string]string{"from": in.From, "to": in.To, "groupBy": in.GroupBy, "schemaId": in.SchemaID} {
 		if value != "" {
 			q.Set(key, value)
 		}
+	}
+	for name, value := range in.Metadata {
+		q.Set("meta."+name, value)
+	}
+	if in.Limit != 0 {
+		q.Set("limit", strconv.Itoa(in.Limit))
+	}
+	return q.Encode()
+}
+
+func (in listWorkflowsInput) query() string {
+	q := url.Values{}
+	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To,
+		"environment": in.Environment, "error": in.Error} {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	for name, value := range in.Metadata {
+		q.Set("meta."+name, value)
 	}
 	for key, value := range map[string]int{"page": in.Page, "size": in.Size} {
 		if value > 0 {
@@ -275,6 +307,15 @@ func (t *tools) register(s *mcp.Server) {
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_ai_spend",
+		Description: "Get what the AI nodes cost in a period, in US dollars, by workflow schema, day or a value of the run metadata. " +
+			"unpricedCalls counts calls whose cost is unknown and is not in costUsd.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in aiSpendInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/ai/spend?"+in.query(), nil)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -394,8 +435,8 @@ func (t *tools) registerDataTables(s *mcp.Server, readOnly *mcp.ToolAnnotations)
 func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_workflows",
-		Description: "List workflow runs, newest first, with their id, schema, state and times. Filter by schema, state " +
-			"and creation time, and read total before asking for more pages. Use get_workflow_trace to see why one failed.",
+		Description: "List workflow runs, newest first, with their id, schema, state, metadata, times and the start of " +
+			"the error. Filter by schema, state, environment, error, metadata and creation time, and read total before asking for more pages. Use get_workflow_trace to see why one failed.",
 		InputSchema: listWorkflowsInputSchema(),
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in listWorkflowsInput) (*mcp.CallToolResult, any, error) {
@@ -404,12 +445,13 @@ func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "cancel_workflow",
-		Description: "Cancel a running or sleeping workflow and its sub-workflows. It cannot be undone, and what the " +
-			"finished steps did stays done. The engine stops the run after it answers: check with get_workflow.",
+		Description: "Cancel a running or sleeping workflow and its sub-workflows. It cannot be taken back. " +
+			"Finished steps that have an undo are undone first, unless skipUndo is true, and the run stays running until then; " +
+			"what the other steps did stays done. The engine stops the run after it answers: check with get_workflow.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelWorkflowInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/cancel",
-			dtos.CancelWorkflowRequest{Reason: in.Reason})
+			dtos.CancelWorkflowRequest{Reason: in.Reason, SkipUndo: in.SkipUndo})
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -417,7 +459,7 @@ func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 		Description: "Run a workflow again. from-failed continues a workflow in the error state from the step that failed, " +
 			"under the same id, and its state can still read error for about a second after the answer. from-scratch starts " +
 			"a new run with the same input and answers its newWorkflowId. Steps that run again repeat what they did before, " +
-			"such as sending a message.",
+			"such as sending a message. from-failed is refused when steps of the run were undone: use replay_workflow.",
 		InputSchema: retryWorkflowInputSchema(),
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in retryWorkflowInput) (*mcp.CallToolResult, any, error) {

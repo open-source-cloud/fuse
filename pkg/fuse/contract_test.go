@@ -20,6 +20,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	engine "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/fuse"
+	"github.com/open-source-cloud/fuse/pkg/transport"
 	pkgworkflow "github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -61,6 +62,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		// Schemas
 		{fuse.Schema{}, engine.GraphSchema{}},
 		{fuse.Node{}, engine.NodeSchema{}},
+		{fuse.Undo{}, engine.UndoConfig{}},
 		{fuse.Edge{}, engine.EdgeSchema{}},
 		{fuse.EdgeCondition{}, engine.EdgeCondition{}},
 		{fuse.InputMapping{}, engine.InputMapping{}},
@@ -70,10 +72,13 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.GraphTimeout{}, engine.GraphTimeoutConfig{}},
 		{fuse.Merge{}, engine.MergeConfig{}},
 		{fuse.Concurrency{}, pkgworkflow.ConcurrencyConfig{}},
+		{fuse.Debounce{}, engine.DebounceConfig{}},
 		{fuse.SpendLimit{}, pkgworkflow.SpendLimitConfig{}},
 		{fuse.TriggerConfig{}, engine.TriggerConfig{}},
 		{fuse.OnFailure{}, engine.OnFailureConfig{}},
 		{fuse.FailureNotify{}, engine.FailureNotify{}},
+		{fuse.OnEnd{}, engine.OnEndConfig{}},
+		{fuse.RunEndNotify{}, engine.RunEndNotify{}},
 		{fuse.A2AConfig{}, engine.A2AConfig{}},
 		{fuse.A2AQuestion{}, engine.A2AQuestion{}},
 		{fuse.DataContract{}, engine.DataContract{}},
@@ -123,6 +128,10 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.WorkflowResult{}, dtos.WorkflowResultResponse{}},
 		{fuse.WorkflowStatus{}, dtos.GetWorkflowResponse{}},
 		{fuse.FailureNotice{}, dtos.FailureNoticeDTO{}},
+		{fuse.EndNotice{}, dtos.EndNoticeDTO{}},
+		{fuse.AISpendAmount{}, dtos.AISpendAmount{}},
+		{fuse.AISpendReport{}, dtos.AISpendResponse{}},
+		{fuse.AISpendItem{}, dtos.AISpendItem{}},
 		{fuse.CancelWorkflowResponse{}, dtos.CancelWorkflowResponse{}},
 		{fuse.RetryWorkflowRequest{}, dtos.RetryWorkflowRequest{}},
 		{fuse.RetryWorkflowResponse{}, dtos.RetryWorkflowResponse{}},
@@ -147,6 +156,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.ExecutionSummary{}, repositories.ExecutionListItem{}},
 		{fuse.ExecutionTrace{}, engine.ExecutionTrace{}},
 		{fuse.TraceStep{}, engine.ExecutionStepTrace{}},
+		{fuse.StepUndo{}, engine.StepUndoTrace{}},
 		{fuse.TraceList{}, dtos.TraceListResponse{}},
 		{fuse.ExecutionSnapshot{}, engine.ExecutionSnapshot{}},
 		{fuse.SnapshotThread{}, engine.SnapshotThread{}},
@@ -182,6 +192,15 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.APIKeyList{}, dtos.APIKeyListResponse{}},
 		{fuse.CreateAPIKeyRequest{}, dtos.CreateAPIKeyRequest{}},
 		{fuse.CreateAPIKeyResponse{}, dtos.CreateAPIKeyResponse{}},
+		// Workers
+		{fuse.TakeWorkerTasksRequest{}, dtos.TakeWorkerTasksRequest{}},
+		{fuse.WorkerTask{}, dtos.WorkerTaskDTO{}},
+		{fuse.TakeWorkerTasksResponse{}, dtos.TakeWorkerTasksResponse{}},
+		{fuse.WorkerHeartbeatRequest{}, dtos.WorkerHeartbeatRequest{}},
+		{fuse.WorkerHeartbeatResponse{}, dtos.WorkerHeartbeatResponse{}},
+		{fuse.WorkerResultRequest{}, dtos.WorkerResultRequest{}},
+		{fuse.WorkerResultFile{}, dtos.WorkerResultFile{}},
+		{fuse.WorkerReleaseRequest{}, dtos.WorkerReleaseRequest{}},
 		{fuse.Health{}, dtos.HealthCheckResponse{}},
 		{fuse.Readiness{}, dtos.ReadinessResponse{}},
 	}
@@ -198,6 +217,8 @@ func TestContract_ScopesMatchEngine(t *testing.T) {
 	assert.Equal(t, string(auth.ScopeRead), fuse.ScopeRead)
 	assert.Equal(t, string(auth.ScopeWrite), fuse.ScopeWrite)
 	assert.Equal(t, string(auth.ScopeAdmin), fuse.ScopeAdmin)
+	assert.Equal(t, string(auth.ScopeWorker), fuse.ScopeWorker)
+	assert.Equal(t, string(transport.Pull), fuse.TransportPull)
 }
 
 func TestContract_SeveritiesMatchEngine(t *testing.T) {
@@ -212,6 +233,7 @@ func TestContract_ErrorCodesMatchEngine(t *testing.T) {
 	assert.Equal(t, handlers.Unauthorized, fuse.CodeUnauthorized)
 	assert.Equal(t, handlers.Forbidden, fuse.CodeForbidden)
 	assert.Equal(t, handlers.InvalidInput, fuse.CodeInvalidInput)
+	assert.Equal(t, handlers.LeaseLost, fuse.CodeLeaseLost)
 }
 
 // TestContract_ExampleSchemasRoundTrip decodes every example workflow with the engine, then

@@ -1,11 +1,21 @@
 # Command line
 
-`fuse` is one program. It runs the engine, and it has commands to check and run a workflow file, prepare
-the database and manage keys and secrets. [Install it](INSTALL.md) with one command, or use the Docker
-image.
+`fuse` is one program. It runs the engine, works with engines that run elsewhere, checks and publishes
+workflow files, prepares the database and manages keys and secrets. [Install it](INSTALL.md) with one
+command, or use the Docker image.
 
 | Command | What it does | Needs |
 | --- | --- | --- |
+| [`fuse dev`](#fuse-dev) | Starts an engine in memory, to try things | |
+| [`fuse servers`](#fuse-servers) | Saves the engines you use and picks the current one | |
+| [`fuse doctor`](#fuse-doctor) | Says why an engine does not answer and how to fix it | |
+| [`fuse run`](#fuse-run) | Runs a saved workflow and follows it | A running engine |
+| [`fuse runs`](#fuse-runs) | Lists runs, and shows, cancels or repeats one | A running engine |
+| [`fuse ui`](#fuse-ui) | Shows runs, workflows and servers on a screen in the terminal | A running engine |
+| [`fuse workflow list`](#fuse-workflow-list) | Lists the saved workflows | A running engine |
+| [`fuse mcp`](#fuse-mcp) | Connects Claude Code and other AI agents to an engine | A running engine |
+| [`fuse diff`](#fuse-diff-and-fuse-apply) | Shows what a publish would change | A running engine |
+| [`fuse apply`](#fuse-diff-and-fuse-apply) | Publishes a folder of workflow files | A running engine |
 | [`fuse server`](#fuse-server) | Starts the engine | |
 | [`fuse health`](#fuse-health) | Asks a running engine on this machine if it is up | A running engine |
 | [`fuse workflow validate`](#fuse-workflow-validate) | Checks workflow files without saving them | |
@@ -57,8 +67,224 @@ docker exec my-fuse /fuse -l warn api-keys list
 An option wins over its variable. The other settings are only variables: see
 [Deployment](DEPLOYMENT.md).
 
-The commands also write log lines. Add `-l warn` to see only the result. A command that fails exits with
-a code other than 0.
+The commands that use the database also write log lines. Add `-l warn` to see only the result.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | It worked |
+| `1` | It failed |
+| `2` | A wrong option, argument or server name |
+| `3` | The engine does not answer, or it refuses the API key |
+| `4` | `fuse run` or `fuse runs follow`: the run failed or was cancelled |
+
+## fuse dev
+
+Starts an engine to try things out. It keeps everything in memory and answers only on this computer,
+without an API key.
+
+```console
+$ fuse dev ./workflows
+saved daily-report
+Fuse is running on http://localhost:9090, in memory
+  API docs  http://localhost:9090/docs
+  MCP       http://localhost:9090/mcp
+Stop it with Ctrl+C. Everything in it is then gone.
+```
+
+- With a folder, it saves the `.json` workflow files in it and in its subfolders first.
+- It uses no database, bucket, cluster or secret manager, also when `DB_*` and similar variables are set.
+  `LLM_*` and `FUSE_SECRET_*` work as in the server.
+- The other commands reach it as the server `local`. On another port, `fuse dev -p 9191`, save it first:
+  `fuse servers add dev http://localhost:9191`.
+
+## fuse servers
+
+Saves the address and the API key of the engines you use, so you do not repeat them.
+
+```console
+$ fuse servers add production https://fuse.example.com
+API key (empty for none):
+Saved production (https://fuse.example.com). The key is in the system keychain.
+It is the current server.
+$ fuse servers
+   NAME        ADDRESS                   KEY
+*  production  https://fuse.example.com  in the keychain
+   local       http://localhost:9090     none
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse servers` | Lists them, with `--json` for scripts. It never shows a key |
+| `fuse servers add <name> <address>` | Saves an engine, or changes a saved one. It calls the engine first |
+| `fuse servers use <name>` | Makes one the current server |
+| `fuse servers remove <name>` | Forgets one and its key. The key works until you revoke it |
+
+| Option of `add` | What it does |
+| --- | --- |
+| `--key-stdin` | Reads the key from the standard input, for scripts |
+| `--no-key` | Saves without a key and does not ask |
+| `--key-in-file` | Keeps the key in the file, not in the system keychain |
+| `--no-check` | Saves without calling the engine |
+| `--use` | Makes it the current server |
+
+A command that calls an engine picks the first of these:
+
+1. The option `--server`, with a saved name or an address.
+2. The variable `FUSE_SERVER`, the same way.
+3. The current server.
+4. `local`, which is always `http://localhost:9090`.
+
+Its key is `FUSE_API_KEY` when it is set, and otherwise the one saved with that server. A CI job needs no
+saved server: set `FUSE_SERVER` and `FUSE_API_KEY`.
+
+The list is a JSON file, `~/.config/fuse/config.json`, or the path in `FUSE_CONFIG`. The keys go to the
+keychain of macOS, the credential manager of Windows or the secret service of a Linux desktop. Where there is
+none, the key goes to the file, which only your user can read.
+
+## fuse doctor
+
+Checks the saved servers, the engine, the API key and what it may do, and MCP. Each problem comes with what
+to do. It changes nothing.
+
+```console
+$ fuse doctor
+ok       Saved servers: 1 in /home/ana/.config/fuse/config.json
+ok       Server: production (https://fuse.example.com)
+ok       Engine: answered in 182ms
+warning  API key: accepted, from the keychain. It can only read
+         To run and publish workflows, use a key with the write scope
+ok       Readiness: the engine takes work
+ok       MCP: AI agents can connect at https://fuse.example.com/mcp. For Claude Code: fuse mcp install claude
+```
+
+`--server` checks another server and `--json` prints the checks for a script. It fails when a check fails,
+and not because of a warning.
+
+## fuse run
+
+Starts a workflow that is saved on the engine, prints each step when it ends and then the result.
+
+```console
+$ fuse run send-invoice --input '{"order": 42}'
+server: production (https://fuse.example.com)
+run 01a2abb2-705b-7ea9-a59f-82f476748bc1
+  ok       read-order  120ms
+  ok       send-email  1.4s
+finished in 1.5s
+{
+  "sent": true
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `-i`, `--input` | The input: a JSON object, `@order.json` for a file, or `-` for the standard input |
+| `-e`, `--environment` | The environment of its secrets |
+| `-d`, `--detach` | Starts it and does not wait |
+| `--idempotency-key` | Running again with the same key gives the first run back |
+| `--json` | Prints the result with its id and status as JSON |
+
+Only the result goes to the standard output, so `fuse run daily-report > report.json` works. Ctrl+C stops
+following, and the run goes on. To run a file that is not saved anywhere, use [`fuse workflow`](#fuse-workflow).
+
+## fuse runs
+
+```bash
+fuse runs                                     # the latest 20
+fuse runs --workflow send-invoice --status error
+fuse runs show                                # the last run you started
+fuse runs show 01a2abb2-705b-7ea9-a59f-82f476748bc1 --full
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse runs` | Lists runs. `--workflow` and `--status` filter, `--limit` says how many, up to 100 |
+| `fuse runs show` | The steps of a run, its errors and which steps were [undone](UNDO.md). `--full` adds the input and output of each step |
+| `fuse runs follow` | Prints the steps as they end, and the result, like `fuse run` |
+| `fuse runs cancel` | Stops a run. `--reason` says why |
+| `fuse runs retry` | Goes on with a failed run from the step that failed. `--from-start` starts a new run |
+| `fuse runs replay` | Runs an ended run again as a new one. See below |
+
+Each takes the id of a run. Without one, it is the last run you started from this computer on that engine.
+The list, `show` and `follow` have `--json`.
+
+A [replay](REPLAY.md) runs steps again with their effects, so look first with `--dry-run`:
+
+```bash
+fuse runs replay --from calculate-tax --keep send-email --dry-run
+```
+
+`--from-failed` starts from the steps that failed, `--input` changes fields of the input, and `--version`
+picks a version of the workflow.
+
+## fuse ui
+
+Opens a screen in the terminal with the latest runs, the saved workflows and your servers. It asks the engine
+again every 2 seconds.
+
+```text
+fuse  production (https://fuse.example.com)
+ 1 Runs   2 Workflows   3 Servers
+
+  STATE     WORKFLOW      STARTED  TOOK   RUN
+> sleeping  send-invoice  12s ago         01a2abbc-472f-786f-9f58-553467807928
+  error     daily-report  3m ago   1.2s   01a2abbc-4706-7cdb-88fe-45661a631049
+  finished  send-invoice  5m ago   810ms  01a2abbc-46d6-7deb-8ceb-6d6c53ed0565
+
+3 runs
+enter steps   c cancel   t retry   p run again   f only failed   tab next   q quit
+```
+
+The last line has the keys of each screen. In a run, `d` shows the input and the output of each step. In
+Workflows, `r` runs one and `enter` shows its runs. In Servers, `enter` shows another engine, in this window only.
+
+It asks before it cancels, retries or repeats a run, and names the engine. It needs a terminal, so a script
+uses `fuse runs` and `fuse run`.
+
+## fuse workflow list
+
+Lists the workflows saved on an engine and which ones are turned off, with `--json` for scripts.
+
+## fuse mcp
+
+Gives an AI agent the [MCP tools](API.md#mcp-server) of an engine, and a guide that teaches it to write, check
+and debug workflows. Then you can ask the agent, for example, why the last run failed.
+
+```console
+$ fuse mcp install claude
+Server: production (https://fuse.example.com)
+This will:
+  - run: claude mcp add --scope user fuse -- /usr/local/bin/fuse mcp serve production
+  - save the guide in /home/ana/.claude/skills/fuse/SKILL.md (read it with: fuse mcp skill)
+Go on? [y/N]
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse mcp install <agent>` | Sets up `claude` (Claude Code), `codex`, `gemini` or `cursor`. It shows each change and asks first |
+| `fuse mcp config [server]` | Prints the JSON for another agent |
+| `fuse mcp skill` | Prints the guide |
+| `fuse mcp serve [server]` | What the agent starts. It passes the tools of the engine on |
+
+| Option of `install` | What it does |
+| --- | --- |
+| `--server` | A saved server. The default is the current one |
+| `--name` | The name in the agent, `fuse` by default. Give each engine its own |
+| `-y`, `--yes` | Does not ask. Without a terminal, `install` changes nothing without it |
+| `--no-skill` | Does not save the guide |
+
+- The key stays in your saved servers. The settings of the agent hold only the path of `fuse` and the name of the
+  server.
+- The agent stays with that server when you pick another one with `fuse servers use`. Run `install` again to
+  change it.
+- The agent can do what the key may do. To let it only look, save the server with a key that has the scope
+  `read`.
+- After an update that moves the program, or to get the new guide, run `install` again.
+
+## fuse diff and fuse apply
+
+`fuse diff <folder>` shows what differs between the workflow files of a folder and an engine, and
+`fuse apply <folder>` publishes it. The guide is [Keep workflows in Git](WORKFLOWS-IN-GIT.md).
 
 ## fuse server
 
@@ -102,11 +328,11 @@ Error: 1 of 2 workflow files failed
 | `--strict` | Fails on warnings too |
 | `--server` | Asks a running engine, which also knows its own packages and saved workflows |
 
-Without `--server` it works offline, with the built-in packages. With it, the API key comes from
-`FUSE_API_KEY`:
+Without `--server` it works offline, with the built-in packages. With it, give a
+[saved server](#fuse-servers) or an address:
 
 ```bash
-FUSE_API_KEY=fuse_... fuse workflow validate --server https://fuse.example.com order.json
+fuse workflow validate --server production order.json
 ```
 
 What it checks is in the [HTTP API](API.md).
@@ -151,6 +377,10 @@ DB_DRIVER=postgres DB_POSTGRES_DSN='postgres://fuse:password@localhost:5432/fuse
 
 It has no command to go back. Back up the database first.
 
+A database that a newer version of Fuse migrated is left as it is, and Fuse starts with a warning. An older
+replica can so restart during a rolling update, and you can go back to the version before. Versions before
+v0.36.0 do not start then.
+
 ## fuse seed examples
 
 Saves each `.json` file of a folder as a workflow. A workflow with the same ID gets a new version.
@@ -191,7 +421,8 @@ Store the key now: it cannot be shown again.
 
 | Option of `create` | Default | What it does |
 | --- | --- | --- |
-| `--scopes` | `read` | `read`, `write` and `admin`, with commas |
+| `--scopes` | `read` | `read`, `write`, `admin` and `worker`, with commas |
+| `--packages` | | The packages whose steps a key with the scope `worker` may take, with commas ([Workers](WORKERS.md)) |
 | `--expires-in` | `0`, never | How long the key works, in hours: `720h` is 30 days |
 
 ## fuse secrets

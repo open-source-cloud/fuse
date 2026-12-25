@@ -5,20 +5,26 @@ import "encoding/json"
 // Schema is a workflow graph schema, the body of PUT /v1/schemas/{schemaID}. It mirrors the
 // engine's JSON format; durations are strings such as "30s" or "5m".
 type Schema struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Nodes         []Node            `json:"nodes"`
-	Edges         []Edge            `json:"edges"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
-	Tags          map[string]string `json:"tags,omitempty"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Nodes    []Node            `json:"nodes"`
+	Edges    []Edge            `json:"edges"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+	Tags     map[string]string `json:"tags,omitempty"`
+	// RunMetadata names what each run keeps, so that lists of runs can be filtered by it. In a value,
+	// {{input.FIELD}} stands for a field of the trigger input.
+	RunMetadata   map[string]string `json:"runMetadata,omitempty"`
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
+	Debounce      *Debounce         `json:"debounce,omitempty"`
 	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
-	OnFailure *OnFailure  `json:"onFailure,omitempty"`
-	A2A       *A2AConfig  `json:"a2a,omitempty"`
-	Chat      *ChatConfig `json:"chat,omitempty"`
+	OnFailure *OnFailure `json:"onFailure,omitempty"`
+	// OnEnd says which systems get a signed webhook when a run ends, besides those of the engine.
+	OnEnd *OnEnd      `json:"onEnd,omitempty"`
+	A2A   *A2AConfig  `json:"a2a,omitempty"`
+	Chat  *ChatConfig `json:"chat,omitempty"`
 	// Input describes the trigger input, whatever starts the workflow.
 	Input *DataContract `json:"input,omitempty"`
 	// Output says what the result of the workflow is and what it must look like.
@@ -34,6 +40,18 @@ type OnFailure struct {
 type FailureNotify struct {
 	Channel string         `json:"channel"` // email, telegram, whatsapp or webhook
 	Input   map[string]any `json:"input"`
+}
+
+// OnEnd says which systems are told when a run ends, whatever its result.
+type OnEnd struct {
+	Notify []RunEndNotify `json:"notify"`
+}
+
+// RunEndNotify is a webhook that gets a signed POST.
+type RunEndNotify struct {
+	URL     string            `json:"url"`
+	Secret  string            `json:"secret"` // signs the notice; whsec_ and base64, or any text
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // DataContract describes data with a saved data model or a JSON Schema written in place.
@@ -89,6 +107,21 @@ type Node struct {
 	Retry    *RetryPolicy `json:"retry,omitempty"`
 	Timeout  *NodeTimeout `json:"timeout,omitempty"`
 	Merge    *Merge       `json:"merge,omitempty"`
+	// Undo runs when the workflow fails or is cancelled after this node ended.
+	Undo *Undo `json:"undo,omitempty"`
+}
+
+// Undo is the function that undoes what a node did. The last node to end is undone first.
+type Undo struct {
+	Function string `json:"function"`
+	// Input can read the output of the node and of the nodes before it.
+	Input []InputMapping `json:"input,omitempty"`
+	// Retry is 3 more tries when nil.
+	Retry *RetryPolicy `json:"retry,omitempty"`
+	// Timeout limits one try, to 5 minutes when nil.
+	Timeout *NodeTimeout `json:"timeout,omitempty"`
+	// EvenIfFailed also undoes a node that failed, or that ended in a way nobody knows.
+	EvenIfFailed bool `json:"evenIfFailed,omitempty"`
 }
 
 // RetryPolicy controls how a failed node is retried.
@@ -122,9 +155,20 @@ type Merge struct {
 }
 
 // Concurrency caps concurrent executions of a schema, optionally per Key expression.
+// Priority is an expression too: of those that wait, a higher number starts first.
 type Concurrency struct {
-	Limit int    `json:"limit"`
-	Key   string `json:"key,omitempty"`
+	Limit    int    `json:"limit"`
+	Key      string `json:"key,omitempty"`
+	Priority string `json:"priority,omitempty"`
+}
+
+// Debounce joins events that repeat into one execution: only that of the latest event runs, once no
+// other with the same Key arrived for Wait, or MaxWait after the first. Wait and MaxWait are Go
+// durations such as "30s". Key is an expression over the trigger input.
+type Debounce struct {
+	Key     string `json:"key,omitempty"`
+	Wait    string `json:"wait"`
+	MaxWait string `json:"maxWait,omitempty"`
 }
 
 // SpendLimit caps what the AI nodes of a schema may spend, in US dollars: per run, per day and per

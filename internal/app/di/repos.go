@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
 )
@@ -29,6 +30,7 @@ var RepoModule = fx.Module(
 		provideEnvironmentRepository,
 		provideCredentialRepository,
 		provideSignalRepository,
+		provideWorkerTaskRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
 		provideSpendRepository,
@@ -37,10 +39,12 @@ var RepoModule = fx.Module(
 		provideDataModelRegistry,
 		provideDataTableRepository,
 		provideFailureRepository,
+		provideRunEndRepository,
 		provideTestSetRepository,
 		provideRetentionRepository,
 		provideScheduleRepository,
 		provideSlotRepository,
+		provideDebounceRepository,
 		provideOrphanRepository,
 		provideReplayRepository,
 	),
@@ -219,7 +223,7 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	return repositories.NewMemoryApprovalRepository()
 }
 
-func provideSpendRepository(p repoParams) repositories.SpendRepository {
+func provideSpendRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.SpendRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres spend repository")
 		return postgres.NewSpendRepository(p.Pool)
@@ -229,7 +233,7 @@ func provideSpendRepository(p repoParams) repositories.SpendRepository {
 		return mysql.NewSpendRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory spend repository")
-	return repositories.NewMemorySpendRepository()
+	return repositories.NewMemorySpendRepository().WithMetadataOf(workflows)
 }
 
 func provideTestSetRepository(p repoParams) repositories.TestSetRepository {
@@ -341,6 +345,35 @@ func provideSlotRepository(p repoParams) repositories.SlotRepository {
 	return repositories.NewMemorySlotRepository()
 }
 
+func provideDebounceRepository(p repoParams) repositories.DebounceRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres debounce repository")
+		return postgres.NewDebounceRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql debounce repository")
+		return mysql.NewDebounceRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory debounce repository")
+	return repositories.NewMemoryDebounceRepository()
+}
+
+func provideWorkerTaskRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.WorkerTaskRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres worker task repository")
+		return postgres.NewWorkerTaskRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql worker task repository")
+		return mysql.NewWorkerTaskRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory worker task repository")
+	return repositories.NewMemoryWorkerTaskRepository(func(id workflow.ID) bool {
+		wf, err := workflows.Get(id.String())
+		return err != nil || wf.State().IsTerminal()
+	})
+}
+
 // provideOrphanRepository returns nil for the memory driver, which knows no execution of an earlier
 // process.
 func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
@@ -366,4 +399,17 @@ func provideReplayRepository(
 	}
 	log.Debug().Msg("using memory replay repository")
 	return repositories.NewMemoryReplayRepository(workflows, journals)
+}
+
+func provideRunEndRepository(p repoParams) repositories.RunEndRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres run end repository")
+		return postgres.NewRunEndRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql run end repository")
+		return mysql.NewRunEndRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory run end repository")
+	return repositories.NewMemoryRunEndRepository()
 }

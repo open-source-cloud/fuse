@@ -127,6 +127,9 @@ func (h *RetryWorkflowHandler) retryFromFailed(w http.ResponseWriter, workflowID
 	if wf.State() != internalworkflow.StateError {
 		return h.SendBadRequest(w, nil, []string{"workflow must be in error state for from-failed retry"})
 	}
+	if undone, err := h.refuseUndone(w, h.journalRepo, workflowID); undone || err != nil {
+		return err
+	}
 
 	// If no execID provided, auto-discover the last failed exec
 	if execID == "" {

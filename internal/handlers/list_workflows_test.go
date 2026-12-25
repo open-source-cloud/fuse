@@ -44,6 +44,10 @@ func TestListWorkflowsHandler_HandleGet_Filters(t *testing.T) {
 		{name: "by schema and status", query: "?schemaId=orders&status=error", wantCode: http.StatusOK, wantIDs: []string{"orders-bad"}},
 		{name: "later than every run", query: "?from=2999-01-01T00:00:00Z", wantCode: http.StatusOK, wantIDs: []string{}},
 		{name: "unknown status", query: "?status=failed", wantCode: http.StatusBadRequest},
+		{name: "environment", query: "?environment=default", wantCode: http.StatusOK, wantIDs: []string{"orders-ok", "orders-bad", "mail-bad"}},
+		{name: "metadata no run has", query: "?meta.client=acme", wantCode: http.StatusOK, wantIDs: []string{}},
+		{name: "metadata twice", query: "?meta.client=a&meta.client=b", wantCode: http.StatusBadRequest},
+		{name: "metadata without a name", query: "?meta.=a", wantCode: http.StatusBadRequest},
 		{name: "date without time", query: "?from=2026-12-24", wantCode: http.StatusBadRequest},
 	}
 	for _, tt := range tests {

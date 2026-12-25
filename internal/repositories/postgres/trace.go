@@ -62,13 +62,16 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 	`,
 		trace.WorkflowID, trace.SchemaID, trace.Status.String(),
 		trace.TriggeredAt, trace.CompletedAt,
-		trace.Duration, trace.Error,
+		trace.Duration, repositories.StoredTraceError(trace.Error),
 	)
 	if err != nil {
 		return fmt.Errorf("postgres/trace: upsert header: %w", err)
 	}
 
 	// Delete existing steps (full replace on each save)
+	if _, err = tx.Exec(ctx, `DELETE FROM execution_trace_undos WHERE workflow_id = $1`, trace.WorkflowID); err != nil {
+		return fmt.Errorf("postgres/trace: delete undos: %w", err)
+	}
 	_, err = tx.Exec(ctx, `DELETE FROM execution_trace_steps WHERE workflow_id = $1`, trace.WorkflowID)
 	if err != nil {
 		return fmt.Errorf("postgres/trace: delete steps: %w", err)
@@ -85,10 +88,13 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 			trace.WorkflowID, step.ExecID, safeUint16ToInt16(step.ThreadID),
 			step.FunctionNodeID, step.StartedAt, step.CompletedAt,
 			step.Duration, refs[i].input, refs[i].output,
-			step.Status, step.Attempt, step.Error,
+			step.Status, step.Attempt, repositories.StoredTraceError(step.Error),
 		)
 		if err != nil {
 			return fmt.Errorf("postgres/trace: insert step %s: %w", step.ExecID, err)
+		}
+		if err := insertUndo(ctx, tx, trace.WorkflowID, step.ExecID, step.Undo, *refs[i].undo); err != nil {
+			return err
 		}
 	}
 
@@ -98,6 +104,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 // traceRefs are the object store keys of a step's payloads, nil for the ones it does not have.
 type traceRefs struct {
 	input, output *string
+	undo          *traceRefs // of the undo of the step
 }
 
 func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.ExecutionTrace) ([]traceRefs, error) {
@@ -115,6 +122,11 @@ func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.Execut
 				return nil, err
 			}
 		}
+		undo, err := storeUndo(batch, trace.WorkflowID, step.Undo)
+		if err != nil {
+			return nil, err
+		}
+		refs[i].undo = &undo
 	}
 	return refs, batch.Store(ctx)
 }
@@ -288,7 +300,24 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/trace: steps: %w", err)
 	}
-	return steps, r.loadStepPayloads(ctx, steps, refs)
+	if len(steps) == 0 {
+		return r.stepsFromJournal(workflowID)
+	}
+	if err := r.loadStepPayloads(ctx, steps, refs); err != nil {
+		return nil, err
+	}
+	return steps, r.loadUndos(ctx, workflowID, steps)
+}
+
+// stepsFromJournal builds the steps of a trace that was saved without them: the journal has the same
+// data (ADR-0102).
+func (r *TraceRepository) stepsFromJournal(workflowID string) ([]workflow.ExecutionStepTrace, error) {
+	journal := &JournalRepository{pool: r.pool, store: r.store}
+	entries, err := journal.load(workflowID, repositories.LoadJournalPayloadsLeft)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/trace: steps from the journal: %w", err)
+	}
+	return workflow.BuildTrace(workflowID, "", entries).Steps, nil
 }
 
 // loadStepPayloads fills the inputs and outputs of steps, reading several at once.

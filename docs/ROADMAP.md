@@ -56,6 +56,8 @@ Exit criterion: 14 days on staging without a stuck execution.
       ([ADR-0058](adr/0058-ai-spending-limits.md)).
 - [x] Validate a workflow schema without saving it
       ([ADR-0059](adr/0059-schema-validation-without-saving.md)).
+- [x] [Undo the finished steps](UNDO.md) when a workflow fails or is cancelled
+      ([ADR-0095](adr/0095-undo-steps-of-a-failed-execution.md)).
 
 Exit criterion: 30 days in production without a lost execution.
 
@@ -90,9 +92,6 @@ Built on the sessions, memory and sub-agents of adk-go.
 - **Visual editor, accounts and billing.** These belong to products built on top of the engine.
 - **Packages beyond the phase 2 list.** We add one when a real workflow needs it.
   Contributions are welcome.
-- **Remote node protocol** ([#110](https://github.com/open-source-cloud/fuse/issues/110)). A
-  package can already run in its own service over HTTP
-  ([ADR-0037](adr/0037-package-workers-over-http.md)).
 - **gRPC.** The HTTP API and the Go SDK cover current needs
   ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)).
 
@@ -106,6 +105,9 @@ Built on the sessions, memory and sub-agents of adk-go.
 - `ai/classify`, `ai/extract` and `ai/transform`
   ([#106](https://github.com/open-source-cloud/fuse/issues/106)).
 - MySQL as a second database, next to PostgreSQL.
+- Workers behind a firewall that ask the engine for their steps
+  ([#110](https://github.com/open-source-cloud/fuse/issues/110),
+  [ADR-0097](adr/0097-workers-that-take-their-steps.md)).
 - Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Agent2Agent (A2A): workflows call outside agents, and can be published as agents

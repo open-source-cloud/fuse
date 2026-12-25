@@ -1,11 +1,9 @@
 package services
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -22,11 +20,7 @@ const (
 	maxFailureText = 2000
 	maxNoticeError = 500
 
-	// noticeLease is how long a node has to send a notice before another one may take it over.
-	noticeLease = 5 * time.Minute
-	// noticeSweepInterval is how often notices left behind by a stopped node are looked for.
-	noticeSweepInterval = 5 * time.Minute
-	noticeSweepLimit    = 100
+	noticeSweepLimit = 100
 	// maxConcurrentNotices caps the notices sent at the same time.
 	maxConcurrentNotices = 4
 )
@@ -68,13 +62,12 @@ type (
 		FailureNotifierOptions
 		defaults    []internalworkflow.FailureNotify
 		retryDelays []time.Duration
-		slots       chan struct{}
+		*noticeQueue[failureNoticeKey]
+	}
 
-		mu      sync.Mutex
-		stopped bool
-		active  map[failure.PendingNotice]struct{} // without the time: being handled by this node
-		running sync.WaitGroup
-		stop    chan struct{}
+	failureNoticeKey struct {
+		workflowID workflow.ID
+		position   int
 	}
 )
 
@@ -84,10 +77,9 @@ func NewFailureNotifier(opts FailureNotifierOptions) (*DefaultFailureNotifier, e
 	n := &DefaultFailureNotifier{
 		FailureNotifierOptions: opts,
 		retryDelays:            noticeRetryDelays,
-		slots:                  make(chan struct{}, maxConcurrentNotices),
-		active:                 make(map[failure.PendingNotice]struct{}),
-		stop:                   make(chan struct{}),
+		noticeQueue:            newNoticeQueue[failureNoticeKey]("failure", maxConcurrentNotices, opts.Skip),
 	}
+	n.pending, n.attempt = n.findPending, n.sendOnce
 	if opts.DefaultNotify == "" {
 		return n, nil
 	}
@@ -141,122 +133,24 @@ func (n *DefaultFailureNotifier) Deliver(workflowID workflow.ID) {
 		}
 		for _, notice := range f.Notices {
 			if notice.Status == failure.StatusPending {
-				n.handle(failure.PendingNotice{WorkflowID: workflowID, Position: notice.Position, NextAttemptAt: notice.NextAttemptAt})
+				n.handle(dueNotice[failureNoticeKey]{key: failureNoticeKey{workflowID, notice.Position}, at: notice.NextAttemptAt})
 			}
 		}
 	})
 }
 
-// Start looks for notices that a stopped engine left behind, now and from time to time.
-func (n *DefaultFailureNotifier) Start() {
-	n.spawn(func() {
-		for {
-			last := time.Now()
-			n.sweep()
-			for {
-				if !n.wait(noticeSweepInterval) {
-					return
-				}
-				if n.Skip == nil || !n.Skip(last) {
-					break
-				}
-			}
-		}
-	})
-}
-
-// Stop waits for the notices being sent. One that waits for its next attempt stays stored, and is
-// sent by another node or after the restart.
-func (n *DefaultFailureNotifier) Stop(ctx context.Context) error {
-	n.mu.Lock()
-	if !n.stopped {
-		n.stopped = true
-		close(n.stop)
-	}
-	n.mu.Unlock()
-
-	done := make(chan struct{})
-	go func() {
-		n.running.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("failure notices still being sent: %w", ctx.Err())
-	}
-}
-
-func (n *DefaultFailureNotifier) sweep() {
+func (n *DefaultFailureNotifier) findPending() ([]dueNotice[failureNoticeKey], error) {
 	pending, err := n.Failures.FindPending(noticeSweepLimit)
-	if err != nil {
-		log.Error().Err(err).Msg("failed to look for pending failure notices")
-		return
+	due := make([]dueNotice[failureNoticeKey], len(pending))
+	for i, p := range pending {
+		due[i] = dueNotice[failureNoticeKey]{key: failureNoticeKey{p.WorkflowID, p.Position}, at: p.NextAttemptAt}
 	}
-	for _, p := range pending {
-		n.handle(p)
-	}
+	return due, err
 }
 
-// spawn runs fn in the background, unless the engine is stopping.
-func (n *DefaultFailureNotifier) spawn(fn func()) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.stopped {
-		return
-	}
-	n.running.Go(fn)
-}
-
-// wait sleeps for d. It returns false when the engine is stopping.
-func (n *DefaultFailureNotifier) wait(d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-n.stop:
-		return false
-	}
-}
-
-// handle sends one notice in the background, attempt after attempt, unless this node already does.
-func (n *DefaultFailureNotifier) handle(p failure.PendingNotice) {
-	key := failure.PendingNotice{WorkflowID: p.WorkflowID, Position: p.Position}
-	n.mu.Lock()
-	_, busy := n.active[key]
-	if !busy && !n.stopped {
-		n.active[key] = struct{}{}
-	}
-	n.mu.Unlock()
-	if busy {
-		return
-	}
-	n.spawn(func() {
-		defer func() {
-			n.mu.Lock()
-			delete(n.active, key)
-			n.mu.Unlock()
-		}()
-		next := p.NextAttemptAt
-		for again := true; again; {
-			if !n.wait(max(time.Until(next), 0)) {
-				return
-			}
-			next, again = n.attempt(p.WorkflowID.String(), p.Position)
-		}
-	})
-}
-
-// attempt claims the notice and sends it once. It returns when to try again, if at all.
-func (n *DefaultFailureNotifier) attempt(workflowID string, position int) (time.Time, bool) {
-	select {
-	case n.slots <- struct{}{}:
-		defer func() { <-n.slots }()
-	case <-n.stop:
-		return time.Time{}, false
-	}
+// sendOnce claims the notice and sends it once. It returns when to try again, if at all.
+func (n *DefaultFailureNotifier) sendOnce(key failureNoticeKey) (time.Time, bool) {
+	workflowID, position := key.workflowID.String(), key.position
 	logger := log.With().Str("workflowId", workflowID).Int("notice", position).Logger()
 
 	now := time.Now().UTC()

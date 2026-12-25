@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
@@ -70,4 +71,12 @@ func TestTraceRepository_StepWithoutItsPayload(t *testing.T) {
 	assert.Equal(t, "completed", found.Steps[0].Status)
 	assert.Nil(t, found.Steps[0].Input)
 	assert.Nil(t, found.Steps[0].Output)
+}
+
+func TestTraceRepository_KeepsHowStepsWereUndone(t *testing.T) {
+	db := openTestDB(t)
+	store := objectstore.NewMemoryObjectStore()
+	saveWorkflow(t, db, store, "wf-undo")
+
+	repotest.TraceUndos(t, mysql.NewTraceRepository(db, store), "wf-undo")
 }

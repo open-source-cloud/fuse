@@ -53,6 +53,20 @@ const (
 	JournalReplayStart JournalEntryType = "replay:start"
 	// JournalReplayResult has a step result that a replay uses again instead of running the step
 	JournalReplayResult JournalEntryType = "replay:result"
+	// JournalUndoBegun the execution failed or was cancelled, and starts to undo its steps (ADR-0095)
+	JournalUndoBegun JournalEntryType = "undo:begun"
+	// JournalUndoStarted the function that undoes a step has started
+	JournalUndoStarted JournalEntryType = "undo:started"
+	// JournalUndoAccepted the function that undoes a step will deliver its result later
+	JournalUndoAccepted JournalEntryType = "undo:accepted"
+	// JournalUndoRetrying the function that undoes a step failed and is tried again
+	JournalUndoRetrying JournalEntryType = "undo:retrying"
+	// JournalUndoCompleted a step was undone
+	JournalUndoCompleted JournalEntryType = "undo:completed"
+	// JournalUndoFailed a step could not be undone
+	JournalUndoFailed JournalEntryType = "undo:failed"
+	// JournalUndoSkipped a step is left as it is, and the entry says why
+	JournalUndoSkipped JournalEntryType = "undo:skipped"
 )
 
 // isReplay reports whether the entry was written when a replay was created, before it ran.
@@ -156,6 +170,11 @@ func AcceptedInput(entries []JournalEntry) (map[string]any, bool) {
 		}
 	}
 	return nil, false
+}
+
+// IsReplay reports whether the journal is of an execution that replays another one.
+func IsReplay(entries []JournalEntry) bool {
+	return len(entries) > 0 && entries[0].Type.isReplay()
 }
 
 // TriggerInput returns the data the trigger delivered to a workflow, read from its journal. It

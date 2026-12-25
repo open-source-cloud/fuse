@@ -139,6 +139,23 @@ func (c *schemaChecker) checkChat() {
 	}
 }
 
+// checkQueueing reports the priority and the debounce that a save refuses.
+func (c *schemaChecker) checkQueueing() {
+	if err := c.schema.CheckPriority(); err != nil {
+		c.fail(ProblemInvalidQueueing, "concurrency.priority", "%s", err)
+	}
+	if err := c.schema.CheckDebounce(); err != nil {
+		c.fail(ProblemInvalidQueueing, "debounce", "%s", err)
+	}
+}
+
+// checkRunMetadata reports the runMetadata that CheckRunMetadata refuses.
+func (c *schemaChecker) checkRunMetadata() {
+	if err := c.schema.CheckRunMetadata(); err != nil {
+		c.fail(ProblemInvalidMetadata, "runMetadata", "%s", err)
+	}
+}
+
 // checkA2A reports the a2a block that CheckA2A refuses.
 func (c *schemaChecker) checkA2A() {
 	if err := c.schema.CheckA2A(); err != nil {

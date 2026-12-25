@@ -153,6 +153,7 @@ func (p *plan) singleStep(graph *internalworkflow.Graph, input map[string]any) (
 		if n.ID == p.Step {
 			step := n.Clone()
 			step.Merge = nil
+			step.Undo = nil
 			schema.Nodes = []*internalworkflow.NodeSchema{{ID: startNode, Function: nilFunction}, step}
 		}
 	}

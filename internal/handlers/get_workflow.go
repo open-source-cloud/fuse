@@ -7,6 +7,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/spend"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
@@ -17,6 +18,9 @@ type (
 		workflowRepo repositories.WorkflowRepository
 		replayRepo   repositories.ReplayRepository
 		failures     repositories.FailureRepository
+		debounces    repositories.DebounceRepository
+		ends         repositories.RunEndRepository
+		spent        repositories.SpendRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -34,6 +38,9 @@ func NewGetWorkflowHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	replayRepo repositories.ReplayRepository,
 	failures repositories.FailureRepository,
+	debounces repositories.DebounceRepository,
+	ends repositories.RunEndRepository,
+	spent repositories.SpendRepository,
 ) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -41,6 +48,9 @@ func NewGetWorkflowHandlerFactory(
 				workflowRepo: workflowRepo,
 				replayRepo:   replayRepo,
 				failures:     failures,
+				debounces:    debounces,
+				ends:         ends,
+				spent:        spent,
 			}
 		},
 	}
@@ -74,13 +84,36 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendInternalError(w, err)
 	}
 
-	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf}
+	metadata, err := h.workflowRepo.FindRunMetadata(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+
+	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf, Metadata: metadata}
 	if wf.State() == internalworkflow.StateError {
 		f, findErr := h.failures.FindByWorkflow(workflowID)
 		if findErr != nil && !errors.Is(findErr, repositories.ErrFailureNotFound) {
 			return h.SendInternalError(w, findErr)
 		}
 		resp.FailureNotices = dtos.ToFailureNotices(f)
+	}
+	if wf.State() == internalworkflow.StateCancelled {
+		if resp.JoinedInto, err = h.debounces.JoinedInto(workflowID); err != nil {
+			return h.SendInternalError(w, err)
+		}
+	}
+	ends, err := h.ends.FindByWorkflow(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	resp.EndNotices = dtos.ToEndNotices(ends)
+	amount, err := h.spent.RunSpend(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	if amount != (spend.Amount{}) {
+		spent := dtos.ToAISpendAmount(amount)
+		resp.AISpend = &spent
 	}
 	return h.SendJSON(w, http.StatusOK, resp)
 }

@@ -28,6 +28,8 @@ type (
 		GetVersionHistory(schemaID string) (*workflow.SchemaVersionHistory, error)
 		// Upsert creates or updates a schema, always creating a new version.
 		Upsert(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error)
+		// UpsertWithComment is Upsert with a comment on the new version, such as the commit it comes from.
+		UpsertWithComment(schemaID string, schema *workflow.GraphSchema, comment string) (*workflow.Graph, error)
 		// ValidateSchema checks the JSON of a schema without saving it, and returns every problem.
 		// schemaID, when set, replaces the id in the JSON, as Upsert does.
 		ValidateSchema(schemaID string, schemaJSON []byte) ([]workflow.SchemaProblem, error)
@@ -126,11 +128,12 @@ func (gs *DefaultGraphService) GetVersionHistory(schemaID string) (*workflow.Sch
 
 // Upsert upserts a workflow.GraphSchema into the database, creating a new version on each call.
 func (gs *DefaultGraphService) Upsert(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error) {
-	g, err := gs.upsertGraph(schemaID, schema)
-	if err != nil {
-		return nil, err
-	}
-	return g, nil
+	return gs.UpsertWithComment(schemaID, schema, "")
+}
+
+// UpsertWithComment is Upsert with a comment on the new version.
+func (gs *DefaultGraphService) UpsertWithComment(schemaID string, schema *workflow.GraphSchema, comment string) (*workflow.Graph, error) {
+	return gs.upsertGraph(schemaID, schema, comment)
 }
 
 // ValidateSchema checks the JSON of a schema without saving it.
@@ -222,7 +225,7 @@ func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment 
 	return sv, nil
 }
 
-func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error) {
+func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.GraphSchema, comment string) (*workflow.Graph, error) {
 	// the API key is canonical: must match trigger and GET /schemas/{id}.
 	if schemaID != "" {
 		schema.ID = schemaID
@@ -231,6 +234,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 		return nil, errors.New("graph schema id is required")
 	}
 	if err := schema.CheckStaticInputs(); err != nil {
+		return nil, err
+	}
+	if err := schema.CheckUndo(); err != nil {
 		return nil, err
 	}
 	if err := schema.CheckA2A(); err != nil {
@@ -245,11 +251,20 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	if err := schema.CheckChat(); err != nil {
 		return nil, err
 	}
+	if err := schema.CheckPriority(); err != nil {
+		return nil, err
+	}
+	if err := schema.CheckDebounce(); err != nil {
+		return nil, err
+	}
+	if err := schema.CheckRunMetadata(); err != nil {
+		return nil, err
+	}
 
 	graph, err := gs.graphRepo.FindByID(schema.ID)
 	if err != nil {
 		if errors.Is(err, repositories.ErrGraphNotFound) {
-			return gs.createVersioned(schema)
+			return gs.createVersioned(schema, comment)
 		}
 		if !errors.Is(err, objectstore.ErrObjectNotFound) {
 			return nil, err
@@ -262,10 +277,10 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	}
 
 	if graph == nil {
-		return gs.createVersioned(schema)
+		return gs.createVersioned(schema, comment)
 	}
 
-	return gs.updateVersioned(graph, schema)
+	return gs.updateVersioned(graph, schema, comment)
 }
 
 // checkContracts needs the data models to check the JSON Schemas. A service made without them, as
@@ -279,7 +294,7 @@ func (gs *DefaultGraphService) checkContracts(schema *workflow.GraphSchema) erro
 
 // createVersioned creates a new graph and records it as version 1, or as the next version of a schema
 // that was deleted before.
-func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*workflow.Graph, error) {
+func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema, comment string) (*workflow.Graph, error) {
 	graph, err := workflow.NewGraph(schema)
 	if err != nil {
 		return nil, err
@@ -302,6 +317,7 @@ func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*w
 		Version:   version,
 		Schema:    schema.Clone(),
 		CreatedAt: time.Now().UTC(),
+		Comment:   comment,
 		IsActive:  true,
 	}
 	if err := gs.graphRepo.SaveVersion(sv); err != nil {
@@ -323,7 +339,7 @@ func (gs *DefaultGraphService) nextVersion(schemaID string) (int, error) {
 }
 
 // updateVersioned updates an existing graph and records it as the next version.
-func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *workflow.GraphSchema) (*workflow.Graph, error) {
+func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *workflow.GraphSchema, comment string) (*workflow.Graph, error) {
 	if err := schema.Validate(); err != nil {
 		return nil, err
 	}
@@ -351,6 +367,7 @@ func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *wo
 		Version:   newVersionNum,
 		Schema:    schema.Clone(),
 		CreatedAt: time.Now().UTC(),
+		Comment:   comment,
 		IsActive:  true,
 	}
 	if err := gs.graphRepo.SaveVersion(sv); err != nil {
@@ -396,9 +413,24 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 			log.Error().Err(err).Msgf("failed to update node %s metadata", node.ID)
 			return err
 		}
+		if err := populateUndoMetadata(graph, node, functionMetadata); err != nil {
+			log.Error().Err(err).Msgf("failed to set the metadata of the undo of node %s", node.ID)
+			return err
+		}
 	}
 
 	return nil
+}
+
+func populateUndoMetadata(graph *workflow.Graph, node *workflow.NodeSchema, lookup func(string) (*packages.FunctionMetadata, error)) error {
+	if node.Undo == nil {
+		return nil
+	}
+	metadata, err := lookup(node.Undo.Function)
+	if err != nil {
+		return fmt.Errorf("undo of node %q: function %q: %w", node.ID, node.Undo.Function, err)
+	}
+	return graph.UpdateUndoMetadata(node.ID, metadata)
 }
 
 // FunctionLookup returns a function that finds the metadata of a registered function by its full

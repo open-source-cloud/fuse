@@ -63,7 +63,8 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 //     that should have started it was lost, so the sweep re-sends it (a running instance
 //     ignores the duplicate spawn).
 //
-// A workflow that waits for a concurrency slot is left to the queue (ADR-0084).
+// A workflow that waits for a concurrency slot (ADR-0084) or for the end of its debounce (ADR-0094) is
+// left to the queue.
 func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
 	lease := r.leaseTimeout.Microseconds()
 	rows, err := tx.QueryContext(ctx, `
@@ -72,6 +73,9 @@ func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID
 		  AND NOT EXISTS (
 		      SELECT 1 FROM concurrency_slots s
 		      WHERE s.workflow_id = workflows.workflow_id AND s.acquired_at IS NULL)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM debounce_windows d
+		      WHERE d.workflow_id = workflows.workflow_id AND d.is_open)
 		  AND (
 		        (claimed_by IS NULL
 		         AND (state <> 'untriggered' OR created_at < NOW(6) - INTERVAL ? MICROSECOND))

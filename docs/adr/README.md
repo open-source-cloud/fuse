@@ -107,7 +107,17 @@ copying [`template.md`](template.md).
 | 0088 | [Read data tables with GraphQL](0088-graphql-over-data-tables.md) | Accepted | 2026-12-24 |
 | 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
+| 0092 | [Functions that answer business questions](0092-functions-that-answer-business-questions.md) | Accepted | 2026-12-25 |
 | 0093 | [Workflows are turned off and deleted by a mark, checked where a run starts](0093-turn-off-and-delete-workflows.md) | Accepted | 2026-12-25 |
+| 0094 | [Priority in the queue and debounce of repeated events](0094-queue-priority-and-debounce.md) | Accepted | 2026-12-25 |
+| 0095 | [Undo the steps of a failed execution](0095-undo-steps-of-a-failed-execution.md) | Accepted | 2026-12-25 |
+| 0096 | [Publish workflows from files with diff and apply](0096-publish-workflows-from-files.md) | Accepted | 2026-12-25 |
+| 0097 | [Workers that take their steps](0097-workers-that-take-their-steps.md) | Accepted | 2026-12-25 |
+| 0098 | [Run metadata to find runs by business values](0098-run-metadata.md) | Accepted | 2026-12-25 |
+| 0099 | [Signed notices when a run ends](0099-run-end-notices.md) | Accepted | 2026-12-25 |
+| 0100 | [What AI nodes spent, always recorded and shown by the API](0100-ai-spend-report.md) | Accepted | 2026-12-25 |
+| 0101 | [Saved servers and their keys in the command line](0101-saved-servers-and-keys-in-the-command-line.md) | Accepted | 2026-12-25 |
+| 0102 | [Small payloads in the database row](0102-small-payloads-in-the-database.md) | Accepted | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

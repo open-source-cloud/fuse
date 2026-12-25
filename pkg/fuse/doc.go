@@ -19,6 +19,15 @@
 //	defer cancel()
 //	status, err := client.WaitForWorkflow(ctx, run.WorkflowID, time.Second)
 //
+// A program can also do the steps of a package itself, from a network that the engine cannot reach. It
+// asks the engine for work and sends the results back:
+//
+//	worker := client.NewWorker("acme/erp", fuse.WorkerOptions{Concurrency: 4})
+//	worker.Handle("find-order", func(ctx context.Context, task *fuse.Task) (map[string]any, error) {
+//		return findOrder(ctx, task.Input["orderId"])
+//	})
+//	err := worker.Run(ctx)
+//
 // Every method returns an *APIError when the engine answers with a non-2xx status, so callers
 // can branch with IsNotFound, IsBadRequest, IsUnauthorized, IsForbidden or errors.As. The
 // client sends each request once and does no retries; retry in the caller where an operation

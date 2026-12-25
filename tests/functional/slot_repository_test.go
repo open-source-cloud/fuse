@@ -39,6 +39,9 @@ func TestPostgresSlotRepository(t *testing.T) {
 			AgeWorkflows: func(t *testing.T) {
 				exec(t, `UPDATE workflows SET created_at = NOW() - INTERVAL '1 hour', claimed_at = NOW() - INTERVAL '1 hour'`)
 			},
+			AgeQueue: func(t *testing.T, by time.Duration) {
+				exec(t, `UPDATE concurrency_slots SET turn_at = turn_at - INTERVAL '1 microsecond' * $1`, by.Microseconds())
+			},
 		}
 	})
 }

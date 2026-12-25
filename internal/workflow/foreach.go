@@ -57,6 +57,7 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 		Type:     JournalForEachIterationStarted,
 		ThreadID: newThread.ID(),
 		ExecID:   execID.String(),
+		Data:     w.iterationData(nodeID, iterInput),
 	})
 	w.auditLog.NewEntry(newThread.ID(), iterNode.ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{

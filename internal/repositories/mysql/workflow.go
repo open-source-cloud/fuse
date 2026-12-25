@@ -49,15 +49,15 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	ctx := context.Background()
 
 	var schemaID, state, environment string
-	var outputRef *string
+	var output repositories.StoredPayload
 	var pinnedVersion int
 	// Only a replay is tied to the version it was made for (ADR-0080).
 	err := r.db.QueryRowContext(ctx, `
-		SELECT w.schema_id, w.state, w.output_ref, w.environment,
+		SELECT w.schema_id, w.state, w.output_ref, w.output_payload, w.environment,
 		       CASE WHEN e.workflow_id IS NULL THEN 0 ELSE COALESCE(w.schema_version, 0) END
 		FROM workflows w LEFT JOIN execution_replays e ON e.workflow_id = w.workflow_id
 		WHERE w.workflow_id = ?
-	`, id).Scan(&schemaID, &state, &outputRef, &environment, &pinnedVersion)
+	`, id).Scan(&schemaID, &state, &output.Key, &output.Row, &environment, &pinnedVersion)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
@@ -77,31 +77,27 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	if workflow.State(state) != workflow.StateUntriggered {
 		wf.SetState(workflow.State(state))
 	}
-	if err := r.restoreOutput(ctx, wf, outputRef); err != nil {
+	if err := r.restoreOutput(ctx, wf, output); err != nil {
 		return nil, err
 	}
 	return wf, nil
 }
 
-// restoreOutput loads the aggregated output that Save wrote to the object store, so readers such
-// as a parent collecting a finished sub-workflow's result see it without replaying the journal.
-func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, outputRef *string) error {
-	if outputRef == nil || *outputRef == "" {
-		return nil
-	}
-	data, err := r.store.Get(ctx, *outputRef)
+// restoreOutput loads the aggregated output that Save stored, so readers such as a parent collecting
+// a finished sub-workflow's result see it without replaying the journal.
+func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, stored repositories.StoredPayload) error {
+	var output map[string]any
+	found, err := stored.Load(ctx, r.store, &output)
 	if errors.Is(err, objectstore.ErrObjectNotFound) {
 		// Journal replay still rebuilds the output of a run that is resumed.
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("mysql/workflow: get output %q: %w", *outputRef, err)
+		return fmt.Errorf("mysql/workflow: load output: %w", err)
 	}
-	var output map[string]any
-	if err := json.Unmarshal(data, &output); err != nil {
-		return fmt.Errorf("mysql/workflow: unmarshal output %q: %w", *outputRef, err)
+	if found {
+		wf.RestoreAggregatedOutput(output)
 	}
-	wf.RestoreAggregatedOutput(output)
 	return nil
 }
 
@@ -173,6 +169,9 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 			VALUES (?, ?, (SELECT active_version FROM graph_schemas WHERE schema_id = ?), ?, ?, ?, NOW(6), NOW(6))
 		`, wf.ID().String(), wf.Schema().ID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment()); insertErr != nil {
 			return insertErr
+		}
+		if metadataErr := insertRunMetadata(ctx, tx, wf); metadataErr != nil {
+			return metadataErr
 		}
 		return insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs)
 	})
@@ -336,7 +335,7 @@ func (r *WorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef strin
 	return nil
 }
 
-// FindExecutions returns a paginated list of workflow executions filtered by schema, status, and time range.
+// FindExecutions returns one page of the workflow executions that pass the filter, newest first.
 func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFilter) (*repositories.ExecutionListResult, error) {
 	ctx := context.Background()
 
@@ -346,62 +345,132 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 		size = 20
 	}
 	offset := (page - 1) * size
-
-	var conds []string
-	var args []any
-	if filter.SchemaID != "" {
-		conds = append(conds, "schema_id = ?")
-		args = append(args, filter.SchemaID)
-	}
-	if filter.Status != "" {
-		conds = append(conds, "state = ?")
-		args = append(args, filter.Status)
-	}
-	if !filter.From.IsZero() {
-		conds = append(conds, "created_at >= ?")
-		args = append(args, filter.From.UTC())
-	}
-	if !filter.To.IsZero() {
-		conds = append(conds, "created_at <= ?")
-		args = append(args, filter.To.UTC())
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
+	where, args := executionConditions(filter)
 
 	var total int
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM workflows "+where, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM workflows w "+where, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("mysql/workflow: count executions: %w", err)
 	}
 
 	//nolint:gosec // only "?" placeholders and fixed SQL are concatenated; values are bound as args
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT workflow_id, schema_id, state, created_at, updated_at
-		FROM workflows `+where+`
-		ORDER BY id DESC
+		SELECT w.workflow_id, w.schema_id, w.state, w.environment, COALESCE(LEFT(t.error, ?), ''), w.created_at, w.updated_at
+		FROM workflows w LEFT JOIN execution_traces t ON t.workflow_id = w.workflow_id AND w.state = 'error'
+		`+where+`
+		ORDER BY w.id DESC
 		LIMIT ? OFFSET ?
-	`, append(args, size, offset)...)
+	`, append(append([]any{repositories.MaxListedError}, args...), size, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/workflow: find executions: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	items := []repositories.ExecutionListItem{}
+	ids := []any{}
 	for rows.Next() {
 		var item repositories.ExecutionListItem
-		if scanErr := rows.Scan(&item.WorkflowID, &item.SchemaID, &item.State, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
+		if scanErr := rows.Scan(&item.WorkflowID, &item.SchemaID, &item.State, &item.Environment, &item.Error, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
 			return nil, fmt.Errorf("mysql/workflow: scan execution: %w", scanErr)
 		}
 		items = append(items, item)
+		ids = append(ids, item.WorkflowID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql/workflow: find executions: %w", err)
+	}
+	metadata, err := r.runMetadata(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Metadata = metadata[items[i].WorkflowID]
 	}
 
-	lastPage := max((total+size-1)/size, 1)
 	return &repositories.ExecutionListResult{
 		Items:    items,
 		Total:    total,
 		Page:     page,
 		Size:     size,
-		LastPage: lastPage,
-	}, rows.Err()
+		LastPage: max((total+size-1)/size, 1),
+	}, nil
+}
+
+// executionConditions returns the WHERE clause of a filter over "workflows w", and its values.
+func executionConditions(filter repositories.ExecutionListFilter) (where string, args []any) {
+	var conds []string
+	add := func(cond string, values ...any) {
+		conds = append(conds, cond)
+		args = append(args, values...)
+	}
+	if filter.SchemaID != "" {
+		add("w.schema_id = ?", filter.SchemaID)
+	}
+	if filter.Status != "" {
+		add("w.state = ?", filter.Status)
+	}
+	if filter.Environment != "" {
+		add("w.environment = ?", filter.Environment)
+	}
+	if !filter.From.IsZero() {
+		add("w.created_at >= ?", filter.From.UTC())
+	}
+	if !filter.To.IsZero() {
+		add("w.created_at <= ?", filter.To.UTC())
+	}
+	if filter.Error != "" {
+		add(`w.state = 'error' AND w.workflow_id IN (
+			SELECT e.workflow_id FROM execution_traces e WHERE LOCATE(LOWER(?), LOWER(e.error)) > 0)`, filter.Error)
+	}
+	for name, value := range filter.Metadata {
+		add("w.workflow_id IN (SELECT m.workflow_id FROM run_metadata m WHERE m.name = ? AND m.value = ?)", name, value)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "WHERE " + strings.Join(conds, " AND "), args
+}
+
+// FindRunMetadata returns what a workflow keeps for lists.
+func (r *WorkflowRepository) FindRunMetadata(workflowID string) (map[string]string, error) {
+	found, err := r.runMetadata(context.Background(), []any{workflowID})
+	if err != nil {
+		return nil, err
+	}
+	return found[workflowID], nil
+}
+
+// runMetadata returns the metadata of several workflows, by workflow ID.
+func (r *WorkflowRepository) runMetadata(ctx context.Context, ids []any) (map[string]map[string]string, error) {
+	found := make(map[string]map[string]string)
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT workflow_id, name, value FROM run_metadata WHERE workflow_id IN (`+inPlaceholders(len(ids))+`)`, ids...) //nolint:gosec // only placeholders are added
+	if err != nil {
+		return nil, fmt.Errorf("mysql/workflow: find run metadata: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, name, value string
+		if err := rows.Scan(&id, &name, &value); err != nil {
+			return nil, fmt.Errorf("mysql/workflow: scan run metadata: %w", err)
+		}
+		if found[id] == nil {
+			found[id] = make(map[string]string)
+		}
+		found[id][name] = value
+	}
+	return found, rows.Err()
+}
+
+// insertRunMetadata stores what a new workflow keeps for lists.
+func insertRunMetadata(ctx context.Context, tx *sql.Tx, wf *workflow.Workflow) error {
+	for name, value := range wf.RunMetadata() {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO run_metadata (workflow_id, name, value) VALUES (?, ?, ?)`, wf.ID().String(), name, value); err != nil {
+			return fmt.Errorf("mysql/workflow: save run metadata: %w", err)
+		}
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/open-source-cloud/fuse/internal/approval"
@@ -8,6 +9,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -66,6 +68,19 @@ var slowTools = map[string]slowTool{
 		inputs:      []string{"file"},
 		restartable: true,
 	},
+}
+
+// slowToolFor returns how a slow function is offered. A function that a worker takes answers when the
+// worker is done, so it is slow whatever it does. Starting it again finds the task where it was left.
+func slowToolFor(functionID string, fn *LoadedFunction) (slowTool, bool) {
+	if tool, ok := slowTools[functionID]; ok || fn == nil || fn.Metadata == nil || fn.Metadata.Transport != pkgtransport.Pull {
+		return tool, ok
+	}
+	return slowTool{
+		description: "FUSE function " + functionID,
+		inputs:      slices.Collect(maps.Keys(fn.Metadata.Input.Parameters)),
+		restartable: true,
+	}, true
 }
 
 // describe returns the descriptor of a slow tool without the bound inputs.

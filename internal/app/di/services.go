@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/testset"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -57,6 +58,30 @@ func provideFailureNotifier(
 	return notifier, nil
 }
 
+// provideRunEndNotifier tells other systems that a run ended (ADR-0099). Its stop hook runs when that
+// of the failure notices does.
+func provideRunEndNotifier(
+	lc fx.Lifecycle,
+	cfg *config.Config,
+	ends repositories.RunEndRepository,
+	workflows repositories.WorkflowRepository,
+	store secrets.SecretStore,
+	tracker *activity.Tracker,
+) (services.RunEndNotifier, error) {
+	notifier, err := services.NewRunEndNotifier(services.RunEndNotifierOptions{
+		Ends: ends, Workflows: workflows, Secrets: store,
+		EngineNotify: cfg.RunEnd.Notify, Environment: cfg.Environment, Skip: tracker.Skip,
+	})
+	if err != nil {
+		return nil, err
+	}
+	lc.Append(fx.Hook{
+		OnStart: func(context.Context) error { notifier.Start(); return nil },
+		OnStop:  notifier.Stop,
+	})
+	return notifier, nil
+}
+
 // provideTestSets runs AI steps on saved examples (ADR-0083). Its stop hook runs before the database
 // pool closes, so a run in progress is left for another replica.
 func provideTestSets(
@@ -92,6 +117,8 @@ var ServicesModule = fx.Module(
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
+		runwait.NewHub,
+		services.NewWorkerTaskService,
 		services.NewScheduleService,
 		services.NewSchemaSwitch,
 		services.NewDataModelService,
@@ -101,6 +128,7 @@ var ServicesModule = fx.Module(
 		services.NewReplayService,
 		provideTelegramWebhookSync,
 		provideFailureNotifier,
+		provideRunEndNotifier,
 		provideTestSets,
 	),
 )

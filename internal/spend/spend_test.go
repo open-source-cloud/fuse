@@ -194,12 +194,37 @@ func TestFreeModelsWorkAfterTheLimit(t *testing.T) {
 	require.NoError(t, ask(inRun("w", "s", nil), p))
 }
 
-func TestNoLimitChangesNothing(t *testing.T) {
-	b := newBackend(t, tokensOnly)
-	p := guarded(t, failingStore{}, llm.ProviderOpenAI, b, engineLimits{})
+func TestWithoutALimitCallsAreOnlyRecorded(t *testing.T) {
+	tests := map[string]struct {
+		provider, body string
+		prices         []string
+		want           spend.Amount
+	}{
+		"reported cost":     {provider: llm.ProviderOpenRouter, body: withCost, want: spend.Amount{Cost: 400_000_000}},
+		"known price":       {provider: llm.ProviderOpenAI, body: tokensOnly, prices: []string{"openai/m=2.50:10"}, want: spend.Amount{Cost: 3_500_000}},
+		"unknown price":     {provider: llm.ProviderOpenAI, body: tokensOnly, want: spend.Amount{Unpriced: 1}},
+		"no reported usage": {provider: llm.ProviderOpenRouter, body: noUsage, want: spend.Amount{Unpriced: 1}},
+		"free model":        {provider: llm.ProviderOllama, body: tokensOnly},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			store := repositories.NewMemorySpendRepository()
 
-	require.NoError(t, ask(inRun("w", "s", nil), p), "no price is needed and the store is not used")
-	require.NoError(t, ask(context.Background(), p))
+			require.NoError(t, ask(inRun("w", "s", nil), guarded(t, store, tt.provider, newBackend(t, tt.body), engineLimits{}, tt.prices...)))
+
+			got, err := store.RunSpend("w")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestWithoutALimitNothingFails(t *testing.T) {
+	b := newBackend(t, tokensOnly)
+	p := guarded(t, failingStore{}, llm.ProviderOpenAI, b, engineLimits{}, "openai/m=1:1")
+
+	require.NoError(t, ask(inRun("w", "s", nil), p), "the record cannot be written")
+	require.NoError(t, ask(context.Background(), p), "a call outside of a run")
 	assert.EqualValues(t, 2, b.calls.Load())
 }
 

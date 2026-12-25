@@ -34,7 +34,8 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 	//   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 	//     that should have started it was lost, so the sweep re-sends it (a running instance
 	//     ignores the duplicate spawn).
-	// A workflow that waits for a concurrency slot is left to the queue (ADR-0084).
+	// A workflow that waits for a concurrency slot (ADR-0084) or for the end of its debounce (ADR-0094) is
+	// left to the queue.
 	rows, err := r.pool.Query(ctx, `
 		UPDATE workflows
 		SET claimed_by = $1, claimed_at = NOW(), updated_at = NOW()
@@ -44,6 +45,9 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 			  AND NOT EXISTS (
 			      SELECT 1 FROM concurrency_slots s
 			      WHERE s.workflow_id = workflows.workflow_id AND s.acquired_at IS NULL)
+			  AND NOT EXISTS (
+			      SELECT 1 FROM debounce_windows d
+			      WHERE d.workflow_id = workflows.workflow_id AND d.is_open)
 			  AND (
 			        (claimed_by IS NULL
 			         AND (state <> 'untriggered' OR created_at < NOW() - INTERVAL '1 second' * $3))

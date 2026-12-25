@@ -16,6 +16,7 @@ type API interface {
 	GetWorkflowResult(ctx context.Context, workflowID string, wait time.Duration) (*WorkflowResult, error)
 	WaitForWorkflow(ctx context.Context, workflowID string, interval time.Duration) (*WorkflowStatus, error)
 	CancelWorkflow(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error)
+	CancelWorkflowWithoutUndo(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error)
 	RetryWorkflow(ctx context.Context, workflowID string, req RetryWorkflowRequest) (*RetryWorkflowResponse, error)
 	RetryNode(ctx context.Context, workflowID, execID string) (*RetryNodeResponse, error)
 	ReplayWorkflow(ctx context.Context, workflowID string, req ReplayWorkflowRequest) (*ReplayWorkflowResponse, error)
@@ -29,13 +30,16 @@ type API interface {
 	GetWorkflowTrace(ctx context.Context, workflowID string) (*ExecutionTrace, error)
 	GetWorkflowSnapshot(ctx context.Context, workflowID string) (*ExecutionSnapshot, error)
 	ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (*ExecutionList, error)
+	AISpend(ctx context.Context, opts AISpendOptions) (*AISpendReport, error)
 	ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error)
 	ListSchemaTraces(ctx context.Context, schemaID string, opts ListTracesOptions) (*TraceList, error)
 
 	// Schemas
 	UpsertSchema(ctx context.Context, schemaID string, schema Schema) (*UpsertSchemaResponse, error)
 	UpsertSchemaJSON(ctx context.Context, schemaID string, schema json.RawMessage) (*UpsertSchemaResponse, error)
+	UpsertSchemaJSONWithComment(ctx context.Context, schemaID string, schema json.RawMessage, comment string) (*UpsertSchemaResponse, error)
 	GetSchema(ctx context.Context, schemaID string) (*Schema, error)
+	GetSchemaJSON(ctx context.Context, schemaID string) (json.RawMessage, error)
 	ListSchemas(ctx context.Context) (*SchemaList, error)
 	ListSchemaVersions(ctx context.Context, schemaID string) (*SchemaVersionList, error)
 	GetSchemaVersion(ctx context.Context, schemaID string, version int) (*SchemaVersion, error)
@@ -56,6 +60,12 @@ type API interface {
 	RegisterPackage(ctx context.Context, packageID string, pkg Package) (*RegisterPackageResponse, error)
 	GetPackage(ctx context.Context, packageID string) (*Package, error)
 	ListPackages(ctx context.Context) (*PackageList, error)
+
+	// Workers
+	TakeWorkerTasks(ctx context.Context, req TakeWorkerTasksRequest) (*TakeWorkerTasksResponse, error)
+	HeartbeatWorkerTask(ctx context.Context, taskID string, req WorkerHeartbeatRequest) (*WorkerHeartbeatResponse, error)
+	SendWorkerResult(ctx context.Context, taskID string, req WorkerResultRequest) error
+	ReleaseWorkerTask(ctx context.Context, taskID string, req WorkerReleaseRequest) error
 
 	// Environments and credentials
 	ListEnvironments(ctx context.Context) (*EnvironmentList, error)

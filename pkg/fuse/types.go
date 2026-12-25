@@ -78,8 +78,65 @@ type WorkflowStatus struct {
 	Status     string `json:"status"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty"`
+	// JoinedInto is the execution that ran in the place of this one, which a debounce cancelled.
+	JoinedInto string `json:"joinedInto,omitempty"`
+	// Metadata is what Schema.RunMetadata keeps of the execution.
+	Metadata map[string]string `json:"metadata,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+	// EndNotices are the notices sent to other systems each time the run ended.
+	EndNotices []EndNotice `json:"endNotices,omitempty"`
+	// AISpend is what the model calls of the execution cost so far. Nil when it made none that costs.
+	AISpend *AISpendAmount `json:"aiSpend,omitempty"`
+}
+
+// AISpendAmount is what model calls cost.
+type AISpendAmount struct {
+	CostUSD float64 `json:"costUsd"`
+	// UnpricedCalls counts the calls whose cost is unknown, which are not in CostUSD.
+	UnpricedCalls int64 `json:"unpricedCalls"`
+}
+
+// AISpendOptions says what AISpend adds up. Zero values are left out.
+type AISpendOptions struct {
+	// From and To are the first and the last day, in UTC, such as "2026-12-31". The default is this
+	// month until today.
+	From, To string
+	// GroupBy is "schema" (default), "day" or "meta.NAME" for a value of Schema.RunMetadata.
+	GroupBy  string
+	SchemaID string
+	// MetadataName and MetadataValue leave only the executions with this value.
+	MetadataName, MetadataValue string
+	Limit                       int
+}
+
+// AISpendReport is what the AI nodes cost in a period.
+type AISpendReport struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	GroupBy string `json:"groupBy"`
+	// Total also has the executions without the value of GroupBy.
+	Total AISpendAmount `json:"total"`
+	Items []AISpendItem `json:"items"`
+	// More tells that there are more items than the limit.
+	More bool `json:"more"`
+}
+
+// AISpendItem is one line of AISpendReport. Key is a schema id, a day or a value.
+type AISpendItem struct {
+	Key string `json:"key"`
+	AISpendAmount
+}
+
+// EndNotice is a notice that a run ended, sent to one destination.
+type EndNotice struct {
+	ID       string     `json:"id"`     // the webhook-id header of the notice
+	Result   string     `json:"result"` // finished, error or cancelled
+	Source   string     `json:"source"` // workflow or engine
+	Status   string     `json:"status"` // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // FailureNotice is a notice that a workflow failed, sent to one destination.
@@ -162,6 +219,12 @@ type ListExecutionsOptions struct {
 	Status string
 	From   time.Time
 	To     time.Time
+	// Environment lists only the executions of one environment.
+	Environment string
+	// Error lists only failed executions whose error has this text.
+	Error string
+	// Metadata lists only the executions with all of these values of Schema.RunMetadata, by name.
+	Metadata map[string]string
 }
 
 // ListWorkflowsOptions filters ListWorkflows. Zero values are left out.
@@ -181,11 +244,16 @@ type ExecutionList struct {
 
 // ExecutionSummary is one row of ExecutionList.
 type ExecutionSummary struct {
-	WorkflowID string    `json:"workflowId"`
-	SchemaID   string    `json:"schemaId"`
-	State      string    `json:"state"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	WorkflowID  string `json:"workflowId"`
+	SchemaID    string `json:"schemaId"`
+	State       string `json:"state"`
+	Environment string `json:"environment"`
+	// Error is the start of why the execution failed. The trace has all of it.
+	Error string `json:"error,omitempty"`
+	// Metadata is what Schema.RunMetadata keeps of the execution.
+	Metadata  map[string]string `json:"metadata,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
 
 // ApprovalList holds the human approvals of a workflow, oldest first.
@@ -241,6 +309,22 @@ type TraceStep struct {
 	Status         string          `json:"status"`
 	Attempt        int             `json:"attempt"`
 	Error          *string         `json:"error,omitempty"`
+	Undo           *StepUndo       `json:"undo,omitempty"`
+}
+
+// StepUndo says how a step was undone. Status is "running", "undone", "failed", "unknown" (nobody knows
+// if the step did its work, so it was left alone) or "stopped" (the undoing was cancelled).
+type StepUndo struct {
+	ExecID      string          `json:"execId,omitempty"`
+	Function    string          `json:"function"`
+	Status      string          `json:"status"`
+	StartedAt   time.Time       `json:"startedAt"`
+	CompletedAt *time.Time      `json:"completedAt,omitempty"`
+	Duration    *string         `json:"duration,omitempty"`
+	Attempt     int             `json:"attempt"`
+	Input       map[string]any  `json:"input,omitempty"`
+	Output      *FunctionOutput `json:"output,omitempty"`
+	Error       *string         `json:"error,omitempty"`
 }
 
 // ListTracesOptions filters ListSchemaTraces. Zero values are left out.
@@ -621,6 +705,8 @@ const (
 	ScopeRead  = "read"
 	ScopeWrite = "write"
 	ScopeAdmin = "admin"
+	// ScopeWorker only takes the steps of the packages of the key and sends their results.
+	ScopeWorker = "worker"
 )
 
 // APIKey is an API key without its secret.
@@ -628,6 +714,7 @@ type APIKey struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Scopes     []string   `json:"scopes"`
+	Packages   []string   `json:"packages,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
@@ -642,8 +729,10 @@ type APIKeyList struct {
 // CreateAPIKeyRequest creates an API key. Scopes take ScopeRead, ScopeWrite or ScopeAdmin; a
 // nil ExpiresAt means the key does not expire.
 type CreateAPIKeyRequest struct {
-	Name      string     `json:"name"`
-	Scopes    []string   `json:"scopes"`
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+	// Packages are the ones a key with ScopeWorker works for. Other keys have none.
+	Packages  []string   `json:"packages,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 

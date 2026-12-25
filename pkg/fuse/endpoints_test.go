@@ -65,6 +65,44 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", wantBody: `{"reason":"user asked"}`,
 		},
 		{
+			name: "CancelWorkflowWithoutUndo",
+			call: func(c *fuse.Client) error {
+				_, err := c.CancelWorkflowWithoutUndo(context.Background(), "wf-1", "user asked")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", wantBody: `{"reason":"user asked","skipUndo":true}`,
+		},
+		{
+			name: "TakeWorkerTasks",
+			call: func(c *fuse.Client) error {
+				_, err := c.TakeWorkerTasks(context.Background(), fuse.TakeWorkerTasksRequest{PackageID: "acme/erp", Max: 2, Wait: "5s"})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/worker/take", wantBody: `{"packageId":"acme/erp","max":2,"wait":"5s"}`,
+		},
+		{
+			name: "HeartbeatWorkerTask",
+			call: func(c *fuse.Client) error {
+				_, err := c.HeartbeatWorkerTask(context.Background(), "42", fuse.WorkerHeartbeatRequest{LeaseToken: "l"})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/heartbeat", wantBody: `{"leaseToken":"l"}`,
+		},
+		{
+			name: "SendWorkerResult",
+			call: func(c *fuse.Client) error {
+				return c.SendWorkerResult(context.Background(), "42", fuse.WorkerResultRequest{LeaseToken: "l", Data: map[string]any{"ok": true}})
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/result", wantBody: `{"leaseToken":"l","data":{"ok":true}}`,
+		},
+		{
+			name: "ReleaseWorkerTask",
+			call: func(c *fuse.Client) error {
+				return c.ReleaseWorkerTask(context.Background(), "42", fuse.WorkerReleaseRequest{LeaseToken: "l"})
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/release", wantBody: `{"leaseToken":"l"}`,
+		},
+		{
 			name: "RetryWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.RetryWorkflow(context.Background(), "wf-1", fuse.RetryWorkflowRequest{Strategy: fuse.RetryFromScratch})
@@ -165,6 +203,15 @@ func TestClient_Endpoints(t *testing.T) {
 			query: "from=2026-12-01T00%3A00%3A00Z&page=2&schemaId=orders&status=error",
 		},
 		{
+			name: "AISpend",
+			call: func(c *fuse.Client) error {
+				_, err := c.AISpend(context.Background(), fuse.AISpendOptions{From: "2026-12-01", GroupBy: "day", MetadataName: "client", MetadataValue: "a c", Limit: 5})
+				return err
+			},
+			method: http.MethodGet, path: "/v1/ai/spend",
+			query: "from=2026-12-01&groupBy=day&limit=5&meta.client=a+c",
+		},
+		{
 			name: "ListExecutions with filters",
 			call: func(c *fuse.Client) error {
 				_, err := c.ListExecutions(context.Background(), "orders", fuse.ListExecutionsOptions{Page: 2, Size: 50, Status: fuse.StateError, From: from})
@@ -263,6 +310,20 @@ func TestClient_Endpoints(t *testing.T) {
 			},
 			method: http.MethodPut, path: "/v1/schemas/orders",
 			wantBody: `{"id":"orders","name":"Orders","nodes":[],"edges":[]}`,
+		},
+		{
+			name: "UpsertSchemaJSONWithComment",
+			call: func(c *fuse.Client) error {
+				_, err := c.UpsertSchemaJSONWithComment(context.Background(), "orders", json.RawMessage(`{"id":"orders"}`), "commit 1 & 2")
+				return err
+			},
+			method: http.MethodPut, path: "/v1/schemas/orders", query: "comment=commit+1+%26+2",
+			wantBody: `{"id":"orders"}`,
+		},
+		{
+			name:   "GetSchemaJSON",
+			call:   func(c *fuse.Client) error { _, err := c.GetSchemaJSON(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders",
 		},
 		{
 			name: "ValidateSchema",

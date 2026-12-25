@@ -61,3 +61,20 @@ func TestAPIKeyRepository_RevokeAndTouch(t *testing.T) {
 	assert.ErrorIs(t, err, repositories.ErrAPIKeyNotFound)
 	assert.ErrorIs(t, repo.Revoke("missing", now), repositories.ErrAPIKeyNotFound)
 }
+
+func TestAPIKeyRepository_PackagesOfAWorkerKey(t *testing.T) {
+	repo := mysql.NewAPIKeyRepository(openTestDB(t))
+	key := &auth.APIKey{ID: "k1", Name: "erp", Hash: "h", Scopes: []auth.Scope{auth.ScopeWorker},
+		Packages: []string{"acme/crm", "acme/erp"}, CreatedAt: time.Now().UTC()}
+	require.NoError(t, repo.Save(key))
+
+	key.Packages = []string{"acme/erp"}
+	require.NoError(t, repo.Save(key))
+	found, err := repo.FindByID("k1")
+	require.NoError(t, err)
+	all, err := repo.FindAll()
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"acme/erp"}, found.Packages)
+	assert.Equal(t, []string{"acme/erp"}, all[0].Packages)
+}

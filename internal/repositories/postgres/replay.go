@@ -16,14 +16,13 @@ import (
 
 // ReplayRepository implements ReplayRepository backed by PostgreSQL + ObjectStore.
 type ReplayRepository struct {
-	pool    *pgxpool.Pool
-	store   objectstore.ObjectStore
-	journal *JournalRepository
+	pool  *pgxpool.Pool
+	store objectstore.ObjectStore
 }
 
 // NewReplayRepository creates a new PostgreSQL-backed ReplayRepository.
 func NewReplayRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.ReplayRepository {
-	return &ReplayRepository{pool: pool, store: store, journal: &JournalRepository{pool: pool, store: store}}
+	return &ReplayRepository{pool: pool, store: store}
 }
 
 // Create saves a new execution with the journal it starts from.
@@ -47,6 +46,9 @@ func (r *ReplayRepository) Create(wf *workflow.Workflow, sourceID string, schema
 			`INSERT INTO execution_replays (workflow_id, source_workflow_id) VALUES ($1, $2)`, id, sourceID)
 		if err != nil {
 			return fmt.Errorf("postgres/replay: create: %w", err)
+		}
+		if err := insertRunMetadata(ctx, tx, wf); err != nil {
+			return err
 		}
 		// The payloads are stored after the row, which claims the ID: a repeated request must not
 		// replace the payloads of the replay that the first one made.
@@ -239,10 +241,8 @@ func (r *ReplayRepository) findBatches(where string, args ...any) ([]repositorie
 	}
 	for i := range batches {
 		b := &batches[i]
-		if inputRefs[i] != nil {
-			if err := r.journal.getJSON(ctx, *inputRefs[i], &b.Options.Input); err != nil {
-				return nil, fmt.Errorf("postgres/replay: get input: %w", err)
-			}
+		if _, err := (repositories.StoredPayload{Key: inputRefs[i]}).Load(ctx, r.store, &b.Options.Input); err != nil {
+			return nil, fmt.Errorf("postgres/replay: get input: %w", err)
 		}
 		kept, err := r.pool.Query(ctx,
 			`SELECT node_id FROM replay_batch_kept_steps WHERE batch_id = $1 ORDER BY node_id`, b.ID)

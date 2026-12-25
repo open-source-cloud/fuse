@@ -51,9 +51,9 @@ func (r *SlotRepository) Acquire(req repositories.SlotRequest) (bool, error) {
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO concurrency_slots (group_id, workflow_id, acquired_at)
-			VALUES ($1, $2, CASE WHEN $3::boolean THEN NOW() END)
-		`, groupID, req.WorkflowID, acquired)
+			INSERT INTO concurrency_slots (group_id, workflow_id, acquired_at, turn_at)
+			VALUES ($1, $2, CASE WHEN $3::boolean THEN NOW() END, clock_timestamp() - make_interval(mins => $4))
+		`, groupID, req.WorkflowID, acquired, req.Priority)
 		return err
 	})
 	if err != nil {
@@ -171,7 +171,7 @@ func (r *SlotRepository) SchemasWaiting() ([]string, error) {
 	return schemas, nil
 }
 
-// Admit gives the free slots of a schema to the workflows that waited longest.
+// Admit gives the free slots of a schema to the workflows whose turn it is.
 func (r *SlotRepository) Admit(nodeID, schemaID string, limit int) ([]string, error) {
 	ctx := context.Background()
 	rows, err := r.pool.Query(ctx, `
@@ -180,7 +180,7 @@ func (r *SlotRepository) Admit(nodeID, schemaID string, limit int) ([]string, er
 		WHERE g.schema_id = $1
 		GROUP BY g.id
 		HAVING $2::bigint = 0 OR `+slotsInUse+` < $2::bigint
-		ORDER BY MIN(q.id)
+		ORDER BY MIN(q.turn_at)
 		LIMIT $3
 	`, schemaID, limit, repositories.MaxAdmitGroups)
 	if err != nil {
@@ -229,7 +229,7 @@ func (r *SlotRepository) admitGroup(ctx context.Context, nodeID string, groupID 
 		rows, err := tx.Query(ctx, `
 			SELECT workflow_id FROM concurrency_slots
 			WHERE group_id = $1 AND acquired_at IS NULL
-			ORDER BY id LIMIT $2
+			ORDER BY turn_at, id LIMIT $2
 		`, groupID, free)
 		if err != nil {
 			return err

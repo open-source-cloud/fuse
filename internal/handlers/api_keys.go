@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"ergo.services/ergo/gen"
@@ -63,7 +64,7 @@ func (h *APIKeysHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.
 
 // HandlePost creates an API key (POST /v1/api-keys)
 // @Summary Create API key
-// @Description Create an API key. The plaintext key is returned once and cannot be read again. Scopes: read, write (implies read), admin (implies write). Requires the admin scope.
+// @Description Create an API key. The plaintext key is returned once and cannot be read again. Scopes: read, write (implies read), admin (implies write), worker (takes the steps of the given packages and sends their results, nothing else). Requires the admin scope.
 // @Tags api-keys
 // @Accept json
 // @Produce json
@@ -90,7 +91,10 @@ func (h *APIKeysHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http
 		return h.SendBadRequest(w, err, []string{"scopes"})
 	}
 
-	plaintext, key, err := h.apiKeyService.Create(req.Name, scopes, req.ExpiresAt)
+	plaintext, key, err := h.apiKeyService.Create(req.Name, scopes, req.ExpiresAt, req.Packages...)
+	if errors.Is(err, auth.ErrWorkerPackages) {
+		return h.SendBadRequest(w, err, []string{"packages"})
+	}
 	if err != nil {
 		return h.SendInternalError(w, err)
 	}

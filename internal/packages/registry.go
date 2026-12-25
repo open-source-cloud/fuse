@@ -26,6 +26,10 @@ type (
 	FileUser interface {
 		UseFiles(store *files.Store)
 	}
+	// WorkerTasksUser is a Registry whose pull functions leave their steps for workers.
+	WorkerTasksUser interface {
+		UseWorkerTasks(tasks transport.WorkerTasks)
+	}
 	// Loader finds a stored package by ID.
 	Loader func(pkgID string) (*workflow.Package, error)
 
@@ -33,6 +37,7 @@ type (
 	MemoryRegistry struct {
 		packages map[string]*LoadedPackage
 		files    *files.Store
+		tasks    transport.WorkerTasks
 		mu       sync.RWMutex
 		load     Loader
 	}
@@ -58,6 +63,13 @@ func (r *MemoryRegistry) UseFiles(store *files.Store) {
 	r.files = store
 }
 
+// UseWorkerTasks sets where pull functions registered from now on leave their steps.
+func (r *MemoryRegistry) UseWorkerTasks(tasks transport.WorkerTasks) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tasks = tasks
+}
+
 // Register registers a provider by id.
 //
 // A registration never downgrades or replaces an executable function with a weaker one.
@@ -70,7 +82,7 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	incoming := mapToRegistryPackage(pkg, r.files)
+	incoming := mapToRegistryPackage(pkg, r.files, r.tasks)
 	if existing, ok := r.packages[pkg.ID]; ok {
 		for id, prev := range existing.Functions {
 			fn, has := incoming.Functions[id]

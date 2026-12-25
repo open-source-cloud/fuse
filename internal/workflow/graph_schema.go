@@ -18,17 +18,22 @@ var (
 
 // GraphSchema represents a data structure containing nodes and edges, identified by a unique ID and optionally named.
 type GraphSchema struct {
-	ID            string                         `json:"id" validate:"required"`
-	Name          string                         `json:"name" validate:"required,lte=100"`
-	Nodes         []*NodeSchema                  `json:"nodes" validate:"required,dive,required"`
-	Edges         []*EdgeSchema                  `json:"edges" validate:"required,dive,required"`
-	Metadata      map[string]string              `json:"metadata,omitempty"`
-	Tags          map[string]string              `json:"tags,omitempty"`
+	ID       string            `json:"id" validate:"required"`
+	Name     string            `json:"name" validate:"required,lte=100"`
+	Nodes    []*NodeSchema     `json:"nodes" validate:"required,dive,required"`
+	Edges    []*EdgeSchema     `json:"edges" validate:"required,dive,required"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+	Tags     map[string]string `json:"tags,omitempty"`
+	// RunMetadata names what each run keeps so that lists of runs can be filtered by it. A value is a
+	// text where {{input.FIELD}} stands for a field of the trigger input (ADR-0098)
+	RunMetadata   map[string]string              `json:"runMetadata,omitempty"`
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
 	Concurrency   *pkgworkflow.ConcurrencyConfig `json:"concurrency,omitempty"`
+	Debounce      *DebounceConfig                `json:"debounce,omitempty"`
 	SpendLimit    *pkgworkflow.SpendLimitConfig  `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
 	OnFailure     *OnFailureConfig               `json:"onFailure,omitempty"`
+	OnEnd         *OnEndConfig                   `json:"onEnd,omitempty"`
 	// A2A publishes the workflow as an agent (ADR-0063)
 	A2A *A2AConfig `json:"a2a,omitempty"`
 	// Input is what the trigger input must look like, whatever starts the workflow (ADR-0082)
@@ -59,7 +64,12 @@ func (f *GraphSchema) Validate() error {
 		return err
 	}
 	if f.OnFailure != nil {
-		return ValidateFailureNotify(f.OnFailure.Notify)
+		if err := ValidateFailureNotify(f.OnFailure.Notify); err != nil {
+			return err
+		}
+	}
+	if f.OnEnd != nil {
+		return ValidateRunEndNotify(f.OnEnd.Notify)
 	}
 	return nil
 }
@@ -78,22 +88,28 @@ func (f *GraphSchema) Clone() GraphSchema {
 	}
 
 	clone := GraphSchema{
-		ID:        f.ID,
-		Name:      f.Name,
-		Nodes:     nodes,
-		Edges:     edges,
-		Metadata:  maps.Clone(f.Metadata),
-		Tags:      maps.Clone(f.Tags),
-		Timeout:   f.Timeout,
-		OnFailure: f.OnFailure.clone(),
-		A2A:       f.A2A.Clone(),
-		Input:     f.Input.clone(),
-		Output:    f.Output.clone(),
-		Chat:      f.Chat.Clone(),
+		ID:          f.ID,
+		Name:        f.Name,
+		Nodes:       nodes,
+		Edges:       edges,
+		Metadata:    maps.Clone(f.Metadata),
+		Tags:        maps.Clone(f.Tags),
+		RunMetadata: maps.Clone(f.RunMetadata),
+		Timeout:     f.Timeout,
+		OnFailure:   f.OnFailure.clone(),
+		OnEnd:       f.OnEnd.clone(),
+		A2A:         f.A2A.Clone(),
+		Input:       f.Input.clone(),
+		Output:      f.Output.clone(),
+		Chat:        f.Chat.Clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency
 		clone.Concurrency = &cc
+	}
+	if f.Debounce != nil {
+		d := *f.Debounce
+		clone.Debounce = &d
 	}
 	if f.SpendLimit != nil {
 		sl := *f.SpendLimit

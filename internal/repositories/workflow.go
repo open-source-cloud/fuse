@@ -18,12 +18,25 @@ var ErrWorkflowExists = errors.New("workflow already exists")
 
 // ExecutionListItem is a lightweight projection of a workflow for list endpoints.
 type ExecutionListItem struct {
-	WorkflowID string    `json:"workflowId"`
-	SchemaID   string    `json:"schemaId"`
-	State      string    `json:"state"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	WorkflowID string `json:"workflowId"`
+	SchemaID   string `json:"schemaId"`
+	State      string `json:"state"`
+	// Environment is where the execution resolves its secrets.
+	Environment string `json:"environment"`
+	// Error is the start of why the execution failed. The trace has all of it.
+	Error string `json:"error,omitempty"`
+	// Metadata is what the schema's runMetadata keeps of the execution (ADR-0098).
+	Metadata  map[string]string `json:"metadata,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
+
+const (
+	// MaxTraceError is the most characters of an error that are stored with a trace.
+	MaxTraceError = 2048
+	// MaxListedError is the most characters of an error in a list of executions.
+	MaxListedError = 300
+)
 
 // ExecutionListFilter defines the query parameters for listing executions.
 type ExecutionListFilter struct {
@@ -31,6 +44,12 @@ type ExecutionListFilter struct {
 	Status   string    // optional filter by state
 	From     time.Time // optional: created_at >= from
 	To       time.Time // optional: created_at <= to
+	// Environment is optional.
+	Environment string
+	// Error lists only failed executions whose error has this text, in upper or lower case. Optional.
+	Error string
+	// Metadata lists only executions that have all of these values, by name. Optional.
+	Metadata map[string]string
 	Page     int
 	Size     int
 }
@@ -67,7 +86,9 @@ type (
 		GetSnapshotRef(workflowID string) (string, error)
 		// SetSnapshotRef records the object store key of the execution snapshot
 		SetSnapshotRef(workflowID string, snapshotRef string) error
-		// FindExecutions returns a paginated list of workflow executions filtered by schema, status, and time range.
+		// FindExecutions returns one page of the workflow executions that pass the filter, newest first.
 		FindExecutions(filter ExecutionListFilter) (*ExecutionListResult, error)
+		// FindRunMetadata returns what a workflow keeps for lists (ADR-0098), empty when it has nothing.
+		FindRunMetadata(workflowID string) (map[string]string, error)
 	}
 )

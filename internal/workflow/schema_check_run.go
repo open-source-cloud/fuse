@@ -220,13 +220,21 @@ func (c *schemaChecker) checkRequiredInputs() {
 		if !entered {
 			continue
 		}
-		parameters := c.functions[node.ID].Input.Parameters
-		for _, name := range sortedKeys(parameters) {
-			if parameters[name].Required && !given[name] && isEmptyDefault(parameters[name].Default) {
-				c.warn(ProblemMissingInput, fmt.Sprintf("nodes[%d]", i), "function %q requires the input %q, and no edge into the node maps it", node.Function, name)
-			}
+		for _, name := range missingInputs(c.functions[node.ID], given) {
+			c.warn(ProblemMissingInput, fmt.Sprintf("nodes[%d]", i), "function %q requires the input %q, and no edge into the node maps it", node.Function, name)
 		}
 	}
+}
+
+// missingInputs returns the inputs a function requires that are not given and have no default.
+func missingInputs(function *packages.FunctionMetadata, given map[string]bool) []string {
+	var missing []string
+	for _, name := range sortedKeys(function.Input.Parameters) {
+		if parameter := function.Input.Parameters[name]; parameter.Required && !given[name] && isEmptyDefault(parameter.Default) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
 }
 
 // givenInputs returns the inputs the edges into a node map, and whether there is such an edge.
@@ -436,7 +444,7 @@ func (c *schemaChecker) checkSubWorkflows() error {
 	if c.lookups.SchemaExists == nil {
 		return nil
 	}
-	for _, edge := range c.edges {
+	for _, edge := range slices.Concat(c.edges, c.undos) {
 		for i, mapping := range edge.Input {
 			for _, schemaID := range startedSchemas(c.nodes[edge.To].Function, mapping) {
 				if schemaID == c.schema.ID {
@@ -478,21 +486,24 @@ func startedSchemas(function string, mapping InputMapping) []string {
 	return ids
 }
 
-// Starts reports whether a step of the schema names another workflow to start, as a sub-workflow or as
-// an agent to ask. A name that is only known when the step runs is not seen.
+// Starts reports whether a step of the schema, or the undo of one, names another workflow to start, as a
+// sub-workflow or as an agent to ask. A name that is only known when the step runs is not seen.
 func (f *GraphSchema) Starts(schemaID string) bool {
+	named := func(function string, input []InputMapping) bool {
+		return slices.ContainsFunc(input, func(mapping InputMapping) bool {
+			return slices.Contains(startedSchemas(function, mapping), schemaID)
+		})
+	}
 	functions := make(map[string]string, len(f.Nodes))
 	for _, node := range f.Nodes {
 		functions[node.ID] = node.Function
-	}
-	for _, edge := range f.Edges {
-		for _, mapping := range edge.Input {
-			if slices.Contains(startedSchemas(functions[edge.To], mapping), schemaID) {
-				return true
-			}
+		if node.Undo != nil && named(node.Undo.Function, node.Undo.Input) {
+			return true
 		}
 	}
-	return false
+	return slices.ContainsFunc(f.Edges, func(edge *EdgeSchema) bool {
+		return named(functions[edge.To], edge.Input)
+	})
 }
 
 func (c *schemaChecker) triggerID() string {

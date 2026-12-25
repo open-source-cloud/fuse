@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/failure"
+	"github.com/open-source-cloud/fuse/internal/runend"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -74,6 +75,9 @@ type AsyncFunctionResultResponse struct {
 // CancelWorkflowRequest is the request body for the CancelWorkflowHandler
 type CancelWorkflowRequest struct {
 	Reason string `json:"reason"`
+	// SkipUndo leaves what the finished steps did as it is, and stops a workflow that is undoing its
+	// steps (ADR-0095).
+	SkipUndo bool `json:"skipUndo,omitempty"`
 }
 
 // CancelWorkflowResponse represents cancel workflow response
@@ -89,8 +93,17 @@ type GetWorkflowResponse struct {
 	Status     string `json:"status" example:"finished"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty" example:"660e9500-f39c-52e5-b827-557766551111"`
+	// JoinedInto is the execution that ran in the place of this one, which a debounce cancelled.
+	JoinedInto string `json:"joinedInto,omitempty" example:"770e9500-f39c-52e5-b827-557766551111"`
+	// Metadata is what the runMetadata of the schema keeps of the execution (ADR-0098).
+	Metadata map[string]string `json:"metadata,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any (ADR-0057).
 	FailureNotices []FailureNoticeDTO `json:"failureNotices,omitempty"`
+	// EndNotices are the notices sent to other systems each time the run ended (ADR-0099).
+	EndNotices []EndNoticeDTO `json:"endNotices,omitempty"`
+	// AISpend is what the model calls of the run cost so far, when it made any that is not free
+	// (ADR-0100). Sub-workflows are runs of their own.
+	AISpend *AISpendAmount `json:"aiSpend,omitempty"`
 }
 
 // FailureNoticeDTO is a notice that a workflow failed, sent to one destination.
@@ -100,6 +113,32 @@ type FailureNoticeDTO struct {
 	Attempts int        `json:"attempts" example:"1"`
 	SentAt   *time.Time `json:"sentAt,omitempty"`
 	Error    string     `json:"error,omitempty"`
+}
+
+// EndNoticeDTO is a notice that a run ended, sent to one destination.
+type EndNoticeDTO struct {
+	// ID is the webhook-id header of the notice.
+	ID       string     `json:"id" example:"550e8400-e29b-41d4-a716-446655440000-12"`
+	Result   string     `json:"result" example:"finished"` // finished, error or cancelled
+	Source   string     `json:"source" example:"engine"`   // workflow (onEnd) or engine (RUN_END_NOTIFY)
+	Status   string     `json:"status" example:"sent"`     // pending, sent or failed
+	Attempts int        `json:"attempts" example:"1"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
+}
+
+// ToEndNotices converts the notices of the endings of a run.
+func ToEndNotices(ends []*runend.End) []EndNoticeDTO {
+	var out []EndNoticeDTO
+	for _, e := range ends {
+		for _, n := range e.Notices {
+			out = append(out, EndNoticeDTO{
+				ID: e.MessageID(), Result: e.State, Source: string(n.Source), Status: string(n.Status),
+				Attempts: n.Attempts, SentAt: n.SentAt, Error: n.Error,
+			})
+		}
+	}
+	return out
 }
 
 // ToFailureNotices converts the notices of a failure. f may be nil.

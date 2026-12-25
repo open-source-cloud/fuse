@@ -2,15 +2,12 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
-	pkgwf "github.com/open-source-cloud/fuse/pkg/workflow"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
@@ -121,11 +118,25 @@ func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, ent
 
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.
 func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry, error) {
+	return r.load(workflowID, repositories.LoadJournalPayloads)
+}
+
+// LoadSteps retrieves the journal without the inputs, results and data of its entries.
+func (r *JournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
+	return r.load(workflowID, func(context.Context, objectstore.ObjectStore, []workflow.JournalEntry, []repositories.JournalPayloads) error {
+		return nil
+	})
+}
+
+type payloadLoader func(context.Context, objectstore.ObjectStore, []workflow.JournalEntry, []repositories.JournalPayloads) error
+
+func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) ([]workflow.JournalEntry, error) {
 	ctx := context.Background()
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT sequence, entry_type, thread_id, function_node_id, exec_id,
-		       state, parent_threads, input_ref, result_ref, data_ref, created_at
+		       state, parent_threads, input_ref, result_ref, data_ref,
+		       input_payload, result_payload, data_payload, created_at
 		FROM journal_entries
 		WHERE workflow_id = $1
 		ORDER BY sequence
@@ -135,103 +146,47 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 	}
 	defer rows.Close()
 
-	type entryRow struct {
-		entry     workflow.JournalEntry
-		inputRef  *string
-		resultRef *string
-		dataRef   *string
-	}
-
-	var entryRows []entryRow
+	entries := []workflow.JournalEntry{}
+	var payloads []repositories.JournalPayloads
 	for rows.Next() {
-		var er entryRow
+		var entry workflow.JournalEntry
+		var stored repositories.JournalPayloads
 		var entryType string
 		var fnNodeID, execID, state *string
 		var parentThreads []int16
 
 		err := rows.Scan(
-			&er.entry.Sequence, &entryType, &er.entry.ThreadID,
+			&entry.Sequence, &entryType, &entry.ThreadID,
 			&fnNodeID, &execID, &state, &parentThreads,
-			&er.inputRef, &er.resultRef, &er.dataRef, &er.entry.Timestamp,
+			&stored.Input.Key, &stored.Result.Key, &stored.Data.Key,
+			&stored.Input.Row, &stored.Result.Row, &stored.Data.Row, &entry.Timestamp,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("postgres/journal: scan row: %w", err)
 		}
 
-		er.entry.Type = workflow.JournalEntryType(entryType)
+		entry.Type = workflow.JournalEntryType(entryType)
 		if fnNodeID != nil {
-			er.entry.FunctionNodeID = *fnNodeID
+			entry.FunctionNodeID = *fnNodeID
 		}
 		if execID != nil {
-			er.entry.ExecID = *execID
+			entry.ExecID = *execID
 		}
 		if state != nil {
-			er.entry.State = workflow.State(*state)
+			entry.State = workflow.State(*state)
 		}
-		er.entry.ParentThreads = uint16Slice(parentThreads)
+		entry.ParentThreads = uint16Slice(parentThreads)
 
-		entryRows = append(entryRows, er)
+		entries = append(entries, entry)
+		payloads = append(payloads, stored)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/journal: rows error: %w", err)
 	}
 
-	if len(entryRows) == 0 {
-		return []workflow.JournalEntry{}, nil
-	}
-
-	// Batch-fetch S3 payloads in parallel with bounded concurrency to avoid
-	// exhausting OS threads when recovering workflows with many journal entries.
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(10)
-	entries := make([]workflow.JournalEntry, len(entryRows))
-
-	for i := range entryRows {
-		entries[i] = entryRows[i].entry
-		er := entryRows[i]
-		idx := i
-
-		if er.inputRef != nil {
-			ref := *er.inputRef
-			g.Go(func() error {
-				var m map[string]any
-				if err := r.getJSON(gctx, ref, &m); err != nil {
-					return fmt.Errorf("fetch input seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Input = m
-				return nil
-			})
-		}
-
-		if er.resultRef != nil {
-			ref := *er.resultRef
-			g.Go(func() error {
-				var fr pkgwf.FunctionResult
-				if err := r.getJSON(gctx, ref, &fr); err != nil {
-					return fmt.Errorf("fetch result seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Result = &fr
-				return nil
-			})
-		}
-
-		if er.dataRef != nil {
-			ref := *er.dataRef
-			g.Go(func() error {
-				var m map[string]any
-				if err := r.getJSON(gctx, ref, &m); err != nil {
-					return fmt.Errorf("fetch data seq=%d: %w", entries[idx].Sequence, err)
-				}
-				entries[idx].Data = m
-				return nil
-			})
-		}
-	}
-
-	if err := g.Wait(); err != nil {
+	if err := loadPayloads(ctx, r.store, entries, payloads); err != nil {
 		return nil, fmt.Errorf("postgres/journal: fetch payloads: %w", err)
 	}
-
 	return entries, nil
 }
 
@@ -250,15 +205,6 @@ func (r *JournalRepository) LastSequence(workflowID string) (uint64, error) {
 		return 0, nil
 	}
 	return safeInt64ToUint64(*seq), nil
-}
-
-// getJSON fetches a JSON object from the store and unmarshals it into dst.
-func (r *JournalRepository) getJSON(ctx context.Context, key string, dst any) error {
-	data, err := r.store.Get(ctx, key)
-	if err != nil {
-		return fmt.Errorf("get %q: %w", key, err)
-	}
-	return json.Unmarshal(data, dst)
 }
 
 // FindFailed returns all step:failed journal entries for the given workflow.

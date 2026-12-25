@@ -65,7 +65,7 @@ var authorInputs = map[string][]string{
 	sheet.PackageID + "/" + sheet.CSVReadFunctionID: {"output", "rowsKey"},
 }
 
-// fileInputs are the author inputs of every function of the data and statistics packages. Without them
+// fileInputs are the author inputs of every function of the data, statistics and analysis packages. Without them
 // these functions also always answer at once, as a tool must.
 var fileInputs = []string{"output", "file", "rowsFile", "rowsFiles", "leftFile", "rightFile"}
 
@@ -77,7 +77,8 @@ func hiddenInputs(functionID string) []string {
 }
 
 func isDataTool(functionID string) bool {
-	return strings.HasPrefix(functionID, data.PackageID+"/") || strings.HasPrefix(functionID, data.StatsPackageID+"/")
+	return strings.HasPrefix(functionID, data.PackageID+"/") || strings.HasPrefix(functionID, data.StatsPackageID+"/") ||
+		strings.HasPrefix(functionID, data.AnalysisPackageID+"/")
 }
 
 // ErrNotBindable is returned by BoundTool for a function that cannot be offered with bindings.
@@ -114,7 +115,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 			continue // every ai/* function (chat, agent) is async, so never a tool
 		}
 		for fullID, fn := range pkg.Functions {
-			if slow, ok := slowTools[fullID]; ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
+			if slow, ok := slowToolFor(fullID, fn); ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
 				tools = append(tools, slow.describe(fullID, fn, nil))
 				continue
 			}
@@ -141,7 +142,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 }
 
 // isOptInTool reports whether an agent gets the tool only when its node names it. Imported
-// packages can add many functions, and the data and statistics packages are 30 tools that every
+// packages can add many functions, and the data, statistics and analysis packages are 39 tools that every
 // agent without an allowlist would otherwise pay for in each prompt.
 func isOptInTool(fullID string, fn *LoadedFunction) bool {
 	return fn.Metadata.Transport == pkgtransport.REST || isDataTool(fullID)
@@ -203,7 +204,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		return ai.ToolDescriptor{}, err
 	}
 	required, bindable := bindableTools[functionID]
-	slow, isSlow := slowTools[functionID]
+	slow, isSlow := slowToolFor(functionID, fn)
 	if isSlow {
 		required, bindable = slow.bind, true
 	}
@@ -264,7 +265,7 @@ func isExposableIgnoringDenylist(fn *LoadedFunction) bool {
 		return false
 	}
 	switch fn.Metadata.Transport {
-	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST, pkgtransport.Pull:
 		return true
 	default:
 		return false

@@ -44,6 +44,15 @@ func (m *MemoryJournalRepository) LoadAll(workflowID string) ([]workflow.Journal
 	return cp, nil
 }
 
+// LoadSteps retrieves the journal without the inputs, results and data of its entries.
+func (m *MemoryJournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
+	entries, err := m.LoadAll(workflowID)
+	for i := range entries {
+		entries[i].Input, entries[i].Result, entries[i].Data = nil, nil, nil
+	}
+	return entries, err
+}
+
 // FindFailed returns all step:failed journal entries for the given workflow.
 func (m *MemoryJournalRepository) FindFailed(workflowID string) ([]workflow.JournalEntry, error) {
 	m.mu.RLock()

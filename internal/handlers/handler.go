@@ -41,6 +41,8 @@ const (
 	WorkflowDisabled string = "WORKFLOW_DISABLED"
 	// WorkflowInUse is the error code for deleting a workflow that others start
 	WorkflowInUse string = "WORKFLOW_IN_USE"
+	// WorkflowUndone is the error code for a retry of a workflow whose steps were undone
+	WorkflowUndone string = "WORKFLOW_UNDONE"
 )
 
 // EmptyFields use it when you want to send empty fields to the client

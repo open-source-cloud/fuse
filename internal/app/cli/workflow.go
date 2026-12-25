@@ -48,7 +48,7 @@ func newWorkflowCommand() *cobra.Command {
 	}
 	workflowCmd.Flags().StringVarP(&workflowSpecFile, "config", "c", "", "Path to the workflow spec JSON file")
 	workflowCmd.Flags().StringVarP(&workflowEnvironment, "environment", "e", "", "Environment scope for secret resolution (defaults to FUSE_ENVIRONMENT)")
-	workflowCmd.AddCommand(newWorkflowValidateCommand())
+	workflowCmd.AddCommand(newWorkflowValidateCommand(), newWorkflowListCommand())
 	return workflowCmd
 }
 
@@ -57,7 +57,7 @@ func runWorkflowApp() error {
 	if workflowSpecFile == "" {
 		return errors.New("a workflow spec file is required (-c <file.json>)")
 	}
-	if path.Ext(workflowSpecFile) != ".json" {
+	if path.Ext(workflowSpecFile) != jsonExt {
 		return errors.New("only .json workflow spec files are supported")
 	}
 	spec, err := os.ReadFile(workflowSpecFile) //nolint:gosec // CLI reads a user-provided path
