@@ -60,6 +60,25 @@ make test-benchmark     # benchmarks
 make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 and etcd, and tests them
 ```
 
+The tests above say whether the code does what it should. These look for what nobody thought of. The last
+three need the image `fuse-app:test` (`docker build -t fuse-app:test .`), and `REHEARSAL_DB=postgres` picks the other database:
+
+```bash
+make test-race                        # the tests with the race detector of Go
+make fuzz FUZZ_TIME=1m                # random input for parsers, expressions, SQL filters and restarts
+make mutation MUTATION_DIFF=origin/main  # puts mistakes in the lines you changed: which ones does no test notice?
+make e2e-measured                     # the e2e suite on an engine that looks for races and counts its lines
+make coverage                         # the lines that all tests together run
+make rehearsal-up faults-test         # kills the database under load
+make rehearsal-up rehearsal-test      # load with replicas that are killed, and the memory afterwards
+make upgrade-image upgrade-test       # from the version before to this one and back, under load
+```
+
+`tests/behavior/catalog.go` lists what Fuse promises, with the tests that check it and what has no test yet. Each CI
+run shows it as a table on its page, and `make behavior` prints it after a local run. When you add a promise, add it there.
+A fuzz test that finds something writes the input to `testdata/fuzz`: commit it with the fix. The workflow *Deep tests*
+runs the long ones every night.
+
 The [CI/CD diagram](images/ci-cd-pipeline.svg) shows when each of these runs. Every release publishes
 the image to Docker Hub as [`uranustechnologies/fuse`](https://hub.docker.com/r/uranustechnologies/fuse)
 and the Helm chart as [`uranustechnologies/fuse-chart`](https://hub.docker.com/r/uranustechnologies/fuse-chart).

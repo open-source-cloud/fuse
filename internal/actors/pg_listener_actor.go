@@ -25,13 +25,20 @@ func NewPgListenerActorFactory(
 	}
 }
 
+// stateListener is a connection that hears of the state changes of workflows.
+type stateListener interface {
+	Listen(ctx context.Context, ch chan<- postgres.WorkflowNotification) error
+	Close(ctx context.Context) error
+}
+
 // PgListenerActor subscribes to PG LISTEN/NOTIFY and routes workflow state changes
 // to the WorkflowClaimActor for immediate claim attempts.
 type PgListenerActor struct {
 	act.Actor
 
-	listener *postgres.PgListener
+	listener stateListener
 	cancel   context.CancelFunc
+	stopped  chan struct{} // closed once nothing reads from the listener anymore
 }
 
 // Init starts the background listener goroutine.
@@ -44,7 +51,9 @@ func (a *PgListenerActor) Init(_ ...any) error {
 	notifyCh := make(chan postgres.WorkflowNotification, 64)
 
 	// Background goroutine: reads from PG LISTEN
+	a.stopped = make(chan struct{})
 	go func() {
+		defer close(a.stopped)
 		if err := a.listener.Listen(ctx, notifyCh); err != nil {
 			a.Log().Error("PG listener error: %s", err)
 		}
@@ -84,6 +93,7 @@ func (a *PgListenerActor) Terminate(reason error) {
 	a.Log().Info("PG listener actor terminating: %s", reason)
 	if a.cancel != nil {
 		a.cancel()
+		<-a.stopped // the connection is not safe to close while it is read
 	}
 	if a.listener != nil {
 		if err := a.listener.Close(context.Background()); err != nil {

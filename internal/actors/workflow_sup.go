@@ -95,6 +95,12 @@ type admittedWorkflow struct {
 	attempt    int
 }
 
+// requestForStopping is a cancel or a retry that came while the instance of its workflow was stopping.
+type requestForStopping struct {
+	message messaging.Message
+	attempt int
+}
+
 // An instance that went into the queue may still be stopping when its workflow is admitted.
 const (
 	admittedRetryDelay  = 100 * time.Millisecond
@@ -144,6 +150,10 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		a.handleTrigger(rq.message, &rq)
 		return nil
 	}
+	attempt := 0
+	if again, ok := message.(requestForStopping); ok {
+		message, attempt = again.message, again.attempt
+	}
 	msg, ok := message.(messaging.Message)
 	if !ok {
 		a.Log().Error("message from %s is not a messaging.Message", from)
@@ -163,7 +173,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 			return nil
 		}
 		handlerName := actornames.WorkflowHandlerName(cancelMsg.WorkflowID)
-		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil {
+		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil && !a.waitForStop(cancelMsg.WorkflowID, msg, attempt) {
 			a.cancelAbsent(cancelMsg)
 		}
 	case messaging.RetryNode:
@@ -175,7 +185,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		// The handler may have terminated (workflow reached error state).
 		// Try to send; if the handler doesn't exist, respawn it from the persisted state.
 		handlerName := actornames.WorkflowHandlerName(retryMsg.WorkflowID)
-		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil {
+		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil && !a.waitForStop(retryMsg.WorkflowID, msg, attempt) {
 			a.Log().Info("respawning workflow actor for retry of %s", retryMsg.WorkflowID)
 			wf, getErr := a.workflowRepository.Get(retryMsg.WorkflowID.String())
 			if getErr != nil {
@@ -353,6 +363,19 @@ func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 	if _, err := a.SendAfter(a.PID(), msg, admittedRetryDelay); err != nil {
 		a.Log().Error("failed to schedule the start of workflow %s: %s", msg.workflowID, err)
 	}
+}
+
+// waitForStop reports whether a request has to wait because the instance of its workflow is stopping.
+// Another instance cannot start before that one is gone.
+func (a *WorkflowSupervisor) waitForStop(id workflow.ID, msg messaging.Message, attempt int) bool {
+	if _, stopping := a.workflowActors[id]; !stopping || attempt >= admittedMaxAttempts {
+		return false
+	}
+	if _, err := a.SendAfter(a.PID(), requestForStopping{message: msg, attempt: attempt + 1}, admittedRetryDelay); err != nil {
+		a.Log().Error("failed to keep the %s of workflow %s: %s", msg.Type, id, err)
+		return false
+	}
+	return true
 }
 
 // retryStart puts back a trigger whose processes did not start. The caller already told its client

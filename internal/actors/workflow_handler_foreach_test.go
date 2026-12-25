@@ -215,7 +215,7 @@ func (p *waitProcess) startIterations(t *testing.T, h *WorkflowHandler) {
 	t.Helper()
 	sent := p.sent
 	for i := range sent {
-		if msg, ok := sent[i].message.(startIterationMsg); ok {
+		if msg, ok := sent[i].message.(startStepMsg); ok {
 			p.sent[i].message = nil
 			require.NoError(t, h.HandleMessage(gen.PID{}, msg))
 		}

@@ -303,6 +303,5 @@ func TestE2E_typedWorkflow_checksTheInputHoweverItStarts(t *testing.T) {
 	assert.Equal(t, finished, good.Status)
 	assert.Equal(t, map[string]any{"sum": float64(5)}, good.Output)
 	require.NoError(t, parentErr)
-	childResult, _ := bySubWorkflow.Output.(map[string]any)
-	assert.Equal(t, "error", childResult["status"], "the parent goes on with the state of the child")
+	assert.Equal(t, "error", bySubWorkflow.Status, "the parent fails with its child")
 }

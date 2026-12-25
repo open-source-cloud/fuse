@@ -80,6 +80,42 @@ jobs:
       - name: Helm template validation
         run: helm template fuse deploy/helm/fuse/ --values deploy/helm/fuse/values.yaml > /dev/null
 
+      - name: Keep the results for the summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-unit
+          path: reports/*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The tests again with the race detector, and random input for what reads data from outside. The long
+  # runs are in deep-tests.yml.
+  races-and-fuzz:
+    name: "Data races and random input"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Generate swagger docs
+        run: make docs/docs.go
+
+      - name: Run tests with the race detector
+        run: make test-race
+
+      - name: Run each fuzz test for a moment
+        run: make fuzz FUZZ_TIME=15s
+
   # The release has a program for macOS, and the install script runs there with other tools.
   macos:
     runs-on: macos-latest
@@ -257,6 +293,44 @@ jobs:
       - name: Dump container logs on failure
         if: failure()
         run: docker compose --profile e2e-mysql logs --tail=500
+
+      - name: Keep the results for the summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-e2e-mysql
+          path: reports/*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # One table on the page of the run: what Fuse promises, and what the tests of this run say about it.
+  behavior:
+    name: "What Fuse promises"
+    needs: [build, e2e-mysql]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Get the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: reports-*
+          path: reports
+
+      - name: Say which promises hold
+        if: always()
+        run: make --no-print-directory behavior >> "$GITHUB_STEP_SUMMARY"
 
   # Stage 3: Build and push PR preview image (PRs only)
   pr-image:

@@ -265,8 +265,9 @@ func TestE2E_concurrencyKey_limitsEachValue(t *testing.T) {
 		return resp.WorkflowID
 	}
 	cancel := func(wfID string) {
-		_, _, cancelErr := POSTJSON(client, base+"/v1/workflows/"+wfID+"/cancel", []byte(`{"reason":"e2e"}`))
+		cancelCode, respBody, cancelErr := POSTJSON(client, base+"/v1/workflows/"+wfID+"/cancel", []byte(`{"reason":"e2e"}`))
 		require.NoError(t, cancelErr)
+		require.Equal(t, http.StatusOK, cancelCode, "body=%s", string(respBody))
 	}
 
 	// Act: the first customer fills its limit and has a second run waiting
@@ -287,6 +288,17 @@ func TestE2E_concurrencyKey_limitsEachValue(t *testing.T) {
 	cancel(cancelled)
 	_, err = WaitForWorkflowStatus(client, base, cancelled, "cancelled", DefaultStatusTimeout)
 	require.NoError(t, err, "a waiting run can be cancelled")
+
+	// A cancel can come while the run is just entering the queue.
+	atOnce := make([]string, 60)
+	for i := range atOnce {
+		atOnce[i] = trigger("a")
+		cancel(atOnce[i])
+	}
+	for _, id := range atOnce {
+		_, err = WaitForWorkflowStatus(client, base, id, "cancelled", DefaultStatusTimeout)
+		require.NoError(t, err, "a run cancelled right after its trigger")
+	}
 
 	cancel(firstA)
 	_, err = WaitForWorkflowStatus(client, base, secondA, "sleeping", DefaultStatusTimeout)
