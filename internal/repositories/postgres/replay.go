@@ -16,14 +16,13 @@ import (
 
 // ReplayRepository implements ReplayRepository backed by PostgreSQL + ObjectStore.
 type ReplayRepository struct {
-	pool    *pgxpool.Pool
-	store   objectstore.ObjectStore
-	journal *JournalRepository
+	pool  *pgxpool.Pool
+	store objectstore.ObjectStore
 }
 
 // NewReplayRepository creates a new PostgreSQL-backed ReplayRepository.
 func NewReplayRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.ReplayRepository {
-	return &ReplayRepository{pool: pool, store: store, journal: &JournalRepository{pool: pool, store: store}}
+	return &ReplayRepository{pool: pool, store: store}
 }
 
 // Create saves a new execution with the journal it starts from.
@@ -242,10 +241,8 @@ func (r *ReplayRepository) findBatches(where string, args ...any) ([]repositorie
 	}
 	for i := range batches {
 		b := &batches[i]
-		if inputRefs[i] != nil {
-			if err := r.journal.getJSON(ctx, *inputRefs[i], &b.Options.Input); err != nil {
-				return nil, fmt.Errorf("postgres/replay: get input: %w", err)
-			}
+		if _, err := (repositories.StoredPayload{Key: inputRefs[i]}).Load(ctx, r.store, &b.Options.Input); err != nil {
+			return nil, fmt.Errorf("postgres/replay: get input: %w", err)
 		}
 		kept, err := r.pool.Query(ctx,
 			`SELECT node_id FROM replay_batch_kept_steps WHERE batch_id = $1 ORDER BY node_id`, b.ID)

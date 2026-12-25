@@ -49,15 +49,15 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	ctx := context.Background()
 
 	var schemaID, state, environment string
-	var outputRef *string
+	var output repositories.StoredPayload
 	var pinnedVersion int
 	// Only a replay is tied to the version it was made for (ADR-0080).
 	err := r.db.QueryRowContext(ctx, `
-		SELECT w.schema_id, w.state, w.output_ref, w.environment,
+		SELECT w.schema_id, w.state, w.output_ref, w.output_payload, w.environment,
 		       CASE WHEN e.workflow_id IS NULL THEN 0 ELSE COALESCE(w.schema_version, 0) END
 		FROM workflows w LEFT JOIN execution_replays e ON e.workflow_id = w.workflow_id
 		WHERE w.workflow_id = ?
-	`, id).Scan(&schemaID, &state, &outputRef, &environment, &pinnedVersion)
+	`, id).Scan(&schemaID, &state, &output.Key, &output.Row, &environment, &pinnedVersion)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
@@ -77,31 +77,27 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 	if workflow.State(state) != workflow.StateUntriggered {
 		wf.SetState(workflow.State(state))
 	}
-	if err := r.restoreOutput(ctx, wf, outputRef); err != nil {
+	if err := r.restoreOutput(ctx, wf, output); err != nil {
 		return nil, err
 	}
 	return wf, nil
 }
 
-// restoreOutput loads the aggregated output that Save wrote to the object store, so readers such
-// as a parent collecting a finished sub-workflow's result see it without replaying the journal.
-func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, outputRef *string) error {
-	if outputRef == nil || *outputRef == "" {
-		return nil
-	}
-	data, err := r.store.Get(ctx, *outputRef)
+// restoreOutput loads the aggregated output that Save stored, so readers such as a parent collecting
+// a finished sub-workflow's result see it without replaying the journal.
+func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Workflow, stored repositories.StoredPayload) error {
+	var output map[string]any
+	found, err := stored.Load(ctx, r.store, &output)
 	if errors.Is(err, objectstore.ErrObjectNotFound) {
 		// Journal replay still rebuilds the output of a run that is resumed.
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("mysql/workflow: get output %q: %w", *outputRef, err)
+		return fmt.Errorf("mysql/workflow: load output: %w", err)
 	}
-	var output map[string]any
-	if err := json.Unmarshal(data, &output); err != nil {
-		return fmt.Errorf("mysql/workflow: unmarshal output %q: %w", *outputRef, err)
+	if found {
+		wf.RestoreAggregatedOutput(output)
 	}
-	wf.RestoreAggregatedOutput(output)
 	return nil
 }
 
