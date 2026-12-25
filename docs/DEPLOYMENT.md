@@ -361,6 +361,26 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
    A cron schedule also keeps its runs in the database, see [Cron triggers](triggers/schedule.md).
 5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
+### Go back to the version before
+
+Start the program of the version before. From v0.36.0 on it leaves the tables of the newer version as they
+are and logs `a newer version migrated the database`, also when a replica of the old version restarts in the
+middle of an update. What only the newer version does stops working: a trigger or setting that the old one
+does not know has no effect.
+
+v0.35.1 and older do not start on a database that a newer version migrated. The error is
+`no migration found for version`. Stop all replicas and restore the backup, or take the newer migrations
+back with [golang-migrate](https://github.com/golang-migrate/migrate/tree/master/cmd/migrate) and the files of
+the newer version. This deletes what those tables hold. From v0.36.0 to v0.35.1:
+
+```bash
+git clone --depth 1 --branch v0.36.0 https://github.com/open-source-cloud/fuse && cd fuse
+# MySQL
+migrate -path internal/repositories/mysql/migrations -database 'mysql://fuse:password@tcp(localhost:3306)/fuse?multiStatements=true' goto 10
+# PostgreSQL
+migrate -path internal/repositories/postgres/migrations -database 'pgx5://fuse:password@localhost:5432/fuse' goto 20
+```
+
 ### Limits of simultaneous runs
 
 The `concurrency` of a workflow ([API.md](API.md#limit-simultaneous-runs)) counts across all replicas

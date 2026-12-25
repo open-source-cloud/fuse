@@ -105,6 +105,12 @@ make lint-fix
 - `deploy/laravel-cloud/`: Laravel Cloud runbook
 - `examples/`: Example usage and configurations
 
+### Database Migrations
+
+- A schema change needs a migration in `internal/repositories/mysql/migrations` and in `internal/repositories/postgres/migrations`, each with an `up` and a `down` file.
+- The version before must keep working on the new schema, because it runs next to the new one during an update and people go back to it. Add tables, columns with a default and values. Remove or rename something only in the release after the one that stopped using it.
+- A migration that was released does not change. Add another one.
+
 ### Architecture and Main Libraries
 
 Read [Architecture](https://docs.uranus.com.br/fuse/architecture/) for how the engine works, and the

@@ -11,6 +11,8 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5" // pgx v5 driver for migrate
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/rs/zerolog/log"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
 )
 
 //go:embed migrations/*.sql
@@ -37,12 +39,9 @@ func RunMigrations(dsn string) error {
 		}
 	}()
 
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		return fmt.Errorf("postgres: run migrations: %w", err)
+	if err := repositories.Migrate(m, source); err != nil {
+		return fmt.Errorf("postgres: %w", err)
 	}
-
-	version, dirty, _ := m.Version()
-	log.Info().Uint("version", version).Bool("dirty", dirty).Msg("database migrations applied")
 	return nil
 }
 
