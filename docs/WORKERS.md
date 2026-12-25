@@ -164,8 +164,8 @@ workflow ended. Stop working on it and do not send its result again.
 | The engine restarts, or a replica dies | The steps are in the database. Workers go on with any replica |
 
 **A step can be done twice**, for example when a worker dies after it wrote to your database and before it
-sent the result. `execId` is the same in every try of a step, so use it as a key where doing it twice would
-do harm.
+sent the result. `stepKey` is the same each time a step runs again, so save it with your work, and look for it
+first, where doing it twice would do harm. [What Fuse guarantees](GUARANTEES.md)
 
 ## Secrets
 

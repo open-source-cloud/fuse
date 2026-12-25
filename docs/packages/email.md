@@ -32,6 +32,10 @@ or `{{secret:NAME}}` refs, never as literals in the schema.
 `{"file": "...", "filename": "...", "contentType": "..."}`. Bcc recipients are never written to
 the message headers.
 
+A step that runs again, for example after a server stopped in the middle of it, sends the same key to Resend, which
+then sends no second e-mail for 24 hours. SMTP and Cloudflare get the same `Message-ID`, and a second copy
+can still arrive. [What Fuse guarantees](../GUARANTEES.md)
+
 Output: `messageId`, `recipients` (count) and `provider` (the provider's id, for Resend and
 Cloudflare).
 

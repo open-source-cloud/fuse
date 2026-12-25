@@ -74,6 +74,10 @@ properties) and return `messageId`.
 | `pubsub-publish` | `topic` (id with `project`, or `projects/<p>/topics/<id>`) | `orderingKey` |
 | `servicebus-send` | `queue` (queue or topic) | `sessionId`, `contentType` |
 
+A step that runs again sends the same message with the same id, so that a queue can drop it: FIFO queues and topics of AWS
+do it for 5 minutes, and Service Bus does it with duplicate detection turned on. Pub/Sub delivers it twice.
+[What Fuse guarantees](../GUARANTEES.md)
+
 ## Limits
 
 | Variable | Default | Meaning |

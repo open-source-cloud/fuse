@@ -1,6 +1,6 @@
 # 0097. Workers that take their steps
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: FUSE maintainers
 

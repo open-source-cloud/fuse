@@ -1,6 +1,6 @@
 # 0102. Small payloads in the database row
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

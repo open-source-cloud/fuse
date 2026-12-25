@@ -819,10 +819,13 @@ For each node that uses `acme/greeter/hello`, the engine calls `POST {endpoint}/
   "functionId": "hello",
   "workflowId": "550e8400-e29b-41d4-a716-446655440000",
   "execId": "000001a2-7b37-8000-bc3d-2805620a1b2c",
+  "stepKey": "000001a2-7b37-8000-bc3d-2805620a1b2c",
   "environment": "default",
   "input": { "name": "Ana" }
 }
 ```
+
+`stepKey` is the same each time the step runs again, also when `execId` is not. Use it to not do the work twice.
 
 The worker answers `200` with `{"status": "success", "data": {"greeting": "hello Ana"}}` (or
 `"status": "error"`), or `202` and posts the same output later as `{"result": {...}}` to

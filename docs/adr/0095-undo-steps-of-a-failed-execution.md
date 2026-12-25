@@ -1,6 +1,6 @@
 # 0095. Undo the steps of a failed execution
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 
