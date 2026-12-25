@@ -121,7 +121,7 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 		// Finish so the WorkflowFunc pool worker is freed immediately (mirrors logic/timer).
 		// Resolution is in here too because per-context provider keys (ADR-0031) may hit the
 		// secret store, which is I/O we must keep off the pool worker.
-		go func() {
+		transport.Go(execInfo, func() {
 			ctx, cancel := context.WithTimeout(execInfo.Context(), chatTimeout)
 			defer cancel()
 
@@ -137,7 +137,7 @@ func makeChatFunction(providers llm.Registry, usage UsageRecorder) workflow.Func
 				return
 			}
 			execInfo.Finish(outputWithUsage(output, m.Name(), m.usage()))
-		}()
+		})
 
 		return workflow.NewFunctionResultAsync(), nil
 	}
