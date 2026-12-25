@@ -125,7 +125,7 @@ same machine, turn the keys on.
 | `cancel_test_run` | `POST /v1/test-runs/{runID}/cancel` |
 | `compare_test_runs` | `GET /v1/test-runs/{runID}/compare/{otherID}` |
 
-`list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
+`list_workflows` returns 20 runs per page, or up to 50, without their inputs and results, so
 that a page stays small in the context of an agent. `cancel_workflow`, `cancel_replay_batch` and
 `cancel_backfill` are marked as destructive, and clients that follow the MCP hints ask the person
 before they call them.
@@ -378,7 +378,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 **`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
 `202` while it goes on. `?wait=10s` waits for it.
 
-**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status`, the `metadata` of the run and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
 
 ---
@@ -396,6 +396,9 @@ Lists the runs of every schema, newest first. All parameters are optional:
 | `schemaId` | Only runs of this schema |
 | `status` | `untriggered`, `running`, `sleeping`, `finished`, `error` or `cancelled` |
 | `from`, `to` | Only runs created in this period (RFC 3339) |
+| `environment` | Only runs of this environment |
+| `error` | Only failed runs whose error has this text, in upper or lower case |
+| `meta.NAME` | Only runs with this value of `runMetadata`, see below. With more than one, all must match |
 | `page`, `size` | Page from 1, and runs per page (20, at most 100) |
 
 ```bash
@@ -409,6 +412,9 @@ curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
       "workflowId": "550e8400-e29b-41d4-a716-446655440000",
       "schemaId": "my-workflow",
       "state": "error",
+      "environment": "default",
+      "error": "card refused",
+      "metadata": { "client": "acme", "product": "billing" },
       "createdAt": "2026-01-31T10:00:00Z",
       "updatedAt": "2026-01-31T10:00:04Z"
     }
@@ -430,6 +436,34 @@ Stops a running or sleeping run and its sub-workflows. The body can carry a `rea
 the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
 
 An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
+### Run metadata
+
+`runMetadata` in the workflow schema says which values to keep for each run, so that runs can be found by
+them:
+
+```json
+{
+  "id": "send-invoice",
+  "runMetadata": {
+    "product": "billing",
+    "client": "{{ input.client.id }}"
+  }
+}
+```
+
+`GET /v1/workflows?meta.client=acme&state=error` then returns the failed runs of that client.
+
+- A value is text with `{{ }}` expressions over the trigger input. `string`, `int`, `lower`, `upper` and
+  `trim` can be used in them.
+- A workflow has up to 10 names, of letters, digits, `_` and `-`, that start with a letter.
+- A value over 255 characters is cut. One that is empty or cannot be computed is left out and logged, and
+  the run goes on.
+- Only new runs get the values. A sub-workflow uses the `runMetadata` of its own schema.
+- The values are stored as plain text and shown to whoever can list runs. Do not keep a secret or
+  personal data in them. They are deleted with the run.
+
+See [ADR-0098](adr/0098-run-metadata.md).
 
 ### Retry a run
 
@@ -892,7 +926,7 @@ example.
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `runMetadata` ([run metadata](#run-metadata)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).

@@ -92,12 +92,15 @@ type (
 		Wait       string `json:"wait,omitempty" jsonschema:"how long to wait for the workflow to end, for example 10s; the engine has its own limit"`
 	}
 	listWorkflowsInput struct {
-		SchemaID string `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
-		Status   string `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
-		From     string `json:"from,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, for example 2026-01-31T00:00:00Z"`
-		To       string `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
-		Page     int    `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
-		Size     int    `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
+		SchemaID    string            `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
+		Status      string            `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
+		From        string            `json:"from,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, for example 2026-01-31T00:00:00Z"`
+		To          string            `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
+		Environment string            `json:"environment,omitempty" jsonschema:"only runs of this environment"`
+		Error       string            `json:"error,omitempty" jsonschema:"only failed runs whose error has this text"`
+		Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"only runs with all of these values, by name; the runMetadata of the schema says which names its runs have"`
+		Page        int               `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
+		Size        int               `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
 	}
 	cancelWorkflowInput struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id, from trigger_workflow or list_workflows"`
@@ -194,10 +197,14 @@ func retryWorkflowInputSchema() *jsonschema.Schema {
 
 func (in listWorkflowsInput) query() string {
 	q := url.Values{}
-	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To} {
+	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To,
+		"environment": in.Environment, "error": in.Error} {
 		if value != "" {
 			q.Set(key, value)
 		}
+	}
+	for name, value := range in.Metadata {
+		q.Set("meta."+name, value)
 	}
 	for key, value := range map[string]int{"page": in.Page, "size": in.Size} {
 		if value > 0 {
@@ -392,8 +399,8 @@ func (t *tools) registerDataTables(s *mcp.Server, readOnly *mcp.ToolAnnotations)
 func (t *tools) registerRuns(s *mcp.Server, readOnly *mcp.ToolAnnotations) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_workflows",
-		Description: "List workflow runs, newest first, with their id, schema, state and times. Filter by schema, state " +
-			"and creation time, and read total before asking for more pages. Use get_workflow_trace to see why one failed.",
+		Description: "List workflow runs, newest first, with their id, schema, state, metadata, times and the start of " +
+			"the error. Filter by schema, state, environment, error, metadata and creation time, and read total before asking for more pages. Use get_workflow_trace to see why one failed.",
 		InputSchema: listWorkflowsInputSchema(),
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in listWorkflowsInput) (*mcp.CallToolResult, any, error) {

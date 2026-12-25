@@ -89,6 +89,8 @@ type GetWorkflowResponse struct {
 	Status     string `json:"status" example:"finished"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty" example:"660e9500-f39c-52e5-b827-557766551111"`
+	// Metadata is what the runMetadata of the schema keeps of the execution (ADR-0098).
+	Metadata map[string]string `json:"metadata,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any (ADR-0057).
 	FailureNotices []FailureNoticeDTO `json:"failureNotices,omitempty"`
 }

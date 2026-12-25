@@ -5,12 +5,15 @@ import "encoding/json"
 // Schema is a workflow graph schema, the body of PUT /v1/schemas/{schemaID}. It mirrors the
 // engine's JSON format; durations are strings such as "30s" or "5m".
 type Schema struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Nodes         []Node            `json:"nodes"`
-	Edges         []Edge            `json:"edges"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
-	Tags          map[string]string `json:"tags,omitempty"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Nodes    []Node            `json:"nodes"`
+	Edges    []Edge            `json:"edges"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+	Tags     map[string]string `json:"tags,omitempty"`
+	// RunMetadata names what each run keeps, so that lists of runs can be filtered by it. In a value,
+	// {{input.FIELD}} stands for a field of the trigger input.
+	RunMetadata   map[string]string `json:"runMetadata,omitempty"`
 	Timeout       *GraphTimeout     `json:"timeout,omitempty"`
 	Concurrency   *Concurrency      `json:"concurrency,omitempty"`
 	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`

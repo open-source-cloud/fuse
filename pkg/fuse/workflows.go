@@ -240,6 +240,11 @@ func executionsQuery(opts ListExecutionsOptions) url.Values {
 	setString(q, "status", opts.Status)
 	setTime(q, "from", opts.From)
 	setTime(q, "to", opts.To)
+	setString(q, "environment", opts.Environment)
+	setString(q, "error", opts.Error)
+	for name, value := range opts.Metadata {
+		q.Set("meta."+name, value)
+	}
 	return q
 }
 

@@ -418,10 +418,11 @@ func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 		},
 		{
 			name: "list with filters", tool: "list_workflows",
-			args: map[string]any{"schemaId": "a&b", "status": "error", "from": "2026-12-24T00:00:00-03:00", "page": 2, "size": 10},
+			args: map[string]any{"schemaId": "a&b", "status": "error", "from": "2026-12-24T00:00:00-03:00", "page": 2, "size": 10,
+				"environment": "staging", "metadata": map[string]any{"client": "a c"}},
 			want: apiCall{
 				method: http.MethodGet, path: "/v1/workflows",
-				query: "from=2026-12-24T00%3A00%3A00-03%3A00&page=2&schemaId=a%26b&size=10&status=error",
+				query: "environment=staging&from=2026-12-24T00%3A00%3A00-03%3A00&meta.client=a+c&page=2&schemaId=a%26b&size=10&status=error",
 			},
 		},
 		{

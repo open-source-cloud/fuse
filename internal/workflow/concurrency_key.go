@@ -5,11 +5,12 @@ import (
 	"strconv"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 )
 
-// concurrencyKeyOptions leave out the functions that loop, such as map and filter: the workflow
-// supervisor evaluates the key, and a slow one would hold every other trigger.
-var concurrencyKeyOptions = []expr.Option{
+// inputExpressionOptions leave out the functions that loop, such as map and filter: the workflow
+// supervisor evaluates the concurrency key, and a slow one would hold every other trigger.
+var inputExpressionOptions = []expr.Option{
 	expr.DisableAllBuiltins(),
 	expr.EnableBuiltin("string"),
 	expr.EnableBuiltin("int"),
@@ -25,17 +26,27 @@ func ConcurrencyKey(expression string, input map[string]any) (string, error) {
 	if expression == "" {
 		return "", nil
 	}
+	value, err := evaluateOnInput(expression, input)
+	if err != nil {
+		return "", fmt.Errorf("concurrency key: %w", err)
+	}
+	return value, nil
+}
+
+// evaluateOnInput returns the value of an expression over the trigger input as text, "" when there
+// is none.
+func evaluateOnInput(expression string, input map[string]any) (string, error) {
 	if input == nil {
 		input = map[string]any{}
 	}
 	env := map[string]any{"input": input}
-	program, err := expr.Compile(expression, append([]expr.Option{expr.Env(env)}, concurrencyKeyOptions...)...)
+	program, err := compileOnInput(expression)
 	if err != nil {
-		return "", fmt.Errorf("invalid concurrency key %q: %w", expression, err)
+		return "", err
 	}
 	value, err := expr.Run(program, env)
 	if err != nil {
-		return "", fmt.Errorf("failed to evaluate concurrency key %q: %w", expression, err)
+		return "", fmt.Errorf("failed to evaluate %q: %w", expression, err)
 	}
 	switch v := value.(type) {
 	case nil:
@@ -47,6 +58,15 @@ func ConcurrencyKey(expression string, input map[string]any) (string, error) {
 	case bool, int, int64:
 		return fmt.Sprint(v), nil
 	default:
-		return "", fmt.Errorf("concurrency key %q is a %T, not a text, number or boolean", expression, value)
+		return "", fmt.Errorf("%q is a %T, not a text, number or boolean", expression, value)
 	}
+}
+
+func compileOnInput(expression string) (*vm.Program, error) {
+	env := map[string]any{"input": map[string]any{}}
+	program, err := expr.Compile(expression, append([]expr.Option{expr.Env(env)}, inputExpressionOptions...)...)
+	if err != nil {
+		return nil, fmt.Errorf("invalid expression %q: %w", expression, err)
+	}
+	return program, nil
 }

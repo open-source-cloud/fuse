@@ -74,7 +74,12 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendInternalError(w, err)
 	}
 
-	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf}
+	metadata, err := h.workflowRepo.FindRunMetadata(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+
+	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf, Metadata: metadata}
 	if wf.State() == internalworkflow.StateError {
 		f, findErr := h.failures.FindByWorkflow(workflowID)
 		if findErr != nil && !errors.Is(findErr, repositories.ErrFailureNotFound) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -158,6 +159,9 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return repositories.ErrWorkflowExists
+	}
+	if err := insertRunMetadata(ctx, tx, wf); err != nil {
+		return err
 	}
 	if err := insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs); err != nil {
 		return err
@@ -382,83 +386,55 @@ func (r *WorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef strin
 	return nil
 }
 
-// FindExecutions returns a paginated list of workflow executions filtered by schema, status, and time range.
+// FindExecutions returns one page of the workflow executions that pass the filter, newest first.
 func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFilter) (*repositories.ExecutionListResult, error) {
 	ctx := context.Background()
 
-	page := filter.Page
-	if page < 1 {
-		page = 1
-	}
+	page := max(filter.Page, 1)
 	size := filter.Size
 	if size < 1 {
 		size = 20
 	}
 	offset := (page - 1) * size
+	where, args := executionConditions(filter)
 
-	// Build WHERE clause dynamically
-	where := "WHERE TRUE"
-	var args []any
-	argIdx := 1
-
-	if filter.SchemaID != "" {
-		where += fmt.Sprintf(" AND schema_id = $%d", argIdx)
-		args = append(args, filter.SchemaID)
-		argIdx++
-	}
-	if filter.Status != "" {
-		where += fmt.Sprintf(" AND state = $%d::workflow_state", argIdx)
-		args = append(args, filter.Status)
-		argIdx++
-	}
-	if !filter.From.IsZero() {
-		where += fmt.Sprintf(" AND created_at >= $%d", argIdx)
-		args = append(args, filter.From)
-		argIdx++
-	}
-	if !filter.To.IsZero() {
-		where += fmt.Sprintf(" AND created_at <= $%d", argIdx)
-		args = append(args, filter.To)
-		argIdx++
-	}
-
-	// Count total
 	var total int
-	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM workflows %s", where)
-	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM workflows w "+where, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("postgres/workflow: count executions: %w", err)
 	}
 
-	// Fetch page
-	dataQuery := fmt.Sprintf(`
-		SELECT workflow_id, schema_id, state::TEXT, created_at, updated_at
-		FROM workflows %s
-		ORDER BY id DESC
+	next := len(args) + 1
+	rows, err := r.pool.Query(ctx, fmt.Sprintf(`
+		SELECT w.workflow_id, w.schema_id, w.state::TEXT, w.environment, COALESCE(LEFT(t.error, $%d), ''), w.created_at, w.updated_at
+		FROM workflows w LEFT JOIN execution_traces t ON t.workflow_id = w.workflow_id AND w.state = 'error'
+		%s
+		ORDER BY w.id DESC
 		LIMIT $%d OFFSET $%d
-	`, where, argIdx, argIdx+1)
-	args = append(args, size, offset)
-
-	rows, err := r.pool.Query(ctx, dataQuery, args...)
+	`, next, where, next+1, next+2), append(args, repositories.MaxListedError, size, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/workflow: find executions: %w", err)
 	}
 	defer rows.Close()
 
-	var items []repositories.ExecutionListItem
+	items := []repositories.ExecutionListItem{}
+	ids := []string{}
 	for rows.Next() {
 		var item repositories.ExecutionListItem
-		if scanErr := rows.Scan(&item.WorkflowID, &item.SchemaID, &item.State, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
+		if scanErr := rows.Scan(&item.WorkflowID, &item.SchemaID, &item.State, &item.Environment, &item.Error, &item.CreatedAt, &item.UpdatedAt); scanErr != nil {
 			return nil, fmt.Errorf("postgres/workflow: scan execution: %w", scanErr)
 		}
 		items = append(items, item)
+		ids = append(ids, item.WorkflowID)
 	}
-	if items == nil {
-		items = []repositories.ExecutionListItem{}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres/workflow: find executions: %w", err)
 	}
-
-	lastPage := (total + size - 1) / size
-	if lastPage < 1 {
-		lastPage = 1
+	metadata, err := r.runMetadata(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Metadata = metadata[items[i].WorkflowID]
 	}
 
 	return &repositories.ExecutionListResult{
@@ -466,8 +442,92 @@ func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFil
 		Total:    total,
 		Page:     page,
 		Size:     size,
-		LastPage: lastPage,
-	}, rows.Err()
+		LastPage: max((total+size-1)/size, 1),
+	}, nil
+}
+
+// executionConditions returns the WHERE clause of a filter over "workflows w", and its values.
+func executionConditions(filter repositories.ExecutionListFilter) (where string, args []any) {
+	var conds []string
+	// add takes a condition with one %d for each value.
+	add := func(cond string, values ...any) {
+		positions := make([]any, len(values))
+		for i := range values {
+			positions[i] = len(args) + i + 1
+		}
+		conds = append(conds, fmt.Sprintf(cond, positions...))
+		args = append(args, values...)
+	}
+	if filter.SchemaID != "" {
+		add("w.schema_id = $%d", filter.SchemaID)
+	}
+	if filter.Status != "" {
+		add("w.state = $%d::workflow_state", filter.Status)
+	}
+	if filter.Environment != "" {
+		add("w.environment = $%d", filter.Environment)
+	}
+	if !filter.From.IsZero() {
+		add("w.created_at >= $%d", filter.From)
+	}
+	if !filter.To.IsZero() {
+		add("w.created_at <= $%d", filter.To)
+	}
+	if filter.Error != "" {
+		add(`w.state = 'error' AND w.workflow_id IN (
+			SELECT e.workflow_id FROM execution_traces e WHERE STRPOS(LOWER(e.error), LOWER($%d)) > 0)`, filter.Error)
+	}
+	for name, value := range filter.Metadata {
+		add("w.workflow_id IN (SELECT m.workflow_id FROM run_metadata m WHERE m.name = $%d AND m.value = $%d)", name, value)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "WHERE " + strings.Join(conds, " AND "), args
+}
+
+// FindRunMetadata returns what a workflow keeps for lists.
+func (r *WorkflowRepository) FindRunMetadata(workflowID string) (map[string]string, error) {
+	found, err := r.runMetadata(context.Background(), []string{workflowID})
+	if err != nil {
+		return nil, err
+	}
+	return found[workflowID], nil
+}
+
+// runMetadata returns the metadata of several workflows, by workflow ID.
+func (r *WorkflowRepository) runMetadata(ctx context.Context, ids []string) (map[string]map[string]string, error) {
+	found := make(map[string]map[string]string)
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT workflow_id, name, value FROM run_metadata WHERE workflow_id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/workflow: find run metadata: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, value string
+		if err := rows.Scan(&id, &name, &value); err != nil {
+			return nil, fmt.Errorf("postgres/workflow: scan run metadata: %w", err)
+		}
+		if found[id] == nil {
+			found[id] = make(map[string]string)
+		}
+		found[id][name] = value
+	}
+	return found, rows.Err()
+}
+
+// insertRunMetadata stores what a new workflow keeps for lists.
+func insertRunMetadata(ctx context.Context, tx pgx.Tx, wf *workflow.Workflow) error {
+	for name, value := range wf.RunMetadata() {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO run_metadata (workflow_id, name, value) VALUES ($1, $2, $3)`, wf.ID().String(), name, value); err != nil {
+			return fmt.Errorf("postgres/workflow: save run metadata: %w", err)
+		}
+	}
+	return nil
 }
 
 // restoreState sets the workflow state directly without appending a journal entry.

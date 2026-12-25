@@ -182,6 +182,9 @@ func (s *DefaultReplayService) activeGraph(schemaID string) (*workflow.Graph, in
 // Save stores a prepared replay under workflowID.
 func (s *DefaultReplayService) Save(replay *Replay, workflowID pkgwf.ID) error {
 	wf := workflow.New(workflowID, replay.graph, replay.Environment)
+	if input, ok := workflow.AcceptedInput(replay.Plan.Entries); ok {
+		wf.SetRunMetadata(input)
+	}
 	return s.replays.Create(wf, replay.SourceWorkflowID, replay.SchemaVersion, replay.Plan.Entries)
 }
 

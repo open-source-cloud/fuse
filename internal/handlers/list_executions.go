@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/strutil"
 )
 
 type (
@@ -51,6 +53,9 @@ func NewListExecutionsHandlerFactory(workflowRepo repositories.WorkflowRepositor
 // @Param status query string false "Filter by workflow state (e.g. finished, error, running)"
 // @Param from query string false "Filter by created_at >= (RFC3339 format)"
 // @Param to query string false "Filter by created_at <= (RFC3339 format)"
+// @Param environment query string false "Only executions of this environment"
+// @Param error query string false "Only failed executions whose error has this text"
+// @Param meta.NAME query string false "Only executions with this value of runMetadata, for example meta.client=acme. More than one must all match"
 // @Success 200 {object} object "Paginated list with items, total, page, size, lastPage"
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
@@ -71,8 +76,10 @@ func sendExecutions(h *Handler, w http.ResponseWriter, r *http.Request, repo rep
 	q := r.URL.Query()
 
 	filter := repositories.ExecutionListFilter{
-		SchemaID: schemaID,
-		Status:   q.Get("status"),
+		SchemaID:    schemaID,
+		Status:      q.Get("status"),
+		Environment: q.Get("environment"),
+		Error:       q.Get("error"),
 	}
 	filter.Page, filter.Size = executionPage(q)
 
@@ -89,12 +96,36 @@ func sendExecutions(h *Handler, w http.ResponseWriter, r *http.Request, repo rep
 		return h.SendBadRequest(w, err, []string{"to must be in RFC3339 format"})
 	}
 
+	if filter.Metadata, err = queryMetadata(q); err != nil {
+		return h.SendBadRequest(w, err, []string{"meta.NAME must name a value of runMetadata, once"})
+	}
+
 	result, err := repo.FindExecutions(filter)
 	if err != nil {
 		return h.SendInternalError(w, err)
 	}
 
 	return h.SendJSON(w, http.StatusOK, result)
+}
+
+// metadataPrefix starts the query parameters that filter by a value of runMetadata.
+const metadataPrefix = "meta."
+
+// queryMetadata reads the parameters meta.NAME=value.
+func queryMetadata(q url.Values) (map[string]string, error) {
+	wanted := make(map[string]string)
+	for key, values := range q {
+		name, isMetadata := strings.CutPrefix(key, metadataPrefix)
+		if !isMetadata {
+			continue
+		}
+		if !internalworkflow.IsRunMetadataName(name) || len(values) != 1 {
+			return nil, fmt.Errorf("invalid filter %q", key)
+		}
+		// A longer value was cut when it was saved.
+		wanted[name] = strutil.FirstRunes(strings.TrimSpace(values[0]), internalworkflow.MaxRunMetadataValue)
+	}
+	return wanted, nil
 }
 
 // executionPage reads page and size, with defaults for what is missing or out of range.

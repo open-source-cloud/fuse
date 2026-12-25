@@ -48,6 +48,9 @@ func (r *ReplayRepository) Create(wf *workflow.Workflow, sourceID string, schema
 		if err != nil {
 			return fmt.Errorf("postgres/replay: create: %w", err)
 		}
+		if err := insertRunMetadata(ctx, tx, wf); err != nil {
+			return err
+		}
 		// The payloads are stored after the row, which claims the ID: a repeated request must not
 		// replace the payloads of the replay that the first one made.
 		refs, err := storeJournalPayloads(ctx, r.store, id, entries)
