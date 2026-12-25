@@ -95,3 +95,47 @@ func TestE2E_mcp_cancelsAWaitingRun(t *testing.T) {
 	_, err = WaitForWorkflowStatus(hc, base, id, "cancelled", DefaultStatusTimeout)
 	require.NoError(t, err)
 }
+
+func TestE2E_mcp_replaysRunsFromAStep(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	hc, base := RequireE2E(t)
+	c := featureClient(t)
+	session := mcpSession(ctx, t)
+	schema := chain("mcp-replay-"+uuid.NewString()[:8], step{"add", "fuse/pkg/logic/sum", inputs{"values": []any{1, 2}}})
+	_, err := c.UpsertSchema(ctx, schema.ID, schema)
+	require.NoError(t, err)
+	started, err := c.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: schema.ID})
+	require.NoError(t, err)
+	_, err = WaitForWorkflowTerminal(hc, base, started.WorkflowID, timeout)
+	require.NoError(t, err)
+
+	var replay struct {
+		WorkflowID string   `json:"workflowId"`
+		Run        []string `json:"run"`
+	}
+	callTool(ctx, t, session, "replay_workflow", map[string]any{
+		"workflowId": started.WorkflowID, "fromNode": "add", "input": map[string]any{"values": []any{5, 6}},
+	}, &replay)
+	assert.Equal(t, []string{"add"}, replay.Run)
+	_, err = WaitForWorkflowTerminal(hc, base, replay.WorkflowID, timeout)
+	require.NoError(t, err)
+	trace, err := c.GetWorkflowTrace(ctx, replay.WorkflowID)
+	require.NoError(t, err)
+	assert.Equal(t, 11.0, outputs(trace, "add")[0]["sum"])
+
+	var batch struct {
+		BatchID  string         `json:"batchId"`
+		Selected int            `json:"selected"`
+		State    string         `json:"state"`
+		Counts   map[string]int `json:"counts"`
+	}
+	callTool(ctx, t, session, "replay_workflows", map[string]any{"schemaId": schema.ID, "status": "finished"}, &batch)
+	assert.Equal(t, 1, batch.Selected, "a replay is not replayed again")
+	require.Eventually(t, func() bool {
+		callTool(ctx, t, session, "get_replay_batch", map[string]any{"batchId": batch.BatchID}, &batch)
+		return batch.State == "finished"
+	}, timeout, StatusPollInterval)
+	assert.Equal(t, 1, batch.Counts["finished"])
+}

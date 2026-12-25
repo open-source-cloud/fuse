@@ -56,6 +56,8 @@ type TriggerWorkflowResponse struct {
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// ReplayOf is the execution this one replays, if any.
+	ReplayOf string `json:"replayOf,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
 }

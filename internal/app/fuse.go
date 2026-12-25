@@ -43,6 +43,7 @@ func NewApp(
 	executionCleaner *actors.ExecutionCleanerFactory,
 	concurrencyQueue *actors.ConcurrencyQueueFactory,
 	orphanCleaner *actors.OrphanCleanerFactory,
+	replayRunner *actors.ReplayRunnerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -72,6 +73,7 @@ func NewApp(
 		executionCleaner:   executionCleaner,
 		concurrencyQueue:   concurrencyQueue,
 		orphanCleaner:      orphanCleaner,
+		replayRunner:       replayRunner,
 		cronScheduler:      cronScheduler,
 		eventTrigger:       eventTrigger,
 		queueTrigger:       queueTrigger,
@@ -191,6 +193,7 @@ type Fuse struct {
 	executionCleaner   *actors.ExecutionCleanerFactory
 	concurrencyQueue   *actors.ConcurrencyQueueFactory
 	orphanCleaner      *actors.OrphanCleanerFactory
+	replayRunner       *actors.ReplayRunnerFactory
 	cronScheduler      *actors.CronSchedulerFactory
 	eventTrigger       *actors.EventTriggerFactory
 	queueTrigger       *actors.QueueTriggerFactory
@@ -220,6 +223,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.MuxServerSupName,
 			Factory: app.serverSup.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.ReplayRunnerName,
+			Factory: app.replayRunner.Factory,
 			Options: opts,
 		},
 		{

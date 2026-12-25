@@ -85,10 +85,22 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
 	}).Methods(http.MethodGet)
-	r.HandleFunc("/v1/workflows/{workflowID}/{action:cancel|retry}", func(w http.ResponseWriter, req *http.Request) {
+	r.HandleFunc("/v1/workflows/{workflowID}/{action:cancel|retry|replay}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{}`))
 	}).Methods(http.MethodPost)
+	r.HandleFunc("/v1/replays", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	r.HandleFunc("/v1/replays/{batchID}", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	r.HandleFunc("/v1/replays/{batchID}/cancel", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{}`))
+	})
 	return r
 }
 
@@ -145,11 +157,11 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	}
 	sort.Strings(names)
 	assert.Equal(t, []string{
-		"cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package", "get_schema",
-		"get_workflow", "get_workflow_trace", "list_awakeables", "list_data_models", "list_data_tables",
-		"list_packages", "list_schemas", "list_workflows", "query_data_table", "resolve_awakeable",
-		"retry_workflow", "trigger_workflow", "upsert_data_model", "upsert_data_table", "upsert_schema",
-		"validate_schema",
+		"cancel_replay_batch", "cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package",
+		"get_replay_batch", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"list_data_models", "list_data_tables", "list_packages", "list_schemas", "list_workflows",
+		"query_data_table", "replay_workflow", "replay_workflows", "resolve_awakeable", "retry_workflow",
+		"trigger_workflow", "upsert_data_model", "upsert_data_table", "upsert_schema", "validate_schema",
 	}, names)
 }
 
@@ -400,6 +412,30 @@ func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 				body: map[string]any{"strategy": "from-scratch"},
 			},
 		},
+		{
+			name: "replay from a step", tool: "replay_workflow",
+			args: map[string]any{"workflowId": "wf-1", "fromNode": "tax", "input": map[string]any{"rate": 2.0}, "keepResults": []any{"mail"}, "dryRun": true},
+			want: apiCall{
+				method: http.MethodPost, path: "/v1/workflows/wf-1/replay",
+				body: map[string]any{"fromNode": "tax", "input": map[string]any{"rate": 2.0}, "keepResults": []any{"mail"}, "dryRun": true},
+			},
+		},
+		{
+			name: "replay a period", tool: "replay_workflows",
+			args: map[string]any{"schemaId": "s1", "status": "error", "from": "2026-12-17T00:00:00Z", "fromFailed": true},
+			want: apiCall{
+				method: http.MethodPost, path: "/v1/replays",
+				body: map[string]any{"schemaId": "s1", "status": "error", "from": "2026-12-17T00:00:00Z", "fromFailed": true},
+			},
+		},
+		{
+			name: "read a batch of replays", tool: "get_replay_batch", args: map[string]any{"batchId": "b-1", "after": 100},
+			want: apiCall{method: http.MethodGet, path: "/v1/replays/b-1", query: "after=100"},
+		},
+		{
+			name: "cancel a batch of replays", tool: "cancel_replay_batch", args: map[string]any{"batchId": "b-1"},
+			want: apiCall{method: http.MethodPost, path: "/v1/replays/b-1/cancel"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -449,4 +485,7 @@ func TestNewHandler_RunToolsTellClientsWhatTheyDo(t *testing.T) {
 	assert.False(t, hints["cancel_workflow"].ReadOnlyHint)
 	assert.True(t, *hints["cancel_workflow"].DestructiveHint)
 	assert.False(t, hints["retry_workflow"].ReadOnlyHint)
+	assert.False(t, hints["replay_workflows"].ReadOnlyHint)
+	assert.True(t, hints["get_replay_batch"].ReadOnlyHint)
+	assert.True(t, *hints["cancel_replay_batch"].DestructiveHint)
 }

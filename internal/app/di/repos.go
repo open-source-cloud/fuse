@@ -39,6 +39,7 @@ var RepoModule = fx.Module(
 		provideRetentionRepository,
 		provideSlotRepository,
 		provideOrphanRepository,
+		provideReplayRepository,
 	),
 )
 
@@ -308,4 +309,19 @@ func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
 		return mysql.NewOrphanRepository(p.MySQL)
 	}
 	return nil
+}
+
+func provideReplayRepository(
+	p repoParams, workflows repositories.WorkflowRepository, journals repositories.JournalRepository,
+) repositories.ReplayRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres replay repository")
+		return postgres.NewReplayRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql replay repository")
+		return mysql.NewReplayRepository(p.MySQL, p.Store)
+	}
+	log.Debug().Msg("using memory replay repository")
+	return repositories.NewMemoryReplayRepository(workflows, journals)
 }

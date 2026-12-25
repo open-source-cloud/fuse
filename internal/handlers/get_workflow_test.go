@@ -45,7 +45,7 @@ func TestGetWorkflowHandler_HandleGet_FailureNotices(t *testing.T) {
 				}})
 				require.NoError(t, err)
 			}
-			h := NewGetWorkflowHandlerFactory(workflows, failures).Factory().(*GetWorkflowHandler)
+			h := NewGetWorkflowHandlerFactory(workflows, repositories.NewMemoryReplayRepository(workflows, nil), failures).Factory().(*GetWorkflowHandler)
 			w := httptest.NewRecorder()
 			r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"workflowID": wf.ID().String()})
 

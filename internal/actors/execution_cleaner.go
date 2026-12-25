@@ -85,6 +85,7 @@ func (a *ExecutionCleaner) HandleMessage(_ gen.PID, message any) error {
 		if a.due() {
 			a.lastRun = time.Now()
 			a.afterRowID, a.deleted, a.failed = 0, 0, 0
+			a.cleanReplayBatches()
 			a.next()
 			return nil
 		}
@@ -113,6 +114,16 @@ func (a *ExecutionCleaner) next() {
 		a.Log().Info("deleted %d execution(s) that ended more than %s ago, %d failed", a.deleted, a.config.Period, a.failed)
 	}
 	a.schedule(cleanupTickMsg{}, cleanupTick)
+}
+
+func (a *ExecutionCleaner) cleanReplayBatches() {
+	deleted, err := a.store.DeleteReplayBatches(a.config.Period)
+	if err != nil {
+		a.Log().Error("failed to delete old replay batches: %s", err)
+	}
+	if deleted > 0 {
+		a.Log().Info("deleted %d replay batch(es) that ended more than %s ago", deleted, a.config.Period)
+	}
 }
 
 // cleanBatch reports whether there may be more to delete.

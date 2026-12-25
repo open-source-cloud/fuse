@@ -14,10 +14,11 @@ import (
 )
 
 type fakeRetentionRepo struct {
-	expired []repositories.ExpiredExecution
-	broken  map[string]bool
-	finds   int
-	deleted []string
+	batchCleanups int
+	expired       []repositories.ExpiredExecution
+	broken        map[string]bool
+	finds         int
+	deleted       []string
 }
 
 func (r *fakeRetentionRepo) FindExpired(_ time.Duration, afterRowID int64, limit int) ([]repositories.ExpiredExecution, error) {
@@ -29,6 +30,11 @@ func (r *fakeRetentionRepo) FindExpired(_ time.Duration, afterRowID int64, limit
 		}
 	}
 	return page, nil
+}
+
+func (r *fakeRetentionRepo) DeleteReplayBatches(time.Duration) (int, error) {
+	r.batchCleanups++
+	return 0, nil
 }
 
 func (r *fakeRetentionRepo) Delete(id string, _ time.Duration) (bool, error) {
@@ -78,6 +84,7 @@ func TestExecutionCleaner_WorksThroughTheBacklogPastFailures(t *testing.T) {
 
 	assert.Len(t, repo.deleted, total-1)
 	assert.Equal(t, 1, actor.failed)
+	assert.Equal(t, 1, repo.batchCleanups, "once per cleanup, not per batch of executions")
 	assert.Equal(t, cleanupTickMsg{}, process.scheduled)
 
 	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))

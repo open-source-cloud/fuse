@@ -26,6 +26,7 @@ func TestConfigValidate_Cluster(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.cfg.Replay.Concurrency = 1
 			err := tt.cfg.Validate()
 			if tt.wantErr == "" {
 				require.NoError(t, err)

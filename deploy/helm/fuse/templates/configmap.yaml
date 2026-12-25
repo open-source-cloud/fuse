@@ -52,6 +52,7 @@ data:
   OBJECT_STORE_ORPHAN_AGE: {{ .Values.objectStore.orphanAge | quote }}
   EXECUTION_RETENTION: {{ .Values.executions.retention | quote }}
   EXECUTION_CLEANUP_INTERVAL: {{ .Values.executions.cleanupInterval | quote }}
+  REPLAY_CONCURRENCY: {{ .Values.executions.replayConcurrency | quote }}
   {{- if eq .Values.mode "cluster" }}
   CLUSTER_ENABLED: "true"
   CLUSTER_ACCEPTOR_PORT: {{ .Values.cluster.acceptorPort | quote }}
