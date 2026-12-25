@@ -113,3 +113,29 @@ func TestParseRef_RefusesOtherValues(t *testing.T) {
 		assert.ErrorIs(t, err, rowfile.ErrBadRef, "%v", v)
 	}
 }
+
+func TestDecoder(t *testing.T) {
+	decoder := rowfile.NewDecoder()
+	tests := map[string]struct {
+		line string
+		want map[string]any
+	}{
+		"every type":     {`{"a":1,"b":-2.5,"c":"x\n\u00e9","d":true,"e":null,"f":[1,[],{}],"g":{"h":false}}`, map[string]any{"a": int64(1), "b": -2.5, "c": "x\né", "d": true, "e": nil, "f": []any{int64(1), []any{}, map[string]any{}}, "g": map[string]any{"h": false}}},
+		"large numbers":  {`{"a":9007199254740993,"b":18446744073709551615,"c":1e3}`, map[string]any{"a": int64(9007199254740993), "b": uint64(18446744073709551615), "c": 1000.0}},
+		"repeated field": {`{"a":1,"a":2}`, map[string]any{"a": int64(2)}},
+		"bad text":       {"{\"a\":\"x\xff\"}", map[string]any{"a": "x\ufffd"}},
+		"empty":          {` {} `, map[string]any{}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := decoder.Decode([]byte(tt.line))
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+	for _, line := range []string{``, `{`, `{"a"`, `{"a":1`, `{"a":[1`, `{"a" 1}`, `[1]`, `null`, `1`, `{a:1}`} {
+		_, err := decoder.Decode([]byte(line))
+		require.Error(t, err, line)
+	}
+}
