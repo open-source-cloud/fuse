@@ -1566,6 +1566,13 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 
 // --- Sub-workflows ---
 
+// maxWaitingWorkflows bounds how many workflows may wait one for the other. Without it a workflow that
+// starts itself and waits fills the database. A sub-workflow that nobody waits for does not count, so
+// a workflow can still go on forever by starting its next round.
+const maxWaitingWorkflows = 100
+
+var errTooManyWaiting = fmt.Errorf("%d workflows already wait one for the other, the last one for this one: does a workflow start itself?", maxWaitingWorkflows)
+
 func (a *WorkflowHandler) handleSystemSubWorkflow(action *workflowactions.RunFunctionAction) {
 	schemaID, _ := action.Args["schemaId"].(string)
 	input, _ := action.Args["input"].(map[string]any)
@@ -1590,6 +1597,10 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	childWorkflowID := workflow.NewID()
 	if refusal := newExecutionRefusal(a.graphService, action.SchemaID); refusal != nil {
 		a.failSubWorkflowStep(action, childWorkflowID, refusal)
+		return
+	}
+	if !action.Async && a.waitingAbove() >= maxWaitingWorkflows {
+		a.failSubWorkflowStep(action, childWorkflowID, errTooManyWaiting)
 		return
 	}
 
@@ -1636,6 +1647,30 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 		a.completeAsyncSubWorkflowStep(action, childWorkflowID)
 	} else {
 		a.sleepUntilChildEnds()
+	}
+}
+
+// waitingAbove counts the workflows above this one that wait for it, one for the other, up to
+// maxWaitingWorkflows.
+func (a *WorkflowHandler) waitingAbove() int {
+	id := a.workflow.ID()
+	for count := 0; ; count++ {
+		var ref *internalworkflow.SubWorkflowRef
+		err := a.waitForStorage(a.workflow.ID(), func() (err error) {
+			ref, err = a.startedBy(id)
+			return err
+		})
+		if errors.Is(err, errEngineStops) {
+			a.leave(err)
+		}
+		if err != nil {
+			a.Log().Error("failed to load the workflows above %s: %s", a.workflow.ID(), err)
+			return count
+		}
+		if ref == nil || ref.Async || count == maxWaitingWorkflows {
+			return count
+		}
+		id = ref.ParentWorkflowID
 	}
 }
 
