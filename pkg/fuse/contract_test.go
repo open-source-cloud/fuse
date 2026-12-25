@@ -95,6 +95,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.QueueTrigger{}, engine.QueueConfig{}},
 		{fuse.EmailTrigger{}, engine.EmailConfig{}},
 		{fuse.SchemaSummary{}, dtos.GraphSchemaSummaryDTO{}},
+		{fuse.SchemaStateResponse{}, dtos.SchemaStateResponse{}},
+		{fuse.DeleteSchemaResponse{}, dtos.DeleteSchemaResponse{}},
 		{fuse.SchemaList{}, dtos.SchemaListResponse{}},
 		{fuse.UpsertSchemaResponse{}, dtos.UpsertSchemaResponse{}},
 		{fuse.ValidateSchemaResponse{}, dtos.ValidateSchemaResponse{}},

@@ -94,6 +94,11 @@ func (a *EventTrigger) subscribeEventTrigger(schemaID string, cfg *internalworkf
 			}
 		}
 
+		if refusal := newExecutionRefusal(a.graphService, schemaID); refusal != nil {
+			a.Log().Debug("event %s starts nothing: %s", event.Type, refusal)
+			return nil
+		}
+
 		// Build deterministic idempotency key from event source + type + data hash
 		idempotencyKey := buildEventIdempotencyKey(schemaID, event)
 		workflowID := workflow.NewID()

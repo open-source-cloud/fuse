@@ -299,7 +299,10 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		a.Log().Info("dropping duplicate trigger for workflow %s: it is about to be tried again", id)
 		return
 	}
-	if _, gErr := a.graphService.FindByID(triggerMsg.SchemaID); errors.Is(gErr, repositories.ErrGraphNotFound) {
+	// A workflow that is saved already goes on, also when its schema was deleted since. Whoever sends a
+	// trigger for a new one checks that the schema is turned on.
+	if _, gErr := a.graphService.FindByID(triggerMsg.SchemaID); errors.Is(gErr, repositories.ErrGraphNotFound) &&
+		!a.workflowRepository.Exists(id.String()) {
 		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
 		return
 	}
