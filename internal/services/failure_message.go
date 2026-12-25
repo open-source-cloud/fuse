@@ -17,8 +17,8 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-// FailureNoticeHeader is on every webhook notice. A workflow started by a request that has it sends
-// no notice when it fails.
+// FailureNoticeHeader is on every webhook notice, also on those about the end of a run. A workflow
+// started by a request that has it sends no notice, so notices cannot make a loop.
 const FailureNoticeHeader = "X-Fuse-Failure-Notice"
 
 const (
@@ -133,7 +133,6 @@ func postNotice(ctx context.Context, input map[string]any, values map[string]str
 			headers[http.CanonicalHeaderKey(name)] = fmt.Sprint(value)
 		}
 	}
-	headers[FailureNoticeHeader] = "true"
 
 	body, isText := input["body"].(string)
 	if !isText {
@@ -152,8 +151,14 @@ func postNotice(ctx context.Context, input map[string]any, values map[string]str
 		body = string(raw)
 	}
 
-	// Redirects are not followed: the headers can hold a key meant for this address only.
-	client := fusehttp.NewClientWithOptions(address, fusehttp.ClientOptions{Timeout: noticeTimeout})
+	return postJSON(ctx, address, headers, body, noticeTimeout)
+}
+
+// postJSON sends a notice to a webhook. Redirects are not followed: the headers can hold a key meant
+// for this address only.
+func postJSON(ctx context.Context, address string, headers map[string]string, body string, timeout time.Duration) error {
+	headers[FailureNoticeHeader] = "true"
+	client := fusehttp.NewClientWithOptions(address, fusehttp.ClientOptions{Timeout: timeout})
 	resp, err := client.SendRequest(&fusehttp.Request{Method: http.MethodPost, Body: body, Headers: headers, Context: ctx})
 	if err != nil {
 		// The error of the HTTP client quotes the address, which is a key on many chat webhooks.

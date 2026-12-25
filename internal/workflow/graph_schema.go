@@ -32,6 +32,7 @@ type GraphSchema struct {
 	SpendLimit    *pkgworkflow.SpendLimitConfig  `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
 	OnFailure     *OnFailureConfig               `json:"onFailure,omitempty"`
+	OnEnd         *OnEndConfig                   `json:"onEnd,omitempty"`
 	// A2A publishes the workflow as an agent (ADR-0063)
 	A2A *A2AConfig `json:"a2a,omitempty"`
 	// Input is what the trigger input must look like, whatever starts the workflow (ADR-0082)
@@ -62,7 +63,12 @@ func (f *GraphSchema) Validate() error {
 		return err
 	}
 	if f.OnFailure != nil {
-		return ValidateFailureNotify(f.OnFailure.Notify)
+		if err := ValidateFailureNotify(f.OnFailure.Notify); err != nil {
+			return err
+		}
+	}
+	if f.OnEnd != nil {
+		return ValidateRunEndNotify(f.OnEnd.Notify)
 	}
 	return nil
 }
@@ -90,6 +96,7 @@ func (f *GraphSchema) Clone() GraphSchema {
 		RunMetadata: maps.Clone(f.RunMetadata),
 		Timeout:     f.Timeout,
 		OnFailure:   f.OnFailure.clone(),
+		OnEnd:       f.OnEnd.clone(),
 		A2A:         f.A2A.Clone(),
 		Input:       f.Input.clone(),
 		Output:      f.Output.clone(),

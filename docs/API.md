@@ -378,8 +378,9 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 **`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
 `202` while it goes on. `?wait=10s` waits for it.
 
-**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status`, the `metadata` of the run and, for an execution that failed,
-the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status`, the `metadata` of the run and, for
+an execution that failed, the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+`endNotices` lists those sent to other systems when it ended ([run end notices](RUN-END-NOTICES.md)).
 
 ---
 
@@ -487,7 +488,7 @@ read `error` for about a second after the answer, until the step starts.
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md). `onEnd` says which systems to tell when it ends: see [run end notices](RUN-END-NOTICES.md).
 
 Minimal example:
 
@@ -926,7 +927,7 @@ example.
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `runMetadata` ([run metadata](#run-metadata)), `input` and `output` ([types](WORKFLOW-APIS.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `onEnd` ([run end notices](RUN-END-NOTICES.md)), `runMetadata` ([run metadata](#run-metadata)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).

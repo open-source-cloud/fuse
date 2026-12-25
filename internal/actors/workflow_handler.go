@@ -60,6 +60,7 @@ func NewWorkflowHandlerFactory(
 	slots repositories.SlotRepository,
 	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
+	runEndNotifier services.RunEndNotifier,
 	agentRepository repositories.AgentRepository,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
@@ -86,6 +87,7 @@ func NewWorkflowHandlerFactory(
 				slots:              slots,
 				signalStore:        signalStore,
 				failureNotifier:    failureNotifier,
+				runEndNotifier:     runEndNotifier,
 				agentRepo:          agentRepository,
 			}
 		},
@@ -120,6 +122,7 @@ type (
 		waitsForSlot       bool                          // in the queue; this instance is about to stop
 		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
+		runEndNotifier     services.RunEndNotifier
 		// failedNode and failReason say why the workflow ended in error.
 		failedNode, failReason string
 		agentRepo              repositories.AgentRepository
@@ -809,12 +812,15 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	if err := <-traceSaved; err != nil {
 		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
 	}
-	notify := a.recordFailure()
+	notifyFailure, notifyEnd := a.recordFailure(), a.recordEnd()
 	a.dropOpenTurns()
 	a.persistWorkflowState()
 	a.releaseSlot()
-	if notify {
+	if notifyFailure {
 		a.failureNotifier.Deliver(a.workflow.ID())
+	}
+	if notifyEnd {
+		a.runEndNotifier.Deliver(a.workflow.ID())
 	}
 	a.publishLifecycleEvent()
 
@@ -867,6 +873,19 @@ func (a *WorkflowHandler) recordFailure() bool {
 	recorded, err := a.failureNotifier.Record(a.workflow, a.failedNode, a.failReason)
 	if err != nil {
 		a.Log().Error("failed to record the failure notices of workflow %s: %s", a.workflow.ID(), err)
+	}
+	return recorded
+}
+
+// recordEnd stores which systems have to be told that the run ended, also before the final state is
+// stored. It reports whether there is one to tell.
+func (a *WorkflowHandler) recordEnd() bool {
+	if a.runEndNotifier == nil {
+		return false
+	}
+	recorded, err := a.runEndNotifier.Record(a.workflow, a.failedNode, a.failReason)
+	if err != nil {
+		a.Log().Error("failed to record the end notices of workflow %s: %s", a.workflow.ID(), err)
 	}
 	return recorded
 }

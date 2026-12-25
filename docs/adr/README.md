@@ -108,6 +108,7 @@ copying [`template.md`](template.md).
 | 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
 | 0098 | [Run metadata to find runs by business values](0098-run-metadata.md) | Proposed | 2026-12-25 |
+| 0099 | [Signed notices when a run ends](0099-run-end-notices.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

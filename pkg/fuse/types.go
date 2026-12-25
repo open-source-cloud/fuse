@@ -82,6 +82,19 @@ type WorkflowStatus struct {
 	Metadata map[string]string `json:"metadata,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+	// EndNotices are the notices sent to other systems each time the run ended.
+	EndNotices []EndNotice `json:"endNotices,omitempty"`
+}
+
+// EndNotice is a notice that a run ended, sent to one destination.
+type EndNotice struct {
+	ID       string     `json:"id"`     // the webhook-id header of the notice
+	Result   string     `json:"result"` // finished, error or cancelled
+	Source   string     `json:"source"` // workflow or engine
+	Status   string     `json:"status"` // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // FailureNotice is a notice that a workflow failed, sent to one destination.

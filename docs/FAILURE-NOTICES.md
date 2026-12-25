@@ -1,7 +1,8 @@
 # Failure notices
 
 Fuse can tell someone when a workflow fails: by e-mail, Telegram, WhatsApp or a webhook. The workflow
-says who and how in `onFailure`. A server-wide default covers the workflows that say nothing.
+says who and how in `onFailure`. A server-wide default covers the workflows that say nothing. To tell
+another system about every run, also those that work, see [run end notices](RUN-END-NOTICES.md).
 
 ```json
 {

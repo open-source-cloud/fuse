@@ -19,9 +19,11 @@ type Schema struct {
 	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
-	OnFailure *OnFailure  `json:"onFailure,omitempty"`
-	A2A       *A2AConfig  `json:"a2a,omitempty"`
-	Chat      *ChatConfig `json:"chat,omitempty"`
+	OnFailure *OnFailure `json:"onFailure,omitempty"`
+	// OnEnd says which systems get a signed webhook when a run ends, besides those of the engine.
+	OnEnd *OnEnd      `json:"onEnd,omitempty"`
+	A2A   *A2AConfig  `json:"a2a,omitempty"`
+	Chat  *ChatConfig `json:"chat,omitempty"`
 	// Input describes the trigger input, whatever starts the workflow.
 	Input *DataContract `json:"input,omitempty"`
 	// Output says what the result of the workflow is and what it must look like.
@@ -37,6 +39,18 @@ type OnFailure struct {
 type FailureNotify struct {
 	Channel string         `json:"channel"` // email, telegram, whatsapp or webhook
 	Input   map[string]any `json:"input"`
+}
+
+// OnEnd says which systems are told when a run ends, whatever its result.
+type OnEnd struct {
+	Notify []RunEndNotify `json:"notify"`
+}
+
+// RunEndNotify is a webhook that gets a signed POST.
+type RunEndNotify struct {
+	URL     string            `json:"url"`
+	Secret  string            `json:"secret"` // signs the notice; whsec_ and base64, or any text
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // DataContract describes data with a saved data model or a JSON Schema written in place.

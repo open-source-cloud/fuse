@@ -17,6 +17,7 @@ type (
 		workflowRepo repositories.WorkflowRepository
 		replayRepo   repositories.ReplayRepository
 		failures     repositories.FailureRepository
+		ends         repositories.RunEndRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -34,6 +35,7 @@ func NewGetWorkflowHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	replayRepo repositories.ReplayRepository,
 	failures repositories.FailureRepository,
+	ends repositories.RunEndRepository,
 ) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -41,6 +43,7 @@ func NewGetWorkflowHandlerFactory(
 				workflowRepo: workflowRepo,
 				replayRepo:   replayRepo,
 				failures:     failures,
+				ends:         ends,
 			}
 		},
 	}
@@ -87,5 +90,10 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		}
 		resp.FailureNotices = dtos.ToFailureNotices(f)
 	}
+	ends, err := h.ends.FindByWorkflow(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	resp.EndNotices = dtos.ToEndNotices(ends)
 	return h.SendJSON(w, http.StatusOK, resp)
 }
