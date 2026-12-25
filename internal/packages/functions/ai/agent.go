@@ -132,7 +132,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		// via Finish so the WorkflowFunc pool worker is freed immediately (mirrors ai/chat).
 		// Resolution is here too because per-context provider keys (ADR-0031) may hit the secret
 		// store. The model is opened ONCE and reused across the loop (stable within a run).
-		go func() {
+		transport.Go(execInfo, func() {
 			ctx, cancel := context.WithTimeout(execInfo.Context(), agentTimeout)
 			defer cancel()
 
@@ -154,7 +154,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 				"usage":  usageMap(m.usage()),
 				"steps":  trace.steps,
 			}))
-		}()
+		})
 
 		return workflow.NewFunctionResultAsync(), nil
 	}

@@ -153,23 +153,23 @@ func (t *HTTPFunctionTransport) Execute(handle actor.Handle, execInfo *workflow.
 	if execInfo == nil {
 		return workflow.FunctionResult{}, errNilExecutionInfo
 	}
-	finish := func(out workflow.FunctionOutput) {
+	execInfo.Finish = func(out workflow.FunctionOutput) {
 		if err := sendAsyncFunctionResult(handle.Node(), execInfo.WorkflowID, execInfo.ExecID, out); err != nil {
 			log.Error().Err(err).Str("workflowID", string(execInfo.WorkflowID)).Str("execID", execInfo.ExecID.String()).
 				Msg("failed to send worker function result")
 		}
 	}
-	go func() {
+	Go(execInfo, func() {
 		out, accepted, err := t.call(execInfo, t.files)
 		switch {
 		case err != nil:
-			finish(errorOutput(err))
+			execInfo.Finish(errorOutput(err))
 		case accepted:
 			// The worker completes through the async function result endpoint.
 		default:
-			finish(out)
+			execInfo.Finish(out)
 		}
-	}()
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }
 

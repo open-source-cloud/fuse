@@ -261,3 +261,20 @@ func TestRestart_nodeKilledRightAfterTheAnswer_theRunIsNotLost(t *testing.T) {
 		assert.Equal(t, []any{float64(n + 1)}, sums(trace), "run %d keeps its input", n)
 	}
 }
+
+// An invalid timer used to stop the engine, and each node that took the workflow over stopped too.
+func TestRestart_invalidTimerInASavedRun_failsTheNodeAndNotTheEngine(t *testing.T) {
+	schema := chain("restart-timer",
+		step{"sleep", fnSleep, inputs{"duration": "6s"}},
+		step{"timer", "fuse/pkg/logic/timer", inputs{"timer": -1}},
+	)
+	schema.Nodes = append(schema.Nodes, fuse.Node{ID: "failed", Function: fnNil})
+	onError := edge("timer", "failed", nil)
+	onError.OnError = true
+	schema.Edges = append(schema.Edges, onError)
+
+	trace := runAndKill(t, schema, 2*time.Second)
+
+	assert.Len(t, outputs(trace, "failed"), 1)
+	require.NoError(t, WaitForHealth(NewHTTPClient(), "http://localhost:9092"))
+}

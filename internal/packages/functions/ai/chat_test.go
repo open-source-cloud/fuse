@@ -118,3 +118,16 @@ func TestNormalizeResponse(t *testing.T) {
 		})
 	}
 }
+
+// The call runs in its own goroutine, where a panic would stop the engine.
+func TestChat_APanicFailsTheNode(t *testing.T) {
+	reg := llm.NewRegistry(map[string]llm.ProviderFactory{
+		"broken": func(context.Context, string) (llm.Provider, error) { panic("no provider") },
+	}, "broken")
+
+	async, out := runChat(t, reg, map[string]any{"input": "hi"})
+
+	assert.True(t, async)
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	assert.Contains(t, out.Data["error"], "no provider")
+}

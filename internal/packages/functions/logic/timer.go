@@ -1,12 +1,13 @@
 package logic
 
 import (
-	"context"
+	"errors"
+	"fmt"
+	"math"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
-	"github.com/rs/zerolog/log"
 )
 
 // TimerFunctionID is the id of the timer function
@@ -41,31 +42,20 @@ func TimerFunctionMetadata() workflow.FunctionMetadata {
 	}
 }
 
-// TimerFunction executes timer function
+// ErrInvalidTimer is returned for a timer that is not a positive number of milliseconds
+var ErrInvalidTimer = errors.New("timer must be a positive number of milliseconds")
+
+// maxTimer is the longest wait a time.Duration can hold, in milliseconds
+const maxTimer = math.MaxInt64 / int64(time.Millisecond)
+
+// TimerFunction finishes the node after the given time
 func TimerFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
-	timer := execInfo.Input.GetInt("timer")
-
-	if timer == 0 {
-		log.Error().Msg("timer is 0, skipping timer function")
-		return workflow.NewFunctionResultAsync(), nil
+	timer := int64(execInfo.Input.GetInt("timer"))
+	if timer <= 0 || timer > maxTimer {
+		return workflow.NewFunctionResultError(fmt.Errorf("%w, got %d", ErrInvalidTimer, timer))
 	}
-
-	duration := time.Duration(timer) * time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
-
-	go func() {
-		ticker := time.NewTicker(duration)
-		for {
-			select {
-			case <-ticker.C:
-				execInfo.Finish(workflow.NewFunctionSuccessOutput(nil))
-				cancel()
-			case <-ctx.Done():
-				ticker.Stop()
-				return
-			}
-		}
-	}()
-
+	time.AfterFunc(time.Duration(timer)*time.Millisecond, func() {
+		execInfo.Finish(workflow.NewFunctionSuccessOutput(nil))
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }

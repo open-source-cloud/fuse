@@ -202,3 +202,20 @@ func TestRegister_WorkerPackage_CanMoveEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, old.Functions[pkgID+"/hello"], loaded.Functions[pkgID+"/hello"])
 }
+
+// A panic ended the worker before it reported a result, so the workflow stayed "running" forever.
+func TestExecuteFunction_APanicFailsTheNode(t *testing.T) {
+	t.Parallel()
+	loaded := MapToRegistryPackage(workflow.NewPackage("fuse/pkg/test",
+		workflow.NewFunction(testFnID, internalFnMetadata(), func(*workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+			var missing *workflow.ExecutionInfo
+			return workflow.NewFunctionResultSuccessWith(map[string]any{"id": missing.WorkflowID}), nil
+		}),
+	))
+	info := workflow.NewExecutionInfo("wf-1", workflow.NewExecID(1), "", nil)
+
+	require.NotPanics(t, func() {
+		_, err := loaded.ExecuteFunction(nil, "fuse/pkg/test/"+testFnID, info)
+		assert.ErrorContains(t, err, "the function panicked")
+	})
+}
