@@ -36,8 +36,7 @@ type DataModelFromSQLRequest struct {
 	Secret      string `json:"secret,omitempty" example:"ERP_DSN" jsonschema:"instead of credential: stored secret that is the connection string"`
 	Environment string `json:"environment,omitempty" example:"default" jsonschema:"environment the credential or secret is read from"`
 	Table       string `json:"table,omitempty" example:"customers" jsonschema:"table to describe, with its schema if needed: sales.orders"`
-	SQL         string `json:"sql,omitempty" example:"SELECT id, name FROM customers" jsonschema:"instead of table: a read query whose columns to describe; an alias with dots makes a nested object"`
-	Args        []any  `json:"args,omitempty" jsonschema:"values bound to the placeholders of sql, in order"`
+	SQL         string `json:"sql,omitempty" example:"SELECT id, name FROM customers" jsonschema:"instead of table: a read query whose columns to describe, which is prepared but not run; an alias with dots makes a nested object"`
 	DryRun      bool   `json:"dryRun,omitempty" jsonschema:"return the schema without saving it"`
 }
 

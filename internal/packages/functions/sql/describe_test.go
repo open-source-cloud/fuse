@@ -166,7 +166,7 @@ func TestDescribe_QueryWithNestedNames(t *testing.T) {
 				" FROM " + table + " o LEFT JOIN " + table + " other ON other.id = o.id + " + placeholder(driver, 1) + " WHERE o.id = 7"
 
 			// Act
-			schema, err := pools.Describe(t.Context(), sqlpkg.DescribeRequest{Driver: driver, DSN: dsn, SQL: query, Args: []any{0}})
+			schema, err := pools.Describe(t.Context(), sqlpkg.DescribeRequest{Driver: driver, DSN: dsn, SQL: query})
 			require.NoError(t, err)
 			models["order"], err = json.Marshal(schema)
 			require.NoError(t, err)

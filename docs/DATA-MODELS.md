@@ -73,14 +73,13 @@ curl -X POST http://localhost:9090/v1/data-models/customer/from-sql \
 | `secret` | Instead of `credential`: a stored secret that is the connection string |
 | `environment` | Where the credential or secret is read, default the engine's environment |
 | `table` | A table or view, with its schema if needed: `sales.orders` |
-| `sql`, `args` | Instead of `table`: a read query and its bound values |
+| `sql` | Instead of `table`: a read query. Its placeholders need no values |
 | `dryRun` | Returns the schema without saving it |
 
-It follows the rules of [`sql/query`](packages/sql.md#safety): one statement that only reads, and
-never the engine's own database. `table` is only looked up in the catalog, as a bound value. For
-`sql`, Postgres prepares the query without running it, and MySQL runs it in a read-only transaction
-with a limit of zero rows (a `LIMIT` of its own counts instead). Both have 30 seconds, and the answer
-never has data of the table.
+It never runs a query of the caller. `table` is looked up in the catalog, as a bound value. `sql` must
+be one read statement, under the rules of [`sql/query`](packages/sql.md#safety), and the database only
+prepares it to say which columns it has. The engine's own database is refused, and the answer never
+has data of the table.
 
 | Column | JSON Schema |
 | --- | --- |

@@ -51,7 +51,6 @@ type (
 		Environment string
 		Table       string
 		SQL         string
-		Args        []any
 		DryRun      bool
 	}
 
@@ -136,7 +135,7 @@ func (s *DefaultDataModelService) FromSQL(ctx context.Context, id string, req Da
 		return nil, false, err
 	}
 	described, err := sqlpkg.Describe(ctx, sqlpkg.DescribeRequest{
-		Driver: req.Driver, DSN: dsn, Table: req.Table, SQL: req.SQL, Args: req.Args,
+		Driver: req.Driver, DSN: dsn, Table: req.Table, SQL: req.SQL,
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: %w", ErrDescribeSQL, err)
