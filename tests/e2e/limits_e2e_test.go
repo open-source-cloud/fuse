@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/pkg/fuse"
 )
 
@@ -29,6 +30,9 @@ func TestE2E_limits_requestsMadeToFillTheMemory_areRefused(t *testing.T) {
 			if err == nil { // the server may also close the connection before it read everything
 				assert.GreaterOrEqual(t, status, http.StatusBadRequest)
 				assert.Less(t, status, http.StatusInternalServerError)
+			}
+			if err == nil && len(body) > handlers.MaxTriggerBody {
+				assert.Equal(t, http.StatusRequestEntityTooLarge, status)
 			}
 			require.NoError(t, WaitForHealth(hc, base))
 		})

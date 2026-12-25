@@ -4,6 +4,8 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
+**JavaScript SDK:** [fuse-sdk-js](https://github.com/open-source-cloud/fuse-sdk-js) runs steps and starts workflows from Node.js, Bun and NestJS.
+
 **Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications, with no
 dependencies outside the standard library ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)):
 
@@ -364,7 +366,7 @@ Starts a new workflow instance for the given schema.
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
 waits for a concurrency slot or for a [debounce](#join-repeated-events). A `500` means that nothing was accepted, and the same request can be
-sent again.
+sent again. A body over 32 MiB gets a `413` with the code `PAYLOAD_TOO_LARGE`.
 
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`

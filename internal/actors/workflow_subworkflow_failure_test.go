@@ -213,3 +213,74 @@ func TestSubWorkflow_thatFailsWhileItsWorkflowIsRestarted_failsItsStep(t *testin
 
 	assert.Equal(t, []string{"child", "rescue"}, f.started())
 }
+
+// startLoopOfChildren runs a loop of two items whose body is one step that starts a sub-workflow. With
+// errorEdge, that step leads to rescue when it fails.
+func startLoopOfChildren(t *testing.T, errorEdge bool) (*waitFixture, *WorkflowHandler, *waitProcess) {
+	t.Helper()
+	f := newWaitFixture(t)
+	f.graph = withoutWork(t, foreachGraph(t, system.SubWorkflowFullFunctionID, map[string]any{"schemaId": "child"}))
+	if errorEdge {
+		schema := f.graph.Schema()
+		schema.Nodes = append(schema.Nodes, &internalworkflow.NodeSchema{ID: "rescue", Function: "debug/rescue"})
+		schema.Edges = append(schema.Edges, &internalworkflow.EdgeSchema{ID: "failed", From: "last", To: "rescue", OnError: true})
+		withEdge, err := internalworkflow.NewGraph(&schema)
+		require.NoError(t, err)
+		for _, id := range []string{"loop", "last"} {
+			node, err := f.graph.FindNode(id)
+			require.NoError(t, err)
+			require.NoError(t, withEdge.UpdateNodeMetadata(id, node.FunctionMetadata()))
+		}
+		f.graph = withEdge
+	}
+	handler, process := f.newHandler(t)
+	action := handler.workflow.Trigger().(*workflowactions.RunFunctionAction)
+	action.Args = map[string]any{"items": []any{"a", "b"}}
+	handler.handleWorkflowAction(action)
+	return f, handler, process
+}
+
+// endLastChild ends the sub-workflow started last.
+func endLastChild(t *testing.T, f *waitFixture, h *WorkflowHandler, state internalworkflow.State) {
+	t.Helper()
+	var started *internalworkflow.JournalEntry
+	for _, entry := range h.workflow.Journal().Entries() {
+		if entry.Type == internalworkflow.JournalSubWorkflowStarted {
+			started = &entry
+		}
+	}
+	require.NotNil(t, started)
+	require.NoError(t, h.handleMsgSubWorkflowCompleted(messaging.NewSubWorkflowCompletedMessage(
+		f.workflowID, started.ThreadID, workflow.ExecID(started.ExecID), workflow.ID(started.Data["childWorkflowId"].(string)), state.String(), nil)))
+}
+
+func TestSubWorkflow_thatFailsInALoop_followsTheErrorEdgeOfItsIteration(t *testing.T) {
+	f, handler, process := startLoopOfChildren(t, true)
+	succeed := func(i int, function string) {
+		run := process.functions()[i]
+		require.Equal(t, function, run.FunctionID)
+		require.NoError(t, handler.handleMsgFunctionResult(messaging.NewFunctionResultMessage(
+			f.workflowID, run.ThreadID, run.ExecID, workflow.NewFunctionResultSuccess())))
+	}
+
+	process.startIterations(t, handler)
+	endLastChild(t, f, handler, internalworkflow.StateError)
+	require.Len(t, process.functions(), 1)
+	succeed(0, "debug/rescue")
+	process.startIterations(t, handler) // the item after the one that failed
+	endLastChild(t, f, handler, internalworkflow.StateFinished)
+	require.Len(t, process.functions(), 2, "an item that works does not take the error edge")
+	succeed(1, "debug/end")
+
+	assert.Equal(t, internalworkflow.StateFinished, handler.workflow.State())
+}
+
+func TestSubWorkflow_thatFailsInALoop_withoutAnErrorEdge_failsTheWorkflow(t *testing.T) {
+	f, handler, process := startLoopOfChildren(t, false)
+	process.startIterations(t, handler)
+
+	endLastChild(t, f, handler, internalworkflow.StateError)
+
+	assert.Equal(t, internalworkflow.StateError, handler.workflow.State())
+	assert.Empty(t, process.functions(), "neither the next item nor the step after the loop runs")
+}

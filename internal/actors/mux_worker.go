@@ -78,6 +78,7 @@ func NewWorkers() *Workers {
 				Pattern: "/v1/workflows/trigger",
 				Methods: []string{"POST"},
 				Timeout: 10 * time.Second,
+				MaxBody: handlers.MaxTriggerBody,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.TriggerWorkflowHandlerPoolName,
 					PoolSize: startWorkers,
