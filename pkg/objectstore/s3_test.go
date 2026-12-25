@@ -73,6 +73,13 @@ func TestNormalizeS3Endpoint(t *testing.T) {
 	}
 }
 
+func TestAWSS3Endpoint(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "https://s3.sa-east-1.amazonaws.com", awsS3Endpoint("sa-east-1"))
+	assert.Equal(t, "https://s3.cn-north-1.amazonaws.com.cn", awsS3Endpoint("cn-north-1"))
+}
+
 // Another execution replaces the file at every request, so a read made of two requests would mix
 // two versions or fail.
 func TestS3ObjectStore_Get_readsAFileThatIsBeingReplaced(t *testing.T) {
@@ -92,7 +99,7 @@ func TestS3ObjectStore_Get_readsAFileThatIsBeingReplaced(t *testing.T) {
 		_, _ = w.Write([]byte("content"))
 	}))
 	t.Cleanup(server.Close)
-	store, err := NewS3ObjectStore(t.Context(), S3Config{Endpoint: server.URL, Bucket: "files", Region: "auto"})
+	store, err := NewS3ObjectStore(t.Context(), S3Config{Endpoint: server.URL, Bucket: "files", Region: "auto", AccessKey: "key", SecretKey: "secret"})
 	require.NoError(t, err)
 
 	data, err := store.Get(t.Context(), "files/report.pdf")

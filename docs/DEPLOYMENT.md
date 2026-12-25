@@ -194,6 +194,98 @@ Where the secret `API_KEY` and the credential `smtp` of the environment `product
 | `gcp-secret-manager` | `SECRETS_GCP_PROJECT` | Secret Manager Secret Accessor on the project. Granted per secret, a missing one answers as forbidden and the `FUSE_SECRET_*` value is not used |
 | `azure-key-vault` | `SECRETS_AZURE_VAULT_URL` | Key Vault Secrets User |
 
+## Running on AWS with a role
+
+On AWS, Fuse can use the IAM role of its ECS task, EKS pod or EC2 instance, with no access keys. AWS
+renews the credentials of a role every few hours, and Fuse follows without a restart.
+
+| Part | How to use the role |
+| --- | --- |
+| File storage (`OBJECT_STORE_DRIVER=s3`) | Leave `OBJECT_STORE_S3_ACCESS_KEY` and `OBJECT_STORE_S3_SECRET_KEY` unset |
+| Secrets (`aws-secrets-manager`, `aws-parameter-store`) | Nothing to set |
+| Nodes for S3, SQS and SNS, and the SQS trigger | `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true`, and no credential in the workflow |
+
+The switch in the last row is off by default, because it lets everyone who can save a workflow use the
+role. See [cloud packages](packages/cloud.md#credentials) before you turn it on.
+
+Keys win over the role: check that `AWS_ACCESS_KEY_ID` is not set either. The database still uses the
+user and password of its connection string. Signing in to RDS with a role is not supported.
+
+### Settings
+
+```bash
+AWS_REGION=us-east-1
+OBJECT_STORE_DRIVER=s3
+OBJECT_STORE_S3_BUCKET=my-fuse-bucket
+```
+
+- Leave `OBJECT_STORE_S3_ENDPOINT` unset. Fuse then uses AWS S3 in the region, over TLS.
+- Fargate and EKS roles for service accounts set `AWS_REGION` by themselves. Set it yourself elsewhere.
+- Create the bucket first. Fuse creates a missing one only when the role has `s3:CreateBucket`.
+
+### Permissions
+
+The file storage needs this policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::my-fuse-bucket"},
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::my-fuse-bucket/*"
+    }
+  ]
+}
+```
+
+Add only what you use:
+
+| For | Actions |
+| --- | --- |
+| A bucket encrypted with your own KMS key | `kms:GenerateDataKey` and `kms:Decrypt` on the key |
+| Secrets | See [the table above](#aws-google-cloud-and-azure) |
+| SQS trigger | `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue |
+| `sqs-send`, `sns-publish` | `sqs:SendMessage` on the queue, `sns:Publish` on the topic |
+| S3 nodes | `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on the buckets they use |
+
+### Where the role goes
+
+- **ECS (Fargate or EC2):** put it in `taskRoleArn` of the task definition. `executionRoleArn` is another
+  role: ECS uses it to pull the image and write logs, and Fuse never sees it.
+- **EKS, role for the service account (IRSA):** annotate the service account of the chart.
+
+  ```yaml
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/fuse
+  objectStore:
+    driver: s3
+    s3Bucket: my-fuse-bucket
+    s3Region: us-east-1
+  ```
+
+- **EKS Pod Identity:** install the Pod Identity agent and associate the role with the namespace and the
+  service account of the chart. No annotation is needed. Set `AWS_REGION` in `env` of the chart.
+- **EC2:** attach an instance profile. Docker with a bridge network is one hop further from the
+  metadata service, so set the hop limit of the instance metadata options to 2.
+
+On EC2, an HTTP step of a workflow can also reach the metadata service and read the credentials of the
+role, even with `CLOUD_ALLOW_AMBIENT_CREDENTIALS` off. Give the role only what every workflow author may
+use, or run Fuse on ECS or EKS.
+
+### When it does not work
+
+Fuse checks the bucket when it starts, so a wrong role stops it with a message in the log:
+
+| Message | Cause |
+| --- | --- |
+| `no access key is set and no AWS role was found` | The task, pod or instance has no role, or the container cannot reach the metadata service |
+| `check bucket ...: Access Denied` | The role has no `s3:ListBucket` on the bucket, or the bucket belongs to another account |
+| `set both the access key and the secret key` | Only one of the two is set |
+
 ## Service
 
 Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with Ingress, Gateway API, or a cloud LB as you would for any HTTP service.
