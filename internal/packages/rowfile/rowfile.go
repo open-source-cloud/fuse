@@ -103,7 +103,7 @@ func Write(ctx context.Context, store *files.Store, key, dataModel string, produ
 	}
 	done := make(chan stored, 1)
 	go func() {
-		cleaned, err := store.PutStream(ctx, key, reader)
+		cleaned, err := putStream(ctx, store, key, reader)
 		// Unblocks produce when the store stopped reading.
 		_ = reader.CloseWithError(errors.Join(err, io.ErrClosedPipe))
 		done <- stored{cleaned, err}
@@ -125,6 +125,16 @@ func Write(ctx context.Context, store *files.Store, key, dataModel string, produ
 		return Ref{}, result.err
 	}
 	return Ref{File: result.key, DataModel: dataModel, Count: count}, nil
+}
+
+// putStream turns a panic into an error: in a goroutine it would stop the engine.
+func putStream(ctx context.Context, store *files.Store, key string, r io.Reader) (cleaned string, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("storing the rows failed: %v", p)
+		}
+	}()
+	return store.PutStream(ctx, key, r)
 }
 
 func compress(w io.Writer, write func(*json.Encoder) error) error {
