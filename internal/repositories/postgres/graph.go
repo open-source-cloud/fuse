@@ -42,9 +42,12 @@ func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
 
 	var defRef string
 	var updatedAt time.Time
-	err := r.pool.QueryRow(ctx,
-		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = $1`, id,
-	).Scan(&defRef, &updatedAt)
+	var disabledAt *time.Time
+	var reason string
+	err := r.pool.QueryRow(ctx, `
+		SELECT definition_ref, updated_at, disabled_at, disabled_reason
+		FROM graph_schemas WHERE schema_id = $1 AND deleted_at IS NULL
+	`, id).Scan(&defRef, &updatedAt, &disabledAt, &reason)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, repositories.ErrGraphNotFound
@@ -66,14 +69,56 @@ func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres/graph: create graph: %w", err)
 	}
+	graph.SetDisabled(disabledState(disabledAt, reason))
 
 	return graph, nil
+}
+
+// Disable turns a schema off.
+func (r *GraphRepository) Disable(id string, disabled workflow.Disabled) error {
+	if _, err := r.pool.Exec(context.Background(), `
+		UPDATE graph_schemas SET disabled_at = $1, disabled_reason = $2
+		WHERE schema_id = $3 AND disabled_at IS NULL AND deleted_at IS NULL
+	`, disabled.At.UTC(), disabled.Reason, id); err != nil {
+		return fmt.Errorf("postgres/graph: disable: %w", err)
+	}
+	return nil
+}
+
+// Enable turns a schema on.
+func (r *GraphRepository) Enable(id string) error {
+	if _, err := r.pool.Exec(context.Background(),
+		`UPDATE graph_schemas SET disabled_at = NULL, disabled_reason = '' WHERE schema_id = $1`, id); err != nil {
+		return fmt.Errorf("postgres/graph: enable: %w", err)
+	}
+	return nil
+}
+
+// Delete marks a schema as deleted. Its row and versions stay for past executions.
+func (r *GraphRepository) Delete(id string, at time.Time) error {
+	if _, err := r.pool.Exec(context.Background(), `
+		UPDATE graph_schemas SET deleted_at = $1, disabled_at = NULL, disabled_reason = ''
+		WHERE schema_id = $2 AND deleted_at IS NULL
+	`, at.UTC(), id); err != nil {
+		return fmt.Errorf("postgres/graph: delete: %w", err)
+	}
+	return nil
+}
+
+func disabledState(at *time.Time, reason string) *workflow.Disabled {
+	if at == nil {
+		return nil
+	}
+	return &workflow.Disabled{At: at.UTC(), Reason: reason}
 }
 
 // List returns schema_id and name for all rows in graph_schemas, ordered by schema_id.
 func (r *GraphRepository) List() ([]repositories.GraphSchemaListItem, error) {
 	ctx := context.Background()
-	rows, err := r.pool.Query(ctx, `SELECT schema_id, name FROM graph_schemas ORDER BY schema_id`)
+	rows, err := r.pool.Query(ctx, `
+		SELECT schema_id, name, disabled_at, disabled_reason
+		FROM graph_schemas WHERE deleted_at IS NULL ORDER BY schema_id
+	`)
 	if err != nil {
 		return nil, fmt.Errorf("postgres/graph: list: %w", err)
 	}
@@ -81,11 +126,12 @@ func (r *GraphRepository) List() ([]repositories.GraphSchemaListItem, error) {
 
 	out := make([]repositories.GraphSchemaListItem, 0)
 	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var id, name, reason string
+		var disabledAt *time.Time
+		if err := rows.Scan(&id, &name, &disabledAt, &reason); err != nil {
 			return nil, fmt.Errorf("postgres/graph: list scan: %w", err)
 		}
-		out = append(out, repositories.GraphSchemaListItem{SchemaID: id, Name: name})
+		out = append(out, repositories.GraphSchemaListItem{SchemaID: id, Name: name, Disabled: disabledState(disabledAt, reason)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/graph: list rows: %w", err)
@@ -129,6 +175,7 @@ func (r *GraphRepository) Save(graph *workflow.Graph) error {
 			name = EXCLUDED.name,
 			timeout_total_ns = EXCLUDED.timeout_total_ns,
 			definition_ref = EXCLUDED.definition_ref,
+			deleted_at = NULL,
 			updated_at = NOW()
 	`, schema.ID, schema.Name, timeoutNs, objKey)
 	if err != nil {

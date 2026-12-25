@@ -63,7 +63,7 @@ func TestNewHandler_ScheduleToolsCallTheAPI(t *testing.T) {
 
 			require.NoError(t, err)
 			require.False(t, res.IsError, textOf(t, res))
-			tt.want.authz = "Bearer fuse_key"
+			tt.want.authz = testAuthz
 			assert.Equal(t, tt.want, api.lastCall(t))
 		})
 	}

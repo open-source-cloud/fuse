@@ -9,7 +9,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
-	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 const (
@@ -89,20 +88,18 @@ func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseW
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
 			return h.SendNotFound(w, "schema version not found", EmptyFields)
 		}
+		if errors.Is(err, repositories.ErrGraphNotFound) {
+			return h.SendNotFound(w, "schema not found", EmptyFields)
+		}
 		return h.SendInternalError(w, err)
 	}
 
 	h.Log().Info("activated schema version: schemaID %v, version %v, previousVersion %v", schemaID, version, previousVersion)
 
-	var after *internalworkflow.TriggerConfig
-	if g, findErr := h.graphService.FindByIDAndVersion(schemaID, version); findErr == nil && g != nil {
-		after = g.Schema().TriggerConfig
-	}
-
 	return h.SendJSON(w, http.StatusOK, dtos.ActivateVersionResponse{
 		SchemaID:        schemaID,
 		ActiveVersion:   version,
 		PreviousVersion: previousVersion,
-		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, after),
+		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, activeTrigger(h.graphService, schemaID)),
 	})
 }

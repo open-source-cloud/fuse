@@ -20,6 +20,10 @@ const (
 	CodeForbidden = "FORBIDDEN"
 	// CodeInvalidInput is a 400 for data that does not fit the schema a workflow declares.
 	CodeInvalidInput = "INVALID_INPUT"
+	// CodeWorkflowDisabled is a 409 for a new execution of a workflow that is turned off.
+	CodeWorkflowDisabled = "WORKFLOW_DISABLED"
+	// CodeWorkflowInUse is a 409 for deleting a workflow that others start. Fields has their IDs.
+	CodeWorkflowInUse = "WORKFLOW_IN_USE"
 )
 
 // APIError is returned when the engine answers with a non-2xx status.

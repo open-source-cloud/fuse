@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +25,7 @@ type (
 	WorkflowSchemaHandler struct {
 		Handler
 		graphService services.GraphService
+		schemaSwitch services.SchemaSwitch
 		telegram     services.TelegramWebhookSync
 	}
 	// WorkflowSchemaHandlerFactory is a factory for creating WorkflowSchemaHandler actors
@@ -44,11 +46,12 @@ const maxVersionComment = 1024
 type UpsertSchemaBody = workflow.GraphSchema
 
 // NewWorkflowSchemaHandlerFactory creates a new WorkflowSchemaHandlerFactory
-func NewWorkflowSchemaHandlerFactory(graphService services.GraphService, telegram services.TelegramWebhookSync) *WorkflowSchemaHandlerFactory {
+func NewWorkflowSchemaHandlerFactory(graphService services.GraphService, schemaSwitch services.SchemaSwitch, telegram services.TelegramWebhookSync) *WorkflowSchemaHandlerFactory {
 	return &WorkflowSchemaHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &WorkflowSchemaHandler{
 				graphService: graphService,
+				schemaSwitch: schemaSwitch,
 				telegram:     telegram,
 			}
 		},
@@ -96,8 +99,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 	}
 
 	before := activeTrigger(h.graphService, schemaID)
-	saved, err := h.graphService.UpsertWithComment(schemaID, schema, comment)
-	if err != nil {
+	if _, err := h.graphService.UpsertWithComment(schemaID, schema, comment); err != nil {
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
 		}
@@ -114,7 +116,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 
 	return h.SendJSON(w, http.StatusOK, dtos.UpsertSchemaResponse{
 		SchemaID:        schemaID,
-		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, saved.Schema().TriggerConfig),
+		TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, activeTrigger(h.graphService, schemaID)),
 	})
 }
 
@@ -135,10 +137,11 @@ func isInvalidSchema(err error) bool {
 // telegramSyncTimeout bounds the Bot API calls made while answering a schema save.
 const telegramSyncTimeout = 15 * time.Second
 
-// activeTrigger returns the trigger of the schema's active version, or nil when there is none.
+// activeTrigger returns the trigger of the schema's active version, or nil when there is none or the
+// schema is turned off.
 func activeTrigger(gs services.GraphService, schemaID string) *workflow.TriggerConfig {
 	g, err := gs.FindByID(schemaID)
-	if err != nil || g == nil {
+	if err != nil || g == nil || g.Disabled() != nil {
 		return nil
 	}
 	return g.Schema().TriggerConfig
@@ -192,4 +195,48 @@ func (h *WorkflowSchemaHandler) HandleGet(from gen.PID, w http.ResponseWriter, r
 	h.Log().Debug("schema found: from %v, schemaID %v", from, schemaID)
 
 	return h.SendJSON(w, http.StatusOK, graph.Schema())
+}
+
+// HandleDelete deletes a workflow -- DELETE /v1/schemas/{schemaID}
+// @Summary Delete a workflow
+// @Description The workflow starts nothing new and is not listed any more. Executions that started go on, and
+// @Description past ones keep their history and can be replayed. A workflow that others start is only deleted
+// @Description with force. Saving a schema with the same id later brings it back as its next version.
+// @Tags schemas
+// @Produce json
+// @Param schemaID path string true "Schema ID"
+// @Param force query bool false "Delete it even if other workflows start it"
+// @Success 200 {object} dtos.DeleteSchemaResponse
+// @Failure 400 {object} dtos.BadRequestError
+// @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
+// @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
+// @Router /v1/schemas/{schemaID} [delete]
+func (h *WorkflowSchemaHandler) HandleDelete(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
+	schemaID := schemaIDOf(r)
+	force := false
+	if value := r.URL.Query().Get("force"); value != "" {
+		var err error
+		if force, err = strconv.ParseBool(value); err != nil {
+			return h.SendBadRequest(w, errors.New("force must be true or false"), []string{"force"})
+		}
+	}
+	before := activeTrigger(h.graphService, schemaID)
+	err := h.schemaSwitch.Delete(schemaID, force)
+	var inUse *services.SchemaInUseError
+	if errors.As(err, &inUse) {
+		return h.SendJSON(w, http.StatusConflict, dtos.ErrorResponse{
+			Message: inUse.Error() + "; delete it with force=true to do it anyway",
+			Code:    WorkflowInUse, Fields: inUse.UsedBy,
+		})
+	}
+	if err != nil {
+		return h.sendSwitchError(w, schemaID, err)
+	}
+	h.Log().Info("deleted workflow schema %s", schemaID)
+	h.wakeScheduler()
+	return h.SendJSON(w, http.StatusOK, dtos.DeleteSchemaResponse{
+		SchemaID: schemaID, TelegramWebhook: syncTelegramWebhook(r.Context(), h.telegram, before, nil),
+	})
 }

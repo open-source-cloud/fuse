@@ -96,6 +96,42 @@ func (c *Client) GetSchemaJSON(ctx context.Context, schemaID string) (json.RawMe
 	return out, nil
 }
 
+// DisableSchema turns a workflow off, so nothing starts it until EnableSchema
+// (POST /v1/schemas/{schemaID}/disable). Executions that started go on. The reason is optional.
+func (c *Client) DisableSchema(ctx context.Context, schemaID, reason string) (*SchemaStateResponse, error) {
+	body := struct {
+		Reason string `json:"reason,omitempty"`
+	}{reason}
+	var out SchemaStateResponse
+	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "schemas", schemaID, "disable"), nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EnableSchema turns a workflow on again (POST /v1/schemas/{schemaID}/enable).
+func (c *Client) EnableSchema(ctx context.Context, schemaID string) (*SchemaStateResponse, error) {
+	var out SchemaStateResponse
+	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "schemas", schemaID, "enable"), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSchema deletes a workflow and keeps its past executions (DELETE /v1/schemas/{schemaID}). When
+// other workflows start it, it is only deleted with force.
+func (c *Client) DeleteSchema(ctx context.Context, schemaID string, force bool) (*DeleteSchemaResponse, error) {
+	var query url.Values
+	if force {
+		query = url.Values{"force": {"true"}}
+	}
+	var out DeleteSchemaResponse
+	if err := c.do(ctx, http.MethodDelete, pathEscape("v1", "schemas", schemaID), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListSchemas lists every schema (GET /v1/schemas).
 func (c *Client) ListSchemas(ctx context.Context) (*SchemaList, error) {
 	var out SchemaList

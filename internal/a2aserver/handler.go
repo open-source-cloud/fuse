@@ -187,6 +187,10 @@ func (h *agentHandler) call(ctx context.Context, path string, body, into any) er
 		return a2a.ErrUnauthenticated
 	case rec.Code == http.StatusBadRequest && refusedInput(rec.Body.Bytes()) != "":
 		return fmt.Errorf("%s: %w", refusedInput(rec.Body.Bytes()), a2a.ErrInvalidParams)
+	case rec.Code == http.StatusConflict:
+		var refused dtos.ErrorResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &refused)
+		return fmt.Errorf("%s: %w", refused.Message, a2a.ErrUnsupportedOperation)
 	default:
 		return internalError(fmt.Errorf("%s answered %d: %s", path, rec.Code, rec.Body.String()))
 	}
