@@ -150,6 +150,8 @@ and [the life of a run](images/workflow-execution.svg).
   - `test:` for adding or modifying tests
   - `chore:` for maintenance tasks
 
+On `main`, the type also decides the next version: see [How a version is made](VERSIONS.md#how-a-version-is-made).
+
 ## AI-assisted and agentic contributions
 
 AI coding tools and agents are welcome. The person who opens the pull request is the author and is responsible for every line in it, whatever wrote it.

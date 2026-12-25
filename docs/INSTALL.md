@@ -25,7 +25,7 @@ It answers at `http://localhost:9090` and keeps everything in memory, so it is g
 
 Run the same command again. A `fuse server` that is running goes on with the old version until you
 restart it. Read the [release notes](https://github.com/open-source-cloud/fuse/releases) first:
-"Before you upgrade" says what changes.
+"Before you upgrade" says what changes. [Versions](VERSIONS.md) explains the numbers and how to go back.
 
 ## Choose the version or the folder
 
