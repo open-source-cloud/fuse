@@ -28,7 +28,7 @@ func main() {
 	flag.IntVar(&opts.throughput.inFlight, "in-flight", 50, "workflows kept open on each replica")
 	flag.DurationVar(&opts.throughput.warmup, "warmup", 10*time.Second, "time before the measurement")
 	flag.DurationVar(&opts.throughput.measure, "measure", 20*time.Second, "length of each measurement")
-	flag.Float64Var(&opts.throughput.pace, "pace", 0.7, "part of the measured throughput used to measure latency, 0 to skip")
+	flag.Float64Var(&opts.throughput.pace, "pace", 0.5, "part of the measured throughput used to measure latency, 0 to skip")
 	flag.IntVar(&opts.throughput.repeat, "repeat", 3, "times to repeat the measurement; the result is the median")
 	flag.Parse()
 	if opts.throughput.repeat < 1 {

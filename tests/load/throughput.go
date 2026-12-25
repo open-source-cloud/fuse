@@ -12,9 +12,11 @@ import (
 )
 
 const (
-	latencyPollInterval = 25 * time.Millisecond
+	// A sampled workflow is asked for its status after a tenth of its age, at least this long. With a
+	// fixed interval a slow replica gets more requests the slower it is, and never catches up.
+	minLatencyPoll = 25 * time.Millisecond
 	// samplesPerSecond keeps the status requests of the latency phase a small part of the load.
-	samplesPerSecond = 5
+	samplesPerSecond = 2
 )
 
 type throughputOptions struct {
@@ -159,6 +161,7 @@ func (c *cluster) measureLatency(ctx context.Context, rate float64, d time.Durat
 func (c *cluster) waitFinished(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
 	defer cancel()
+	start := time.Now()
 	for {
 		// The row is created after the trigger is answered, so an early request may not find it.
 		status, err := c.engines[0].status(ctx, id)
@@ -168,7 +171,7 @@ func (c *cluster) waitFinished(ctx context.Context, id string) error {
 		select {
 		case <-ctx.Done():
 			return errors.Join(fmt.Errorf("workflow %s did not finish", id), err)
-		case <-time.After(latencyPollInterval):
+		case <-time.After(max(minLatencyPoll, time.Since(start)/10)):
 		}
 	}
 }
