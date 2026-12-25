@@ -136,46 +136,6 @@ func contractTestWorkflowRepository(t *testing.T, newRepo func() repositories.Wo
 		assert.Equal(t, internalworkflow.StateFinished, found.State())
 	})
 
-	// --- Snapshot Ref ---
-
-	t.Run("GetSnapshotRef returns empty for new workflow", func(t *testing.T) {
-		reset()
-		repo := newRepo()
-		wf := newTestWorkflow(t)
-		saveWf(t, repo, wf)
-
-		ref, err := repo.GetSnapshotRef(wf.ID().String())
-		require.NoError(t, err)
-		assert.Empty(t, ref)
-	})
-
-	t.Run("SetSnapshotRef and GetSnapshotRef round-trip", func(t *testing.T) {
-		reset()
-		repo := newRepo()
-		wf := newTestWorkflow(t)
-		saveWf(t, repo, wf)
-
-		require.NoError(t, repo.SetSnapshotRef(wf.ID().String(), "snapshots/wf-123/v1"))
-
-		ref, err := repo.GetSnapshotRef(wf.ID().String())
-		require.NoError(t, err)
-		assert.Equal(t, "snapshots/wf-123/v1", ref)
-	})
-
-	t.Run("SetSnapshotRef overwrites previous ref", func(t *testing.T) {
-		reset()
-		repo := newRepo()
-		wf := newTestWorkflow(t)
-		saveWf(t, repo, wf)
-
-		require.NoError(t, repo.SetSnapshotRef(wf.ID().String(), "v1"))
-		require.NoError(t, repo.SetSnapshotRef(wf.ID().String(), "v2"))
-
-		ref, err := repo.GetSnapshotRef(wf.ID().String())
-		require.NoError(t, err)
-		assert.Equal(t, "v2", ref)
-	})
-
 	// --- FindExecutions ---
 
 	t.Run("FindExecutions returns paginated results", func(t *testing.T) {

@@ -30,11 +30,12 @@ func (s slowStore) Put(ctx context.Context, key string, data []byte) error {
 func TestPayloadBatch_StoresAtTheSameTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := slowStore{ObjectStore: objectstore.NewMemoryObjectStore()}
-		batch := NewPayloadBatch(store)
+		batch := NewPayloadBatch(store, 0)
 		for _, key := range []string{"a", "b", "c"} {
 			ref, err := batch.Add(key, map[string]any{"key": key})
 			require.NoError(t, err)
-			assert.Equal(t, key, *ref)
+			assert.Equal(t, key, *ref.Key)
+			assert.Nil(t, ref.Row)
 		}
 
 		start := time.Now()
@@ -49,7 +50,7 @@ func TestPayloadBatch_StoresAtTheSameTime(t *testing.T) {
 
 func TestPayloadBatch_ReturnsAFailedWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		batch := NewPayloadBatch(slowStore{ObjectStore: objectstore.NewMemoryObjectStore(), failing: "b"})
+		batch := NewPayloadBatch(slowStore{ObjectStore: objectstore.NewMemoryObjectStore(), failing: "b"}, 0)
 		for _, key := range []string{"a", "b"} {
 			_, err := batch.Add(key, key)
 			require.NoError(t, err)

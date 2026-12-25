@@ -51,7 +51,7 @@ type (
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
 func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, error) {
-	if len(args) < 3 || len(args) > 5 {
+	if len(args) < 3 || len(args) > 6 {
 		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]")
 	}
 	workflowID, ok := args[0].(workflow.ID)
@@ -77,8 +77,17 @@ func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, erro
 	}
 	// An optional fifth arg asks to cancel the workflow instead of running it.
 	cancel := false
-	if len(args) == 5 {
+	if len(args) >= 5 {
 		cancel, _ = args[4].(bool)
+	}
+	// An optional sixth arg is told the PID. Nobody reads it anymore when ergo restarts the instance.
+	if len(args) == 6 {
+		if started, ok := args[5].(chan gen.PID); ok {
+			select {
+			case started <- a.PID():
+			default:
+			}
+		}
 	}
 
 	handlerInitArgs := WorkflowHandlerInitArgs{

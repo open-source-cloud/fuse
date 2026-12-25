@@ -18,11 +18,12 @@ import (
 type ReplayRepository struct {
 	pool  *pgxpool.Pool
 	store objectstore.ObjectStore
+	opts  repositories.StoreOptions
 }
 
 // NewReplayRepository creates a new PostgreSQL-backed ReplayRepository.
-func NewReplayRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.ReplayRepository {
-	return &ReplayRepository{pool: pool, store: store}
+func NewReplayRepository(pool *pgxpool.Pool, store objectstore.ObjectStore, opts ...repositories.StoreOption) repositories.ReplayRepository {
+	return &ReplayRepository{pool: pool, store: store, opts: repositories.NewStoreOptions(opts)}
 }
 
 // Create saves a new execution with the journal it starts from.
@@ -47,16 +48,14 @@ func (r *ReplayRepository) Create(wf *workflow.Workflow, sourceID string, schema
 		if err != nil {
 			return fmt.Errorf("postgres/replay: create: %w", err)
 		}
-		if err := insertRunMetadata(ctx, tx, wf); err != nil {
-			return err
-		}
 		// The payloads are stored after the row, which claims the ID: a repeated request must not
 		// replace the payloads of the replay that the first one made.
-		refs, err := storeJournalPayloads(ctx, r.store, id, entries)
+		payloads, err := storeJournalPayloads(ctx, r.store, r.opts, id, entries)
 		if err != nil {
 			return err
 		}
-		return insertJournalEntries(ctx, tx, id, entries, refs)
+		write := append(repositories.Write{runMetadataRows(wf)}, entryRows(id, entries, payloads)...)
+		return insertJoined(ctx, tx, repositories.JoinRows([]repositories.Write{write}, writeOrder, maxInsertRows)...)
 	})
 }
 
@@ -142,7 +141,7 @@ func (r *ReplayRepository) CreateBatch(batch repositories.ReplayBatch, sourceIDs
 	ctx := context.Background()
 	var inputRef *string
 	if len(batch.Options.Input) > 0 {
-		payloads := repositories.NewPayloadBatch(r.store)
+		payloads := repositories.NewPayloadBatch(r.store, 0)
 		ref, err := payloads.Add(repositories.ReplayBatchPrefix(batch.ID)+"input.json", batch.Options.Input)
 		if err == nil {
 			err = payloads.Store(ctx)
@@ -150,7 +149,7 @@ func (r *ReplayRepository) CreateBatch(batch repositories.ReplayBatch, sourceIDs
 		if err != nil {
 			return fmt.Errorf("postgres/replay: put input: %w", err)
 		}
-		inputRef = ref
+		inputRef = ref.Key
 	}
 	version := versionOrNil(batch.SchemaVersion)
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {

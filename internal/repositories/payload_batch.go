@@ -15,26 +15,32 @@ const ObjectStoreParallelism = 16
 
 // PayloadBatch collects JSON payloads and stores them at the same time, so a call that writes many
 // waits about as long as for one (ADR-0066). Store them before opening the database transaction
-// that refers to them: it then does not hold a connection during the requests.
+// that refers to them: it then does not hold a connection during the requests. A small payload makes no
+// request: it goes in the row (ADR-0102).
 type PayloadBatch struct {
 	store    objectstore.ObjectStore
+	rowLimit int
 	payloads map[string][]byte
 }
 
-// NewPayloadBatch creates an empty batch.
-func NewPayloadBatch(store objectstore.ObjectStore) *PayloadBatch {
-	return &PayloadBatch{store: store, payloads: map[string][]byte{}}
+// NewPayloadBatch creates an empty batch. Payloads up to rowLimit bytes are kept for the row; with 0
+// all go to the object store.
+func NewPayloadBatch(store objectstore.ObjectStore, rowLimit int) *PayloadBatch {
+	return &PayloadBatch{store: store, rowLimit: rowLimit, payloads: map[string][]byte{}}
 }
 
-// Add encodes v as JSON under key and returns the reference to keep in the database. A second
-// payload under the same key replaces the first.
-func (b *PayloadBatch) Add(key string, v any) (*string, error) {
+// Add encodes v as JSON and returns what to keep in the database: the payload when it is small, and its
+// key otherwise. A second payload under the same key replaces the first.
+func (b *PayloadBatch) Add(key string, v any) (StoredPayload, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return nil, fmt.Errorf("marshal %q: %w", key, err)
+		return StoredPayload{}, fmt.Errorf("marshal %q: %w", key, err)
+	}
+	if len(data) <= b.rowLimit {
+		return StoredPayload{Row: data}, nil
 	}
 	b.payloads[key] = data
-	return &key, nil
+	return StoredPayload{Key: &key}, nil
 }
 
 // Store writes every payload and returns the first error.

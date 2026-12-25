@@ -18,7 +18,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -75,7 +74,6 @@ func (r *approvalRun) load(t *testing.T, wf *internalworkflow.Workflow) {
 	h.approvalRepo = r.approvals
 	h.executionTimer = NewExecutionTimer()
 	h.tracingProvider = provider
-	h.objectStore = objectstore.NewMemoryObjectStore()
 	h.traceRepo = repositories.NewMemoryTraceRepository()
 	h.eventBus = events.NewMemoryBus(context.Background())
 	h.fuseMetrics = metrics.NewFuseMetrics()

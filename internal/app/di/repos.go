@@ -20,6 +20,7 @@ import (
 var RepoModule = fx.Module(
 	"repo",
 	fx.Provide(
+		provideBatchWriter,
 		provideGraphRepository,
 		provideWorkflowRepository,
 		providePackageRepository,
@@ -56,6 +57,7 @@ type repoParams struct {
 	Pool   *pgxpool.Pool `optional:"true"`
 	MySQL  *sql.DB       `optional:"true"`
 	Store  objectstore.ObjectStore
+	Writer *repositories.BatchWriter
 }
 
 func (p repoParams) usePostgres() bool {
@@ -64,6 +66,35 @@ func (p repoParams) usePostgres() bool {
 
 func (p repoParams) useMySQL() bool {
 	return p.Config.Database.Driver == config.DBDriverMySQL && p.MySQL != nil
+}
+
+func (p repoParams) storeOptions() []repositories.StoreOption {
+	return []repositories.StoreOption{
+		repositories.WithRowPayloads(p.Config.Database.RowPayloadLimit),
+		repositories.WithBatchWriter(p.Writer),
+	}
+}
+
+type batchWriterParams struct {
+	fx.In
+	Config *config.Config
+	Pool   *pgxpool.Pool `optional:"true"`
+	MySQL  *sql.DB       `optional:"true"`
+}
+
+// provideBatchWriter returns the writer that the repositories share, or nil when each write is a commit
+// of its own.
+func provideBatchWriter(p batchWriterParams) *repositories.BatchWriter {
+	db := p.Config.Database
+	switch {
+	case db.WriteLanes <= 0:
+		return nil
+	case db.Driver == config.DBDriverPostgres && p.Pool != nil:
+		return postgres.NewBatchWriter(p.Pool, db.WriteLanes)
+	case db.Driver == config.DBDriverMySQL && p.MySQL != nil:
+		return mysql.NewBatchWriter(p.MySQL, db.WriteLanes)
+	}
+	return nil
 }
 
 func provideGraphRepository(p repoParams) repositories.GraphRepository {
@@ -82,11 +113,11 @@ func provideGraphRepository(p repoParams) repositories.GraphRepository {
 func provideWorkflowRepository(p repoParams) repositories.WorkflowRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres workflow repository")
-		return postgres.NewWorkflowRepository(p.Pool, p.Store)
+		return postgres.NewWorkflowRepository(p.Pool, p.Store, p.storeOptions()...)
 	}
 	if p.useMySQL() {
 		log.Debug().Msg("using mysql workflow repository")
-		return mysql.NewWorkflowRepository(p.MySQL, p.Store)
+		return mysql.NewWorkflowRepository(p.MySQL, p.Store, p.storeOptions()...)
 	}
 	log.Debug().Msg("using memory workflow repository")
 	return repositories.NewMemoryWorkflowRepository()
@@ -95,11 +126,11 @@ func provideWorkflowRepository(p repoParams) repositories.WorkflowRepository {
 func provideJournalRepository(p repoParams) repositories.JournalRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres journal repository")
-		return postgres.NewJournalRepository(p.Pool, p.Store)
+		return postgres.NewJournalRepository(p.Pool, p.Store, p.storeOptions()...)
 	}
 	if p.useMySQL() {
 		log.Debug().Msg("using mysql journal repository")
-		return mysql.NewJournalRepository(p.MySQL, p.Store)
+		return mysql.NewJournalRepository(p.MySQL, p.Store, p.storeOptions()...)
 	}
 	log.Debug().Msg("using memory journal repository")
 	return repositories.NewMemoryJournalRepository()
@@ -173,11 +204,11 @@ func provideCredentialRepository(p repoParams) repositories.CredentialRepository
 func provideTraceRepository(p repoParams) repositories.TraceRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres trace repository")
-		return postgres.NewTraceRepository(p.Pool, p.Store)
+		return postgres.NewTraceRepository(p.Pool, p.Store, p.storeOptions()...)
 	}
 	if p.useMySQL() {
 		log.Debug().Msg("using mysql trace repository")
-		return mysql.NewTraceRepository(p.MySQL, p.Store)
+		return mysql.NewTraceRepository(p.MySQL, p.Store, p.storeOptions()...)
 	}
 	log.Debug().Msg("using memory trace repository")
 	return repositories.NewMemoryTraceRepository()
@@ -391,11 +422,11 @@ func provideReplayRepository(
 ) repositories.ReplayRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres replay repository")
-		return postgres.NewReplayRepository(p.Pool, p.Store)
+		return postgres.NewReplayRepository(p.Pool, p.Store, p.storeOptions()...)
 	}
 	if p.useMySQL() {
 		log.Debug().Msg("using mysql replay repository")
-		return mysql.NewReplayRepository(p.MySQL, p.Store)
+		return mysql.NewReplayRepository(p.MySQL, p.Store, p.storeOptions()...)
 	}
 	log.Debug().Msg("using memory replay repository")
 	return repositories.NewMemoryReplayRepository(workflows, journals)

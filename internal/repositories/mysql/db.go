@@ -133,6 +133,10 @@ func Open(ctx context.Context, dsn string, opts PoolOptions) (*sql.DB, error) {
 		return nil, err
 	}
 
+	// The driver puts the values, escaped, in the text of the statement. Without this each statement
+	// is prepared, run and closed: two round trips to the server instead of one.
+	cfg.InterpolateParams = true
+
 	connector, err := driver.NewConnector(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: create connector: %w", err)
@@ -213,9 +217,14 @@ const maxTxAttempts = 3
 // victim (error 1213) or time out a lock wait (1205) and roll it back; both are safe to retry, so
 // fn runs again, up to maxTxAttempts times. fn must only touch the database through tx.
 func withTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
+	return withRetry(func() error { return runTx(ctx, db, fn) })
+}
+
+// withRetry runs fn again when MySQL rolled it back, as withTx does.
+func withRetry(fn func() error) error {
 	var err error
 	for attempt := 1; attempt <= maxTxAttempts; attempt++ {
-		err = runTx(ctx, db, fn)
+		err = fn()
 		if err == nil || !isRetryable(err) {
 			return err
 		}

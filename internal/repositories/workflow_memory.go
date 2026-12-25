@@ -92,6 +92,11 @@ func (m *MemoryWorkflowRepository) Create(workflow *workflow.Workflow) error {
 	return nil
 }
 
+// CreateClaimed does the same: a single node needs no claim.
+func (m *MemoryWorkflowRepository) CreateClaimed(workflow *workflow.Workflow, _ string) error {
+	return m.Create(workflow)
+}
+
 // FindByState returns workflow IDs for workflows in any of the given states
 func (m *MemoryWorkflowRepository) FindByState(states ...workflow.State) ([]string, error) {
 	m.mu.RLock()
@@ -128,21 +133,6 @@ func (m *MemoryWorkflowRepository) FindSubWorkflowRef(childID string) (*workflow
 		return nil, fmt.Errorf("%w for child %s", ErrSubWorkflowRefNotFound, childID)
 	}
 	return ref, nil
-}
-
-// GetSnapshotRef returns the object store key of the execution snapshot.
-func (m *MemoryWorkflowRepository) GetSnapshotRef(workflowID string) (string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.snapshotRefs[workflowID], nil
-}
-
-// SetSnapshotRef records the object store key of the execution snapshot.
-func (m *MemoryWorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.snapshotRefs[workflowID] = snapshotRef
-	return nil
 }
 
 // FindExecutions returns a paginated list of workflow executions for the given filter.

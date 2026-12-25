@@ -3,12 +3,10 @@ package mysql
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
-	driver "github.com/go-sql-driver/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -21,11 +19,14 @@ type WorkflowRepository struct {
 	db          *sql.DB
 	store       objectstore.ObjectStore
 	definitions *repositories.DefinitionCache
+	opts        repositories.StoreOptions
 }
 
 // NewWorkflowRepository creates a new MySQL-backed WorkflowRepository.
-func NewWorkflowRepository(db *sql.DB, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
+func NewWorkflowRepository(db *sql.DB, store objectstore.ObjectStore, opts ...repositories.StoreOption) repositories.WorkflowRepository {
+	return &WorkflowRepository{
+		db: db, store: store, definitions: repositories.NewDefinitionCache(store), opts: repositories.NewStoreOptions(opts),
+	}
 }
 
 func workflowOutputKey(id string) string {
@@ -104,87 +105,78 @@ func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Wor
 // Save persists a workflow envelope to MySQL and output to the object store.
 func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 	ctx := context.Background()
-	wfID := wf.ID().String()
-
-	outputRef, err := r.putOutput(ctx, wf)
+	output, batch, err := r.outputPayload(wf)
 	if err != nil {
 		return err
 	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("mysql/workflow: store output: %w", err)
+	}
 
-	// environment is set once at create and intentionally left out of the update clause:
-	// later saves must not clobber the original scope (ADR-0031).
-	// A workflow that ended belongs to no node, so any node can take a retry of it.
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6)) AS new
-		ON DUPLICATE KEY UPDATE
-			state = new.state,
-			output_ref = new.output_ref,
-			claimed_by = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
-			claimed_at = CASE WHEN new.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
-			updated_at = NOW(6)
-	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	err = saveWrite(r.db, r.opts, repositories.Write{{Into: saveRuns, Values: []any{
+		wf.ID().String(), wf.Schema().ID, wf.State().String(), output.Key, output.Row, wf.Environment(),
+	}}})
 	if err != nil {
 		return fmt.Errorf("mysql/workflow: save: %w", err)
 	}
 	return nil
 }
 
-// putOutput writes the workflow's aggregated output to the object store and returns its key,
-// or nil when there is no output yet.
-func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflow) (*string, error) {
+// outputPayload returns what the row keeps of the aggregated output, which is nothing before there is
+// one. An output too large for the row is in store, under its key, once the batch is stored.
+func (r *WorkflowRepository) outputPayload(wf *workflow.Workflow) (repositories.StoredPayload, *repositories.PayloadBatch, error) {
+	batch := repositories.NewPayloadBatch(r.store, r.opts.RowPayloadLimit)
 	output := wf.AggregatedOutputSnapshot()
 	if len(output) == 0 {
-		return nil, nil
+		return repositories.StoredPayload{}, batch, nil
 	}
-	key := workflowOutputKey(wf.ID().String())
-	data, err := json.Marshal(output)
+	payload, err := batch.Add(workflowOutputKey(wf.ID().String()), output)
 	if err != nil {
-		return nil, fmt.Errorf("mysql/workflow: marshal output: %w", err)
+		return payload, batch, fmt.Errorf("mysql/workflow: output: %w", err)
 	}
-	if err := r.store.Put(ctx, key, data); err != nil {
-		return nil, fmt.Errorf("mysql/workflow: put output: %w", err)
-	}
-	return &key, nil
+	return payload, batch, nil
 }
 
 // Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
 // is taken. It never updates an existing row, and writes the output object only after its own
 // insert won, so a losing duplicate cannot replace the winner's output.
 func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
+	return r.create(wf, nil)
+}
+
+// CreateClaimed inserts a new workflow envelope as Create does, claimed by nodeID.
+func (r *WorkflowRepository) CreateClaimed(wf *workflow.Workflow, nodeID string) error {
+	return r.create(wf, &nodeID)
+}
+
+func (r *WorkflowRepository) create(wf *workflow.Workflow, claimedBy *string) error {
 	ctx := context.Background()
-	var outputRef *string
-	if len(wf.AggregatedOutputSnapshot()) > 0 {
-		key := workflowOutputKey(wf.ID().String())
-		outputRef = &key
-	}
-	entries := wf.Journal().NewEntries()
-	refs, err := storeJournalPayloads(ctx, r.store, wf.ID().String(), entries)
+	output, outputBatch, err := r.outputPayload(wf)
 	if err != nil {
 		return err
 	}
-	err = withTx(ctx, r.db, func(tx *sql.Tx) error {
-		if _, insertErr := tx.ExecContext(ctx, `
-			INSERT INTO workflows (workflow_id, schema_id, schema_version, state, output_ref, environment, created_at, updated_at)
-			VALUES (?, ?, (SELECT active_version FROM graph_schemas WHERE schema_id = ?), ?, ?, ?, NOW(6), NOW(6))
-		`, wf.ID().String(), wf.Schema().ID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment()); insertErr != nil {
-			return insertErr
-		}
-		if metadataErr := insertRunMetadata(ctx, tx, wf); metadataErr != nil {
-			return metadataErr
-		}
-		return insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs)
-	})
-	var mysqlErr *driver.MySQLError
-	if errors.As(err, &mysqlErr) && mysqlErr.Number == errDuplicateEntry {
+	entries := wf.Journal().NewEntries()
+	payloads, err := storeJournalPayloads(ctx, r.store, r.opts, wf.ID().String(), entries)
+	if err != nil {
+		return err
+	}
+	id, schemaID := wf.ID().String(), wf.Schema().ID
+	write := append(repositories.Write{
+		{Into: createRuns, Values: []any{id, schemaID, schemaID, wf.State().String(), output.Key, output.Row, wf.Environment(), claimedBy, claimedBy}},
+		runMetadataRows(wf),
+	}, entryRows(id, entries, payloads)...)
+	err = saveWrite(r.db, r.opts, write)
+	if isDuplicateEntry(err) {
 		return repositories.ErrWorkflowExists
 	}
 	if err != nil {
 		return fmt.Errorf("mysql/workflow: create: %w", err)
 	}
 	wf.Journal().MarkPersisted()
-	_, err = r.putOutput(ctx, wf)
-	return err
+	if err := outputBatch.Store(ctx); err != nil {
+		return fmt.Errorf("mysql/workflow: store output: %w", err)
+	}
+	return nil
 }
 
 // FindByState returns workflow IDs for workflows in any of the given states.
@@ -304,35 +296,6 @@ func (r *WorkflowRepository) FindActiveSubWorkflows(parentID string) ([]*workflo
 		refs = append(refs, ref)
 	}
 	return refs, rows.Err()
-}
-
-// GetSnapshotRef returns the object store key of the execution snapshot.
-func (r *WorkflowRepository) GetSnapshotRef(workflowID string) (string, error) {
-	ctx := context.Background()
-	var ref *string
-	err := r.db.QueryRowContext(ctx,
-		`SELECT snapshot_ref FROM workflows WHERE workflow_id = ?`, workflowID,
-	).Scan(&ref)
-	if err != nil {
-		return "", fmt.Errorf("mysql/workflow: get snapshot ref: %w", err)
-	}
-	if ref == nil {
-		return "", nil
-	}
-	return *ref, nil
-}
-
-// SetSnapshotRef records the object store key of the execution snapshot.
-func (r *WorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef string) error {
-	ctx := context.Background()
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE workflows SET snapshot_ref = ?, updated_at = NOW(6) WHERE workflow_id = ?`,
-		snapshotRef, workflowID,
-	)
-	if err != nil {
-		return fmt.Errorf("mysql/workflow: set snapshot ref: %w", err)
-	}
-	return nil
 }
 
 // FindExecutions returns one page of the workflow executions that pass the filter, newest first.
@@ -464,13 +427,11 @@ func (r *WorkflowRepository) runMetadata(ctx context.Context, ids []any) (map[st
 	return found, rows.Err()
 }
 
-// insertRunMetadata stores what a new workflow keeps for lists.
-func insertRunMetadata(ctx context.Context, tx *sql.Tx, wf *workflow.Workflow) error {
+// runMetadataRows returns the rows of what a new workflow keeps for lists.
+func runMetadataRows(wf *workflow.Workflow) repositories.Rows {
+	rows := repositories.Rows{Into: createRunMetadata}
 	for name, value := range wf.RunMetadata() {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO run_metadata (workflow_id, name, value) VALUES (?, ?, ?)`, wf.ID().String(), name, value); err != nil {
-			return fmt.Errorf("mysql/workflow: save run metadata: %w", err)
-		}
+		rows.Values = append(rows.Values, wf.ID().String(), name, value)
 	}
-	return nil
+	return rows
 }

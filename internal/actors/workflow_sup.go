@@ -42,6 +42,7 @@ func NewWorkflowSupervisorFactory(
 				signalStore:         signalStore,
 				tracker:             tracker,
 				workflowActors:      make(map[workflow.ID]gen.PID),
+				workflowsByPID:      make(map[gen.PID]workflow.ID),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
 			}
 		},
@@ -62,6 +63,7 @@ type WorkflowSupervisor struct {
 	tracker             *activity.Tracker
 
 	workflowActors map[workflow.ID]gen.PID
+	workflowsByPID map[gen.PID]workflow.ID // the same pairs, to find the workflow of a child that ended
 	// queuedTriggers are triggers waiting for another try, by workflow id
 	queuedTriggers map[workflow.ID]struct{}
 }
@@ -208,12 +210,10 @@ func (a *WorkflowSupervisor) HandleChildStart(name gen.Atom, pid gen.PID) error 
 // Cleans up the workflowActors map to free resources for completed workflows.
 func (a *WorkflowSupervisor) HandleChildTerminate(name gen.Atom, pid gen.PID, reason error) error {
 	a.Log().Debug("child terminated: %s (pid: %s, reason: %s)", name, pid, reason)
-	for wfID, wfPID := range a.workflowActors {
-		if wfPID == pid {
-			delete(a.workflowActors, wfID)
-			a.Log().Debug("cleaned up workflow actor for workflow %s", wfID)
-			break
-		}
+	if wfID, tracked := a.workflowsByPID[pid]; tracked {
+		delete(a.workflowsByPID, pid)
+		delete(a.workflowActors, wfID)
+		a.Log().Debug("cleaned up workflow actor for workflow %s", wfID)
 	}
 	return nil
 }
@@ -369,28 +369,21 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 }
 
 func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any, cancel bool) error {
-	before := childPIDs(a.Children())
-	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input, cancel)
+	// The instance tells its PID while StartChild waits for it. Listing the children to find the new one
+	// takes longer the more workflows are open.
+	started := make(chan gen.PID, 1)
+	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input, cancel, started)
 	if err != nil {
 		a.Log().Error("failed to spawn child for schema id %s : %s", schemaID, err)
 		return err
 	}
-
-	// Every child of this supervisor has the same name, so the new one is told by its PID.
-	for pid := range childPIDs(a.Children()) {
-		if _, old := before[pid]; !old {
-			a.workflowActors[workflowID] = pid
-			a.Log().Debug("tracking workflow %s with pid %s", workflowID, pid)
-			break
-		}
+	select {
+	case pid := <-started:
+		a.workflowActors[workflowID] = pid
+		a.workflowsByPID[pid] = workflowID
+		a.Log().Debug("tracking workflow %s with pid %s", workflowID, pid)
+	default:
+		a.Log().Error("the instance of workflow %s did not tell its PID", workflowID)
 	}
 	return nil
-}
-
-func childPIDs(children []act.SupervisorChild) map[gen.PID]struct{} {
-	pids := make(map[gen.PID]struct{}, len(children))
-	for _, child := range children {
-		pids[child.PID] = struct{}{}
-	}
-	return pids
 }

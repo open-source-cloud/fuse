@@ -414,8 +414,14 @@ type (
 		// (user:pass@tcp(host:3306)/db) or a mysql:// URL, and also falls back to DATABASE_URL.
 		MySQLDSN        string        `env:"DB_MYSQL_DSN,expand" envDefault:"${DATABASE_URL}"`
 		MaxOpenConns    int32         `env:"DB_MAX_OPEN_CONNS" envDefault:"25"`
-		MaxIdleConns    int32         `env:"DB_MAX_IDLE_CONNS" envDefault:"5"`
+		MaxIdleConns    int32         `env:"DB_MAX_IDLE_CONNS" envDefault:"25"`
 		ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"5m"`
+		// RowPayloadLimit is the size in bytes up to which the input or result of a step is kept in the
+		// database row. Larger ones go to the object store (ADR-0102). 0 sends all of them there.
+		RowPayloadLimit int `env:"DB_ROW_PAYLOAD_LIMIT" envDefault:"8192"`
+		// WriteLanes is how many commits of running workflows one node makes at once. Writes that come
+		// while all are busy share the next one (ADR-0103). 0 commits each write by itself.
+		WriteLanes int `env:"DB_WRITE_LANES" envDefault:"8"`
 	}
 
 	// ObjectStoreConfig configuration for the pluggable object storage backend

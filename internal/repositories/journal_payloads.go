@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/errgroup"
@@ -38,6 +39,29 @@ func (p StoredPayload) Load(ctx context.Context, store objectstore.ObjectStore, 
 // JournalPayloads are the payloads of one journal entry.
 type JournalPayloads struct {
 	Input, Result, Data StoredPayload
+}
+
+// StoreJournalPayloads writes the large payloads of entries to the object store and returns what goes in
+// the rows. key names the object of an entry.
+func StoreJournalPayloads(ctx context.Context, store objectstore.ObjectStore, rowLimit int, entries []workflow.JournalEntry, key func(sequence uint64, name string) string) ([]JournalPayloads, error) {
+	payloads := make([]JournalPayloads, len(entries))
+	batch := NewPayloadBatch(store, rowLimit)
+	for i, entry := range entries {
+		var err error
+		if entry.Input != nil {
+			payloads[i].Input, err = batch.Add(key(entry.Sequence, "input.json"), entry.Input)
+		}
+		if entry.Result != nil && err == nil {
+			payloads[i].Result, err = batch.Add(key(entry.Sequence, "result.json"), entry.Result)
+		}
+		if entry.Data != nil && err == nil {
+			payloads[i].Data, err = batch.Add(key(entry.Sequence, "data.json"), entry.Data)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("entry seq=%d: %w", entry.Sequence, err)
+		}
+	}
+	return payloads, batch.Store(ctx)
 }
 
 // LoadJournalPayloads fills the payloads of entries, reading several objects at once.
@@ -77,4 +101,19 @@ func loadJournalPayloads(ctx context.Context, store objectstore.ObjectStore, ent
 		load(payloads[i].Data, "data", entries[i].Sequence, &entries[i].Data)
 	}
 	return g.Wait()
+}
+
+// StoredEntries returns how many of the entries, from the first on, are among the stored ones.
+func StoredEntries(stored, entries []workflow.JournalEntry) int {
+	n := 0
+	for n < len(stored) && n < len(entries) {
+		a, b := stored[n], entries[n]
+		same := a.Sequence == b.Sequence && a.Type == b.Type && a.ThreadID == b.ThreadID && a.ExecID == b.ExecID &&
+			a.Timestamp.Sub(b.Timestamp).Abs() <= time.Microsecond // the precision of the databases
+		if !same {
+			break
+		}
+		n++
+	}
+	return n
 }

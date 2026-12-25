@@ -119,7 +119,7 @@ func (c *cronCluster) Accept(schemaID string, id pkgwf.ID, input map[string]any,
 	if fails {
 		return errors.New("database is away")
 	}
-	acceptor := services.NewWorkflowAcceptor(&config.Config{}, c.graphs, c.workflows, repositories.NewMemoryClaimRepository())
+	acceptor := services.NewWorkflowAcceptor(&config.Config{}, c.graphs, c.workflows, services.NewAcceptedWorkflows())
 	return acceptor.Accept(schemaID, id, input, environment)
 }
 

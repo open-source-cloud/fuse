@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,11 +21,14 @@ type WorkflowRepository struct {
 	pool        *pgxpool.Pool
 	store       objectstore.ObjectStore
 	definitions *repositories.DefinitionCache
+	opts        repositories.StoreOptions
 }
 
 // NewWorkflowRepository creates a new PostgreSQL-backed WorkflowRepository.
-func NewWorkflowRepository(pool *pgxpool.Pool, store objectstore.ObjectStore) repositories.WorkflowRepository {
-	return &WorkflowRepository{pool: pool, store: store, definitions: repositories.NewDefinitionCache(store)}
+func NewWorkflowRepository(pool *pgxpool.Pool, store objectstore.ObjectStore, opts ...repositories.StoreOption) repositories.WorkflowRepository {
+	return &WorkflowRepository{
+		pool: pool, store: store, definitions: repositories.NewDefinitionCache(store), opts: repositories.NewStoreOptions(opts),
+	}
 }
 
 func workflowOutputKey(id string) string {
@@ -107,92 +109,77 @@ func (r *WorkflowRepository) restoreOutput(ctx context.Context, wf *workflow.Wor
 	return nil
 }
 
-// putOutput writes the workflow's aggregated output to the object store and returns its key,
-// or nil when there is no output yet.
-func (r *WorkflowRepository) putOutput(ctx context.Context, wf *workflow.Workflow) (*string, error) {
+// outputPayload returns what the row keeps of the aggregated output, which is nothing before there is
+// one. An output too large for the row is in store, under its key, once the batch is stored.
+func (r *WorkflowRepository) outputPayload(wf *workflow.Workflow) (repositories.StoredPayload, *repositories.PayloadBatch, error) {
+	batch := repositories.NewPayloadBatch(r.store, r.opts.RowPayloadLimit)
 	output := wf.AggregatedOutputSnapshot()
 	if len(output) == 0 {
-		return nil, nil
+		return repositories.StoredPayload{}, batch, nil
 	}
-	key := workflowOutputKey(wf.ID().String())
-	data, err := json.Marshal(output)
+	payload, err := batch.Add(workflowOutputKey(wf.ID().String()), output)
 	if err != nil {
-		return nil, fmt.Errorf("postgres/workflow: marshal output: %w", err)
+		return payload, batch, fmt.Errorf("postgres/workflow: output: %w", err)
 	}
-	if err := r.store.Put(ctx, key, data); err != nil {
-		return nil, fmt.Errorf("postgres/workflow: put output: %w", err)
-	}
-	return &key, nil
+	return payload, batch, nil
 }
 
 // Create inserts a new workflow envelope, or returns repositories.ErrWorkflowExists when the id
 // is taken. It never updates an existing row, and writes the output object only after its own
 // insert won, so a losing duplicate cannot replace the winner's output.
 func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
+	return r.create(wf, nil)
+}
+
+// CreateClaimed inserts a new workflow envelope as Create does, claimed by nodeID.
+func (r *WorkflowRepository) CreateClaimed(wf *workflow.Workflow, nodeID string) error {
+	return r.create(wf, &nodeID)
+}
+
+func (r *WorkflowRepository) create(wf *workflow.Workflow, claimedBy *string) error {
 	ctx := context.Background()
-	var outputRef *string
-	if len(wf.AggregatedOutputSnapshot()) > 0 {
-		key := workflowOutputKey(wf.ID().String())
-		outputRef = &key
+	output, outputBatch, err := r.outputPayload(wf)
+	if err != nil {
+		return err
 	}
 	entries := wf.Journal().NewEntries()
-	refs, err := storeJournalPayloads(ctx, r.store, wf.ID().String(), entries)
+	payloads, err := storeJournalPayloads(ctx, r.store, r.opts, wf.ID().String(), entries)
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("postgres/workflow: begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO workflows (workflow_id, schema_id, schema_version, state, output_ref, environment, created_at, updated_at)
-		VALUES ($1, $2::varchar, (SELECT active_version FROM graph_schemas WHERE schema_id = $2::varchar), $3, $4, $5, NOW(), NOW())
-		ON CONFLICT (workflow_id) DO NOTHING
-	`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
-	if err != nil {
-		return fmt.Errorf("postgres/workflow: create: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
+	id, schemaID := wf.ID().String(), wf.Schema().ID
+	write := append(repositories.Write{
+		{Into: createRuns, Values: []any{id, schemaID, schemaID, wf.State().String(), output.Key, output.Row, wf.Environment(), claimedBy, claimedBy}},
+		runMetadataRows(wf),
+	}, entryRows(id, entries, payloads)...)
+	err = saveWrite(r.pool, r.opts, write)
+	if isUniqueViolation(err) {
 		return repositories.ErrWorkflowExists
 	}
-	if err := insertRunMetadata(ctx, tx, wf); err != nil {
-		return err
-	}
-	if err := insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
+	if err != nil {
 		return fmt.Errorf("postgres/workflow: create: %w", err)
 	}
 	wf.Journal().MarkPersisted()
-	_, err = r.putOutput(ctx, wf)
-	return err
+	if err := outputBatch.Store(ctx); err != nil {
+		return fmt.Errorf("postgres/workflow: store output: %w", err)
+	}
+	return nil
 }
 
 // Save persists a workflow envelope to PostgreSQL and output to the object store.
 func (r *WorkflowRepository) Save(wf *workflow.Workflow) error {
 	ctx := context.Background()
-	wfID := wf.ID().String()
-
-	outputRef, err := r.putOutput(ctx, wf)
+	output, batch, err := r.outputPayload(wf)
 	if err != nil {
 		return err
 	}
+	if err := batch.Store(ctx); err != nil {
+		return fmt.Errorf("postgres/workflow: store output: %w", err)
+	}
 
-	// environment is set once at create and intentionally excluded from the DO UPDATE clause:
-	// later saves happen on every state change and must not clobber the original scope (ADR-0031).
-	// A workflow that ended belongs to no node, so any node can take a retry of it.
-	_, err = r.pool.Exec(ctx, `
-		INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-		ON CONFLICT (workflow_id) DO UPDATE SET
-			state = EXCLUDED.state,
-			output_ref = EXCLUDED.output_ref,
-			claimed_by = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_by END,
-			claimed_at = CASE WHEN EXCLUDED.state IN ('finished', 'error', 'cancelled') THEN NULL ELSE workflows.claimed_at END,
-			updated_at = NOW()
-	`, wfID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment())
+	err = saveWrite(r.pool, r.opts, repositories.Write{{Into: saveRuns, Values: []any{
+		wf.ID().String(), wf.Schema().ID, wf.State().String(), output.Key, output.Row, wf.Environment(),
+	}}})
 	if err != nil {
 		return fmt.Errorf("postgres/workflow: save: %w", err)
 	}
@@ -353,35 +340,6 @@ func (r *WorkflowRepository) loadGraph(ctx context.Context, schemaID string, ver
 	return workflow.NewGraph(schema)
 }
 
-// GetSnapshotRef returns the object store key of the execution snapshot.
-func (r *WorkflowRepository) GetSnapshotRef(workflowID string) (string, error) {
-	ctx := context.Background()
-	var ref *string
-	err := r.pool.QueryRow(ctx,
-		`SELECT snapshot_ref FROM workflows WHERE workflow_id = $1`, workflowID,
-	).Scan(&ref)
-	if err != nil {
-		return "", fmt.Errorf("postgres/workflow: get snapshot ref: %w", err)
-	}
-	if ref == nil {
-		return "", nil
-	}
-	return *ref, nil
-}
-
-// SetSnapshotRef records the object store key of the execution snapshot.
-func (r *WorkflowRepository) SetSnapshotRef(workflowID string, snapshotRef string) error {
-	ctx := context.Background()
-	_, err := r.pool.Exec(ctx,
-		`UPDATE workflows SET snapshot_ref = $2, updated_at = NOW() WHERE workflow_id = $1`,
-		workflowID, snapshotRef,
-	)
-	if err != nil {
-		return fmt.Errorf("postgres/workflow: set snapshot ref: %w", err)
-	}
-	return nil
-}
-
 // FindExecutions returns one page of the workflow executions that pass the filter, newest first.
 func (r *WorkflowRepository) FindExecutions(filter repositories.ExecutionListFilter) (*repositories.ExecutionListResult, error) {
 	ctx := context.Background()
@@ -515,15 +473,13 @@ func (r *WorkflowRepository) runMetadata(ctx context.Context, ids []string) (map
 	return found, rows.Err()
 }
 
-// insertRunMetadata stores what a new workflow keeps for lists.
-func insertRunMetadata(ctx context.Context, tx pgx.Tx, wf *workflow.Workflow) error {
+// runMetadataRows returns the rows of what a new workflow keeps for lists.
+func runMetadataRows(wf *workflow.Workflow) repositories.Rows {
+	rows := repositories.Rows{Into: createRunMetadata}
 	for name, value := range wf.RunMetadata() {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO run_metadata (workflow_id, name, value) VALUES ($1, $2, $3)`, wf.ID().String(), name, value); err != nil {
-			return fmt.Errorf("postgres/workflow: save run metadata: %w", err)
-		}
+		rows.Values = append(rows.Values, wf.ID().String(), name, value)
 	}
-	return nil
+	return rows
 }
 
 // restoreState sets the workflow state directly without appending a journal entry.

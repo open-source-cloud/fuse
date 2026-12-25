@@ -2,7 +2,6 @@ package actors
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -43,13 +42,13 @@ func NewWorkflowHandlerFactory(
 	workflowRepository repositories.WorkflowRepository,
 	journalRepository repositories.JournalRepository,
 	awakeableRepository repositories.AwakeableRepository,
-	store objectstore.ObjectStore,
 	traceRepo repositories.TraceRepository,
 	eventBus events.EventBus,
 	fuseMetrics *metrics.FuseMetrics,
 	tracingProvider *tracing.Provider,
 	secretStore secrets.SecretStore,
 	claimRepo repositories.ClaimRepository,
+	accepted *services.AcceptedWorkflows,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
 	contracts *contract.Checker,
@@ -71,13 +70,13 @@ func NewWorkflowHandlerFactory(
 				workflowRepository: workflowRepository,
 				journalRepo:        journalRepository,
 				awakeableRepo:      awakeableRepository,
-				objectStore:        store,
 				traceRepo:          traceRepo,
 				eventBus:           eventBus,
 				fuseMetrics:        fuseMetrics,
 				tracingProvider:    tracingProvider,
 				secretStore:        secretStore,
 				claimRepo:          claimRepo,
+				accepted:           accepted,
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
 				contracts:          contracts,
@@ -105,13 +104,13 @@ type (
 		workflowRepository repositories.WorkflowRepository
 		journalRepo        repositories.JournalRepository
 		awakeableRepo      repositories.AwakeableRepository
-		objectStore        objectstore.ObjectStore
 		traceRepo          repositories.TraceRepository
 		eventBus           events.EventBus
 		fuseMetrics        *metrics.FuseMetrics
 		tracingProvider    *tracing.Provider
 		secretStore        secrets.SecretStore
 		claimRepo          repositories.ClaimRepository
+		accepted           *services.AcceptedWorkflows
 		tracker            *activity.Tracker
 		tracked            bool // counted by tracker as running
 		startSlots         chan struct{}
@@ -229,18 +228,26 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	defer func() { <-a.startSlots }()
 
 	id := msg.args.workflowID
-	saved := a.workflowRepository.Exists(id.String())
-	if saved {
+	accepted := a.takeAccepted(id)
+	saved := !accepted && a.workflowRepository.Exists(id.String())
+	switch {
+	case accepted:
+		if err := a.graphService.EnsureNodeMetadata(a.workflow.Graph()); err != nil {
+			a.Log().Error("failed to populate graph node metadata for workflow %s: %s", id, err)
+			a.stopInstance(id, "start-failed")
+			return
+		}
+	case saved:
 		if !a.load(id) {
 			return
 		}
-	} else if !a.create(msg) {
+	case !a.create(msg):
 		return
 	}
 	a.Log().AddFields(gen.LogField{Name: "schema", Value: a.workflow.Schema().ID})
 	// Claim this workflow for this node before running it; if another live node owns it, bow out so
 	// we don't run a duplicate and the claim sweep of other nodes cannot steal it (ADR-0018, #89).
-	if !a.claimForThisNode(id) {
+	if !accepted && !a.claimForThisNode(id) {
 		return
 	}
 	// The environment is the one saved with the workflow, so resolution stays deterministic across
@@ -276,6 +283,9 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		// The input is not logged: it can hold personal data. The execution trace has it.
 		a.Log().Info("workflow %s of schema %s started", id, a.workflow.Schema().ID)
 		action := a.workflow.Start()
+		if t := action.Type(); t == workflowactions.ActionRunFunction || t == workflowactions.ActionRunParallelFunctions {
+			a.markRunning() // now, so that it is stored together with the first step
+		}
 		a.persistJournal()
 		a.startWorkflowTimeout()
 		a.handleWorkflowAction(action)
@@ -324,6 +334,18 @@ func (a *WorkflowHandler) finishInterruptedEnd() bool {
 		}
 	}
 	a.sendWorkflowCompleted()
+	return true
+}
+
+// takeAccepted takes the workflow that this node saved and claimed a moment ago, for a trigger, so that
+// it is not read back. The claim has to be fresh: no other node may have taken the workflow since.
+func (a *WorkflowHandler) takeAccepted(id workflow.ID) bool {
+	wf := a.accepted.Take(id, a.config.HA.LeaseTimeout/2)
+	if wf == nil {
+		return false
+	}
+	a.refreshHeartbeat()
+	a.workflow = wf
 	return true
 }
 
@@ -718,32 +740,6 @@ func (a *WorkflowHandler) persistWorkflowState() {
 	a.waiting.Changed(a.workflow.ID().String())
 }
 
-func (a *WorkflowHandler) persistSnapshot() {
-	snap := internalworkflow.BuildExecutionSnapshot(
-		a.workflow.ID().String(),
-		a.workflow.Graph().ID(),
-		a.workflow.State(),
-		a.workflow.Journal().Entries(),
-		a.workflow.AggregatedOutputSnapshot(),
-	)
-
-	data, err := json.Marshal(snap)
-	if err != nil {
-		a.Log().Error("failed to marshal execution snapshot for %s: %s", a.workflow.ID(), err)
-		return
-	}
-
-	key := fmt.Sprintf("workflows/%s/execution-snapshot.json", a.workflow.ID())
-	if putErr := a.objectStore.Put(context.Background(), key, data); putErr != nil {
-		a.Log().Error("failed to write execution snapshot for %s: %s", a.workflow.ID(), putErr)
-		return
-	}
-
-	if refErr := a.workflowRepository.SetSnapshotRef(a.workflow.ID().String(), key); refErr != nil {
-		a.Log().Error("failed to set snapshot ref for %s: %s", a.workflow.ID(), refErr)
-	}
-}
-
 func (a *WorkflowHandler) buildTrace() *internalworkflow.ExecutionTrace {
 	trace := internalworkflow.BuildTrace(
 		a.workflow.ID().String(),
@@ -874,13 +870,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	a.rootSpan.End()
 
 	// The terminal state goes last: whoever polls the status and sees the workflow ended can read
-	// its snapshot and trace right away.
+	// its snapshot and trace right away. Both take the steps from the journal.
+	a.persistJournal()
 	trace := a.buildTrace()
 	a.logEnd(trace)
-	traceSaved := make(chan error, 1)
-	go func() { traceSaved <- a.traceRepo.Save(trace) }()
-	a.persistSnapshot()
-	if err := <-traceSaved; err != nil {
+	if err := a.traceRepo.Save(trace); err != nil {
 		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
 	}
 	notifyFailure, notifyEnd := a.recordFailure(), a.recordEnd()
@@ -1102,6 +1096,13 @@ func (a *WorkflowHandler) startWorkflowTimeout() {
 	}
 }
 
+// markRunning records that the workflow runs, once: a step that follows another changes nothing.
+func (a *WorkflowHandler) markRunning() {
+	if a.workflow.State() != internalworkflow.StateRunning {
+		a.workflow.SetState(internalworkflow.StateRunning)
+	}
+}
+
 // advance runs what Next returned for a thread after one of its nodes got a result. Nothing left to
 // run means the thread ended, which finishes a foreach iteration or, maybe, the workflow.
 func (a *WorkflowHandler) advance(threadID uint16, action workflowactions.Action) {
@@ -1143,7 +1144,7 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		if a.workflow.IsWorkerStep(retryAction.FunctionExecID) {
 			a.startExecutionTimeout(retryAction.FunctionExecID, retryAction.Delay)
 		}
-		a.workflow.SetState(internalworkflow.StateRunning)
+		a.markRunning()
 	}
 }
 
@@ -1176,7 +1177,7 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 		a.Log().Error("failed to report the input error of exec %s: %s", action.FunctionExecID, err)
 		return true
 	}
-	a.workflow.SetState(internalworkflow.StateRunning)
+	a.markRunning()
 	return true
 }
 
@@ -1235,7 +1236,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 		a.Log().Error("failed to send execute function message to %s: %s", workflowPool, err)
 		return
 	}
-	a.workflow.SetState(internalworkflow.StateRunning)
+	a.markRunning()
 }
 
 // --- Sleep / Wait ---

@@ -135,7 +135,7 @@ x-fuse-env-load: &fuse-env-load
   DB_DRIVER: "${LOAD_DB_DRIVER:-mysql}"
   DB_MYSQL_DSN: "fuse:fuse@tcp(mysql:3306)/fuse"
   DB_MAX_OPEN_CONNS: "25"
-  DB_MAX_IDLE_CONNS: "5"
+  DB_MAX_IDLE_CONNS: "25"
   OBJECT_STORE_S3_BUCKET: "fuse-load"
   OBJECT_STORE_S3_ENDPOINT: "s3-delay:9000"
   CLUSTER_ETCD_CLUSTER: "fuse-load"

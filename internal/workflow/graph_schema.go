@@ -44,6 +44,10 @@ type GraphSchema struct {
 	Chat *ChatConfig `json:"chat,omitempty"`
 }
 
+// schemaValidator is shared because it keeps what it learned about each type. A new one reads the tags
+// of every struct again, and a schema is validated several times for each execution.
+var schemaValidator = validator.New(validator.WithRequiredStructEnabled())
+
 // NewGraphSchemaFromJSON creates a new graph schema from a JSON specification
 func NewGraphSchemaFromJSON(jsonSpec []byte) (*GraphSchema, error) {
 	var schema *GraphSchema
@@ -59,8 +63,7 @@ func NewGraphSchemaFromJSON(jsonSpec []byte) (*GraphSchema, error) {
 
 // Validate validates the graph schema
 func (f *GraphSchema) Validate() error {
-	validate := validator.New(validator.WithRequiredStructEnabled())
-	if err := validate.Struct(f); err != nil {
+	if err := schemaValidator.Struct(f); err != nil {
 		return err
 	}
 	if f.OnFailure != nil {

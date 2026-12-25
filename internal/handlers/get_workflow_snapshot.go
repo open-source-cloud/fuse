@@ -1,14 +1,12 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 
 	"ergo.services/ergo/gen"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
 
 type (
@@ -17,7 +15,6 @@ type (
 		Handler
 		workflowRepo repositories.WorkflowRepository
 		journalRepo  repositories.JournalRepository
-		store        objectstore.ObjectStore
 	}
 	// GetWorkflowSnapshotHandlerFactory is a factory for creating GetWorkflowSnapshotHandler actors
 	GetWorkflowSnapshotHandlerFactory HandlerFactory[*GetWorkflowSnapshotHandler]
@@ -34,14 +31,12 @@ const (
 func NewGetWorkflowSnapshotHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	journalRepo repositories.JournalRepository,
-	store objectstore.ObjectStore,
 ) *GetWorkflowSnapshotHandlerFactory {
 	return &GetWorkflowSnapshotHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &GetWorkflowSnapshotHandler{
 				workflowRepo: workflowRepo,
 				journalRepo:  journalRepo,
-				store:        store,
 			}
 		},
 	}
@@ -49,7 +44,7 @@ func NewGetWorkflowSnapshotHandlerFactory(
 
 // HandleGet handles GET /v1/workflows/{workflowID}/snapshot
 // @Summary Get workflow execution snapshot
-// @Description Returns the execution snapshot for a workflow. If a persisted snapshot exists, it is returned directly. Otherwise, a live snapshot is built from the journal.
+// @Description Returns the execution snapshot of a workflow, built from its journal.
 // @Tags workflows
 // @Produce json
 // @Param workflowID path string true "Workflow ID"
@@ -69,20 +64,6 @@ func (h *GetWorkflowSnapshotHandler) HandleGet(_ gen.PID, w http.ResponseWriter,
 		return h.SendNotFound(w, "workflow not found", EmptyFields)
 	}
 
-	// Try to serve persisted snapshot first
-	snapshotRef, _ := h.workflowRepo.GetSnapshotRef(workflowID)
-	if snapshotRef != "" {
-		data, getErr := h.store.Get(context.Background(), snapshotRef)
-		if getErr == nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data) //nolint:gosec // sent as application/json
-			return nil
-		}
-		// Fall through to live build if object store read fails
-	}
-
-	// Live fallback: build snapshot from journal entries
 	entries, loadErr := h.journalRepo.LoadAll(workflowID)
 	if loadErr != nil {
 		return h.SendInternalError(w, loadErr)

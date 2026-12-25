@@ -74,6 +74,8 @@ type (
 		// queue message received by two replicas) therefore cannot overwrite each other. The
 		// journal entries the workflow already has are saved with it, all or nothing.
 		Create(workflow *workflow.Workflow) error
+		// CreateClaimed does the same and claims the workflow for nodeID in the same step (ADR-0018).
+		CreateClaimed(workflow *workflow.Workflow, nodeID string) error
 		// FindByState returns workflow IDs for workflows in any of the given states
 		FindByState(states ...workflow.State) ([]string, error)
 		// SaveSubWorkflowRef stores a parent-child workflow relationship
@@ -82,10 +84,6 @@ type (
 		FindSubWorkflowRef(childID string) (*workflow.SubWorkflowRef, error)
 		// FindActiveSubWorkflows finds all sub-workflow references for a parent
 		FindActiveSubWorkflows(parentID string) ([]*workflow.SubWorkflowRef, error)
-		// GetSnapshotRef returns the object store key of the execution snapshot (empty if not set)
-		GetSnapshotRef(workflowID string) (string, error)
-		// SetSnapshotRef records the object store key of the execution snapshot
-		SetSnapshotRef(workflowID string, snapshotRef string) error
 		// FindExecutions returns one page of the workflow executions that pass the filter, newest first.
 		FindExecutions(filter ExecutionListFilter) (*ExecutionListResult, error)
 		// FindRunMetadata returns what a workflow keeps for lists (ADR-0098), empty when it has nothing.

@@ -13,7 +13,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,20 +22,21 @@ import (
 // visible in the repository.
 type terminalSaveSpy struct {
 	repositories.WorkflowRepository
-	traceRepo repositories.TraceRepository
+	traceRepo   repositories.TraceRepository
+	journalRepo repositories.JournalRepository
 
-	state          internalworkflow.State
-	traceReadable  bool
-	snapshotStored bool
+	state         internalworkflow.State
+	traceReadable bool
+	journalEnded  bool
 }
 
 func (s *terminalSaveSpy) Save(wf *internalworkflow.Workflow) error {
 	id := wf.ID().String()
 	_, traceErr := s.traceRepo.FindByWorkflowID(id)
-	ref, refErr := s.GetSnapshotRef(id)
+	entries, journalErr := s.journalRepo.LoadAll(id)
 	s.state = wf.State()
 	s.traceReadable = traceErr == nil
-	s.snapshotStored = refErr == nil && ref != ""
+	s.journalEnded = journalErr == nil && len(entries) > 0 && entries[len(entries)-1].State == wf.State()
 	return s.WorkflowRepository.Save(wf)
 }
 
@@ -50,14 +50,13 @@ func newTerminalHandler(t *testing.T) (*WorkflowHandler, *terminalSaveSpy) {
 	t.Helper()
 	wf := internalworkflow.New(workflow.NewID(), subwfChildGraph(t), "default")
 	traceRepo := repositories.NewMemoryTraceRepository()
-	spy := &terminalSaveSpy{WorkflowRepository: repositories.NewMemoryWorkflowRepository(), traceRepo: traceRepo}
-	handler, _ := subwfNewHandler(wf, spy, repositories.NewMemoryJournalRepository())
+	spy := &terminalSaveSpy{WorkflowRepository: repositories.NewMemoryWorkflowRepository(), traceRepo: traceRepo, journalRepo: repositories.NewMemoryJournalRepository()}
+	handler, _ := subwfNewHandler(wf, spy, spy.journalRepo)
 
 	provider, err := tracing.NewProvider(&config.Config{})
 	require.NoError(t, err)
 	handler.Process = &terminalProcess{subwfProcess{log: &subwfLog{}}}
 	handler.traceRepo = traceRepo
-	handler.objectStore = objectstore.NewMemoryObjectStore()
 	handler.eventBus = events.NewMemoryBus(t.Context())
 	handler.fuseMetrics = metrics.NewFuseMetrics()
 	handler.tracingProvider = provider
@@ -66,7 +65,7 @@ func newTerminalHandler(t *testing.T) (*WorkflowHandler, *terminalSaveSpy) {
 	return handler, spy
 }
 
-func TestWorkflowHandler_TerminalStateIsSavedAfterTraceAndSnapshot(t *testing.T) {
+func TestWorkflowHandler_TerminalStateIsSavedAfterTraceAndJournal(t *testing.T) {
 	tests := []struct {
 		name string
 		end  func(*WorkflowHandler) error
@@ -98,7 +97,7 @@ func TestWorkflowHandler_TerminalStateIsSavedAfterTraceAndSnapshot(t *testing.T)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, spy.state, "the terminal state must be saved")
 			assert.True(t, spy.traceReadable, "the trace must be readable once the state is terminal")
-			assert.True(t, spy.snapshotStored, "the snapshot must be stored once the state is terminal")
+			assert.True(t, spy.journalEnded, "the journal, which the trace and the snapshot are built from, must have the end")
 			trace, traceErr := handler.traceRepo.FindByWorkflowID(handler.workflow.ID().String())
 			require.NoError(t, traceErr)
 			assert.Equal(t, tt.want, trace.Status)
