@@ -234,12 +234,19 @@ func writesFile(functionID string, args map[string]any) bool {
 	return can && args[name] != nil && args[name] != ""
 }
 
-var errAgentTools = errors.New("in a test, an agent can only use tools without effects: list them in allowedTools, without mcpServers and toolBindings, or give the step a mock")
+// slowTools are safe functions that an agent leaves to the engine (ADR-0071). A test has no engine
+// that would run them and wake the agent.
+var slowTools = map[string]bool{
+	"fuse/pkg/fiscal/read-any-xml": true,
+	"fuse/pkg/logic/timer":         true,
+}
+
+var errAgentTools = errors.New("in a test, an agent can only use tools without effects: list them in allowedTools, without mcpServers, toolBindings and agents, or give the step a mock")
 
 // checkAgent refuses an agent that could act on the outside world through a tool. Without allowedTools
 // an agent gets every tool of the engine.
 func checkAgent(args map[string]any) error {
-	for _, name := range []string{"mcpServers", "toolBindings"} {
+	for _, name := range []string{"mcpServers", "toolBindings", "agents"} {
 		if !isEmptyList(args[name]) {
 			return errAgentTools
 		}
@@ -254,7 +261,7 @@ func checkAgent(args map[string]any) error {
 	}
 	for _, tool := range tools {
 		id, _ := tool.(string)
-		if _, writes := fileInputs[id]; !isSafe(id) || writes || id == agentFunction {
+		if _, writes := fileInputs[id]; !isSafe(id) || writes || slowTools[id] || id == agentFunction {
 			return fmt.Errorf("%w (%v)", errAgentTools, tool)
 		}
 	}

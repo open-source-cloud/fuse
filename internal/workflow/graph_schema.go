@@ -35,6 +35,8 @@ type GraphSchema struct {
 	Input *DataContract `json:"input,omitempty"`
 	// Output is what the result of the workflow is and must look like (ADR-0082)
 	Output *OutputContract `json:"output,omitempty"`
+	// Chat lets people and apps talk to the agents of the workflow (ADR-0072)
+	Chat *ChatConfig `json:"chat,omitempty"`
 }
 
 // NewGraphSchemaFromJSON creates a new graph schema from a JSON specification
@@ -87,6 +89,7 @@ func (f *GraphSchema) Clone() GraphSchema {
 		A2A:       f.A2A.Clone(),
 		Input:     f.Input.clone(),
 		Output:    f.Output.clone(),
+		Chat:      f.Chat.Clone(),
 	}
 	if f.Concurrency != nil {
 		cc := *f.Concurrency

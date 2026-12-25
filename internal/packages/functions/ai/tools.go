@@ -17,9 +17,8 @@ import (
 // pointing the right way (packages -> ai).
 type ToolRegistry interface {
 	// ListTools returns the functions eligible to be exposed to the model as
-	// tools. Per ADR-0007 (Phase B) this is synchronous, declared-parameter
-	// functions only; asynchronous/intercepted and schemaless functions are
-	// excluded by the implementation.
+	// tools: synchronous functions with declared parameters, and the slow ones an
+	// agent may use without bound inputs (ADR-0071).
 	ListTools() []ToolDescriptor
 	// InvokeTool runs the function identified by its full id (e.g.
 	// "fuse/pkg/logic/sum") synchronously in-process and returns its result inline
@@ -46,6 +45,12 @@ type ToolDescriptor struct {
 	// OptIn tools are offered only when allowedTools names them. Imported packages can add
 	// hundreds of functions, and providers cap the number of tools (OpenAI: 128).
 	OptIn bool
+	// Repeatable tools may run again when a restart cut them off (ADR-0070).
+	Repeatable bool
+	// Slow tools are run by the engine while the agent is stopped (ADR-0071).
+	Slow bool
+	// Restartable slow tools may be started again with the same execution id after a restart.
+	Restartable bool
 }
 
 // toolNameSeparator replaces "/" in tool names because most providers restrict

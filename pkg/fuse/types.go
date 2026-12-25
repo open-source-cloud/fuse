@@ -439,6 +439,9 @@ type FunctionMetadata struct {
 	Output    OutputMetadata `json:"output,omitempty"`
 	// HTTP is the request a "rest" function sends, for packages imported from OpenAPI.
 	HTTP *HTTPOperation `json:"http,omitempty"`
+	// Repeatable says that running the function twice with the same input does no more than running
+	// it once, so an agent may run it again when a restart cut it off.
+	Repeatable bool `json:"repeatable,omitempty"`
 }
 
 // HTTPOperation describes the API call of a "rest" function and which input fills each part.

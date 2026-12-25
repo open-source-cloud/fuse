@@ -33,7 +33,8 @@ drives the turns, and Fuse decides which tools exist, runs them and shapes the o
 - `internal/llm` holds named providers built per environment
   ([ADR-0031](0031-settings-secrets-and-environments.md)). A provider returns an adk-go `model.LLM`.
   OpenAI, OpenRouter and Ollama use Chat Completions; Anthropic and Gemini use their own protocol.
-- `ai/agent` runs an adk-go `llmagent` in an in-memory session that lives as long as the node.
+- `ai/agent` runs an adk-go `llmagent` in an in-memory session that lives as long as the node. Since
+  [ADR-0070](0070-agent-runs-survive-a-restart.md) the session is stored.
   Fuse functions, bound tools ([ADR-0042](0042-agent-tool-credentials-bound-on-the-node.md)) and MCP
   server tools are adk-go tools that call the same code as before.
 - `ai/chat` and the data functions make one model call each, without an agent.

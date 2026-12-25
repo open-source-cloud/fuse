@@ -3,6 +3,7 @@ package packages
 import (
 	"slices"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -92,6 +93,10 @@ type InternalOptions struct {
 	OCR ocr.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
+	// Agents keeps ai/agent runs so they survive a restart (ADR-0070)
+	Agents agents.Store
+	// Live shows the answers of conversations while they are written (ADR-0072)
+	Live *agents.Live
 	// DataModels finds the saved data models (ADR-0060)
 	DataModels *datamodel.Registry
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
@@ -122,7 +127,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets),
+		agent:       agentOptions(opts.Secrets, opts.Agents, opts.Live),
 		approvals:   opts.Approvals,
 		dataModels:  opts.DataModels,
 		a2a:         opts.A2A,

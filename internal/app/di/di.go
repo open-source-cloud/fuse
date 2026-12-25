@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -59,6 +60,7 @@ var PackageModule = fx.Module(
 	"package",
 	fx.Provide(
 		packages.NewPackageRegistry,
+		func() *agents.Live { return &agents.Live{} },
 		provideInternalPackages,
 		providePackageRegistration,
 	),
@@ -88,6 +90,8 @@ func provideInternalPackages(
 	credentials services.CredentialService,
 	secretStore secrets.SecretStore,
 	approvals repositories.ApprovalRepository,
+	agentRuns repositories.AgentRepository,
+	live *agents.Live,
 	dataModels *datamodel.Registry,
 	cfg *config.Config,
 ) packages.InternalPackages {
@@ -98,6 +102,8 @@ func provideInternalPackages(
 		Credentials:   credentials,
 		Secrets:       secretStore,
 		Approvals:     approvals,
+		Agents:        agentRuns,
+		Live:          live,
 		DataModels:    dataModels,
 		PublicURL:     cfg.Server.PublicURL,
 		Cloud: cloud.Options{

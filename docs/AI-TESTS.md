@@ -76,7 +76,8 @@ To go on, give the step an output in `mocks`, for the whole test set or for one 
 Any step can have a mock, also an AI step that is not the one in question. A sleep ends at once.
 
 An `ai/agent` step only runs when `allowedTools` names its tools and all of them are functions that change
-nothing, with no `mcpServers` and no `toolBindings`. Otherwise it needs a mock.
+nothing, with no `mcpServers`, `toolBindings` or `agents`. Otherwise it needs a mock. In a test an agent
+starts without earlier messages or memories, and keeps none.
 
 ## Checks
 

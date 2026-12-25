@@ -37,6 +37,8 @@ const (
 	RunReplays MessageType = "replays:run"
 	// ScheduleChanged message type - a schedule was paused, resumed or got a backfill
 	ScheduleChanged MessageType = "schedule:changed"
+	// AgentWaitDue message type - a slow tool call of an agent may have an outcome
+	AgentWaitDue MessageType = "workflow:agent:wait-due"
 )
 
 // Message defines the basic Message

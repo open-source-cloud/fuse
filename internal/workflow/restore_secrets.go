@@ -47,7 +47,7 @@ func (w *Workflow) secretUnavailable(node *Node, ref InputMapping) error {
 	case SourceCredential:
 		_, err = w.resolveCredential(ref.Variable)
 	default:
-		_, err = w.resolveSchemaValue(ref.Value)
+		_, err = w.ResolveSchemaValue(ref.Value)
 	}
 	if err == nil {
 		err = errors.New("the step does not say which of its edges the value came from")

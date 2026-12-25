@@ -77,7 +77,11 @@ func (a *WorkflowHandler) scheduleApprovalExpiry(execID workflow.ExecID, after t
 // but never reached the workflow is delivered instead.
 func (a *WorkflowHandler) handleMsgApprovalExpired(msg messaging.Message) error {
 	expired, ok := msg.Args.(messaging.ApprovalExpiredMessage)
-	if !ok || a.isTerminalState() || !a.workflow.IsCurrentExec(expired.ExecID) {
+	if !ok || a.isTerminalState() {
+		return nil
+	}
+	w, handled := a.takeAgentWait(expired.ExecID, msg)
+	if handled || (w == nil && !a.workflow.IsCurrentExec(expired.ExecID)) {
 		return nil
 	}
 	ap, err := a.closeExpiredApproval(expired.ExecID)

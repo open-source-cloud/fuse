@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestListTools_PDFButNotOCR(t *testing.T) {
+func TestListTools_PDFAndOCR(t *testing.T) {
 	engine := pdf.New(pdf.Options{})
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
 	reg.Register(pdfpkg.New(nil, engine))
@@ -18,7 +18,8 @@ func TestListTools_PDFButNotOCR(t *testing.T) {
 	ids := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
 	assert.Contains(t, ids, pdfpkg.PackageID+"/"+pdfpkg.ToMarkdownFunctionID)
-	for _, id := range []string{ocr.TesseractFunctionID, ocr.DatalabFunctionID, ocr.DatalabExtractFunctionID} {
+	assert.True(t, ids[ocr.PackageID+"/"+ocr.TesseractFunctionID].OptIn)
+	for _, id := range []string{ocr.DatalabFunctionID, ocr.DatalabExtractFunctionID} {
 		assert.NotContains(t, ids, ocr.PackageID+"/"+id)
 	}
 }

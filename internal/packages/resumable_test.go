@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
@@ -14,6 +15,7 @@ import (
 )
 
 // Recovery runs a resumable step again, so a function that acts on the outside world must not be one.
+// An agent can, because it goes on from its last saved turn (ADR-0070).
 func TestMapToRegistryPackage_Resumable(t *testing.T) {
 	aiPkg := ai.New(nil, nil, nil, ai.Options{})
 	tests := []struct {
@@ -23,9 +25,11 @@ func TestMapToRegistryPackage_Resumable(t *testing.T) {
 	}{
 		{aiPkg, ai.ChatFunctionID, true},
 		{aiPkg, ai.DecideFunctionID, true},
-		{aiPkg, ai.AgentFunctionID, false},
+		{aiPkg, ai.AgentFunctionID, true},
 		{ocr.New(ocr.Options{}), ocr.TesseractFunctionID, true},
 		{logic.New(), logic.TimerFunctionID, true},
+		{data.New(nil, nil), data.SortFunctionID, true},
+		{data.NewStats(nil), data.DescribeFunctionID, true},
 		{fiscal.New(nil, nil, nil), fiscal.ReadAnyXMLFunctionID, true},
 		{approval.New(approval.Options{}), "request", false},
 	}

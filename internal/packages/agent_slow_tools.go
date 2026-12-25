@@ -1,0 +1,88 @@
+package packages
+
+import (
+	"slices"
+
+	"github.com/open-source-cloud/fuse/internal/approval"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
+)
+
+// slowTool says how a function that does not answer inline is offered to an agent (ADR-0071).
+type slowTool struct {
+	description string
+	// inputs a model may fill. The others exist only when the node binds them.
+	inputs []string
+	// bind lists the inputs the node must bind, because they carry a credential or decide who is
+	// asked or what runs. A tool without any can be offered through allowedTools alone.
+	bind []string
+	// restartable tools may be started again with the same execution id after a restart.
+	restartable bool
+}
+
+// slowTools lists the slow functions an agent may use. All are opt-in.
+var slowTools = map[string]slowTool{
+	system.SleepFullFunctionID: {
+		description: "Stop and go on after some time, up to 720h. Nothing else happens until then.",
+		inputs:      []string{"duration", "reason"},
+	},
+	system.WaitFullFunctionID: {
+		description: "Stop until an outside event arrives and return its data, or timedOut when timeout passes first.",
+		inputs:      []string{"timeout"},
+	},
+	system.SubWorkflowFullFunctionID: {
+		description: "Run a workflow and return its output when it ends.",
+		inputs:      []string{"input"},
+		bind:        []string{"schemaId"},
+	},
+	approval.RequestFullFunctionID: {
+		description: "Ask a person to approve something and return their decision. Ask before the action, not after it.",
+		inputs:      []string{"title", "message", "expiresIn"},
+		bind:        []string{"approvers"},
+		restartable: true, // the same execution id finds the request it already made
+	},
+	ocr.PackageID + "/" + ocr.TesseractFunctionID: {
+		description: "Read the text of a scanned PDF or an image.",
+		inputs:      []string{"file", "pages", "languages", "layout"},
+		restartable: true,
+	},
+	ocr.PackageID + "/" + ocr.DatalabFunctionID: {
+		description: "Read a scanned PDF or an image as Markdown.",
+		inputs:      []string{"file", "pages", "mode"},
+		bind:        []string{"apiKey"},
+		restartable: true,
+	},
+	ocr.PackageID + "/" + ocr.DatalabExtractFunctionID: {
+		description: "Extract data from a PDF or an image, following a JSON Schema.",
+		inputs:      []string{"file", "pages", "schema", "mode"},
+		bind:        []string{"apiKey"},
+		restartable: true,
+	},
+	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {
+		description: "Read the invoices of an XML file of any layout.",
+		inputs:      []string{"file"},
+		restartable: true,
+	},
+}
+
+// describe returns the descriptor of a slow tool without the bound inputs.
+func (s slowTool) describe(functionID string, fn *LoadedFunction, bound map[string]struct{}) ai.ToolDescriptor {
+	params := make([]workflow.ParameterSchema, 0, len(s.inputs))
+	for name, p := range fn.Metadata.Input.Parameters {
+		if _, isBound := bound[name]; !isBound && slices.Contains(s.inputs, name) {
+			params = append(params, p)
+		}
+	}
+	return ai.ToolDescriptor{
+		FunctionID:  functionID,
+		MangledName: ai.MangleToolName(functionID),
+		Description: s.description,
+		Parameters:  ai.ParameterSchemaToJSONSchema(params),
+		OptIn:       true,
+		Slow:        true,
+		Restartable: s.restartable,
+	}
+}

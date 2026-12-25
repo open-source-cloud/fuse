@@ -61,9 +61,10 @@ func TestListTools_IncludesSyncSchemaFunctionsOnly(t *testing.T) {
 	assert.Contains(t, byID, "fuse/pkg/logic/sum")
 	assert.Contains(t, byID, "fuse/pkg/logic/rand")
 
-	// Excluded: intercepted system functions.
-	assert.NotContains(t, byID, system.SleepFullFunctionID)
-	assert.NotContains(t, byID, system.WaitFullFunctionID)
+	// Only when the node names them: the slow tools the engine runs for the agent.
+	assert.True(t, byID[system.SleepFullFunctionID].OptIn)
+	assert.True(t, byID[system.WaitFullFunctionID].Slow)
+	// Excluded: a model must not choose which workflow runs, and foreach is for graphs.
 	assert.NotContains(t, byID, system.SubWorkflowFullFunctionID)
 	assert.NotContains(t, byID, system.ForEachFullFunctionID)
 	// Excluded: async (timer) and schemaless (if), and the whole ai package.

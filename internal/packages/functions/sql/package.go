@@ -39,13 +39,17 @@ func New(models *datamodel.Registry, store *files.Store) *workflow.Package {
 // which may be nil.
 func NewWithPools(pools *Pools, models *datamodel.Registry, store *files.Store) *workflow.Package {
 	f := &functions{Pools: pools, models: models, files: store}
+	query := workflow.NewFunction(QueryFunctionID, queryMetadata(), f.query)
+	query.Metadata.Repeatable = true // both reads run in a read-only transaction
+	findRows := workflow.NewFunction(FindRowsFunctionID, findRowsMetadata(), f.findRows)
+	findRows.Metadata.Repeatable = true
 	return workflow.NewPackage(
 		PackageID,
-		workflow.NewFunction(QueryFunctionID, queryMetadata(), f.query),
+		query,
 		workflow.NewFunction(ExecFunctionID, execMetadata(), f.exec),
 		workflow.NewFunction(CreateTableFunctionID, createTableMetadata(), f.createTable),
 		workflow.NewFunction(SaveRowsFunctionID, saveRowsMetadata(), f.saveRows),
 		workflow.NewFunction(LoadRowsFunctionID, loadRowsMetadata(), f.loadRows).Resumable(),
-		workflow.NewFunction(FindRowsFunctionID, findRowsMetadata(), f.findRows),
+		findRows,
 	)
 }

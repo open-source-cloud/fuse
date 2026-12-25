@@ -26,7 +26,7 @@ import (
 )
 
 // interceptedOrAsyncFunctionIDs lists full function ids that must never be
-// exposed to an agent as tools in Phase B (ADR-0007). These either complete
+// offered to an agent as ordinary tools (ADR-0007). These either complete
 // asynchronously or are intercepted by the WorkflowHandler, so their result is
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
@@ -100,8 +100,8 @@ func NewAgentToolRegistry(registry Registry) *AgentToolRegistry {
 	return &AgentToolRegistry{registry: registry}
 }
 
-// ListTools returns the synchronous, declared-parameter functions eligible to be
-// exposed to the model as tools.
+// ListTools returns the functions eligible to be exposed to the model as tools: synchronous ones
+// with declared parameters, and the slow ones that need no bound input.
 func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 	pkgs, err := a.registry.List()
 	if err != nil {
@@ -111,9 +111,13 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 	tools := make([]ai.ToolDescriptor, 0)
 	for _, pkg := range pkgs {
 		if pkg.ID == ai.PackageID {
-			continue // every ai/* function (chat, agent) is async — never a tool in Phase B
+			continue // every ai/* function (chat, agent) is async, so never a tool
 		}
 		for fullID, fn := range pkg.Functions {
+			if slow, ok := slowTools[fullID]; ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
+				tools = append(tools, slow.describe(fullID, fn, nil))
+				continue
+			}
 			if !isExposableTool(fullID, fn) {
 				continue
 			}
@@ -129,6 +133,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
 				OptIn:       isOptInTool(fullID, fn),
+				Repeatable:  fn.Metadata.Repeatable,
 			})
 		}
 	}
@@ -198,6 +203,10 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		return ai.ToolDescriptor{}, err
 	}
 	required, bindable := bindableTools[functionID]
+	slow, isSlow := slowTools[functionID]
+	if isSlow {
+		required, bindable = slow.bind, true
+	}
 	eligible := isExposableTool(functionID, fn)
 	if bindable {
 		eligible = isExposableIgnoringDenylist(fn)
@@ -214,8 +223,11 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 	}
 	for _, name := range required {
 		if _, ok := boundSet[name]; !ok {
-			return ai.ToolDescriptor{}, fmt.Errorf("%w: %s needs %q bound on the node (it carries a credential)", ErrNotBindable, functionID, name)
+			return ai.ToolDescriptor{}, fmt.Errorf("%w: %s needs %q bound on the node: a model must not choose it", ErrNotBindable, functionID, name)
 		}
+	}
+	if isSlow {
+		return slow.describe(functionID, fn, boundSet), nil
 	}
 	params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
 	for name, p := range fn.Metadata.Input.Parameters {
@@ -228,6 +240,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		MangledName: ai.MangleToolName(functionID),
 		Description: fmt.Sprintf("FUSE function %s", functionID),
 		Parameters:  ai.ParameterSchemaToJSONSchema(params),
+		Repeatable:  fn.Metadata.Repeatable,
 	}, nil
 }
 

@@ -101,10 +101,10 @@ func (w *Workflow) SetSecretResolver(r secrets.Resolver) {
 	w.secretResolver = r
 }
 
-// resolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
+// ResolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
 // in a schema string value, wrapping the whole result as a SecretValue so it is redacted in every
 // sink. Non-string or reference-free values pass through unchanged.
-func (w *Workflow) resolveSchemaValue(value any) (any, error) {
+func (w *Workflow) ResolveSchemaValue(value any) (any, error) {
 	s, ok := value.(string)
 	if !ok || (!secrets.HasSecretRef(s) && !secrets.HasCredentialRef(s)) {
 		return value, nil
@@ -429,7 +429,7 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 
 // isCutOff reports whether a step told the engine that its result would come later, the result
 // never came, and it was being produced inside the process that stopped. Nobody else will deliver
-// it, so the step runs again with the same execution id (ADR-0010). A step that waits for somebody
+// it, so the step runs again with the same execution id (ADR-0070). A step that waits for somebody
 // outside, such as an external worker or an approval, is left waiting.
 func (w *Workflow) isCutOff(pt pendingThread) bool {
 	execID := workflow.ExecID(pt.execID)
@@ -1031,7 +1031,7 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 				}
 				continue
 			}
-			value, err := w.resolveSchemaValue(mapping.Value)
+			value, err := w.ResolveSchemaValue(mapping.Value)
 			if err != nil {
 				log.Error().Err(err).Str("edge", edge.ID()).Str("param", mapping.MapTo).
 					Msg("failed to resolve secret reference")

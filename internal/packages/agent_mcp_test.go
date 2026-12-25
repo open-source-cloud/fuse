@@ -24,6 +24,10 @@ func newEchoMCPServer(t *testing.T, token string) *httptest.Server {
 		func(_ context.Context, _ *sdk.CallToolRequest, in echoInput) (*sdk.CallToolResult, any, error) {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: in.Text}}}, nil, nil
 		})
+	sdk.AddTool(server, &sdk.Tool{Name: "look", Description: "Reads text", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+		func(_ context.Context, _ *sdk.CallToolRequest, in echoInput) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: in.Text}}}, nil, nil
+		})
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +48,7 @@ func TestAgentOptions_ResolveCredentialAndCallServer(t *testing.T) {
 	scope := secrets.Scope{Environment: "prod"}
 	require.NoError(t, store.Set(ctx, scope, secrets.CredentialSecretName("echo", "url"), srv.URL))
 	require.NoError(t, store.Set(ctx, scope, secrets.CredentialSecretName("echo", "token"), "tok"))
-	opts := agentOptions(store)
+	opts := agentOptions(store, nil, nil)
 
 	url, err := opts.Refs.ResolveRefs(ctx, "prod", "{{credential:echo.url}}")
 	require.NoError(t, err)
@@ -56,8 +60,10 @@ func TestAgentOptions_ResolveCredentialAndCallServer(t *testing.T) {
 	conn := ai.MCPServerConnection{URL: url, Token: token}
 	tools, err := opts.MCP.ListTools(ctx, conn)
 	require.NoError(t, err)
-	require.Len(t, tools, 1)
+	require.Len(t, tools, 2)
 	assert.Equal(t, "echo", tools[0].Name)
+	assert.False(t, tools[0].Repeatable, "a tool that says nothing about itself may have effects")
+	assert.True(t, tools[1].Repeatable, "a read only tool may run twice")
 
 	out, err := opts.MCP.CallTool(ctx, conn, "echo", map[string]any{"text": "hi"})
 	require.NoError(t, err)
@@ -65,5 +71,5 @@ func TestAgentOptions_ResolveCredentialAndCallServer(t *testing.T) {
 }
 
 func TestAgentOptions_NoStoreTurnsMCPOff(t *testing.T) {
-	assert.Equal(t, ai.Options{}, agentOptions(nil))
+	assert.Equal(t, ai.Options{}, agentOptions(nil, nil, nil))
 }

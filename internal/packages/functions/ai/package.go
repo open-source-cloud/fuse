@@ -3,6 +3,7 @@
 package ai
 
 import (
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -16,6 +17,11 @@ type Options struct {
 	Refs RefResolver
 	// MCP lets agents use the tools of the MCP servers their node names (issue #157).
 	MCP MCPClient
+	// Agents keeps agent runs so they survive a restart (ADR-0070). Without it they are kept in
+	// memory.
+	Agents agents.Store
+	// Live shows the answers of conversations while they are written (ADR-0072).
+	Live *agents.Live
 }
 
 // New creates a new ai Package. The LLM provider registry is closed over by the
@@ -26,14 +32,16 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts O
 	if usage == nil {
 		usage = NopUsageRecorder{}
 	}
+	if opts.Agents == nil {
+		opts.Agents = agents.NewMemoryStore()
+	}
 	return workflow.NewPackage(
 		PackageID,
-		workflow.NewFunction(ChatFunctionID, ChatFunctionMetadata(), makeChatFunction(providers, usage)).Resumable(),
-		// Not resumable: it would start over and repeat what its tools already did.
+		workflow.NewFunction(ChatFunctionID, ChatFunctionMetadata(), makeChatFunction(providers, usage)),
 		workflow.NewFunction(AgentFunctionID, AgentFunctionMetadata(), makeAgentFunction(providers, tools, usage, opts)),
-		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)).Resumable(),
-		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)).Resumable(),
-		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)).Resumable(),
-		workflow.NewFunction(DecideFunctionID, DecideFunctionMetadata(), makeDecideFunction(providers, usage)).Resumable(),
-	)
+		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)),
+		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
+		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
+		workflow.NewFunction(DecideFunctionID, DecideFunctionMetadata(), makeDecideFunction(providers, usage)),
+	).Resumable()
 }

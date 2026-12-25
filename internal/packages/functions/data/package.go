@@ -67,7 +67,7 @@ func New(registry *datamodel.Registry, store *files.Store) *workflow.Package {
 		workflow.NewFunction(MergeFunctionID, mergeMetadata(), handler(mergeObjects)),
 		workflow.NewFunction(ValidateFunctionID, validateMetadata(), handler(saved.validate)),
 		workflow.NewFunction(ModelFunctionID, modelMetadata(), handler(saved.describe)),
-	)
+	).Repeatable().Resumable() // with files a function works in its own goroutine
 }
 
 func metadata(input, output []workflow.ParameterSchema) workflow.FunctionMetadata {

@@ -52,8 +52,8 @@ copying [`template.md`](template.md).
 | 0023 | [Timeout enforcement via actor timers](0023-timeout-enforcement-model.md)                | Accepted | 2026-06-01 |
 | 0024 | [Function packages: registry with declarative metadata](0024-package-registry-and-function-metadata.md) | Accepted | 2026-06-01 |
 | 0025 | [Browser automation & web-scraping package](0025-browser-automation-and-web-scraping-package.md) | Accepted | 2026-06-01 |
-| 0026 | [Agent-as-orchestrator mode](0026-agent-as-orchestrator-mode.md)                       | Proposed | 2026-06-02 |
-| 0027 | [Async tool invocation via a sub-execution channel](0027-async-tool-invocation-sub-execution-channel.md) | Proposed | 2026-06-02 |
+| 0026 | [Agent-as-orchestrator mode](0026-agent-as-orchestrator-mode.md)                       | Accepted | 2026-06-02 |
+| 0027 | [Async tool invocation via a sub-execution channel](0027-async-tool-invocation-sub-execution-channel.md) | Superseded by 0071 | 2026-06-02 |
 | 0028 | [Agent prompt/context & conversation-memory model](0028-agent-prompt-context-and-memory-model.md) | Accepted | 2026-06-02 |
 | 0029 | [LLM cost & token-usage tracking and budgets](0029-llm-cost-and-usage-tracking-and-budgets.md) | Accepted | 2026-06-02 |
 | 0030 | [Structured/JSON output enforcement for ai nodes](0030-structured-output-enforcement.md) | Accepted | 2026-06-02 |
@@ -92,6 +92,11 @@ copying [`template.md`](template.md).
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
 | 0065 | [Node discovery is optional and only carries notices](0065-node-discovery-is-optional-and-only-carries-notices.md) | Accepted | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
+| 0070 | [Agent runs survive a restart](0070-agent-runs-survive-a-restart.md) | Accepted | 2026-12-24 |
+| 0071 | [The engine runs the slow tools of an agent](0071-the-engine-runs-the-slow-tools-of-an-agent.md) | Accepted | 2026-12-24 |
+| 0072 | [Chat with agents](0072-chat-with-agents.md) | Accepted | 2026-12-24 |
+| 0073 | [Agents ask other agents](0073-agents-ask-other-agents.md) | Accepted | 2026-12-24 |
+| 0074 | [Memory across conversations](0074-memory-across-conversations.md) | Accepted | 2026-12-24 |
 | 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
 | 0081 | [The state of a schedule lives in the database](0081-schedule-state-in-the-database.md) | Accepted | 2026-12-24 |
 | 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Proposed | 2026-12-24 |
@@ -110,8 +115,8 @@ ADRs **0026–0030** are a cohesive **agent-capabilities** series for the next p
 tool invocation (0027), prompt/context & memory (0028), cost/usage tracking & budgets (0029), and
 structured-output enforcement (0030). The leaf capabilities shipped first: **0028**
 (context policy), **0029** Phase A (usage visibility), and **0030** (structured output) are
-`Accepted`. The larger orchestrator (0026) + async-tools (0027) pair stays `Proposed` until
-reassessed. **0025** (browser-automation
+`Accepted`. The larger orchestrator (0026) and async-tools (0027) pair shipped with the
+long-running agents (0070 to 0074). **0025** (browser-automation
 package) is an independent, parallel stream, not part of that series; its Phase 1 shipped as a
 worker (0037). When an ADR is implemented its
 status moves to `Accepted` and its "More Information" records what shipped (as 0031 does).

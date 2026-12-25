@@ -58,6 +58,8 @@ type MCPTool struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
+	// Repeatable is true when the server says the tool only reads or is idempotent.
+	Repeatable bool
 }
 
 // MCPClient lists and calls the tools of an MCP server. The engine implements it with the same
@@ -238,7 +240,7 @@ func (e *agentExecutor) addMCPTools(srv mcpServerConfig, conn MCPServerConnectio
 		if name == "" {
 			return fmt.Errorf("MCP server %q: tool %q makes a name longer than %d characters; use a shorter server name", srv.Name, t.Name, maxToolNameLen)
 		}
-		if e.hasTool(name) {
+		if e.findTool(name) != nil {
 			return fmt.Errorf("MCP server %q: tool name %q is already used", srv.Name, name)
 		}
 		e.offered = append(e.offered, &agentTool{
@@ -246,8 +248,10 @@ func (e *agentExecutor) addMCPTools(srv mcpServerConfig, conn MCPServerConnectio
 			id:          "mcp:" + srv.Name + "/" + t.Name,
 			description: mcpToolDescription(srv.Name, t),
 			parameters:  objectSchema(t.InputSchema),
+			repeatable:  t.Repeatable,
 			call:        e.mcpCall(conn, t.Name),
 			trace:       e.trace,
+			saved:       e.saved,
 		})
 	}
 	return nil

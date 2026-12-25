@@ -7,7 +7,9 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/chatserver"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -64,6 +66,7 @@ type workerHandlerRegistrationParams struct {
 	GraphQLHandlerFactory               *handlers.GraphQLHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
+	AgentMemoryHandlerFactory           *handlers.AgentMemoryHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
 	TestSetHandlers                     handlers.TestSetHandlers
@@ -127,6 +130,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.GraphQLHandlerName, p.GraphQLHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
+	w.AddFactory(handlers.AgentMemoryHandlerName, p.AgentMemoryHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
@@ -192,6 +196,7 @@ var WorkerModule = fx.Module(
 		handlers.NewGraphQLHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
+		handlers.NewAgentMemoryHandlerFactory,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
 		handlers.NewTestSetHandlers,
@@ -216,6 +221,7 @@ var ActorModule = fx.Module(
 		provideA2AOptions,
 		runwait.NewHub,
 		provideWaiter,
+		provideChatOptions,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -258,6 +264,16 @@ func provideWaiter(
 	journals repositories.JournalRepository,
 ) *runwait.Waiter {
 	return runwait.NewWaiter(hub, workflows, journals, cfg.Sync.MaxWait)
+}
+
+// provideChatOptions gives the chats what they read from. The HTTP server fills in the rest.
+func provideChatOptions(
+	graphs services.GraphService,
+	workflows repositories.WorkflowRepository,
+	runs repositories.AgentRepository,
+	live *agents.Live,
+) chatserver.Options {
+	return chatserver.Options{Graphs: graphs, Workflows: workflows, Agents: runs, Live: live}
 }
 
 type pgListenerFactoryParams struct {

@@ -19,7 +19,7 @@ func TestWorkflow_ResolveSecretReferences(t *testing.T) {
 	w.SetSecretResolver(secrets.NewResolver(store, "test"))
 
 	// {{secret:NAME}} embedded in a schema string -> a SecretValue wrapping the whole value.
-	v, err := w.resolveSchemaValue("Bearer {{secret:tok}}")
+	v, err := w.ResolveSchemaValue("Bearer {{secret:tok}}")
 	require.NoError(t, err)
 	sv, ok := v.(secrets.SecretValue)
 	require.True(t, ok)
@@ -28,7 +28,7 @@ func TestWorkflow_ResolveSecretReferences(t *testing.T) {
 	assert.JSONEq(t, `"***"`, string(b))
 
 	// A reference-free value passes through unchanged.
-	v, err = w.resolveSchemaValue("plain")
+	v, err = w.ResolveSchemaValue("plain")
 	require.NoError(t, err)
 	assert.Equal(t, "plain", v)
 

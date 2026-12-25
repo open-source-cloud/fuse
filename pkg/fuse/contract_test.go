@@ -83,6 +83,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.WebhookHeaders{}, engine.WebhookHeaders{}},
 		{fuse.WebhookReply{}, engine.WebhookReply{}},
 		{fuse.FieldProblem{}, datamodel.Problem{}},
+		{fuse.ChatConfig{}, engine.ChatConfig{}},
 		{fuse.CronTrigger{}, engine.CronConfig{}},
 		{fuse.WebhookTrigger{}, engine.WebhookConfig{}},
 		{fuse.WebhookVerify{}, engine.WebhookVerify{}},

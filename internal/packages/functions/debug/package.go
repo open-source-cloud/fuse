@@ -15,5 +15,5 @@ func New() *workflow.Package {
 		workflow.NewFunction(NilFunctionID, NilFunctionMetadata(), NilFunction),
 		workflow.NewFunction(PrintFunctionID, PrintFunctionMetadata(), PrintFunction),
 		workflow.NewFunction(FailFunctionID, FailFunctionMetadata(), FailFunction),
-	)
+	).Repeatable()
 }

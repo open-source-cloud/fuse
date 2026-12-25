@@ -60,6 +60,7 @@ func NewWorkflowHandlerFactory(
 	slots repositories.SlotRepository,
 	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
+	agentRepository repositories.AgentRepository,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
 	return &WorkflowHandlerFactory{
@@ -85,6 +86,7 @@ func NewWorkflowHandlerFactory(
 				slots:              slots,
 				signalStore:        signalStore,
 				failureNotifier:    failureNotifier,
+				agentRepo:          agentRepository,
 			}
 		},
 	}
@@ -120,11 +122,16 @@ type (
 		failureNotifier    services.FailureNotifier
 		// failedNode and failReason say why the workflow ended in error.
 		failedNode, failReason string
+		agentRepo              repositories.AgentRepository
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
 		// waits maps the exec ID of each system/wait step in progress to its awakeable ID.
 		waits map[string]string
+		// parkedAgents holds the agent steps that stopped until their slow tools have an outcome,
+		// and agentWaits the calls of those tools this process follows (ADR-0071).
+		parkedAgents map[workflow.ExecID]struct{}
+		agentWaits   map[workflow.ExecID]struct{}
 
 		// OTel root span covering the entire workflow lifetime.
 		rootSpan trace.Span
@@ -172,6 +179,8 @@ func (a *WorkflowHandler) Init(args ...any) error {
 	a.Log().Debug("starting process %s with args %s", a.PID(), args)
 	a.executionTimer = NewExecutionTimer()
 	a.waits = make(map[string]string)
+	a.parkedAgents = make(map[workflow.ExecID]struct{})
+	a.agentWaits = make(map[workflow.ExecID]struct{})
 	a.spanCtx = context.Background()
 	a.forEachStates = make(map[string]*internalworkflow.ForEachState)
 	a.iterThreadToForEach = make(map[uint16]string)
@@ -438,6 +447,8 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		return a.handleMsgSubWorkflowCompleted(msg)
 	case messaging.RetryNode:
 		return a.handleMsgRetryNode(msg)
+	case messaging.AgentWaitDue:
+		return a.handleMsgAgentWaitDue(msg)
 	}
 
 	return nil
@@ -459,12 +470,25 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		a.Log().Warning("ignoring function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
 		return nil
 	}
+	if w, handled := a.takeAgentWait(fnResultMsg.ExecID, msg); handled {
+		return nil
+	} else if w != nil {
+		if fnResultMsg.Result.Async {
+			a.acceptWait(w)
+		} else {
+			a.finishWait(w, fnResultMsg.Result.Output)
+		}
+		return nil
+	}
 	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
 		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
 		return nil
 	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	if entry, _ := a.workflow.AuditLog().Get(fnResultMsg.ExecID.String()); fnResultMsg.Result.Async && entry.Result != nil && entry.Result.IsAccepted() {
+		return nil // an agent that was started again: the journal has this already
+	}
 	isResponse := a.isFunction(fnResultMsg.ExecID, system.RespondFullFunctionID)
 	if isResponse {
 		a.checkResponse(&fnResultMsg.Result.Output)
@@ -534,12 +558,22 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 		a.Log().Warning("ignoring async function result for %s workflow %s", a.workflow.State(), a.workflow.ID())
 		return nil
 	}
+	if w, handled := a.takeAgentWait(fnResultMsg.ExecID, msg); handled {
+		return nil
+	} else if w != nil {
+		a.finishWait(w, fnResultMsg.Output)
+		return nil
+	}
 	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
 		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
 		return nil
 	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	if fnResultMsg.Output.Status == workflow.FunctionWaiting && a.agentRepo != nil {
+		a.parkAgent(fnResultMsg.ExecID)
+		return nil
+	}
 	a.workflow.SetResultFor(fnResultMsg.ExecID, &workflow.FunctionResult{
 		Async:  true,
 		Output: fnResultMsg.Output,
@@ -780,6 +814,7 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
 	}
 	notify := a.recordFailure()
+	a.dropOpenTurns()
 	a.persistWorkflowState()
 	a.releaseSlot()
 	if notify {
@@ -1278,6 +1313,12 @@ func (a *WorkflowHandler) handleMsgAwakeableResolved(msg messaging.Message) erro
 		a.Log().Warning("ignoring awakeable resolved for cancelled workflow %s", a.workflow.ID())
 		return nil
 	}
+	if w, handled := a.takeAgentWait(resolvedMsg.ExecID, msg); handled {
+		return nil
+	} else if w != nil {
+		a.finishWait(w, eventOutput(resolvedMsg.Data))
+		return nil
+	}
 	// A reattach after restart may already have delivered this result.
 	if entry, found := a.workflow.AuditLog().Get(resolvedMsg.ExecID.String()); found && entry.Result != nil {
 		a.Log().Warning("ignoring duplicate awakeable resolved for exec %s", resolvedMsg.ExecID)
@@ -1702,6 +1743,12 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 
 	if a.workflow.State() == internalworkflow.StateCancelled {
 		a.Log().Warning("ignoring sub-workflow completed for cancelled workflow %s", a.workflow.ID())
+		return nil
+	}
+	if w, handled := a.takeAgentWait(completedMsg.ParentExecID, msg); handled {
+		return nil
+	} else if w != nil {
+		a.finishWait(w, a.childOutput(w, completedMsg.ChildFinalState, completedMsg.ChildOutput))
 		return nil
 	}
 	// A reattach after restart may already have delivered this child's result.

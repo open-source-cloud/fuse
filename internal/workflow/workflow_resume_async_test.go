@@ -17,7 +17,7 @@ func asyncGraph(t *testing.T, resumable bool) *workflow.Graph {
 		ID: "async", Name: "async",
 		Nodes: []*workflow.NodeSchema{
 			{ID: "start", Function: "fuse/pkg/debug/nil"},
-			{ID: "slow", Function: "fuse/pkg/ai/chat"},
+			{ID: "slow", Function: "fuse/pkg/ai/agent"},
 			{ID: "after", Function: "fuse/pkg/debug/nil"},
 		},
 		Edges: []*workflow.EdgeSchema{

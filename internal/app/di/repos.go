@@ -32,6 +32,7 @@ var RepoModule = fx.Module(
 		provideAPIKeyRepository,
 		provideApprovalRepository,
 		provideSpendRepository,
+		provideAgentRepository,
 		provideDataModelRepository,
 		provideDataModelRegistry,
 		provideDataTableRepository,
@@ -242,6 +243,19 @@ func provideTestSetRepository(p repoParams) repositories.TestSetRepository {
 	}
 	log.Debug().Msg("using memory test set repository")
 	return repositories.NewMemoryTestSetRepository()
+}
+
+func provideAgentRepository(p repoParams) repositories.AgentRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres agent repository")
+		return postgres.NewAgentRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql agent repository")
+		return mysql.NewAgentRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory agent repository")
+	return repositories.NewMemoryAgentRepository()
 }
 
 func provideDataModelRepository(p repoParams) repositories.DataModelRepository {

@@ -38,6 +38,8 @@ func TestCheckAgent(t *testing.T) {
 		"tool that sends":  {map[string]any{"allowedTools": []any{"fuse/pkg/logic/sum", "fuse/pkg/email/send"}}, false},
 		"tool that writes": {map[string]any{"allowedTools": []any{"fuse/pkg/pdf/to-text"}}, false},
 		"another agent":    {map[string]any{"allowedTools": []any{agentFunction}}, false},
+		"slow tool":        {map[string]any{"allowedTools": []any{"fuse/pkg/fiscal/read-any-xml"}}, false},
+		"other agents":     {map[string]any{"allowedTools": sum, "agents": []any{map[string]any{"schemaId": "x"}}}, false},
 		"not a name":       {map[string]any{"allowedTools": []any{1}}, false},
 		"mcp server":       {map[string]any{"allowedTools": sum, "mcpServers": []any{"x"}}, false},
 		"bound tool":       {map[string]any{"allowedTools": sum, "toolBindings": []any{map[string]any{}}}, false},

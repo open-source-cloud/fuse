@@ -55,7 +55,7 @@ func NewStats(store *files.Store) *workflow.Package {
 		workflow.NewFunction(OutliersFunctionID, outliersMetadata(), large(store, outliers, "rowsFile")),
 		workflow.NewFunction(MatrixFunctionID, matrixMetadata(), handler(matrix)),
 		workflow.NewFunction(OptimizeFunctionID, optimizeMetadata(), handler(optimize)),
-	)
+	).Repeatable().Resumable() // with files a function works in its own goroutine
 }
 
 // statMetadata is for functions that read items and return figures.

@@ -55,7 +55,7 @@ func New(store *files.Store) *workflow.Package {
 		PackageID,
 		workflow.NewFunction(ZipReadFunctionID, zipReadMetadata(), makeZipRead(store)),
 		workflow.NewFunction(ZipWriteFunctionID, zipWriteMetadata(), makeZipWrite(store)),
-	)
+	).Repeatable()
 }
 
 func zipReadMetadata() workflow.FunctionMetadata {

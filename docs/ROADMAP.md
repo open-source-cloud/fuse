@@ -70,15 +70,20 @@ Exit criterion: someone outside the project runs FUSE using only the documentati
 
 ## Phase 4: long-running agents
 
-This phase starts only if a real use needs it. adk-go already has sessions, memory and
-sub-agents, so we will review the decisions below once the AI package runs on it.
+Built on the sessions, memory and sub-agents of adk-go.
 
-- [ ] Agents that call slow tools without blocking
-      ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
-- [ ] Agents that choose the next step, within limits
+- [x] Agents that survive a restart without repeating an action
+      ([ADR-0070](adr/0070-agent-runs-survive-a-restart.md)).
+- [x] Agents that call slow tools without blocking
+      ([ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md)).
+- [x] An API to chat with agents, with conversations that continue
+      ([ADR-0072](adr/0072-chat-with-agents.md)).
+- [x] Agents that ask other agents
+      ([ADR-0073](adr/0073-agents-ask-other-agents.md)).
+- [x] Agents that choose the next step, within limits
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
-- [ ] Memory across executions
-      ([ADR-0028](adr/0028-agent-prompt-context-and-memory-model.md)).
+- [x] Agents that remember a person across conversations
+      ([ADR-0074](adr/0074-memory-across-conversations.md)).
 
 ## Not planned for now
 

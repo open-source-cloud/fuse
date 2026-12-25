@@ -122,7 +122,7 @@ func (m *MemoryWorkflowRepository) FindSubWorkflowRef(childID string) (*workflow
 	defer m.mu.RUnlock()
 	ref, exists := m.subWorkflowRefs[childID]
 	if !exists {
-		return nil, fmt.Errorf("sub-workflow ref for child %s not found", childID)
+		return nil, fmt.Errorf("%w for child %s", ErrSubWorkflowRefNotFound, childID)
 	}
 	return ref, nil
 }

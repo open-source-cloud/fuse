@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
@@ -338,6 +339,9 @@ func (e *execution) invoke(ctx context.Context, action *workflowactions.RunFunct
 	input, err := workflow.NewFunctionInputWith(action.Args)
 	if err != nil {
 		return workflow.FunctionOutput{}, err
+	}
+	if action.FunctionID == agentFunction {
+		ctx = agents.WithStore(ctx, agents.NewMemoryStore())
 	}
 	info := workflow.NewExecutionInfo(e.workflow.ID(), action.FunctionExecID, e.workflow.Environment(), input).WithContext(ctx)
 	return pkg.ExecuteFunctionAndWait(ctx, action.FunctionID, info)

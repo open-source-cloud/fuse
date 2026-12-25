@@ -206,6 +206,81 @@ Example client config (Claude Code, Cursor and others use the same shape):
 
 ---
 
+## Chat with an agent
+
+People and apps can talk to the agent of a workflow, and read the answer while it is written. The API
+speaks [AG-UI](https://docs.ag-ui.com), so chat interfaces that know it, such as CopilotKit, can use it.
+A workflow is only served when its schema says so, and its agent needs to remember the conversation:
+
+```json
+{
+  "id": "support",
+  "name": "Support",
+  "chat": { "enabled": true },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "agent", "function": "fuse/pkg/ai/agent" }
+  ],
+  "edges": [
+    {
+      "id": "e1", "from": "start", "to": "agent",
+      "input": [
+        { "source": "flow", "variable": "start.message", "mapTo": "input" },
+        { "source": "flow", "variable": "start.contextId", "mapTo": "conversation" },
+        { "source": "schema", "value": ["fuse/pkg/logic/sum"], "mapTo": "allowedTools" }
+      ]
+    }
+  ]
+}
+```
+
+| Field of `chat` | Notes |
+| --- | --- |
+| `enabled` | `true` serves the workflow. Off without it |
+| `showTools` | `true` also gives the caller the tool calls, with their arguments and results. Off without it, because they may hold internal data |
+| `environment` | Where the executions run. Without it, the engine's default |
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/chat/{schemaID}` | Sends a message and streams the answer |
+| `GET /v1/chat/{schemaID}/{threadId}` | The latest messages, and the runs still open |
+| `GET /v1/chat/{schemaID}/{threadId}/runs/{workflowId}` | Streams a run from its start, on any replica |
+| `DELETE /v1/chat/{schemaID}/{threadId}` | Deletes the conversation. The executions stay until their own retention ends |
+
+```bash
+curl -N https://fuse.example.com/v1/chat/support \
+  -H "Authorization: Bearer fuse_..." -H "Content-Type: application/json" \
+  -d '{"threadId":"order-7","runId":"msg-1","messages":[{"id":"msg-1","role":"user","content":"Where is my order?"}]}'
+```
+
+```
+data: {"type":"RUN_STARTED","threadId":"order-7","runId":"msg-1", ...}
+data: {"type":"TEXT_MESSAGE_START","messageId":"...","role":"assistant", ...}
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"...","delta":"It left ", ...}
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"...","delta":"yesterday.", ...}
+data: {"type":"TEXT_MESSAGE_END","messageId":"...", ...}
+data: {"type":"RUN_FINISHED","threadId":"order-7","runId":"msg-1", ...}
+```
+
+- `threadId` is the conversation, up to 128 characters, and `runId` the message. Both are generated when
+  they are missing. The same `runId` sent again does not run the workflow twice: it follows the same run.
+- Only the last message is used, as text. The earlier ones in the request are ignored, because the engine
+  has them. Images, tools of the client and `resume` are not supported.
+- The trigger input is the same as over A2A: `message`, `contextId`, `messageId`, and `data` with what came
+  in `forwardedProps`.
+- The answer does not depend on the connection. When it is cut, read the conversation, find the run in
+  `openRuns` and follow it. The id of the execution is also in the header `X-Fuse-Workflow-Id`.
+- The answer appears piece by piece when the run is on the replica that has the connection, which is the
+  case for a new message. On another replica each text appears once it is complete.
+- A failed run ends with `RUN_ERROR` and `code` `failed`, or `canceled`. The reason is only in the trace.
+- To stop a run, cancel its workflow.
+
+With `API_AUTH_ENABLED=true` reading needs the scope `read` and sending `write`. The key works on the whole
+REST API, and gives every conversation of every workflow. **Keep it on your server**: let your app check who
+the user is and which `threadId` they may use, and call Fuse from there.
+
+---
+
 ## Common responses
 
 ### Errors
