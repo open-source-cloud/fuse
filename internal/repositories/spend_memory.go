@@ -31,7 +31,9 @@ func NewMemorySpendRepository() *MemorySpendRepository {
 func (r *MemorySpendRepository) Add(c spend.Charge) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.runs[c.WorkflowID] += c.Cost
+	if c.WorkflowID != "" {
+		r.runs[c.WorkflowID] += c.Cost
+	}
 	r.days[schemaDay{day: spend.Day(c.At), schemaID: c.SchemaID}] += c.Cost
 	return nil
 }

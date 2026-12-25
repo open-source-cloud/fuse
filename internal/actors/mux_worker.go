@@ -42,7 +42,7 @@ const startWorkers = 16
 // NewWorkers creates a new Workers
 func NewWorkers() *Workers {
 	return &Workers{
-		workers: []WebWorker{
+		workers: append(testSetWorkers(), []WebWorker{
 			{
 				Name:    handlers.HealthCheckHandlerName,
 				Pattern: "/health",
@@ -598,8 +598,31 @@ func NewWorkers() *Workers {
 					PoolSize: 3,
 				},
 			},
-		},
+		}...),
 		factories: make(map[string]gen.ProcessFactory),
+	}
+}
+
+// testSetWorkers are the routes of ADR-0083.
+func testSetWorkers() []WebWorker {
+	worker := func(name gen.Atom, pattern string, methods ...string) WebWorker {
+		return WebWorker{
+			Name: name, Pattern: pattern, Methods: methods,
+			// Examples can add up to many megabytes, read from or written to the object store.
+			Timeout:    30 * time.Second,
+			PoolConfig: WorkerPoolConfig{Name: name + handlers.TestSetHandlerPoolSuffix, PoolSize: 3},
+		}
+	}
+	return []WebWorker{
+		worker(handlers.TestSetsHandlerName, "/v1/test-sets", "GET"),
+		worker(handlers.TestSetHandlerName, "/v1/test-sets/{testSetID}", "GET", "PUT", "DELETE"),
+		worker(handlers.TestExamplesHandlerName, "/v1/test-sets/{testSetID}/examples", "GET", "PUT"),
+		worker(handlers.TestExampleHandlerName, "/v1/test-sets/{testSetID}/examples/{exampleID}", "DELETE"),
+		worker(handlers.TestRunsHandlerName, "/v1/test-sets/{testSetID}/runs", "GET", "POST"),
+		worker(handlers.TestRunHandlerName, "/v1/test-runs/{runID}", "GET"),
+		worker(handlers.TestRunResultsHandlerName, "/v1/test-runs/{runID}/results", "GET"),
+		worker(handlers.TestRunCancelHandlerName, "/v1/test-runs/{runID}/cancel", "POST"),
+		worker(handlers.TestRunCompareHandlerName, "/v1/test-runs/{runID}/compare/{otherID}", "GET"),
 	}
 }
 

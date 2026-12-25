@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -56,6 +57,14 @@ type Run struct {
 	SchemaID   string
 	// Limits are the limits of the workflow's schema.
 	Limits Limits
+	// tested is set for a run that is not stored, and keeps what it spent.
+	tested *atomic.Int64
+}
+
+// NewTestRun returns a run that is not a stored execution, such as one example of a test set. It has
+// its own total for the limits per run, and counts in the day and month of its schema like any other.
+func NewTestRun(schemaID string, limits Limits) Run {
+	return Run{SchemaID: schemaID, Limits: limits, tested: &atomic.Int64{}}
 }
 
 type runKey struct{}
@@ -67,6 +76,7 @@ func WithRun(ctx context.Context, run Run) context.Context {
 
 // Charge is the cost of one model call.
 type Charge struct {
+	// WorkflowID is empty for a run that is not stored. Its cost only counts in the day and month.
 	WorkflowID string
 	SchemaID   string
 	At         time.Time

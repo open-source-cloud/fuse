@@ -79,6 +79,8 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 		TRUNCATE TABLE
 			concurrency_slots,
 			concurrency_groups,
+			test_sets,
+			ai_daily_spend,
 			journal_entries,
 			sub_workflow_refs,
 			awakeables,

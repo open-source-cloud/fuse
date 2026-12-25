@@ -59,10 +59,13 @@ func NewServer(api http.Handler) *mcp.Server {
 			"from the failed step or from the start. replay_workflow and replay_workflows run ended runs again from any step, " +
 			"also with a corrected schema. list_schedules shows what runs on a schedule; pause_schedule and " +
 			"resume_schedule control it, and backfill_schedule runs a past period. A sleeping workflow may wait for an " +
-			"answer: list_awakeables gives the id that resolve_awakeable needs.",
+			"answer: list_awakeables gives the id that resolve_awakeable needs. To check a new prompt or model, " +
+			"save the expected answers with save_test_set and save_test_examples, then use run_test_set and " +
+			"compare_test_runs.",
 	})
 	t := &tools{api: api}
 	t.register(server)
+	t.registerTestSets(server)
 	return server
 }
 

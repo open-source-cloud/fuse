@@ -78,6 +78,9 @@ func (m *meter) allow() error {
 	if err != nil {
 		return fmt.Errorf("read what AI nodes spent: %w", err)
 	}
+	if m.run.tested != nil {
+		spent.Run = USD(m.run.tested.Load())
+	}
 	engine, schema := m.guard.limits, m.run.Limits
 	for _, check := range []struct {
 		scope        string
@@ -116,6 +119,9 @@ func (m *meter) charge(bill llm.Bill, usage llm.Usage, failed bool) error {
 	}
 	if cost <= 0 {
 		return nil
+	}
+	if m.run.tested != nil {
+		m.run.tested.Add(int64(cost))
 	}
 	err := m.guard.store.Add(Charge{WorkflowID: m.run.WorkflowID, SchemaID: m.run.SchemaID, At: m.guard.now(), Cost: cost})
 	if err != nil {

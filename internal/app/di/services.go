@@ -4,12 +4,16 @@ import (
 	"context"
 
 	"github.com/open-source-cloud/fuse/internal/activity"
+	"github.com/open-source-cloud/fuse/internal/app"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/contract"
+	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/internal/testset"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"go.uber.org/fx"
 )
@@ -53,6 +57,30 @@ func provideFailureNotifier(
 	return notifier, nil
 }
 
+// provideTestSets runs AI steps on saved examples (ADR-0083). Its stop hook runs before the database
+// pool closes, so a run in progress is left for another replica.
+func provideTestSets(
+	lc fx.Lifecycle,
+	cfg *config.Config,
+	store repositories.TestSetRepository,
+	objects objectstore.ObjectStore,
+	graphs services.GraphService,
+	registry packages.Registry,
+	secretStore secrets.SecretStore,
+	tracker *activity.Tracker,
+	_ app.PackagesReady,
+) handlers.TestSetService {
+	service := testset.NewService(testset.Params{
+		Store: store, Objects: objects, Graphs: graphs, Packages: registry, Secrets: secretStore,
+		Environment: cfg.Environment, Activity: tracker,
+	})
+	lc.Append(fx.Hook{
+		OnStart: func(context.Context) error { service.Start(); return nil },
+		OnStop:  service.Stop,
+	})
+	return service
+}
+
 // ServicesModule provides the services for the application
 var ServicesModule = fx.Module(
 	"services",
@@ -72,5 +100,6 @@ var ServicesModule = fx.Module(
 		services.NewReplayService,
 		provideTelegramWebhookSync,
 		provideFailureNotifier,
+		provideTestSets,
 	),
 )

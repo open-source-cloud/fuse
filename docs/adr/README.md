@@ -95,6 +95,7 @@ copying [`template.md`](template.md).
 | 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
 | 0081 | [The state of a schedule lives in the database](0081-schedule-state-in-the-database.md) | Accepted | 2026-12-24 |
 | 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Proposed | 2026-12-24 |
+| 0083 | [Test sets for AI steps](0083-test-sets-for-ai-steps.md) | Proposed | 2026-12-24 |
 | 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |
 | 0087 | [Query data tables with POST and the HTTP QUERY method](0087-query-data-tables.md) | Accepted | 2026-12-24 |
