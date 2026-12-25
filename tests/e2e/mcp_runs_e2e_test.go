@@ -73,7 +73,7 @@ func TestE2E_mcp_findsAFailedRunAndRetriesIt(t *testing.T) {
 	require.Eventually(t, func() bool {
 		resp, getErr := c.GetWorkflow(ctx, started.WorkflowID)
 		return getErr == nil && resp.Status == finished
-	}, DefaultStatusTimeout, StatusPollInterval)
+	}, timeout, StatusPollInterval) // the first PDF makes the engine load its reader
 	callTool(ctx, t, session, "list_workflows", map[string]any{"schemaId": schema.ID, "status": "error"}, &runs)
 	assert.Zero(t, runs.Total)
 }
