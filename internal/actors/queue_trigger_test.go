@@ -49,8 +49,9 @@ func newTestQueueManager(t *testing.T, create bool) (*queueManager, *fakeWorkflo
 	wfs := &fakeWorkflows{ids: map[string]bool{}}
 	sent := &sentTriggers{}
 	m := newQueueManager(queueManagerDeps{
-		workflows:  wfs,
-		defaultEnv: "default",
+		graphService: newAnyGraphs(),
+		workflows:    wfs,
+		defaultEnv:   "default",
 	})
 	m.createTimeout = 200 * time.Millisecond
 	m.pollEvery = 5 * time.Millisecond

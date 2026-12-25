@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
@@ -79,4 +80,8 @@ func TestGraphRepository_ListVersions_LeavesOutAVersionWithoutDefinition(t *test
 	require.NoError(t, err)
 	require.Len(t, versions, 1)
 	assert.Equal(t, 2, versions[0].Version)
+}
+
+func TestGraphRepository_SchemaState(t *testing.T) {
+	repotest.SchemaState(t, mysql.NewGraphRepository(openTestDB(t), objectstore.NewMemoryObjectStore()))
 }

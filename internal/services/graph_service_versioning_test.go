@@ -14,12 +14,16 @@ import (
 
 func newVersioningGraphService(t *testing.T) services.GraphService {
 	t.Helper()
-	memGraphRepo := repositories.NewMemoryGraphRepository()
+	return newGraphServiceOn(t, repositories.NewMemoryGraphRepository())
+}
+
+func newGraphServiceOn(t *testing.T, repo repositories.GraphRepository) services.GraphService {
+	t.Helper()
 	pkgRegistry := packages.NewPackageRegistry()
 	internalPackages := packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil)
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry, internalPackages)
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(memGraphRepo, pkgRegistry)
+	return services.NewGraphService(repo, pkgRegistry)
 }
 
 // TestGraphService_Upsert_CreatesVersionOne verifies the first Upsert creates version 1.

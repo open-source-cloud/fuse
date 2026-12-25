@@ -314,11 +314,26 @@ func (m *queueManager) handler(r queueRoute, env string) queue.Handler {
 		if m.workflows.Exists(workflowID.String()) {
 			return nil
 		}
+		if refusal := newExecutionRefusal(m.graphService, r.schemaID); refusal != nil {
+			m.stop(r)
+			return fmt.Errorf("the message stays in the queue: %w", refusal)
+		}
 		trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, queue.Input(r.cfg.Driver, msg), env)
 		if err := m.send(trigger); err != nil {
 			return fmt.Errorf("start workflow: %w", err)
 		}
 		return queue.WaitSaved(ctx, m.workflows.Exists, workflowID, m.createTimeout, m.pollEvery)
+	}
+}
+
+// stop ends the consumer of a schema that was turned off or deleted, maybe on another replica, before
+// the next sync does. A message that keeps coming back would end in the dead letter queue.
+func (m *queueManager) stop(r queueRoute) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rc := m.running[r.schemaID]; rc != nil && rc.signature == r.signature() {
+		delete(m.running, r.schemaID)
+		rc.cancel()
 	}
 }
 

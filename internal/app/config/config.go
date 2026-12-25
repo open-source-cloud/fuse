@@ -338,7 +338,7 @@ type (
 
 	// ParamsConfig configuration parameters
 	ParamsConfig struct {
-		LogLevel        string
+		LogLevel        string `env:"LOG_LEVEL"`
 		LogFormat       string `env:"LOG_FORMAT" envDefault:"json"`
 		ActorObserver   bool
 		ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"30s"`

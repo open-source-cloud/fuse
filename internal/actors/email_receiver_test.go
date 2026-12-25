@@ -20,7 +20,7 @@ const routerTestMsg = "From: Ana <ana@example.com>\r\nTo: orders@in.example.com\
 func newTestEmailRouter(t *testing.T, routes ...emailRoute) (*emailRouter, *[]messaging.TriggerWorkflowMessage) {
 	t.Helper()
 	sent := make([]messaging.TriggerWorkflowMessage, 0)
-	r := newEmailRouter(nil, files.New(objectstore.NewMemoryObjectStore()), idempotency.NewMemoryStore(t.Context()), time.Hour)
+	r := newEmailRouter(newAnyGraphs(), files.New(objectstore.NewMemoryObjectStore()), idempotency.NewMemoryStore(t.Context()), time.Hour)
 	r.routes = routes
 	r.send = func(msg messaging.Message) error {
 		trig, err := msg.TriggerWorkflowMessage()
