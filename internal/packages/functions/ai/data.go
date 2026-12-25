@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
 )
@@ -72,14 +73,14 @@ func runDataFunction(execInfo *workflow.ExecutionInfo, providers llm.Registry, u
 	if err != nil {
 		return workflow.NewFunctionResultError(fmt.Errorf("ai/%s: %w", call.Function, err))
 	}
-	go func() {
+	transport.Go(execInfo, func() {
 		answer, err := askModels(execInfo, providers, usage, choices, call)
 		if err != nil {
 			execInfo.Finish(failedOutput(call.Function, err, answer.usage))
 			return
 		}
 		execInfo.Finish(outputWithUsage(call.clean(answer.object), answer.model, answer.usage))
-	}()
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }
 

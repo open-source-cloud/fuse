@@ -48,7 +48,7 @@ func NewAPIKeysHandler(apiKeyService services.APIKeyService) *APIKeysHandlerFact
 // @Security BearerAuth
 // @Router /v1/api-keys [get]
 func (h *APIKeysHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list api keys request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list api keys request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	keys, err := h.apiKeyService.List()
 	if err != nil {
@@ -76,7 +76,7 @@ func (h *APIKeysHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.
 // @Security BearerAuth
 // @Router /v1/api-keys [post]
 func (h *APIKeysHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received create api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received create api key request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	var req dtos.CreateAPIKeyRequest
 	if err := h.BindJSON(w, r, &req); err != nil {

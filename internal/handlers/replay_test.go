@@ -54,7 +54,7 @@ func newReplayAPI(t *testing.T) *replayAPI {
 
 func (a *replayAPI) replayOne(t *testing.T, id, body string) (int, dtos.ReplayWorkflowResponse) {
 	t.Helper()
-	h := &ReplayWorkflowHandler{replays: a.service, idempotencyStore: a.store, idempotencyTTL: time.Hour}
+	h := &ReplayWorkflowHandler{replays: a.service, acceptor: newTestAcceptor(nil, a.workflows), idempotencyStore: a.store, idempotencyTTL: time.Hour}
 	h.Process = a.process
 	return serveReplay[dtos.ReplayWorkflowResponse](t, h.HandlePost, map[string]string{"workflowID": id}, "/", body)
 }
@@ -118,6 +118,21 @@ func TestReplayWorkflowHandler_SameKeyStartsOne(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 	assert.True(t, second.Deduplicated)
 	assert.Equal(t, first.WorkflowID, second.WorkflowID)
+	assert.Len(t, api.process.sent, 1)
+}
+
+func TestReplayWorkflowHandler_KeyOfAReplayThatWasNeverSaved(t *testing.T) {
+	api := newReplayAPI(t)
+	claimed := workflow.NewID().String()
+	require.NoError(t, api.store.Set("replay:"+api.source+":k", claimed, time.Hour))
+
+	code, first := api.replayOne(t, api.source, `{"idempotencyKey":"k"}`)
+	_, second := api.replayOne(t, api.source, `{"idempotencyKey":"k"}`)
+
+	assert.Equal(t, http.StatusAccepted, code)
+	assert.Equal(t, claimed, first.WorkflowID)
+	assert.True(t, api.workflows.Exists(claimed))
+	assert.True(t, second.Deduplicated)
 	assert.Len(t, api.process.sent, 1)
 }
 

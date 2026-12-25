@@ -61,7 +61,7 @@ func NewRegisterPackageHandler(packageService services.PackageService) *Register
 // @Security BearerAuth
 // @Router /v1/packages/{packageID} [put]
 func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received register package request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received register package request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	packageID, err := h.GetPathParam(r, "packageID")
 	if err != nil {
@@ -116,14 +116,14 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 // @Security BearerAuth
 // @Router /v1/packages/{packageID} [get]
 func (h *RegisterPackageHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get package request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get package request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	packageID, err := h.GetPathParam(r, "packageID")
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"packageID is required"})
 	}
 
-	h.Log().Info("fetching package: packageID %v", packageID)
+	h.Log().Debug("fetching package: packageID %v", packageID)
 
 	pkg, err := h.packageService.FindByID(packageID, services.PackageOptions{
 		Load: true,
@@ -136,7 +136,7 @@ func (h *RegisterPackageHandler) HandleGet(from gen.PID, w http.ResponseWriter, 
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("package fetched: packageID %v", packageID)
+	h.Log().Debug("package fetched: packageID %v", packageID)
 
 	// Convert to DTO
 	pkgDTO := dtos.ToPackageDTO(pkg)

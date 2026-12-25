@@ -54,7 +54,7 @@ func NewGetSchemaVersionHandlerFactory(graphService services.GraphService) *GetS
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/versions/{version} [get]
 func (h *GetSchemaVersionHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get schema version request: from %v, remoteAddr %v", from, r.RemoteAddr)
+	h.Log().Debug("received get schema version request: from %v, remoteAddr %v", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {

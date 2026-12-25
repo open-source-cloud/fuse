@@ -17,6 +17,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -68,10 +69,11 @@ func postTrigger(t *testing.T, process gen.Process, store idempotency.Store, wor
 func TestTriggerWorkflowHandler_HandlePost_OverlappingRequestsStartOneWorkflow(t *testing.T) {
 	process := &recordingProcess{}
 	store := overlappingStore{idempotency.NewMemoryStore(t.Context())}
+	workflows := repositories.NewMemoryWorkflowRepository()
 
 	var first, second dtos.TriggerWorkflowResponse
-	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, repositories.NewMemoryWorkflowRepository()).Body.Bytes(), &first))
-	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, repositories.NewMemoryWorkflowRepository()).Body.Bytes(), &second))
+	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, workflows).Body.Bytes(), &first))
+	require.NoError(t, json.Unmarshal(postTrigger(t, process, store, workflows).Body.Bytes(), &second))
 
 	assert.Len(t, process.sent, 1)
 	assert.False(t, first.Deduplicated)
@@ -106,4 +108,56 @@ func TestTriggerWorkflowHandler_HandlePost_SavesTheInputBeforeItAnswers(t *testi
 	input, accepted := internalworkflow.AcceptedInput(wf.Journal().Entries())
 	assert.True(t, accepted)
 	assert.Equal(t, map[string]any{"orderId": "42"}, input)
+}
+
+// A node can stop after it claimed the key and before it saved the run. The caller tries again on
+// another one, which must not answer with a run that does not exist.
+func TestTriggerWorkflowHandler_HandlePost_KeyOfARunThatWasNeverSaved(t *testing.T) {
+	for name, wrap := range map[string]func(idempotency.Store) idempotency.Store{
+		"claimed before the request": func(s idempotency.Store) idempotency.Store { return s },
+		"claimed during the request": func(s idempotency.Store) idempotency.Store { return overlappingStore{s} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			process, workflows := &recordingProcess{}, repositories.NewMemoryWorkflowRepository()
+			store := idempotency.NewMemoryStore(t.Context())
+			claimed := workflow.NewID().String()
+			require.NoError(t, store.Set("key-1", claimed, time.Hour))
+
+			var first, second dtos.TriggerWorkflowResponse
+			require.NoError(t, json.Unmarshal(postTrigger(t, process, wrap(store), workflows).Body.Bytes(), &first))
+			require.NoError(t, json.Unmarshal(postTrigger(t, process, wrap(store), workflows).Body.Bytes(), &second))
+
+			assert.Equal(t, claimed, first.WorkflowID)
+			assert.True(t, workflows.Exists(claimed))
+			assert.Len(t, process.sent, 1)
+			assert.True(t, second.Deduplicated)
+			assert.Equal(t, claimed, second.WorkflowID)
+		})
+	}
+}
+
+// lateWorkflows saves the run of an equal request right before the one it is asked to save.
+type lateWorkflows struct {
+	repositories.WorkflowRepository
+}
+
+func (r lateWorkflows) Create(wf *internalworkflow.Workflow) error {
+	if err := r.WorkflowRepository.Create(wf); err != nil {
+		return err
+	}
+	return repositories.ErrWorkflowExists
+}
+
+func TestTriggerWorkflowHandler_HandlePost_AnEqualRequestSavedTheRunFirst(t *testing.T) {
+	process, store := &recordingProcess{}, idempotency.NewMemoryStore(t.Context())
+
+	w := postTrigger(t, process, store, lateWorkflows{repositories.NewMemoryWorkflowRepository()})
+
+	var resp dtos.TriggerWorkflowResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.True(t, resp.Deduplicated)
+	assert.Empty(t, process.sent, "the request that saved the run starts it")
+	kept, used := store.Check("key-1")
+	assert.True(t, used)
+	assert.Equal(t, resp.WorkflowID, kept)
 }

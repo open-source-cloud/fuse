@@ -2,6 +2,7 @@ package logic
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 
@@ -55,6 +56,9 @@ func RandFunctionMetadata() workflow.FunctionMetadata {
 	}
 }
 
+// ErrInvalidMax is returned for a max that is not positive
+var ErrInvalidMax = errors.New("max must be positive")
+
 // RandFunction executes the rand function and returns a random number
 func RandFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	input := execInfo.Input
@@ -62,6 +66,9 @@ func RandFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, er
 	minValue := input.GetInt("min")
 	maxValue := input.GetInt("max")
 
+	if maxValue <= 0 {
+		return workflow.NewFunctionResultError(fmt.Errorf("%w, got %d", ErrInvalidMax, maxValue))
+	}
 	randomNumberBig, err := rand.Int(rand.Reader, big.NewInt(int64(maxValue)))
 	if err != nil {
 		return workflow.NewFunctionResultError(fmt.Errorf("failed to generate random number: %w", err))

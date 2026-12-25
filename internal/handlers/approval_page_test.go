@@ -27,6 +27,7 @@ type pageLog struct{ gen.Log }
 func (pageLog) Info(string, ...any)    {}
 func (pageLog) Warning(string, ...any) {}
 func (pageLog) Error(string, ...any)   {}
+func (pageLog) Debug(string, ...any)   {}
 
 // pageProcess records what the handler sends to workflows.
 type pageProcess struct {

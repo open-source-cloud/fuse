@@ -68,7 +68,7 @@ func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, erro
 	}
 
 	// The input is not logged: it can hold personal data. The execution trace has it.
-	a.Log().Info("starting process %s for workflow %s of schema %s", a.PID(), workflowID, schemaID)
+	a.Log().Debug("starting process %s for workflow %s of schema %s", a.PID(), workflowID, schemaID)
 
 	// An optional fourth arg carries the trigger input (nil on recovery and retry).
 	var input map[string]any
@@ -126,10 +126,10 @@ func (a *WorkflowInstanceSupervisor) HandleMessage(from gen.PID, message any) er
 		a.Log().Error("message from %s is not a messaging.Message", from)
 		return fmt.Errorf("message from %s is not a messaging.Message", from)
 	}
-	a.Log().Info("got message from %s - %s", from, msg.Type)
+	a.Log().Debug("got message from %s - %s", from, msg.Type)
 
 	if msg.Type == messaging.WorkflowCompleted {
-		a.Log().Info("workflow completed, shutting down actor tree")
+		a.Log().Debug("workflow completed, shutting down actor tree")
 		return gen.TerminateReasonNormal
 	}
 

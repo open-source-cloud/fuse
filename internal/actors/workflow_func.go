@@ -66,7 +66,7 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 		a.Log().Error("message from %s is not a messaging.Message", from)
 		return nil
 	}
-	a.Log().Info("got message from %s - %s", from, msg.Type)
+	a.Log().Debug("got message from %s - %s", from, msg.Type)
 
 	if msg.Type != messaging.ExecuteFunction {
 		a.Log().Error("message from %s is not a messaging.ExecuteFunction; got %s", from, msg.Type)

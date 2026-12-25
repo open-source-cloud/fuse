@@ -370,6 +370,16 @@ replica dies: its executions go on elsewhere after `HA_LEASE_TIMEOUT`, with thei
 
 Upgrade note: while old and new replicas run together, the old ones still count on their own.
 
+## Reading the logs
+
+At the `info` level each run writes one line when it starts and one when it ends, with the state, the
+time it took and the number of steps. A step that fails adds a warning with its name and function. In
+JSON those lines have the fields `workflow` and `schema`, so you can filter one run or one workflow.
+
+The log does not hold the inputs, the results or the error text of a step: read them in the execution
+trace, `GET /v1/workflows/{workflowID}/trace`. The exception is `fuse/pkg/debug/print`, which prints its
+message. `LOG_LEVEL=debug` adds the requests, the messages between actors and the start of each part.
+
 ## Sending traces and metrics
 
 | Variable | Value |

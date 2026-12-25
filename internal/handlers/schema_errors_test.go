@@ -29,6 +29,7 @@ type silentLog struct{ gen.Log }
 func (silentLog) Info(string, ...any)    {}
 func (silentLog) Warning(string, ...any) {}
 func (silentLog) Error(string, ...any)   {}
+func (silentLog) Debug(string, ...any)   {}
 
 // recordingProcess stands in for the actor process and keeps the messages a handler sends.
 type recordingProcess struct {

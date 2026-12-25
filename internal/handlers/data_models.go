@@ -45,7 +45,7 @@ func NewDataModelsHandler(service services.DataModelService) *DataModelsHandlerF
 // @Security BearerAuth
 // @Router /v1/data-models [get]
 func (h *DataModelsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list data models request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list data models request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	models, err := h.service.List()
 	if err != nil {

@@ -160,3 +160,29 @@ func TestErgoLogger_JSONMode_ProcessSource(t *testing.T) {
 	err := json.Unmarshal(buf.Bytes(), &parsed)
 	require.NoError(t, err, "ergo JSON output should be valid JSON")
 }
+
+func TestErgoLogger_WritesTheFieldsOfTheActor(t *testing.T) {
+	original := logFormat
+	defer func() { logFormat = original }()
+	logFormat = LogFormatJSON
+
+	var buf bytes.Buffer
+	msg := newTestLogMessage("step failed")
+	msg.Fields = []gen.LogField{{Name: "workflow", Value: "wf-1"}, {Name: "attempt", Value: 2}}
+
+	(&ergoLogger{logger: zerolog.New(&buf)}).Log(msg)
+
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &parsed))
+	assert.Equal(t, "wf-1", parsed["workflow"])
+	assert.Equal(t, "2", parsed["attempt"])
+}
+
+func TestErgoLogger_ChildStopsAreDebug(t *testing.T) {
+	var buf bytes.Buffer
+	el := &ergoLogger{logger: zerolog.New(&buf).Level(zerolog.InfoLevel)}
+
+	el.Log(newTestLogMessage("Supervisor: terminate children %s", gen.PID{}))
+
+	assert.Empty(t, buf.String())
+}

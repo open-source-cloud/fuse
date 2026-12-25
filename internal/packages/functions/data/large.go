@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/rowfile"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -40,7 +41,7 @@ func large(store *files.Store, fn func(*run) (map[string]any, error), fileInputs
 		if !isLarge {
 			return small(execInfo)
 		}
-		go func() {
+		transport.Go(execInfo, func() {
 			ctx, cancel := context.WithTimeout(execInfo.Context(), largeTimeout)
 			defer cancel()
 			r := newRun(ctx, execInfo.Input)
@@ -54,7 +55,7 @@ func large(store *files.Store, fn func(*run) (map[string]any, error), fileInputs
 				return
 			}
 			execInfo.Finish(workflow.NewFunctionSuccessOutput(output))
-		}()
+		})
 		return workflow.NewFunctionResultAsync(), nil
 	}
 }

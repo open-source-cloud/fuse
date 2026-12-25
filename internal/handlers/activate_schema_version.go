@@ -57,7 +57,7 @@ func NewActivateSchemaVersionHandlerFactory(graphService services.GraphService, 
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/versions/{version}/activate [post]
 func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received activate schema version request: from %v, remoteAddr %v", from, r.RemoteAddr)
+	h.Log().Debug("received activate schema version request: from %v, remoteAddr %v", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {

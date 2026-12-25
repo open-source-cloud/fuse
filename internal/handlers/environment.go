@@ -54,7 +54,7 @@ func NewEnvironmentHandler(environmentService services.EnvironmentService) *Envi
 // @Security BearerAuth
 // @Router /v1/environments/{name} [get]
 func (h *EnvironmentHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, "name")
 	if err != nil {
@@ -86,7 +86,7 @@ func (h *EnvironmentHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 // @Security BearerAuth
 // @Router /v1/environments/{name} [put]
 func (h *EnvironmentHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received upsert environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received upsert environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, "name")
 	if err != nil {
@@ -128,7 +128,7 @@ func (h *EnvironmentHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *h
 // @Security BearerAuth
 // @Router /v1/environments/{name} [delete]
 func (h *EnvironmentHandler) HandleDelete(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received delete environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received delete environment request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	name, err := h.GetPathParam(r, "name")
 	if err != nil {

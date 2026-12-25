@@ -48,7 +48,7 @@ func NewEnvironmentsHandler(environmentService services.EnvironmentService) *Env
 // @Security BearerAuth
 // @Router /v1/environments [get]
 func (h *EnvironmentsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list environments request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list environments request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	envs, err := h.environmentService.FindAll()
 	if err != nil {

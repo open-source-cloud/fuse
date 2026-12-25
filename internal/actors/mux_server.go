@@ -177,15 +177,15 @@ func (m *muxServer) Init(_ ...any) error {
 
 	httpProtocol := "http"
 	m.Log().Info("started web server %s: use %s://%s:%d/", webServerID, httpProtocol, serverOptions.Host, serverOptions.Port)
-	m.Log().Info("you may check it with command below:")
-	m.Log().Info("$ curl -k %s://%s:%d/health", httpProtocol, serverOptions.Host, serverOptions.Port)
+	m.Log().Debug("you may check it with command below:")
+	m.Log().Debug("$ curl -k %s://%s:%d/health", httpProtocol, serverOptions.Host, serverOptions.Port)
 
 	return nil
 }
 
 // createWorkerPool creates a worker pool for a given route
 func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error {
-	workerPool := meta.CreateWebHandler(meta.WebHandlerOptions{
+	workerPool := handlers.NewPoolHandler(meta.WebHandlerOptions{
 		Worker:         webWorker.PoolConfig.Name,
 		RequestTimeout: webWorker.Timeout,
 	})
@@ -196,7 +196,7 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 		return err
 	}
 
-	m.Log().Info("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
+	m.Log().Debug("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
 
 	handler := handlers.NewLaterMiddleware(workerPool)
 	if webWorker.MaxBody > 0 {

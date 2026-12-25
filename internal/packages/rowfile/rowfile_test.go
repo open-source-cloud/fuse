@@ -139,3 +139,17 @@ func TestDecoder(t *testing.T) {
 		require.Error(t, err, line)
 	}
 }
+
+type brokenStore struct {
+	objectstore.ObjectStore
+	objectstore.Streamer
+}
+
+// The rows are stored in a goroutine, where a panic would stop the engine.
+func TestWrite_APanicOfTheStoreIsAnError(t *testing.T) {
+	_, err := rowfile.Write(t.Context(), files.New(brokenStore{}), "rows", "", func(add func(any) error) error {
+		return add(map[string]any{"a": 1})
+	})
+
+	require.ErrorContains(t, err, "storing the rows failed")
+}

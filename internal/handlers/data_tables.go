@@ -45,7 +45,7 @@ func NewDataTablesHandler(service services.DataTableService) *DataTablesHandlerF
 // @Security BearerAuth
 // @Router /v1/data-tables [get]
 func (h *DataTablesHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list data tables request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list data tables request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	tables, err := h.service.List()
 	if err != nil {

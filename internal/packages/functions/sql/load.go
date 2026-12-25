@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/rowfile"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -64,7 +65,7 @@ func (p *functions) loadRows(execInfo *workflow.ExecutionInfo) (workflow.Functio
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
-	go func() {
+	transport.Go(execInfo, func() {
 		ctx, cancel := context.WithTimeout(execInfo.Context(), maxLoadTime)
 		defer cancel()
 		count, err := load.guarded(ctx)
@@ -73,7 +74,7 @@ func (p *functions) loadRows(execInfo *workflow.ExecutionInfo) (workflow.Functio
 			return
 		}
 		execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{"count": count}))
-	}()
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }
 

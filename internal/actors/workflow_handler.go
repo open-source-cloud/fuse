@@ -192,6 +192,7 @@ func (a *WorkflowHandler) Init(args ...any) error {
 	if !ok {
 		return fmt.Errorf("workflow actor init args must be 1 == [WorkflowHandlerInitArgs]; got %T", args[0])
 	}
+	a.Log().AddFields(gen.LogField{Name: "workflow", Value: initArgs.workflowID})
 	if err := a.Send(a.PID(), startWorkflowMsg{args: initArgs}); err != nil {
 		return fmt.Errorf("failed to schedule the workflow start: %w", err)
 	}
@@ -221,6 +222,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	} else if !a.create(msg) {
 		return
 	}
+	a.Log().AddFields(gen.LogField{Name: "schema", Value: a.workflow.Schema().ID})
 	// Claim this workflow for this node before running it; if another live node owns it, bow out so
 	// we don't run a duplicate and the claim sweep of other nodes cannot steal it (ADR-0018, #89).
 	if !a.claimForThisNode(id) {
@@ -250,11 +252,14 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 			a.completeWithError("", err.Error())
 			return
 		}
+		// The input is not logged: it can hold personal data. The execution trace has it.
+		a.Log().Info("workflow %s of schema %s started", id, a.workflow.Schema().ID)
 		action := a.workflow.Start()
 		a.persistJournal()
 		a.startWorkflowTimeout()
 		a.handleWorkflowAction(action)
 	} else {
+		a.Log().Info("workflow %s of schema %s resumed, it was %s", id, a.workflow.Schema().ID, a.workflow.State())
 		unfinished := !a.isTerminalState() && a.workflow.Journal().LastSequence() > 0
 		action := a.workflow.Resume()
 		if unfinished && action.Type() == workflowactions.ActionNoop && a.workflow.AllThreadsFinished() {
@@ -414,7 +419,7 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		a.Log().Error("message from %s is not a messaging.Message", from)
 		return nil
 	}
-	a.Log().Info("got message from %s - %s", from, msg.Type)
+	a.Log().Debug("got message from %s - %s", from, msg.Type)
 	if a.workflow == nil {
 		a.Log().Warning("ignoring %s: the workflow did not start", msg.Type)
 		return nil
@@ -455,7 +460,7 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 // Terminate is called whenever a WorkflowHandler actor gets terminated
 func (a *WorkflowHandler) Terminate(reason error) {
 	a.untrack()
-	a.Log().Info("%s terminated with reason: %s", a.PID(), reason)
+	a.Log().Debug("%s terminated with reason: %s", a.PID(), reason)
 }
 
 func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
@@ -500,12 +505,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		return nil
 	}
 	if fnResultMsg.Result.Output.Status != workflow.FunctionSuccess {
-		a.Log().Error(
-			"function result for workflow %s, execID %s failed with status %s",
-			fnResultMsg.WorkflowID,
-			fnResultMsg.ExecID,
-			fnResultMsg.Result.Output.Status,
-		)
+		a.logStepFailure(fnResultMsg.ExecID)
 		action := a.workflow.HandleNodeFailure(fnResultMsg.ThreadID, fnResultMsg.ExecID)
 		if action == nil {
 			a.completeWithStepError(fnResultMsg.ExecID)
@@ -769,8 +769,6 @@ func failureReason(result *workflow.FunctionResult) string {
 func (a *WorkflowHandler) completeWithError(nodeID, reason string) {
 	a.failedNode, a.failReason = nodeID, reason
 	if nodeID == "" {
-		// The reason can quote the input or the result, so only the execution has it.
-		a.Log().Warning("workflow %s failed", a.workflow.ID())
 		a.workflow.Fail(reason)
 	} else {
 		a.workflow.SetState(internalworkflow.StateError)
@@ -785,8 +783,6 @@ func (a *WorkflowHandler) isTerminalState() bool {
 }
 
 func (a *WorkflowHandler) sendWorkflowCompleted() {
-	a.Log().Info("workflow %s completed with state %s", a.workflow.ID(), a.workflow.State())
-
 	// Record metrics and end OTel root span.
 	a.fuseMetrics.WorkflowsActive.Dec()
 	switch a.workflow.State() {
@@ -806,6 +802,7 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	// The terminal state goes last: whoever polls the status and sees the workflow ended can read
 	// its snapshot and trace right away.
 	trace := a.buildTrace()
+	a.logEnd(trace)
 	traceSaved := make(chan error, 1)
 	go func() { traceSaved <- a.traceRepo.Save(trace) }()
 	a.persistSnapshot()
@@ -828,6 +825,37 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 
 	// If this is a child workflow, notify the parent
 	a.notifyParentIfSubWorkflow()
+}
+
+// logStepFailure names the step that failed. The reason can quote the input or the result, so only
+// the execution trace has it. It is a warning: the workflow can try again or have an error edge.
+func (a *WorkflowHandler) logStepFailure(execID workflow.ExecID) {
+	nodeID, functionID := "", ""
+	if entry, exists := a.workflow.AuditLog().Get(execID.String()); exists {
+		nodeID = entry.FunctionNodeID
+		if node, err := a.workflow.Graph().FindNode(nodeID); err == nil {
+			functionID = node.FunctionID()
+		}
+	}
+	a.Log().Warning("step %s (%s) of workflow %s failed, exec %s", nodeID, functionID, a.workflow.ID(), execID)
+}
+
+// logEnd writes the one line that tells how a workflow ended.
+func (a *WorkflowHandler) logEnd(trace *internalworkflow.ExecutionTrace) {
+	took := "an unknown time"
+	if trace.CompletedAt != nil {
+		took = trace.CompletedAt.Sub(trace.TriggeredAt).Round(time.Millisecond).String()
+	}
+	log := a.Log().Info
+	if a.workflow.State() == internalworkflow.StateError {
+		log = a.Log().Warning
+	}
+	at := ""
+	if a.failedNode != "" {
+		at = " at step " + a.failedNode
+	}
+	log("workflow %s of schema %s ended: %s%s after %s, %d step(s)",
+		a.workflow.ID(), trace.SchemaID, a.workflow.State(), at, took, len(trace.Steps))
 }
 
 // recordFailure stores who has to be told that the workflow failed, before the final state is

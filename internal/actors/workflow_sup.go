@@ -134,7 +134,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		a.Log().Error("message from %s is not a messaging.Message", from)
 		return nil
 	}
-	a.Log().Info("got message from %s - %s", from, msg.Type)
+	a.Log().Debug("got message from %s - %s", from, msg.Type)
 
 	switch msg.Type {
 	case messaging.TriggerWorkflow:
@@ -209,24 +209,24 @@ func (a *WorkflowSupervisor) Terminate(reason error) {
 
 // HandleInspect invoked on the request made with gen.Process.Inspect(...)
 func (a *WorkflowSupervisor) HandleInspect(from gen.PID, _ ...string) map[string]string {
-	a.Log().Info("process got inspect request from %s", from)
+	a.Log().Debug("process got inspect request from %s", from)
 	return nil
 }
 
 // HandleChildStart invoked when a child process starts successfully
 func (a *WorkflowSupervisor) HandleChildStart(name gen.Atom, pid gen.PID) error {
-	a.Log().Info("child started: %s (pid: %s)", name, pid)
+	a.Log().Debug("child started: %s (pid: %s)", name, pid)
 	return nil
 }
 
 // HandleChildTerminate invoked when a child process terminates.
 // Cleans up the workflowActors map to free resources for completed workflows.
 func (a *WorkflowSupervisor) HandleChildTerminate(name gen.Atom, pid gen.PID, reason error) error {
-	a.Log().Info("child terminated: %s (pid: %s, reason: %s)", name, pid, reason)
+	a.Log().Debug("child terminated: %s (pid: %s, reason: %s)", name, pid, reason)
 	for wfID, wfPID := range a.workflowActors {
 		if wfPID == pid {
 			delete(a.workflowActors, wfID)
-			a.Log().Info("cleaned up workflow actor for workflow %s", wfID)
+			a.Log().Debug("cleaned up workflow actor for workflow %s", wfID)
 			break
 		}
 	}
@@ -235,7 +235,7 @@ func (a *WorkflowSupervisor) HandleChildTerminate(name gen.Atom, pid gen.PID, re
 
 // HandleEvent handles events within a WorkflowSupervisor supervisor actor context
 func (a *WorkflowSupervisor) HandleEvent(event gen.MessageEvent) error {
-	a.Log().Info("received event %s", event.Event)
+	a.Log().Debug("received event %s", event.Event)
 	return nil
 }
 

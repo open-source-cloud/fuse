@@ -23,6 +23,7 @@ type (
 	ReplayWorkflowHandler struct {
 		Handler
 		replays          services.ReplayService
+		acceptor         services.WorkflowAcceptor
 		idempotencyStore idempotency.Store
 		idempotencyTTL   time.Duration
 	}
@@ -38,10 +39,10 @@ const (
 )
 
 // NewReplayWorkflowHandlerFactory creates a new ReplayWorkflowHandlerFactory
-func NewReplayWorkflowHandlerFactory(replays services.ReplayService, store idempotency.Store, cfg *config.Config) *ReplayWorkflowHandlerFactory {
+func NewReplayWorkflowHandlerFactory(replays services.ReplayService, acceptor services.WorkflowAcceptor, store idempotency.Store, cfg *config.Config) *ReplayWorkflowHandlerFactory {
 	return &ReplayWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &ReplayWorkflowHandler{replays: replays, idempotencyStore: store, idempotencyTTL: cfg.Idempotency.TTL}
+			return &ReplayWorkflowHandler{replays: replays, acceptor: acceptor, idempotencyStore: store, idempotencyTTL: cfg.Idempotency.TTL}
 		},
 	}
 }
@@ -91,12 +92,21 @@ func (h *ReplayWorkflowHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *
 
 	workflowID := workflow.NewID()
 	key := newReplayKey(h.idempotencyStore, h.idempotencyTTL, "replay:"+sourceID+":", req.IdempotencyKey)
-	if existing, used := key.claim(workflowID.String()); used {
+	existing, used := key.claim(workflowID.String())
+	if used {
+		// Without a saved replay, the node that claimed the key stopped too early or is about to save it.
+		workflowID = workflow.ID(existing)
+	}
+	if !used || !h.acceptor.Accepted(workflowID) {
+		err = h.replays.Save(replay, workflowID)
+		used = errors.Is(err, repositories.ErrWorkflowExists)
+	}
+	if used {
 		return h.SendJSON(w, http.StatusOK, dtos.ReplayWorkflowResponse{
-			WorkflowID: existing, SourceWorkflowID: sourceID, Deduplicated: true,
+			WorkflowID: workflowID.String(), SourceWorkflowID: sourceID, Deduplicated: true,
 		})
 	}
-	if err := h.replays.Save(replay, workflowID); err != nil {
+	if err != nil {
 		key.release(h.Log())
 		return h.SendInternalError(w, err)
 	}

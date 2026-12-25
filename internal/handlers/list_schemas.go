@@ -47,7 +47,7 @@ func NewListSchemasHandlerFactory(graphService services.GraphService) *ListSchem
 // @Security BearerAuth
 // @Router /v1/schemas [get]
 func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list schemas request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list schemas request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	items, err := h.graphService.ListSchemas()
 	if err != nil {
@@ -60,7 +60,7 @@ func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 		dtoItems[i] = dtos.GraphSchemaSummaryDTO{SchemaID: it.SchemaID, Name: it.Name}
 	}
 
-	h.Log().Info("schemas listed: from %v, count %v", from, len(items))
+	h.Log().Debug("schemas listed: from %v, count %v", from, len(items))
 
 	return h.SendJSON(w, http.StatusOK, dtos.SchemaListResponse{
 		Metadata: dtos.PaginationMetadata{

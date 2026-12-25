@@ -123,6 +123,9 @@ func (c *cronCluster) Accept(schemaID string, id pkgwf.ID, input map[string]any,
 	return acceptor.Accept(schemaID, id, input, environment)
 }
 
+// Accepted is not asked by the schedules.
+func (c *cronCluster) Accepted(pkgwf.ID) bool { return true }
+
 func (c *cronCluster) save(trigger *workflow.TriggerConfig) {
 	c.t.Helper()
 	schema := mocks.SmallTestGraphSchema()

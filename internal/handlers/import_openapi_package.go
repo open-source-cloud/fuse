@@ -61,7 +61,7 @@ func NewImportOpenAPIPackageHandler(importService services.OpenAPIImportService)
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Router /v1/packages/openapi [post]
 func (h *ImportOpenAPIPackageHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received openapi import request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received openapi import request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	var req dtos.ImportOpenAPIRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxOpenAPIRequestBytes)
