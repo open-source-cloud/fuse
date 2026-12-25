@@ -1,4 +1,4 @@
-.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -113,21 +113,47 @@ e2e-restart:
 REHEARSAL_DURATION ?= 5m
 REHEARSAL_RATE ?= 5
 REHEARSAL_KILL_EVERY ?= 2m
+# mysql or postgres. The suite and the load of rehearsal-test need the shop database, which is on MySQL.
+REHEARSAL_DB ?= mysql
+REHEARSAL_PROFILE = $(if $(filter postgres,$(REHEARSAL_DB)),rehearsal-postgres,rehearsal)
+REHEARSAL_COMPOSE = E2E_DB_DRIVER=$(REHEARSAL_DB) docker compose --profile $(REHEARSAL_PROFILE)
 REHEARSAL_ENV = E2E_API_KEY=rehearsal-key-for-local-tests-only E2E_API_URL=http://localhost:9091 \
 	E2E_NODE_URLS=http://localhost:9091,http://localhost:9092 E2E_NODE_CONTAINERS=fuse-rehearsal-1,fuse-rehearsal-2 \
 	E2E_A2A_SELF_URL=http://localhost:9091 E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 \
 	E2E_SQL_DSN='shop:shop-password@tcp(mysql:3306)/shop' E2E_REJECT_HTML=1 E2E_TESSERACT=1
 
 rehearsal-up:
-	E2E_DB_DRIVER=mysql docker compose --profile rehearsal up -d --wait --wait-timeout 120
+	$(REHEARSAL_COMPOSE) up -d --wait --wait-timeout 120
 
 rehearsal-down:
-	docker compose --profile rehearsal down -v
+	$(REHEARSAL_COMPOSE) down -v
 
 rehearsal-test:
 	$(REHEARSAL_ENV) go test -tags="e2e e2e_slow e2e_multinode" ./tests/e2e -v -count=1 -timeout 15m
 	$(REHEARSAL_ENV) E2E_LOAD_DURATION=$(REHEARSAL_DURATION) E2E_LOAD_RATE=$(REHEARSAL_RATE) \
 		E2E_LOAD_KILL_EVERY=$(REHEARSAL_KILL_EVERY) go test -tags="e2e e2e_load" ./tests/e2e -run TestLoad -v -count=1 -timeout 0
+
+# What is promised to whoever starts a workflow, while something breaks or changes. The steps call a
+# server of the test, so the engine must reach the machine that runs it.
+FAULTS_TEST = $(REHEARSAL_ENV) E2E_HOST=host.docker.internal E2E_DB_DRIVER=$(REHEARSAL_DB) \
+	E2E_COMPOSE_PROFILE=$(REHEARSAL_PROFILE) go test -tags="e2e e2e_faults" ./tests/e2e -v -count=1 -timeout 25m
+
+# The database is killed under load on a running rehearsal stack, for a few seconds and for longer
+# than a lease: make rehearsal-up faults-test REHEARSAL_DB=postgres
+faults-test:
+	E2E_DB_CONTAINER=fuse-$(REHEARSAL_DB) $(FAULTS_TEST) -run TestFault
+
+# From the image of the release before to fuse-app:test and back, with workflows running. It starts
+# its own rehearsal stack: make upgrade-image upgrade-test
+UPGRADE_FROM ?= $(shell ./scripts/release-before.sh)
+UPGRADE_IMAGE ?= fuse-app:before
+upgrade-image:
+	git worktree add --force --detach .upgrade-from $(UPGRADE_FROM)
+	docker build -t $(UPGRADE_IMAGE) .upgrade-from; rc=$$?; git worktree remove --force .upgrade-from; exit $$rc
+
+upgrade-test:
+	FUSE_IMAGE_1=$(UPGRADE_IMAGE) FUSE_IMAGE_2=$(UPGRADE_IMAGE) FUSE_IMAGE_MIGRATE=$(UPGRADE_IMAGE) $(MAKE) rehearsal-up
+	E2E_UPGRADE_FROM=$(UPGRADE_IMAGE) $(FAULTS_TEST) -run TestUpgrade
 
 # The cloud packages and queue triggers against emulators of AWS, GCP and Azure (ADR-0062).
 cloud-up:

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +30,6 @@ const (
 	// etcdLease is a little more than the time etcd keeps the name of a dead node.
 	etcdLease = 12 * time.Second
 )
-
-func docker(t *testing.T, args ...string) {
-	t.Helper()
-	out, err := exec.CommandContext(context.Background(), "docker", args...).CombinedOutput() //nolint:gosec // fixed arguments of this file
-	require.NoError(t, err, "docker %v: %s", args, out)
-}
 
 // startAgain starts a killed node. Its name stays taken in etcd until the lease of the dead process
 // ends (about 10 seconds), and until then the engine exits, so it is started until it stays up.

@@ -320,6 +320,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		unfinished := !a.isTerminalState() && a.workflow.Journal().LastSequence() > 0
 		a.dropWorkerTasks(a.workflow.AbandonedWorkerSteps()...)
 		action := a.workflow.Resume()
+		a.persistJournal() // what Resume added is stored before it runs
 		if unfinished && action.Type() == workflowactions.ActionNoop && a.workflow.AllThreadsFinished() {
 			// The node stopped after the last step and before it wrote the end.
 			a.checkWorkflowCompletion()
@@ -1487,9 +1488,10 @@ func (a *WorkflowHandler) handleMsgSleepWakeUp(msg messaging.Message) error {
 		ThreadID: wakeUpMsg.ThreadID,
 		ExecID:   wakeUpMsg.ExecID.String(),
 	})
+	action := a.workflow.Next(wakeUpMsg.ThreadID)
+	// Stored together: a step that ended without its next one would not go on after a restart.
 	a.persistJournal()
-
-	a.advance(wakeUpMsg.ThreadID, a.workflow.Next(wakeUpMsg.ThreadID))
+	a.advance(wakeUpMsg.ThreadID, action)
 	return nil
 }
 
@@ -1530,9 +1532,9 @@ func (a *WorkflowHandler) handleMsgAwakeableResolved(msg messaging.Message) erro
 		ExecID:   resolvedMsg.ExecID.String(),
 		Data:     map[string]any{"awakeableId": resolvedMsg.AwakeableID},
 	})
-	a.persistJournal()
-
-	a.advance(resolvedMsg.ThreadID, a.workflow.Next(resolvedMsg.ThreadID))
+	action := a.workflow.Next(resolvedMsg.ThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(resolvedMsg.ThreadID, action)
 	return nil
 }
 
@@ -1656,8 +1658,9 @@ func (a *WorkflowHandler) completeAsyncSubWorkflowStep(action *workflowactions.R
 			"output":     nil,
 		}),
 	})
-	a.persistJournal()
-	a.advance(action.ParentThreadID, a.workflow.Next(action.ParentThreadID))
+	next := a.workflow.Next(action.ParentThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(action.ParentThreadID, next)
 }
 
 // journaledSubWorkflowChild returns the child workflow already started for a sub-workflow
@@ -2004,9 +2007,9 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 
 	a.workflow.SetResultFor(completedMsg.ParentExecID, subWorkflowResult(completedMsg))
 	a.journalSubWorkflowEnd(completedMsg)
-	a.persistJournal()
-
-	a.advance(completedMsg.ParentThreadID, a.workflow.Next(completedMsg.ParentThreadID))
+	action := a.workflow.Next(completedMsg.ParentThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(completedMsg.ParentThreadID, action)
 	return nil
 }
 
