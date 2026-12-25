@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
@@ -38,6 +39,9 @@ const (
 	WorkflowSchemaHandlerPoolName = "workflow_schema_handler_pool"
 )
 
+// maxVersionComment is how many characters the databases keep of the comment of a version.
+const maxVersionComment = 1024
+
 // UpsertSchemaBody is the JSON body for PUT /v1/schemas/{schemaID}. Aliased for swag (package workflow exists in both internal/workflow and pkg/workflow).
 type UpsertSchemaBody = workflow.GraphSchema
 
@@ -62,6 +66,7 @@ func NewWorkflowSchemaHandlerFactory(graphService services.GraphService, schemaS
 // @Produce json
 // @Param schemaID path string true "Schema ID"
 // @Param schema body UpsertSchemaBody true "Workflow Schema"
+// @Param comment query string false "Comment of the new version, up to 1024 characters"
 // @Success 200 {object} dtos.UpsertSchemaResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
@@ -74,6 +79,11 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"schemaID is required"})
+	}
+
+	comment := r.URL.Query().Get("comment")
+	if utf8.RuneCountInString(comment) > maxVersionComment {
+		return h.SendBadRequest(w, fmt.Errorf("comment is longer than %d characters", maxVersionComment), []string{"comment"})
 	}
 
 	h.Log().Debug("upserting workflow schema: from %v, schemaID %v", from, schemaID)
@@ -89,7 +99,7 @@ func (h *WorkflowSchemaHandler) HandlePut(from gen.PID, w http.ResponseWriter, r
 	}
 
 	before := activeTrigger(h.graphService, schemaID)
-	if _, err := h.graphService.Upsert(schemaID, schema); err != nil {
+	if _, err := h.graphService.UpsertWithComment(schemaID, schema, comment); err != nil {
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
 		}

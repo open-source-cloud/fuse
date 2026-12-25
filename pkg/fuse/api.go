@@ -35,7 +35,9 @@ type API interface {
 	// Schemas
 	UpsertSchema(ctx context.Context, schemaID string, schema Schema) (*UpsertSchemaResponse, error)
 	UpsertSchemaJSON(ctx context.Context, schemaID string, schema json.RawMessage) (*UpsertSchemaResponse, error)
+	UpsertSchemaJSONWithComment(ctx context.Context, schemaID string, schema json.RawMessage, comment string) (*UpsertSchemaResponse, error)
 	GetSchema(ctx context.Context, schemaID string) (*Schema, error)
+	GetSchemaJSON(ctx context.Context, schemaID string) (json.RawMessage, error)
 	ListSchemas(ctx context.Context) (*SchemaList, error)
 	ListSchemaVersions(ctx context.Context, schemaID string) (*SchemaVersionList, error)
 	GetSchemaVersion(ctx context.Context, schemaID string, version int) (*SchemaVersion, error)

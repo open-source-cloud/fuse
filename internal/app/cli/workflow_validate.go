@@ -35,9 +35,7 @@ func newWorkflowValidateCommand() *cobra.Command {
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, files []string) error {
 			cmd.SilenceUsage = true
-			if !cmd.Flags().Changed("loglevel") {
-				zerolog.SetGlobalLevel(zerolog.WarnLevel) // the report is the output
-			}
+			quietLog(cmd)
 			validate := offlineValidator()
 			if server != "" {
 				var err error
@@ -51,6 +49,13 @@ func newWorkflowValidateCommand() *cobra.Command {
 	cmd.Flags().StringVar(&server, "server", "", "Address of a running engine to check with, for example http://localhost:9090")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Fail on warnings too")
 	return cmd
+}
+
+// quietLog leaves out what is not a warning, unless --loglevel is given: the report is the output.
+func quietLog(cmd *cobra.Command) {
+	if !cmd.Flags().Changed("loglevel") {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+	}
 }
 
 func validateWorkflowFiles(cmd *cobra.Command, files []string, validate schemaValidator, strict bool) error {
@@ -95,11 +100,16 @@ func printProblems(w io.Writer, file string, problems []workflow.SchemaProblem) 
 
 // offlineValidator checks with the built-in packages. It cannot tell which workflows are saved.
 func offlineValidator() schemaValidator {
+	return builtInValidator(nil)
+}
+
+// builtInValidator checks with the built-in packages, and with schemaExists when it is not nil.
+func builtInValidator(schemaExists func(schemaID string) (bool, error)) schemaValidator {
 	registry := packages.NewPackageRegistry()
 	for _, pkg := range packages.NewInternal(llm.NewRegistry(nil, ""), registry, nil).List() {
 		registry.Register(pkg)
 	}
-	lookups := workflow.SchemaLookups{Function: services.FunctionLookup(registry)}
+	lookups := workflow.SchemaLookups{Function: services.FunctionLookup(registry), SchemaExists: schemaExists}
 	return func(_ *cobra.Command, raw []byte) ([]workflow.SchemaProblem, error) {
 		return workflow.CheckSchema("", raw, lookups)
 	}
@@ -108,14 +118,22 @@ func offlineValidator() schemaValidator {
 // serverValidator checks with a running engine. A file without a readable id has no address there,
 // so it goes to offline, which reports that.
 func serverValidator(server, apiKey string, offline schemaValidator) (schemaValidator, error) {
+	client, err := newEngineClient(server, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	return engineValidator(client, offline), nil
+}
+
+func newEngineClient(server, apiKey string) (*fuse.Client, error) {
 	var options []fuse.Option
 	if apiKey != "" {
 		options = append(options, fuse.WithAPIKey(apiKey))
 	}
-	client, err := fuse.NewClient(server, options...)
-	if err != nil {
-		return nil, err
-	}
+	return fuse.NewClient(server, options...)
+}
+
+func engineValidator(client *fuse.Client, offline schemaValidator) schemaValidator {
 	return func(cmd *cobra.Command, raw []byte) ([]workflow.SchemaProblem, error) {
 		var schema struct {
 			ID string `json:"id"`
@@ -135,5 +153,5 @@ func serverValidator(server, apiKey string, offline schemaValidator) (schemaVali
 			}
 		}
 		return problems, nil
-	}, nil
+	}
 }

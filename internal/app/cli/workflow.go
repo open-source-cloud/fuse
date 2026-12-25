@@ -57,7 +57,7 @@ func runWorkflowApp() error {
 	if workflowSpecFile == "" {
 		return errors.New("a workflow spec file is required (-c <file.json>)")
 	}
-	if path.Ext(workflowSpecFile) != ".json" {
+	if path.Ext(workflowSpecFile) != jsonExt {
 		return errors.New("only .json workflow spec files are supported")
 	}
 	spec, err := os.ReadFile(workflowSpecFile) //nolint:gosec // CLI reads a user-provided path

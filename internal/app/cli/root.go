@@ -54,6 +54,8 @@ func newRoot() *cobra.Command {
 	rootCmd.AddCommand(newCredentialsCommand())
 	rootCmd.AddCommand(newAPIKeysCommand())
 	rootCmd.AddCommand(newWorkflowCommand())
+	rootCmd.AddCommand(newDiffCommand())
+	rootCmd.AddCommand(newApplyCommand())
 	rootCmd.AddCommand(newMermaidCommand())
 	rootCmd.AddCommand(newHealthCommand())
 
