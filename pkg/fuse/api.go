@@ -30,6 +30,7 @@ type API interface {
 	GetWorkflowTrace(ctx context.Context, workflowID string) (*ExecutionTrace, error)
 	GetWorkflowSnapshot(ctx context.Context, workflowID string) (*ExecutionSnapshot, error)
 	ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (*ExecutionList, error)
+	AISpend(ctx context.Context, opts AISpendOptions) (*AISpendReport, error)
 	ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error)
 	ListSchemaTraces(ctx context.Context, schemaID string, opts ListTracesOptions) (*TraceList, error)
 

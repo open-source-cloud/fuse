@@ -115,6 +115,7 @@ copying [`template.md`](template.md).
 | 0097 | [Workers that take their steps](0097-workers-that-take-their-steps.md) | Proposed | 2026-12-25 |
 | 0098 | [Run metadata to find runs by business values](0098-run-metadata.md) | Proposed | 2026-12-25 |
 | 0099 | [Signed notices when a run ends](0099-run-end-notices.md) | Proposed | 2026-12-25 |
+| 0100 | [What AI nodes spent, always recorded and shown by the API](0100-ai-spend-report.md) | Proposed | 2026-12-25 |
 | 0101 | [Saved servers and their keys in the command line](0101-saved-servers-and-keys-in-the-command-line.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)

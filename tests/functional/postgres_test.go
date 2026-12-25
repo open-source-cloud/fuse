@@ -84,6 +84,7 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			concurrency_groups,
 			test_sets,
 			ai_daily_spend,
+			ai_daily_metadata_spend,
 			journal_entries,
 			sub_workflow_refs,
 			awakeables,

@@ -235,6 +235,24 @@ func (c *Client) ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (
 	return &out, nil
 }
 
+// AISpend adds up what the AI nodes cost in a period (GET /v1/ai/spend).
+func (c *Client) AISpend(ctx context.Context, opts AISpendOptions) (*AISpendReport, error) {
+	q := url.Values{}
+	setString(q, "from", opts.From)
+	setString(q, "to", opts.To)
+	setString(q, "groupBy", opts.GroupBy)
+	setString(q, "schemaId", opts.SchemaID)
+	setInt(q, "limit", opts.Limit)
+	if opts.MetadataName != "" {
+		q.Set("meta."+opts.MetadataName, opts.MetadataValue)
+	}
+	var out AISpendReport
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "ai", "spend"), q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListExecutions lists the workflow executions of a schema
 // (GET /v1/schemas/{schemaID}/executions).
 func (c *Client) ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error) {

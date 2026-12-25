@@ -56,7 +56,8 @@ Chosen option: **count in the database, checked before each call.**
 - Bad: with `LLM_PRICES`, cached prompt tokens count at the full price, so the total can be above the bill.
   Price tiers by prompt size are not covered. Writes to Anthropic's cache, off by default, cost more than
   the prompt price, so there the total can be below the bill.
-- Neutral: only calls made while a limit applies are recorded. A limit set in the middle of the month
+- Neutral: only calls made while a limit applies are recorded (changed by
+  [ADR-0100](0100-ai-spend-report.md): all are). A limit set in the middle of the month
   starts from what was recorded until then.
 - Neutral: a sub-workflow is a run of its own. Day and month limits cover both.
 - Neutral: with the memory driver the counts are per process and end with it.

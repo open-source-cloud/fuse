@@ -467,6 +467,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.AISpendHandlerName,
+				Pattern: "/v1/ai/spend",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.AISpendHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.GetWorkflowHandlerName,
 				Pattern: "/v1/workflows/{workflowID}",
 				Methods: []string{"GET"},

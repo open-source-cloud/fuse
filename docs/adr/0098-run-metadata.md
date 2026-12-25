@@ -48,6 +48,7 @@ Chosen option: **A**.
   no index, so it should come with a period or a workflow on a large table.
 - Neutral: the values are stored as plain text and go away with the run, when the
   [retention](0056-execution-retention.md) deletes it.
+- Neutral: the daily totals of [ADR-0100](0100-ai-spend-report.md) keep the values for longer than the runs.
 - Neutral: a sub-workflow uses its own schema and does not inherit the values of its parent.
 
 ## Pros and Cons of the Options

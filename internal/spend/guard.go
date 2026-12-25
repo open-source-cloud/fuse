@@ -41,25 +41,26 @@ func NewGuard(store Store, runUSD, dayUSD, monthUSD float64, prices Prices) (*Gu
 	return &Guard{store: store, limits: limits, prices: prices, now: time.Now}, nil
 }
 
-// meter returns the meter of the run in ctx for one model, or nil when there is nothing to count: no
-// limit applies, or the model is free.
+// meter returns the meter of the run in ctx for one model, or nil when there is nothing to count: the
+// model is free, or the call belongs to no run and no limit applies.
 func (g *Guard) meter(ctx context.Context, provider, model string) (*meter, error) {
 	run, known := ctx.Value(runKey{}).(Run)
-	if g.limits.none() && run.Limits.none() {
-		return nil, nil
-	}
+	limited := !g.limits.none() || !run.Limits.none()
 	if !known {
-		return nil, errNoRun
+		if limited {
+			return nil, errNoRun
+		}
+		return nil, nil
 	}
 	price, priced := g.prices.find(provider, model)
 	if priced && price.free() {
 		return nil, nil
 	}
 	// OpenRouter returns the cost of each call, so it needs no price.
-	if !priced && provider != llm.ProviderOpenRouter {
+	if limited && !priced && provider != llm.ProviderOpenRouter {
 		return nil, fmt.Errorf("%w: add %s/%s to LLM_PRICES", ErrUnknownPrice, provider, model)
 	}
-	return &meter{guard: g, run: run, price: price, priced: priced, name: provider + "/" + model}, nil
+	return &meter{guard: g, run: run, price: price, priced: priced, limited: limited, name: provider + "/" + model}, nil
 }
 
 // meter counts the calls one run makes to one model.
@@ -68,12 +69,18 @@ type meter struct {
 	run    Run
 	price  Price
 	priced bool
-	name   string
+	// limited tells that a limit applies. Without one the meter only records: it refuses nothing, and a
+	// problem with the record does not fail the node.
+	limited bool
+	name    string
 }
 
 // allow returns an error when a limit is used up. A call that was allowed is not stopped, so calls
 // already in progress can pass the limit by what they cost.
 func (m *meter) allow() error {
+	if !m.limited {
+		return nil
+	}
 	spent, err := m.guard.store.Totals(m.run.WorkflowID, m.run.SchemaID, m.guard.now())
 	if err != nil {
 		return fmt.Errorf("read what AI nodes spent: %w", err)
@@ -106,27 +113,37 @@ func (m *meter) charge(bill llm.Bill, usage llm.Usage, failed bool) error {
 	if bill.Usage != (llm.Usage{}) {
 		usage = bill.Usage
 	}
-	var cost USD
 	switch {
 	case bill.CostReported:
-		cost = FromFloat(bill.CostUSD)
+		return m.add(FromFloat(bill.CostUSD), false)
 	case m.priced && usage != (llm.Usage{}):
-		cost = m.price.cost(usage)
+		return m.add(m.price.cost(usage), false)
 	case failed:
 		return nil
-	default:
-		return fmt.Errorf("%w: %s", ErrUnknownCost, m.name)
 	}
-	if cost <= 0 {
+	err := m.add(0, true)
+	if m.limited {
+		return errors.Join(fmt.Errorf("%w: %s", ErrUnknownCost, m.name), err)
+	}
+	return err
+}
+
+func (m *meter) add(cost USD, unpriced bool) error {
+	if cost <= 0 && !unpriced {
 		return nil
 	}
 	if m.run.tested != nil {
 		m.run.tested.Add(int64(cost))
 	}
-	err := m.guard.store.Add(Charge{WorkflowID: m.run.WorkflowID, SchemaID: m.run.SchemaID, At: m.guard.now(), Cost: cost})
-	if err != nil {
-		log.Error().Err(err).Str("workflow", m.run.WorkflowID).Str("model", m.name).Stringer("cost", cost).Msg("could not record what an ai call cost")
-		return fmt.Errorf("record what the AI call cost: %w", err)
+	err := m.guard.store.Add(Charge{
+		WorkflowID: m.run.WorkflowID, SchemaID: m.run.SchemaID, At: m.guard.now(), Cost: cost, Unpriced: unpriced,
+	})
+	if err == nil {
+		return nil
 	}
-	return nil
+	log.Error().Err(err).Str("workflow", m.run.WorkflowID).Str("model", m.name).Stringer("cost", cost).Msg("could not record what an ai call cost")
+	if !m.limited {
+		return nil
+	}
+	return fmt.Errorf("record what the AI call cost: %w", err)
 }

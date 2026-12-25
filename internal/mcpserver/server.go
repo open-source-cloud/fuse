@@ -91,6 +91,14 @@ type (
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
 		Wait       string `json:"wait,omitempty" jsonschema:"how long to wait for the workflow to end, for example 10s; the engine has its own limit"`
 	}
+	aiSpendInput struct {
+		From     string            `json:"from,omitempty" jsonschema:"first day in UTC, for example 2026-12-01; the first of this month when left out"`
+		To       string            `json:"to,omitempty" jsonschema:"last day in UTC, included; today when left out"`
+		GroupBy  string            `json:"groupBy,omitempty" jsonschema:"schema (default), day, or meta.NAME for a value of the run metadata, for example meta.client"`
+		SchemaID string            `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema"`
+		Metadata map[string]string `json:"metadata,omitempty" jsonschema:"only runs with this value of the run metadata; one name at most, and not together with groupBy meta.NAME"`
+		Limit    int               `json:"limit,omitempty" jsonschema:"most items to return, up to 1000; 100 when left out"`
+	}
 	listWorkflowsInput struct {
 		SchemaID    string            `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
 		Status      string            `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
@@ -196,6 +204,22 @@ func retryWorkflowInputSchema() *jsonschema.Schema {
 	return schema
 }
 
+func (in aiSpendInput) query() string {
+	q := url.Values{}
+	for key, value := range map[string]string{"from": in.From, "to": in.To, "groupBy": in.GroupBy, "schemaId": in.SchemaID} {
+		if value != "" {
+			q.Set(key, value)
+		}
+	}
+	for name, value := range in.Metadata {
+		q.Set("meta."+name, value)
+	}
+	if in.Limit != 0 {
+		q.Set("limit", strconv.Itoa(in.Limit))
+	}
+	return q.Encode()
+}
+
 func (in listWorkflowsInput) query() string {
 	q := url.Values{}
 	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To,
@@ -283,6 +307,15 @@ func (t *tools) register(s *mcp.Server) {
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID), nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_ai_spend",
+		Description: "Get what the AI nodes cost in a period, in US dollars, by workflow schema, day or a value of the run metadata. " +
+			"unpricedCalls counts calls whose cost is unknown and is not in costUsd.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in aiSpendInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodGet, "/v1/ai/spend?"+in.query(), nil)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

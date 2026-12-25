@@ -1,4 +1,4 @@
-// Package spend stops AI nodes at a spending limit (ADR-0058). It wraps the LLM providers, so every
+// Package spend records what AI nodes spend (ADR-0100) and stops them at a limit (ADR-0058). It wraps the LLM providers, so every
 // model call of every node passes through it, whichever function makes the call.
 package spend
 
@@ -25,9 +25,12 @@ func FromFloat(dollars float64) USD {
 	return USD(math.Ceil(units))
 }
 
+// Float returns the amount in dollars.
+func (a USD) Float() float64 { return float64(a) / float64(oneUSD) }
+
 // String formats the amount, such as "US$ 0.0125".
 func (a USD) String() string {
-	return "US$ " + strconv.FormatFloat(float64(a)/float64(oneUSD), 'f', -1, 64)
+	return "US$ " + strconv.FormatFloat(a.Float(), 'f', -1, 64)
 }
 
 // Limits are the most that may be spent per run, day and month. Zero is no limit.
@@ -81,6 +84,8 @@ type Charge struct {
 	SchemaID   string
 	At         time.Time
 	Cost       USD
+	// Unpriced tells that the call was made and its cost is unknown.
+	Unpriced bool
 }
 
 // Totals is what was spent so far, seen from one run.

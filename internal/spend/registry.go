@@ -47,7 +47,7 @@ type provider struct {
 	guard *Guard
 }
 
-// Model returns the model, guarded when a limit applies to the run in ctx.
+// Model returns the model, metered when it can cost something to the run in ctx.
 func (p provider) Model(ctx context.Context, name string) (model.LLM, error) {
 	m, err := p.Provider.Model(ctx, name)
 	if err != nil {
@@ -69,7 +69,7 @@ type decider struct {
 	inner llm.Decider
 }
 
-// Decide asks a decision model, within the limits of the run in ctx.
+// Decide asks a decision model, metered and within the limits of the run in ctx.
 func (d decider) Decide(ctx context.Context, req llm.DecisionRequest) (llm.Decision, error) {
 	meter, err := d.guard.meter(ctx, d.Name(), req.Model)
 	if err != nil {

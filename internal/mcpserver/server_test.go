@@ -92,6 +92,10 @@ func (f *fakeAPI) handler() http.Handler {
 		record(req)
 		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
 	}).Methods(http.MethodGet)
+	r.HandleFunc("/v1/ai/spend", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
+	}).Methods(http.MethodGet)
 	schedules := func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{}`))
@@ -171,7 +175,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{
 		"backfill_schedule", "cancel_backfill", "cancel_replay_batch", "cancel_test_run", "cancel_workflow",
-		"compare_test_runs", "create_data_model_from_sql", "delete_schema", "disable_schema", "enable_schema", "get_data_model", "get_package", "get_replay_batch",
+		"compare_test_runs", "create_data_model_from_sql", "delete_schema", "disable_schema", "enable_schema", "get_ai_spend", "get_data_model", "get_package", "get_replay_batch",
 		"get_schema", "get_test_run", "get_test_set", "get_workflow", "get_workflow_result", "get_workflow_trace",
 		"list_awakeables", "list_backfills", "list_data_models", "list_data_tables", "list_packages",
 		"list_schedule_runs", "list_schedules", "list_schemas", "list_test_results", "list_test_runs",
@@ -430,6 +434,13 @@ func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {
 			want: apiCall{
 				method: http.MethodGet, path: "/v1/workflows",
 				query: "environment=staging&from=2026-12-24T00%3A00%3A00-03%3A00&meta.client=a+c&page=2&schemaId=a%26b&size=10&status=error",
+			},
+		},
+		{
+			name: "AI spend", tool: "get_ai_spend",
+			args: map[string]any{"from": "2026-12-01", "groupBy": "day", "metadata": map[string]any{"client": "a c"}, "limit": 5},
+			want: apiCall{
+				method: http.MethodGet, path: "/v1/ai/spend", query: "from=2026-12-01&groupBy=day&limit=5&meta.client=a+c",
 			},
 		},
 		{

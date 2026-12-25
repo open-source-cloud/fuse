@@ -101,3 +101,21 @@ func Runs(t *testing.T, workflows repositories.WorkflowRepository, traces reposi
 		assert.Empty(t, got)
 	})
 }
+
+// RunWith returns a function that stores a run with the given metadata and returns its id.
+func RunWith(workflows repositories.WorkflowRepository, saveGraph func(*testing.T, *workflow.Graph)) func(*testing.T, map[string]string) string {
+	return func(t *testing.T, metadata map[string]string) string {
+		t.Helper()
+		graph, err := workflow.NewGraph(&workflow.GraphSchema{
+			ID: "with-metadata", Name: "With metadata", RunMetadata: metadata,
+			Nodes: []*workflow.NodeSchema{{ID: "a", Function: "debug/nil"}, {ID: "b", Function: "debug/nil"}},
+			Edges: []*workflow.EdgeSchema{{ID: "e", From: "a", To: "b"}},
+		})
+		require.NoError(t, err)
+		saveGraph(t, graph)
+		wf := workflow.New(pkgwf.NewID(), graph, "default")
+		wf.Accept(nil)
+		require.NoError(t, workflows.Create(wf))
+		return wf.ID().String()
+	}
+}

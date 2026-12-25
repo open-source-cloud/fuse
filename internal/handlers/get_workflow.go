@@ -7,6 +7,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/spend"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
@@ -19,6 +20,7 @@ type (
 		failures     repositories.FailureRepository
 		debounces    repositories.DebounceRepository
 		ends         repositories.RunEndRepository
+		spent        repositories.SpendRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -38,6 +40,7 @@ func NewGetWorkflowHandlerFactory(
 	failures repositories.FailureRepository,
 	debounces repositories.DebounceRepository,
 	ends repositories.RunEndRepository,
+	spent repositories.SpendRepository,
 ) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -47,6 +50,7 @@ func NewGetWorkflowHandlerFactory(
 				failures:     failures,
 				debounces:    debounces,
 				ends:         ends,
+				spent:        spent,
 			}
 		},
 	}
@@ -103,5 +107,13 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendInternalError(w, err)
 	}
 	resp.EndNotices = dtos.ToEndNotices(ends)
+	amount, err := h.spent.RunSpend(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	if amount != (spend.Amount{}) {
+		spent := dtos.ToAISpendAmount(amount)
+		resp.AISpend = &spent
+	}
 	return h.SendJSON(w, http.StatusOK, resp)
 }
