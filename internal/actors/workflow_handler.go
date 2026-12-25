@@ -366,10 +366,12 @@ func (a *WorkflowHandler) finishInterruptedEnd() bool {
 // takeAccepted takes the workflow that this node saved and claimed a moment ago, for a trigger, so that
 // it is not read back. The claim has to be fresh: no other node may have taken the workflow since.
 func (a *WorkflowHandler) takeAccepted(id workflow.ID) bool {
+	silences := a.tracker.Silences() // before Take, so that a silence after it still asks for a new claim
 	wf := a.accepted.Take(id, a.config.HA.LeaseTimeout/2)
 	if wf == nil {
 		return false
 	}
+	a.silences = silences
 	a.refreshHeartbeat()
 	a.workflow = wf
 	return true

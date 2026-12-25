@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -151,6 +152,31 @@ func TestWorkflowHandler_KeepClaim_AsksOnlyAfterASilence(t *testing.T) {
 
 		require.NoError(t, handler.keepClaim())
 		assert.Equal(t, 1, claims.calls, "one answer holds until the next silence")
+	})
+}
+
+func TestWorkflowHandler_TakeAccepted_NeedsNoSecondClaim(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		handler, _ := newTerminalHandler(t)
+		cfg := &config.Config{}
+		cfg.HA.Enabled, cfg.HA.LeaseTimeout = true, 30*time.Second
+		handler.config, handler.tracker = cfg, activity.NewTracker(cfg)
+		claims := &answeringClaims{owned: true}
+		handler.claimRepo = claims
+		handler.accepted = services.NewAcceptedWorkflows()
+		handler.tracker.HeartbeatSent()
+		handler.accepted.Keep(handler.workflow, time.Now())
+
+		// Act and assert
+		require.True(t, handler.takeAccepted(handler.workflow.ID()))
+		require.NoError(t, handler.keepClaim())
+		assert.Zero(t, claims.calls, "the trigger claimed it when it saved it")
+
+		time.Sleep(20 * time.Second)
+		handler.tracker.HeartbeatSent()
+		require.NoError(t, handler.keepClaim())
+		assert.Equal(t, 1, claims.calls, "a silence ends that claim too")
 	})
 }
 

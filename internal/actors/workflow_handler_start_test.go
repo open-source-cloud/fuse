@@ -43,6 +43,7 @@ func TestWorkflowHandler_Start_StopsTheInstanceWhenTheSchemaIsMissing(t *testing
 	process := &subwfProcess{log: &subwfLog{}}
 	handler := &WorkflowHandler{
 		accepted:           services.NewAcceptedWorkflows(),
+		tracker:            activity.NewTracker(&config.Config{}),
 		config:             &config.Config{},
 		workflowRepository: repositories.NewMemoryWorkflowRepository(),
 		graphService:       services.NewGraphService(repositories.NewMemoryGraphRepository(), nil),
@@ -70,6 +71,7 @@ func TestWorkflowHandler_Start_TriesToSaveAgain(t *testing.T) {
 	require.NoError(t, err)
 	handler := &WorkflowHandler{
 		accepted:           services.NewAcceptedWorkflows(),
+		tracker:            activity.NewTracker(&config.Config{}),
 		config:             &config.Config{},
 		workflowRepository: brokenWorkflows{repositories.NewMemoryWorkflowRepository()},
 		graphService:       oneGraph{GraphService: graphs, graph: graph},
