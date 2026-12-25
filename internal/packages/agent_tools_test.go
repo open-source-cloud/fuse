@@ -288,10 +288,11 @@ func TestDataTools_CannotUseFiles(t *testing.T) {
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
 	reg.Register(data.New(nil, store))
 	reg.Register(data.NewStats(store))
+	reg.Register(data.NewAnalysis(store))
 	adapter := NewAgentToolRegistry(reg)
 
 	tools := adapter.ListTools()
-	assert.Len(t, tools, 30)
+	assert.Len(t, tools, 33)
 	for _, tool := range tools {
 		assert.True(t, tool.OptIn, tool.FunctionID)
 		props, _ := tool.Parameters["properties"].(map[string]any)

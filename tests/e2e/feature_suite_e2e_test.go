@@ -167,6 +167,26 @@ func TestE2E_feature_dataFrame_passesRowsAsFiles(t *testing.T) {
 	assert.Contains(t, items[19], "average")
 }
 
+func TestE2E_feature_analysis_answersThreeQuestions(t *testing.T) {
+	t.Parallel()
+	client, base := RequireE2E(t)
+	UpsertSchema(t, client, base, WorkflowsDirForTests(t), "analysis-example")
+	id, final := TriggerAndWaitTerminal(t, client, base, "analysis-example", timeout)
+	require.Equal(t, finished, final.Status)
+
+	trace, err := featureClient(t).GetWorkflowTrace(context.Background(), id)
+	require.NoError(t, err)
+
+	pairs := output(t, trace, "reconcile")
+	assert.InDelta(t, 4, pairs["matched"], 0)
+	assert.InDelta(t, 1, pairs["leftOnly"], 0)
+	assert.InDelta(t, 1, pairs["rightOnly"], 0)
+	assert.InDelta(t, 1, output(t, trace, "anomalies")["count"], 0)
+	next := output(t, trace, "forecast")
+	assert.Equal(t, true, next["enough"])
+	assert.InDelta(t, 3, next["count"], 0)
+}
+
 func TestE2E_feature_fiscalNote_readsAmountsFromTheXML(t *testing.T) {
 	t.Parallel()
 	client, base := RequireE2E(t)
