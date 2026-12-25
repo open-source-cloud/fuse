@@ -1,0 +1,37 @@
+{
+  "id": "load-wait",
+  "name": "Load test: a workflow that waits",
+  "nodes": [
+    {
+      "id": "start",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "wait",
+      "function": "system/sleep"
+    },
+    {
+      "id": "end",
+      "function": "fuse/pkg/debug/nil"
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-to-wait",
+      "from": "start",
+      "to": "wait",
+      "input": [
+        {
+          "source": "schema",
+          "value": "2m",
+          "mapTo": "duration"
+        }
+      ]
+    },
+    {
+      "id": "wait-to-end",
+      "from": "wait",
+      "to": "end"
+    }
+  ]
+}

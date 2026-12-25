@@ -1,0 +1,26 @@
+{
+  "id": "load-short",
+  "name": "Load test: three steps in a row",
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "rand", "function": "fuse/pkg/logic/rand" },
+    { "id": "sum", "function": "fuse/pkg/logic/sum" }
+  ],
+  "edges": [
+    {
+      "id": "start-to-rand",
+      "from": "start",
+      "to": "rand",
+      "input": [
+        { "source": "schema", "value": 10, "mapTo": "min" },
+        { "source": "schema", "value": 100, "mapTo": "max" }
+      ]
+    },
+    {
+      "id": "rand-to-sum",
+      "from": "rand",
+      "to": "sum",
+      "input": [{ "source": "flow", "variable": "rand.rand", "mapTo": "values" }]
+    }
+  ]
+}
