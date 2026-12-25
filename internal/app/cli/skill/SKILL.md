@@ -13,8 +13,8 @@ retries, waits and continues after a restart.
 
 - An engine may be production. The instructions of the MCP server `fuse` name the engine it uses. On the
   command line, `fuse servers` marks the current one with `*`.
-- Ask the user before you save, run, cancel, retry or replay on an engine that is not on this computer. A run
-  sends real messages and changes real data.
+- Ask the user before you save, run, cancel, retry, replay, turn off or delete on an engine
+  that is not on this computer. A run sends real messages and changes real data.
 - To try something, use an engine in memory: `fuse dev` starts one at http://localhost:9090 and forgets
   everything when it stops. Then add `--server local` to the commands.
 - Never write a key or a password in a schema, and never print one. Use the sources `secret` and
