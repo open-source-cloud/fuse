@@ -38,7 +38,7 @@ type turnModel struct {
 	last    request
 }
 
-func (m *turnModel) JSONSchemaOutput() bool { return false }
+func (m *turnModel) JSONSchemaOutput() bool                           { return false }
 func (m *turnModel) Name() string                                     { return "stub" }
 func (m *turnModel) Capabilities() model.Capabilities                 { return model.Capabilities{} }
 func (m *turnModel) Model(context.Context, string) (model.LLM, error) { return m, nil }

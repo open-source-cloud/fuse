@@ -15,7 +15,7 @@ import (
 // reach the store of the engine.
 func TestAgentRun_KeepsItsRunInTheStoreOfTheContext(t *testing.T) {
 	// Arrange
-	life := newAgentLife(reply{text: "done"})
+	life := newAgentLife(finalAnswer("done"))
 	engine, own := agents.NewMemoryStore(), agents.NewMemoryStore()
 	fn := makeAgentFunction(llm.NewStaticRegistry(map[string]llm.Provider{"stub": life.model}, "stub"),
 		&countingTools{life: life}, NopUsageRecorder{}, Options{Agents: engine, Refs: fixedRefs{}})
