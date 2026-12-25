@@ -65,12 +65,15 @@ func newRoot() *cobra.Command {
 func setupGlobalConfig(cmd *cobra.Command) {
 	cfg := config.Instance()
 
-	level, err := zerolog.ParseLevel(strings.ToLower(loglevel))
+	// Like --port, --loglevel overrides the environment only when it is given.
+	if cmd.Flags().Changed("loglevel") || cfg.Params.LogLevel == "" {
+		cfg.Params.LogLevel = loglevel
+	}
+	level, err := zerolog.ParseLevel(strings.ToLower(cfg.Params.LogLevel))
 	if err != nil {
 		level = zerolog.InfoLevel // Default fallback
 	}
 	zerolog.SetGlobalLevel(level)
-	cfg.Params.LogLevel = loglevel
 	if logformat != "" {
 		cfg.Params.LogFormat = logformat
 	}

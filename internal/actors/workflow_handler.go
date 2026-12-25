@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/open-source-cloud/fuse/internal/cluster"
-
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/contract"
@@ -17,7 +15,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
-	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
@@ -118,6 +115,7 @@ type (
 		slots              repositories.SlotRepository
 		holdsSlot          bool                          // counts against the concurrency limit of its schema
 		waitsForSlot       bool                          // in the queue; this instance is about to stop
+		leaving            bool                          // this instance is about to stop and the workflow goes on in another one
 		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
 		// failedNode and failReason say why the workflow ended in error.
@@ -328,6 +326,7 @@ func (a *WorkflowHandler) loadJournal() bool {
 	entries, err := a.journalRepo.LoadAll(id.String())
 	if err != nil {
 		a.Log().Error("failed to load journal for workflow %s: %s", id, err)
+		a.leaving = true
 		a.stopInstance(id, "start-failed")
 		return false
 	}
@@ -422,6 +421,10 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 	a.Log().Debug("got message from %s - %s", from, msg.Type)
 	if a.workflow == nil {
 		a.Log().Warning("ignoring %s: the workflow did not start", msg.Type)
+		return nil
+	}
+	if a.leaving {
+		a.passOn(msg)
 		return nil
 	}
 	if a.waitsForSlot {
@@ -614,6 +617,7 @@ func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
 	}
 	if !owned {
 		a.Log().Info("workflow %s is owned by another node; not running it here", wfID)
+		a.leaving = true
 		a.stopInstance(wfID, "claimed-elsewhere")
 	}
 	return owned
@@ -1392,18 +1396,7 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 		return
 	}
 	// After a failover the parent can run on another replica, or on none yet.
-	if a.signalStore == nil {
-		a.Log().Error("failed to notify parent workflow %s: %s", ref.ParentWorkflowID, sendErr)
-		return
-	}
-	sig, err := signals.NewSubWorkflowCompleted(subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
-	if err == nil {
-		_, err = a.signalStore.Enqueue(sig)
-		tellPeers(a, cluster.NoticeSignalStored)
-	}
-	if err != nil {
-		a.Log().Error("failed to store the result for parent workflow %s: %s", ref.ParentWorkflowID, err)
-	}
+	childResultElsewhere(a, a.signalStore, subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
 }
 
 // --- Sub-workflows ---
