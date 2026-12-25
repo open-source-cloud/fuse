@@ -23,6 +23,8 @@ const (
 	CreateTableFunctionID = "create-table"
 	// SaveRowsFunctionID inserts and updates rows by key
 	SaveRowsFunctionID = "save-rows"
+	// LoadRowsFunctionID saves the rows of a file by key, in batches
+	LoadRowsFunctionID = "load-rows"
 	// FindRowsFunctionID reads rows with a filter
 	FindRowsFunctionID = "find-rows"
 )
@@ -43,6 +45,7 @@ func NewWithPools(pools *Pools, models *datamodel.Registry, store *files.Store) 
 		workflow.NewFunction(ExecFunctionID, execMetadata(), f.exec),
 		workflow.NewFunction(CreateTableFunctionID, createTableMetadata(), f.createTable),
 		workflow.NewFunction(SaveRowsFunctionID, saveRowsMetadata(), f.saveRows),
+		workflow.NewFunction(LoadRowsFunctionID, loadRowsMetadata(), f.loadRows).Resumable(),
 		workflow.NewFunction(FindRowsFunctionID, findRowsMetadata(), f.findRows),
 	)
 }

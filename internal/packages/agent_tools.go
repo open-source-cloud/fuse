@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
@@ -15,6 +16,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
@@ -44,6 +46,7 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:        {}, // writes to a customer database: never offered to a model
 	sqlpkg.PackageID + "/" + sqlpkg.CreateTableFunctionID: {}, // as sql/exec
 	sqlpkg.PackageID + "/" + sqlpkg.SaveRowsFunctionID:    {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.LoadRowsFunctionID:    {}, // as sql/exec
 	sqlpkg.PackageID + "/" + sqlpkg.FindRowsFunctionID:    {}, // the dsn would come from the model
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID:       {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
@@ -53,6 +56,13 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 // wrote (issue #159). The value lists the inputs that must be bound.
 var bindableTools = map[string][]string{
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {"dsn"},
+}
+
+// authorInputs lists inputs that an agent tool does not have. With them a model could fill the object
+// store or replace files other nodes rely on, and it cannot read a file of rows anyway.
+var authorInputs = map[string][]string{
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {"output", "file"},
+	sheet.PackageID + "/" + sheet.CSVReadFunctionID: {"output", "rowsKey"},
 }
 
 // ErrNotBindable is returned by BoundTool for a function that cannot be offered with bindings.
@@ -93,8 +103,10 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				continue
 			}
 			params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
-			for _, p := range fn.Metadata.Input.Parameters {
-				params = append(params, p)
+			for name, p := range fn.Metadata.Input.Parameters {
+				if !slices.Contains(authorInputs[fullID], name) {
+					params = append(params, p)
+				}
 			}
 			tools = append(tools, ai.ToolDescriptor{
 				FunctionID:  fullID,
@@ -127,6 +139,9 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 	for _, pkg := range pkgs {
 		if fn, ok := pkg.Functions[functionID]; ok {
 			if fn != nil && fn.Metadata != nil {
+				for _, name := range authorInputs[functionID] {
+					execInfo.Input.Set(name, nil)
+				}
 				parseTextArguments(fn.Metadata.Input.Parameters, execInfo.Input)
 			}
 			return pkg.ExecuteFunctionSync(functionID, execInfo)
@@ -189,7 +204,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 	}
 	params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
 	for name, p := range fn.Metadata.Input.Parameters {
-		if _, isBound := boundSet[name]; !isBound {
+		if _, isBound := boundSet[name]; !isBound && !slices.Contains(authorInputs[functionID], name) {
 			params = append(params, p)
 		}
 	}

@@ -3,15 +3,18 @@ package packages
 import (
 	"testing"
 
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -205,6 +208,7 @@ func TestListTools_NoSQLFunctions(t *testing.T) {
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.ExecFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.CreateTableFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.SaveRowsFunctionID)
+	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.LoadRowsFunctionID)
 	assert.NotContains(t, tools, sqlpkg.PackageID+"/"+sqlpkg.FindRowsFunctionID)
 }
 
@@ -245,6 +249,37 @@ func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
 	assert.NotContains(t, props, "dsn", "bound inputs are hidden from the model")
 	assert.NotContains(t, props, "driver")
 	assert.Contains(t, props, "sql")
+	assert.NotContains(t, props, "output", "a model cannot write files")
+	assert.NotContains(t, props, "file")
+}
+
+func TestCSVReadTool_CannotWriteFiles(t *testing.T) {
+	t.Parallel()
+	store := files.New(objectstore.NewMemoryObjectStore())
+	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
+	reg.Register(sheet.New(store))
+	adapter := NewAgentToolRegistry(reg)
+	id := sheet.PackageID + "/" + sheet.CSVReadFunctionID
+
+	for _, tool := range adapter.ListTools() {
+		if tool.FunctionID == id {
+			props, ok := tool.Parameters["properties"].(map[string]any)
+			require.True(t, ok)
+			assert.Contains(t, props, "content")
+			assert.NotContains(t, props, "output")
+			assert.NotContains(t, props, "rowsKey")
+		}
+	}
+	input, err := workflow.NewFunctionInputWith(map[string]any{"content": "a\n1\n", "output": "file", "rowsKey": "important.csv"})
+	require.NoError(t, err)
+	result, err := adapter.InvokeTool(id, &workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Output.Data["count"])
+	assert.Contains(t, result.Output.Data, "rows")
+	exists, err := store.Exists(t.Context(), "important.csv")
+	require.NoError(t, err)
+	assert.False(t, exists)
 }
 
 func TestBoundTool_Refusals(t *testing.T) {

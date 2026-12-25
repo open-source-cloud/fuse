@@ -20,8 +20,14 @@ func run(t *testing.T, pkg *workflow.Package, fn string, data map[string]any) wo
 	require.NoError(t, err)
 	for _, f := range pkg.Functions {
 		if f.ID == fn {
-			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+			finished := make(chan workflow.FunctionOutput, 1)
+			result, err := f.Function(&workflow.ExecutionInfo{
+				WorkflowID: "wf", ExecID: "e", Input: input, Finish: func(out workflow.FunctionOutput) { finished <- out },
+			})
 			require.NoError(t, err)
+			if result.Async {
+				return <-finished
+			}
 			return result.Output
 		}
 	}

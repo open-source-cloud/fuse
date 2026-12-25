@@ -84,7 +84,12 @@ func Key(execInfo *workflow.ExecutionInfo, given string) string {
 	if given != "" {
 		return given
 	}
-	return fmt.Sprintf("tmp/%s/%s.jsonl.gz", execInfo.WorkflowID, execInfo.ExecID)
+	return TempKey(execInfo, ".jsonl.gz")
+}
+
+// TempKey names a file of this run of a node that is deleted with the execution.
+func TempKey(execInfo *workflow.ExecutionInfo, suffix string) string {
+	return fmt.Sprintf("tmp/%s/%s%s", execInfo.WorkflowID, execInfo.ExecID, suffix)
 }
 
 // Write stores the rows that produce passes to add. The file only exists once produce returned

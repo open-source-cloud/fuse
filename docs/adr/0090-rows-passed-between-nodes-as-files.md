@@ -76,33 +76,42 @@ stopped when the connection to the store drops.
 | `http/download` | Writes to the store without holding the file. `maxBytes` can go past `FILES_MAX_SIZE_MB` |
 | `sql/load-rows` | New. Reads a file of rows and saves them by key, in batches |
 
-The first three are built. `sql/load-rows` comes next, together with the continuation described below.
-
 The author chooses `output: file`. The default stays `values`: a node whose output changes shape by
 the number of rows would break mappings on the day the data grows.
 
 `sql/load-rows` follows the rules of `sql/save-rows`: a data model, a key, and a unique index on it.
-It differs in one point. Each batch is its own transaction, so readers can see a load in progress.
+It differs in two points. Each batch is its own transaction, so readers can see a load in progress. And
+when a key appears twice in the file the last row wins, where `sql/save-rows` refuses it: telling them
+apart across batches would need all the keys in memory.
 A load that must appear all at once stays with `sql/save-rows`, or loads a second table.
 
 ### Continuing after a crash
 
 1. A batch ends at 500 rows or 4 MiB of values, whichever comes first.
 2. The batch is committed to the customer's database.
-3. A mark with the number of rows read is written to the object store, under the execution and named
-   by the file and the table.
+3. At most every five seconds, and when the load stops, a mark with the number of rows committed is
+   written to the object store. A mark after each batch would wait on the store 20,000 times for
+   10,000,000 rows. It belongs to one run of the node, so no run trusts the mark of another file or table.
 
-A run that finds a mark skips those rows. A crash between 2 and 3 repeats one batch, and the key makes
-that harmless. No table of FUSE is created in the customer's database.
+A run that finds a mark skips those rows. A crash between 2 and 3 repeats the batches since the last mark,
+and the key makes that harmless. No table of FUSE is created in the customer's database.
 
 A row that does not fit the model stops the load with its line number. Batches already committed stay.
+
+The node works outside the workflow's worker and runs again when a restart cut it off. Cancelling the
+workflow does not stop a load that is running, as with other nodes of this kind.
+
+### Agents
+
+A model that has `sql/query` or `sheet/csv-read` as a tool cannot ask for a file. It could fill the store
+or replace files other nodes rely on, and it cannot read a file of rows.
 
 ### Acceptance test
 
 The first implementation is done when all of these pass on MySQL and PostgreSQL:
 
 1. A CSV of 10,000,000 rows goes from file to table on a replica limited to 512 MiB of memory. CI
-   runs it with 1,000,000 rows.
+   runs it with 1,000,000 rows. (All of these passed by hand. The run in CI does not exist yet.)
 2. Peak memory with 1,000,000 rows is at most 10% above the peak with 200,000.
 3. 45,000 documents averaging 18 KB of text, with some much longer, load within the same memory.
 4. With two replicas, one is killed with `kill -9` during the load, also between the commit and the
@@ -148,19 +157,28 @@ larger, 555 MB, with settings that were not tuned.
 Not measured with the prototype: PostgreSQL, S3, a database with network delay, nested lists, two
 replicas.
 
-### The nodes that are built
+### The nodes
 
-The engine on the same container, with MySQL 8.0 for its own data, a local S3 server (RustFS) and
-PostgreSQL 16 as the source of the query. One workflow downloads a CSV, turns it into a file of rows
-and writes a query to a second file.
+The engine on the same container, with a local S3 server (RustFS) and the target database on MySQL 8.0 or
+PostgreSQL 16. The engine kept its own data in the other one. One workflow downloads a CSV, turns it into
+a file of rows, creates the table and loads it.
 
-| Rows of the CSV and of the query | Download | CSV to file | Query to file | Peak memory of the engine |
+| CSV | CSV to file | Load on MySQL | Load on PostgreSQL | Peak memory of the engine |
 | --- | --- | --- | --- | --- |
-| 200,000 (16 MB) | 0.1 s | 0.8 s | 0.4 s | 161 MB, 125 MB at the start |
-| 1,000,000 (81 MB) | 0.5 s | 3.9 s | 2.0 s | 177 MB, 129 MB at the start |
+| 200,000 rows, 16 MB | 1 s | 4.8 s | 4.4 s | 146 MB and 142 MB |
+| 1,000,000 rows, 80 MB | 4 s | 25 s | 23 s | 159 MB and 155 MB |
+| 10,000,000 rows, 823 MB | 39 s | 293 s | 267 s | 161 MB and 158 MB |
+| 45,000 documents averaging 18 KB, nine of 3 MB | 11 s | 26 s | 30 s | 192 MB and 237 MB |
 
-With two replicas, the one reading the CSV of 1,000,000 rows was stopped with `kill -9`. The other
-wrote the file again from the start and finished 11 s later. Both files had every row once.
+The engine takes about 113 MB when it starts. The last two rows ran with a limit of 512 MiB. Both databases
+loaded the two sizes at the top and the 10,000,000 rows at the same time, on the same 4 CPUs. Counts, sums
+and lengths in the tables equal those of the CSV.
+
+With two replicas, the one loading 1,000,000 rows was stopped with `kill -9` after about half of them. The
+other finished 19 s later on MySQL and 16 s later on PostgreSQL, with the right table. Running the workflow
+again left the same table. An execution stored 11 KB of payloads.
+
+Not measured: a database or a bucket with network delay, and buckets of cloud providers.
 
 An upload to S3 that stops this way leaves its parts in the bucket, where they take space and are not
 listed as files. A bucket rule that removes incomplete uploads after some days clears them.

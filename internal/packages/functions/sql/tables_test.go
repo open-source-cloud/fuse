@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/datamodel"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +46,7 @@ type database struct {
 	driver, dsn string
 	models      saved
 	pkg         *workflow.Package
+	files       *files.Store
 	table       string
 	key         []any
 }
@@ -56,8 +59,8 @@ func newDatabase(t *testing.T, driver, dsn string) *database {
 	t.Helper()
 	pools := sqlpkg.NewPools()
 	d := &database{t: t, driver: driver, dsn: dsn, key: []any{"code", "validFrom"}, table: fmt.Sprintf("Fuse_t%d", time.Now().UnixNano()),
-		models: productModels()}
-	d.pkg = sqlpkg.NewWithPools(pools, datamodel.NewRegistry(d.models), nil)
+		models: productModels(), files: files.New(objectstore.NewMemoryObjectStore())}
+	d.pkg = sqlpkg.NewWithPools(pools, datamodel.NewRegistry(d.models), d.files)
 	t.Cleanup(func() {
 		for _, suffix := range []string{"_tags", "_prices", "_colors", ""} {
 			d.call(sqlpkg.ExecFunctionID, map[string]any{"sql": "DROP TABLE IF EXISTS " + d.quoted(suffix)})
