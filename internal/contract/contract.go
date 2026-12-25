@@ -16,6 +16,10 @@ import (
 // inlineID names a schema written in place. No saved model can have it, so it cannot hide one.
 const inlineID = "_inline"
 
+// ErrUnavailable is returned when a data model could not be read, which says nothing about the data.
+// A later attempt may work.
+var ErrUnavailable = errors.New("the data model could not be read")
+
 // Checker checks data against the contracts of workflow schemas.
 type Checker struct {
 	models *datamodel.Registry
@@ -97,7 +101,7 @@ func requestOf(schema *workflow.GraphSchema) *workflow.WebhookRequest {
 }
 
 // Input checks the trigger input of a workflow. The error is datamodel.Problems when the input is at
-// fault.
+// fault, and ErrUnavailable when a data model cannot be read now.
 func (c *Checker) Input(schema *workflow.GraphSchema, input map[string]any) error {
 	if !schema.Input.Declared() {
 		return nil
@@ -119,6 +123,9 @@ func (c *Checker) Output(schema *workflow.GraphSchema, result any) error {
 
 func (c *Checker) check(contract *workflow.DataContract, value any) error {
 	compiled, err := c.Load(contract)
+	if err != nil && !isAuthorError(err) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 	if err != nil {
 		return err
 	}

@@ -237,7 +237,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	}
 	if a.workflow.State() == internalworkflow.StateUntriggered {
 		if err := a.checkInput(); err != nil {
-			a.completeWithError("", "the input does not fit the workflow: "+err.Error())
+			a.completeWithError("", err.Error())
 			return
 		}
 		action := a.workflow.Start()
@@ -268,7 +268,9 @@ func (a *WorkflowHandler) checkInput() error {
 		return nil
 	}
 	input, _ := internalworkflow.AcceptedInput(entries)
-	return a.contracts.Input(a.workflow.Schema(), input)
+	return checkContract("the input", "the workflow", func() error {
+		return a.contracts.Input(a.workflow.Schema(), input)
+	})
 }
 
 // finishInterruptedEnd stores the end of a workflow whose node stopped after the journal had the end
@@ -513,10 +515,11 @@ func (a *WorkflowHandler) checkResponse(output *workflow.FunctionOutput) {
 	if response.Failed() {
 		return
 	}
-	if err := a.contracts.Output(schema, response.Body); err != nil {
-		*output = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
-			"error": "the reply does not fit the output of the workflow: " + err.Error(),
-		})
+	err := checkContract("the reply", "the output of the workflow", func() error {
+		return a.contracts.Output(schema, response.Body)
+	})
+	if err != nil {
+		*output = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
 	}
 }
 
@@ -696,7 +699,7 @@ func (a *WorkflowHandler) checkWorkflowCompletion() {
 		return
 	}
 	if err := a.checkResult(); err != nil {
-		a.completeWithError("", "the result does not fit the output of the workflow: "+err.Error())
+		a.completeWithError("", err.Error())
 		return
 	}
 	a.workflow.SetState(internalworkflow.StateFinished)
@@ -708,7 +711,9 @@ func (a *WorkflowHandler) checkResult() error {
 	if schema.AnsweredFailure(outputs) {
 		return nil
 	}
-	return a.contracts.Output(schema, schema.Result(outputs))
+	return checkContract("the result", "the output of the workflow", func() error {
+		return a.contracts.Output(schema, schema.Result(outputs))
+	})
 }
 
 // completeWithStepError ends the workflow because of a step that failed and has no error edge.
