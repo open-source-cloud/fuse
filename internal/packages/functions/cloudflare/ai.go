@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 )
 
 const (
@@ -54,7 +56,7 @@ func aiOperations() []operation {
 				if err != nil {
 					return payload{}, err
 				}
-				return form{field: "files", name: c.fileName(), data: data}.payload()
+				return formPayload(apikit.Form{Field: "files", Name: c.fileName(), Data: data})
 			},
 			outputs: []output{
 				out("markdown", typeString, "result.0.data", "The file as Markdown"),
@@ -145,12 +147,12 @@ func aiResult(c *call, r *response) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := lookup(answer, "result")
+	result := apikit.Lookup(answer, "result")
 	if c.str(inputFile) == "" {
 		return map[string]any{"result": result}, nil
 	}
 	for _, field := range []string{"image", "audio"} {
-		encoded, ok := lookup(result, field).(string)
+		encoded, ok := apikit.Lookup(result, field).(string)
 		if !ok {
 			continue
 		}
@@ -169,8 +171,8 @@ func markdownResult(c *call, r *response) (map[string]any, error) {
 		return nil, err
 	}
 	// A file it cannot convert comes back inside a successful answer.
-	if lookup(answer, "result.0.format") == "error" {
-		return nil, fmt.Errorf("cloudflare could not convert the file: %v", lookup(answer, "result.0.error"))
+	if apikit.Lookup(answer, "result.0.format") == "error" {
+		return nil, fmt.Errorf("cloudflare could not convert the file: %v", apikit.Lookup(answer, "result.0.error"))
 	}
 	return c.outputsFrom(answer), nil
 }
@@ -271,7 +273,7 @@ func aiSearchUpload(c *call) (payload, error) {
 	if err != nil {
 		return payload{}, err
 	}
-	return form{fields: fields, field: "file", name: c.fileName(), data: data}.payload()
+	return formPayload(apikit.Form{Fields: fields, Field: "file", Name: c.fileName(), Data: data})
 }
 
 func agentMemoryOperations() []operation {

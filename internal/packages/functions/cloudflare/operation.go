@@ -9,13 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
-	"github.com/open-source-cloud/fuse/pkg/secrets"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -25,24 +24,23 @@ const (
 	inputFile    = "file"
 	maxInline    = 1 << 20
 
-	typeString  = "string"
-	typeInt     = "int"
-	typeFloat   = "float64"
-	typeBool    = "bool"
-	typeMap     = "map[string]any"
-	typeList    = "[]any"
-	typeStrings = "[]string"
-	typeAny     = "any"
+	typeString  = apikit.TypeString
+	typeInt     = apikit.TypeInt
+	typeFloat   = apikit.TypeFloat
+	typeBool    = apikit.TypeBool
+	typeMap     = apikit.TypeMap
+	typeList    = apikit.TypeList
+	typeStrings = apikit.TypeStrings
+	typeAny     = apikit.TypeAny
 )
 
 var (
 	// ErrCredentialsRequired is returned when a node has no API token
 	ErrCredentialsRequired = errors.New("apiToken is required: map it from a credential")
 	// ErrInvalidID is returned for an id that would change the address of a call
-	ErrInvalidID = errors.New("invalid value")
+	ErrInvalidID = apikit.ErrInvalidID
 
-	placeholder = regexp.MustCompile(`\{(\w+)(\*?)\}`)
-	hostLabel   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+	hostLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
 )
 
 type place int
@@ -220,33 +218,11 @@ func (c *call) run() (map[string]any, error) {
 func (c *call) outputsFrom(answer any) map[string]any {
 	result := make(map[string]any, len(c.op.outputs))
 	for _, o := range c.op.outputs {
-		if value := lookup(answer, o.from); value != nil {
+		if value := apikit.Lookup(answer, o.from); value != nil {
 			result[o.Name] = value
 		}
 	}
 	return result
-}
-
-// lookup follows a dotted path of field names and list positions. An empty path is the value itself.
-func lookup(value any, path string) any {
-	if path == "" {
-		return value
-	}
-	for _, step := range strings.Split(path, ".") {
-		switch v := value.(type) {
-		case map[string]any:
-			value = v[step]
-		case []any:
-			i, err := strconv.Atoi(step)
-			if err != nil || i < 0 || i >= len(v) {
-				return nil
-			}
-			value = v[i]
-		default:
-			return nil
-		}
-	}
-	return value
 }
 
 func (c *call) request() (request, error) {
@@ -257,7 +233,7 @@ func (c *call) request() (request, error) {
 		}
 	}
 	for _, p := range c.op.params {
-		if p.Required && isEmpty(c.input.Get(p.Name)) {
+		if p.Required && apikit.IsEmpty(c.input.Get(p.Name)) {
 			return request{}, fmt.Errorf("%s is required", p.Name)
 		}
 	}
@@ -275,7 +251,7 @@ func (c *call) request() (request, error) {
 			return request{}, err
 		}
 	}
-	path, err := c.expand(c.op.path)
+	path, err := apikit.Expand(c.op.path, c.str)
 	if err != nil {
 		return request{}, err
 	}
@@ -291,33 +267,6 @@ func (c *call) request() (request, error) {
 	return r, nil
 }
 
-// expand fills {name} with the input of that name as one path segment, and {name*} as several.
-func (c *call) expand(path string) (string, error) {
-	var failed error
-	expanded := placeholder.ReplaceAllStringFunc(path, func(match string) string {
-		parts := placeholder.FindStringSubmatch(match)
-		name, value := parts[1], c.str(parts[1])
-		segments := []string{value}
-		if parts[2] != "" {
-			segments = strings.Split(value, "/")
-		}
-		for i, segment := range segments {
-			switch segment {
-			case "":
-				failed = fmt.Errorf("%s is required", name)
-				if value != "" {
-					failed = fmt.Errorf("%s: %w", name, ErrInvalidID)
-				}
-			case ".", "..":
-				failed = fmt.Errorf("%s: %w", name, ErrInvalidID)
-			}
-			segments[i] = url.PathEscape(segment)
-		}
-		return strings.Join(segments, "/")
-	})
-	return expanded, failed
-}
-
 func (c *call) query() (url.Values, error) {
 	query := url.Values{}
 	for _, p := range c.op.params {
@@ -328,7 +277,7 @@ func (c *call) query() (url.Values, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !isEmpty(value) {
+		if !apikit.IsEmpty(value) {
 			query.Set(p.as, fmt.Sprint(value))
 		}
 	}
@@ -360,7 +309,7 @@ func (c *call) bodyFields() (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !isEmpty(value) {
+		if !apikit.IsEmpty(value) {
 			fields[p.as] = value
 		}
 	}
@@ -375,70 +324,8 @@ func jsonPayload(v any) (payload, error) {
 	return payload{data: data, contentType: jsonType}, nil
 }
 
-func isEmpty(v any) bool {
-	return v == nil || v == ""
-}
-
-// value reads an input as the type its schema declares, so that "5" from a template is sent as 5.
 func (c *call) value(p workflow.ParameterSchema) (any, error) {
-	raw := reveal(c.input.Get(p.Name))
-	if isEmpty(raw) {
-		return nil, nil
-	}
-	text, isText := raw.(string)
-	var parsed any
-	var err error
-	switch p.Type {
-	case typeString:
-		if isText {
-			return text, nil
-		}
-		return fmt.Sprint(raw), nil
-	case typeInt:
-		if isText {
-			parsed, err = strconv.Atoi(text)
-		} else {
-			parsed = c.input.GetInt(p.Name)
-		}
-	case typeFloat:
-		parsed = raw
-		if isText {
-			parsed, err = strconv.ParseFloat(text, 64)
-		}
-	case typeBool:
-		parsed = raw
-		if isText {
-			parsed, err = strconv.ParseBool(text)
-		}
-	case typeMap, typeList, typeStrings:
-		return structured(p, raw)
-	default:
-		return raw, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s must be of type %s", p.Name, p.Type)
-	}
-	return parsed, nil
-}
-
-// structured checks an object or a list, which may also come as JSON text.
-func structured(p workflow.ParameterSchema, raw any) (any, error) {
-	if text, ok := raw.(string); ok {
-		if json.Unmarshal([]byte(text), &raw) != nil {
-			return nil, fmt.Errorf("%s must be of type %s", p.Name, p.Type)
-		}
-	}
-	ok := false
-	switch raw.(type) {
-	case map[string]any, map[string]string:
-		ok = p.Type == typeMap
-	case []any, []string, []float64, []map[string]any:
-		ok = p.Type != typeMap
-	}
-	if !ok {
-		return nil, fmt.Errorf("%s must be of type %s", p.Name, p.Type)
-	}
-	return raw, nil
+	return apikit.Value(p, c.input.Get(p.Name))
 }
 
 func (c *call) object(name string) (map[string]any, error) {
@@ -461,42 +348,7 @@ func (c *call) list(name string) ([]any, error) {
 	if err != nil || v == nil {
 		return nil, err
 	}
-	if items, ok := v.([]any); ok {
-		return items, nil
-	}
-	return toList(v)
-}
-
-// toList turns a typed Go list into []any.
-func toList(v any) ([]any, error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	var items []any
-	return items, json.Unmarshal(data, &items)
-}
-
-// reveal unwraps the secrets inside a value. A secret would otherwise be sent as its redaction mark.
-func reveal(v any) any {
-	switch v := v.(type) {
-	case secrets.SecretValue:
-		return v.Reveal()
-	case map[string]any:
-		plain := make(map[string]any, len(v))
-		for key, item := range v {
-			plain[key] = reveal(item)
-		}
-		return plain
-	case []any:
-		plain := make([]any, len(v))
-		for i, item := range v {
-			plain[i] = reveal(item)
-		}
-		return plain
-	default:
-		return v
-	}
+	return apikit.List(v)
 }
 
 func (c *call) contentLimit() int64 {
