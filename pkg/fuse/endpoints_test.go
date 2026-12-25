@@ -295,6 +295,35 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/schemas/orders",
 		},
 		{
+			name: "DisableSchema",
+			call: func(c *fuse.Client) error {
+				_, err := c.DisableSchema(context.Background(), "orders", "holiday")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/disable", wantBody: `{"reason":"holiday"}`,
+		},
+		{
+			name:   "EnableSchema",
+			call:   func(c *fuse.Client) error { _, err := c.EnableSchema(context.Background(), "orders"); return err },
+			method: http.MethodPost, path: "/v1/schemas/orders/enable",
+		},
+		{
+			name: "DeleteSchema",
+			call: func(c *fuse.Client) error {
+				_, err := c.DeleteSchema(context.Background(), "orders", false)
+				return err
+			},
+			method: http.MethodDelete, path: "/v1/schemas/orders",
+		},
+		{
+			name: "DeleteSchema with force",
+			call: func(c *fuse.Client) error {
+				_, err := c.DeleteSchema(context.Background(), "orders", true)
+				return err
+			},
+			method: http.MethodDelete, path: "/v1/schemas/orders", query: "force=true",
+		},
+		{
 			name:   "ListSchemas",
 			call:   func(c *fuse.Client) error { _, err := c.ListSchemas(context.Background()); return err },
 			method: http.MethodGet, path: "/v1/schemas",

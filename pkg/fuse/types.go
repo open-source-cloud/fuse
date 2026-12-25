@@ -335,6 +335,29 @@ type Pagination struct {
 type SchemaSummary struct {
 	SchemaID string `json:"schemaID"`
 	Name     string `json:"name"`
+	SchemaState
+}
+
+// SchemaState says whether a workflow is turned on.
+type SchemaState struct {
+	Enabled       bool       `json:"enabled"`
+	DisabledAt    *time.Time `json:"disabledAt,omitempty"`
+	DisableReason string     `json:"disableReason,omitempty"`
+}
+
+// SchemaStateResponse is the result of DisableSchema and EnableSchema.
+type SchemaStateResponse struct {
+	SchemaID string `json:"schemaId"`
+	SchemaState
+	// UsedBy are the workflows that start this one. Their step fails while it is turned off.
+	UsedBy          []string               `json:"usedBy"`
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
+}
+
+// DeleteSchemaResponse is the result of DeleteSchema.
+type DeleteSchemaResponse struct {
+	SchemaID        string                 `json:"schemaId"`
+	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
 }
 
 // SchemaList is the list of schemas.

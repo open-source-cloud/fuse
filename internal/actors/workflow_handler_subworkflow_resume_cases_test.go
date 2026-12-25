@@ -72,15 +72,31 @@ func resumeParent(
 	journalRepo repositories.JournalRepository,
 ) (*internalworkflow.Workflow, *subwfProcess) {
 	t.Helper()
+	return resumeParentOn(t, parent, workflowRepo, journalRepo, newAnyGraphs())
+}
+
+func resumeParentOn(
+	t *testing.T,
+	parent *internalworkflow.Workflow,
+	workflowRepo repositories.WorkflowRepository,
+	journalRepo repositories.JournalRepository,
+	graphs *anyGraphs,
+) (*internalworkflow.Workflow, *subwfProcess) {
+	t.Helper()
 	entries, err := journalRepo.LoadAll(parent.ID().String())
 	require.NoError(t, err)
 	resumed := internalworkflow.New(parent.ID(), parentGraphWithTail(t), "default")
 	resumed.Journal().LoadFrom(entries)
 	handler, process := subwfNewHandler(resumed, workflowRepo, journalRepo)
+	handler.graphService = graphs
 	provider, err := tracing.NewProvider(&config.Config{})
 	require.NoError(t, err)
 	handler.tracingProvider = provider
-	handler.spanCtx = context.Background()
+	handler.fuseMetrics = metrics.NewFuseMetrics()
+	handler.startRootSpan()
+	handler.objectStore = objectstore.NewMemoryObjectStore()
+	handler.traceRepo = repositories.NewMemoryTraceRepository()
+	handler.eventBus = events.NewMemoryBus(t.Context())
 	handler.handleWorkflowAction(resumed.Resume())
 	return resumed, process
 }

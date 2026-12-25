@@ -3,6 +3,8 @@ package services
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -121,7 +123,9 @@ func (s *DefaultPackageService) LoadChanged() error {
 		return err
 	}
 	var failed []error
-	for id, at := range updated {
+	// In order, so that the same packages always fail with the same message.
+	for _, id := range slices.Sorted(maps.Keys(updated)) {
+		at := updated[id]
 		if packages.IsReservedID(id) || s.loaded[id].Equal(at) {
 			continue
 		}

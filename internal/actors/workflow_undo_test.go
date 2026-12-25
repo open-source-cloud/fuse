@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -323,6 +324,34 @@ func TestWorkflowHandler_Undo_WithASubWorkflow(t *testing.T) {
 	b.deliver(messaging.NewSubWorkflowCompletedMessage(b.workflowID, undoExec.Thread(), undoExec, children[0], "finished", nil))
 
 	assert.Equal(t, "x/cancel", b.last().FunctionID)
+}
+
+func TestWorkflowHandler_Undo_WithAClosedSubWorkflowFailsAndGoesOn(t *testing.T) {
+	for name, closeIt := range closeSchema {
+		t.Run(name, func(t *testing.T) {
+			b := newBooking(t, func(s *internalworkflow.GraphSchema) {
+				withChildUndo(s)
+				s.Nodes[2].Undo.Retry = tries(0)
+			})
+			require.NoError(t, b.graph.UpdateUndoMetadata("pay", &packages.FunctionMetadata{Input: packages.FunctionInputMetadata{
+				Parameters: map[string]workflow.ParameterSchema{"schemaId": {Name: "schemaId", Type: "string"}},
+			}}))
+			b.runUntil("x/mail")
+			graphs := newAnyGraphs()
+			closeIt(graphs, "refund")
+			b.handler.graphService = graphs
+
+			b.finish(broken())
+			refused, ok := b.process.sent[len(b.process.sent)-1].message.(messaging.Message)
+			require.True(t, ok)
+			b.deliver(refused)
+
+			assert.Empty(t, b.children())
+			require.Equal(t, "x/cancel", b.last().FunctionID)
+			b.finish(workflow.NewFunctionResultSuccess())
+			assert.Equal(t, internalworkflow.StateError, b.state())
+		})
+	}
 }
 
 func undoExecID(t *testing.T, b *booking) workflow.ExecID {

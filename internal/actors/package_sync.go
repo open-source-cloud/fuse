@@ -35,6 +35,7 @@ type PackageSync struct {
 	packageService services.PackageService
 	tracker        *activity.Tracker
 	lastSync       time.Time
+	failure        string // of the last sync, empty when it worked
 }
 
 // Init does the first load and schedules the next one.
@@ -62,9 +63,23 @@ func (a *PackageSync) HandleMessage(_ gen.PID, message any) error {
 
 func (a *PackageSync) sync() {
 	a.lastSync = time.Now()
-	if err := a.packageService.LoadChanged(); err != nil {
-		a.Log().Error("failed to load changed packages: %s", err)
+	if failure := a.newFailure(a.packageService.LoadChanged()); failure != "" {
+		a.Log().Error("failed to load changed packages: %s", failure)
 	}
+}
+
+// newFailure returns what to log about a sync, or nothing when the one before failed the same way: a
+// package whose definition is gone fails on every sync.
+func (a *PackageSync) newFailure(err error) string {
+	failure := ""
+	if err != nil {
+		failure = err.Error()
+	}
+	if failure == a.failure {
+		return ""
+	}
+	a.failure = failure
+	return failure
 }
 
 func (a *PackageSync) schedule() {

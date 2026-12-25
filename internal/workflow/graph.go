@@ -5,6 +5,7 @@ package workflow
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages"
 
@@ -22,6 +23,14 @@ type (
 		nodes map[string]*Node
 		// edges are the edges from schema, but in a map for faster lookup
 		edges map[string]*Edge
+		// disabled is set when the schema is turned off. It is not part of the schema.
+		disabled *Disabled
+	}
+
+	// Disabled says since when a schema is turned off, and why (ADR-0093).
+	Disabled struct {
+		At     time.Time
+		Reason string
 	}
 )
 
@@ -51,6 +60,16 @@ func NewGraph(schema *GraphSchema) (*Graph, error) {
 // ID the schema ID for the graph
 func (g *Graph) ID() string {
 	return g.schema.ID
+}
+
+// Disabled returns since when the schema is turned off, or nil when it is on.
+func (g *Graph) Disabled() *Disabled {
+	return g.disabled
+}
+
+// SetDisabled records what the store says about the schema.
+func (g *Graph) SetDisabled(disabled *Disabled) {
+	g.disabled = disabled
 }
 
 // Trigger returns the root Node of the Graph

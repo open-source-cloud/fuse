@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -219,6 +220,13 @@ func (r *emailRouter) size() int {
 }
 
 func (r *emailRouter) match(rcpt string) []emailRoute {
+	// The routes can be older than the last change of a schema, so each match is checked.
+	return slices.DeleteFunc(r.addressed(rcpt), func(route emailRoute) bool {
+		return newExecutionRefusal(r.schemas.graphs, route.schemaID) != nil
+	})
+}
+
+func (r *emailRouter) addressed(rcpt string) []emailRoute {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var out []emailRoute

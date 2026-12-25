@@ -112,7 +112,7 @@ func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *inter
 
 	newWfID := workflow.ID(uuid.New().String())
 	if err := h.acceptor.Accept(wf.Graph().ID(), newWfID, input, wf.Environment()); err != nil {
-		return h.SendInternalError(w, err)
+		return h.sendNotAccepted(w, wf.Graph().ID(), err)
 	}
 	h.startAccepted(wf.Graph().ID(), newWfID, input, wf.Environment())
 

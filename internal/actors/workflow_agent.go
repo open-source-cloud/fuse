@@ -292,8 +292,8 @@ func (a *WorkflowHandler) startChild(w *agents.Wait, childID workflow.ID) string
 		return err.Error()
 	}
 	schemaID, _ := args["schemaId"].(string)
-	if _, err := a.graphService.FindByID(schemaID); errors.Is(err, repositories.ErrGraphNotFound) {
-		return fmt.Sprintf("workflow %q does not exist", schemaID)
+	if refusal := newExecutionRefusal(a.graphService, schemaID); refusal != nil {
+		return refusal.Error()
 	}
 	above, err := a.ancestors()
 	if err != nil {

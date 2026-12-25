@@ -1457,6 +1457,10 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	}
 
 	childWorkflowID := workflow.NewID()
+	if refusal := newExecutionRefusal(a.graphService, action.SchemaID); refusal != nil {
+		a.failSubWorkflowStep(action, childWorkflowID, refusal)
+		return
+	}
 
 	ref := &internalworkflow.SubWorkflowRef{
 		ParentWorkflowID: action.ParentWorkflowID,
@@ -1556,6 +1560,10 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 	child, err := a.workflowRepository.Get(childID.String())
 	switch {
 	case errors.Is(err, repositories.ErrWorkflowNotFound):
+		if refusal := newExecutionRefusal(a.graphService, action.SchemaID); refusal != nil {
+			a.failSubWorkflowStep(action, childID, refusal)
+			return
+		}
 		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
@@ -1598,13 +1606,13 @@ func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWork
 		cause = fmt.Errorf("sub-workflow %s not found", childID)
 	}
 	if a.workflow.Undoing() {
-		a.failUndo(action.ParentExecID, fmt.Sprintf("load sub-workflow: %s", cause))
+		a.failUndo(action.ParentExecID, fmt.Sprintf("start sub-workflow: %s", cause))
 		return
 	}
 	a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
 		Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
 			"workflowId": childID.String(),
-			"error":      fmt.Sprintf("load sub-workflow: %s", cause),
+			"error":      fmt.Sprintf("start sub-workflow: %s", cause),
 		}),
 	})
 	a.completeWithStepError(action.ParentExecID)

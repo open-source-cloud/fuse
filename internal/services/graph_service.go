@@ -152,6 +152,9 @@ func (gs *DefaultGraphService) schemaExists(schemaID string) (bool, error) {
 
 // SetActiveVersion activates a specific existing version of a schema.
 func (gs *DefaultGraphService) SetActiveVersion(schemaID string, version int) error {
+	if err := gs.refuseDeleted(schemaID); err != nil {
+		return err
+	}
 	_, err := gs.graphRepo.FindByIDAndVersion(schemaID, version)
 	if err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
@@ -162,8 +165,20 @@ func (gs *DefaultGraphService) SetActiveVersion(schemaID string, version int) er
 	return gs.graphRepo.SetActiveVersion(schemaID, version)
 }
 
+// refuseDeleted returns ErrGraphNotFound for a schema that does not exist or was deleted, whose
+// versions can still be read. Another failure is left for the caller, who may be about to repair it.
+func (gs *DefaultGraphService) refuseDeleted(schemaID string) error {
+	if _, err := gs.graphRepo.FindByID(schemaID); errors.Is(err, repositories.ErrGraphNotFound) {
+		return err
+	}
+	return nil
+}
+
 // Rollback creates a new version with the content of an older version and activates it.
 func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment string) (*workflow.SchemaVersion, error) {
+	if err := gs.refuseDeleted(schemaID); err != nil {
+		return nil, err
+	}
 	oldGraph, err := gs.graphRepo.FindByIDAndVersion(schemaID, toVersion)
 	if err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
@@ -265,7 +280,8 @@ func (gs *DefaultGraphService) checkContracts(schema *workflow.GraphSchema) erro
 	return gs.contracts.CheckSchema(schema)
 }
 
-// createVersioned creates a new graph and records it as version 1.
+// createVersioned creates a new graph and records it as version 1, or as the next version of a schema
+// that was deleted before.
 func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*workflow.Graph, error) {
 	graph, err := workflow.NewGraph(schema)
 	if err != nil {
@@ -276,13 +292,17 @@ func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*w
 		return nil, err
 	}
 
+	version, err := gs.nextVersion(schema.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := gs.graphRepo.Save(graph); err != nil {
 		return nil, err
 	}
 
 	sv := &workflow.SchemaVersion{
 		SchemaID:  schema.ID,
-		Version:   1,
+		Version:   version,
 		Schema:    schema.Clone(),
 		CreatedAt: time.Now().UTC(),
 		IsActive:  true,
@@ -294,6 +314,17 @@ func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*w
 	return graph, nil
 }
 
+func (gs *DefaultGraphService) nextVersion(schemaID string) (int, error) {
+	history, err := gs.graphRepo.GetVersionHistory(schemaID)
+	if errors.Is(err, repositories.ErrGraphNotFound) {
+		return 1, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return history.LatestVersion + 1, nil
+}
+
 // updateVersioned updates an existing graph and records it as the next version.
 func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *workflow.GraphSchema) (*workflow.Graph, error) {
 	if err := schema.Validate(); err != nil {
@@ -301,14 +332,9 @@ func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *wo
 	}
 
 	// Determine next version number before mutating the graph
-	history, err := gs.graphRepo.GetVersionHistory(schema.ID)
-	if err != nil && !errors.Is(err, repositories.ErrGraphNotFound) {
+	newVersionNum, err := gs.nextVersion(schema.ID)
+	if err != nil {
 		return nil, err
-	}
-
-	newVersionNum := 1
-	if history != nil && history.LatestVersion > 0 {
-		newVersionNum = history.LatestVersion + 1
 	}
 
 	if err := graph.UpdateSchema(schema); err != nil {
