@@ -44,8 +44,8 @@ test-mysql-sql: install-gotestsum
 FUSE_TEST_RABBITMQ ?= amqp://guest:guest@localhost:5672/
 FUSE_TEST_NATS ?= nats://fuse:fuse@localhost:4222
 brokers-up:
-	docker run -d --name fuse-rabbitmq -p 5672:5672 public.ecr.aws/docker/library/rabbitmq:4
-	docker run -d --name fuse-nats -p 4222:4222 public.ecr.aws/docker/library/nats:2 -js --user fuse --pass fuse
+	docker run -d --name fuse-rabbitmq -p 5672:5672 rabbitmq:4
+	docker run -d --name fuse-nats -p 4222:4222 nats:2 -js --user fuse --pass fuse
 	@# Read the log: a command run in the container too early leaves it a cookie file of root, and it does not start.
 	timeout 120 sh -c 'until docker logs fuse-rabbitmq 2>&1 | grep -q "Server startup complete"; do sleep 1; done'
 
