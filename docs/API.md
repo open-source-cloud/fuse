@@ -4,6 +4,8 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
+**JavaScript SDK:** [fuse-sdk-js](https://github.com/open-source-cloud/fuse-sdk-js) runs steps and starts workflows from Node.js, Bun and NestJS.
+
 **Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications, with no
 dependencies outside the standard library ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)):
 

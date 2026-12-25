@@ -363,8 +363,8 @@ func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message 
 		limits.StreamingMode = agent.StreamingModeSSE
 	}
 	for event, err := range r.Run(ctx, e.saved.session.User, e.saved.session.ID, message, limits) {
-		if e.saved.failure != nil {
-			return nil, e.saved.failure
+		if errors.Is(err, errTurnRefused) {
+			break
 		}
 		if errors.Is(err, agent.ErrLLMCallsLimitExceeded) {
 			return nil, errMaxIterations
@@ -380,14 +380,14 @@ func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message 
 			called, answer = true, nil
 			continue
 		}
-		if len(e.saved.open) > 0 {
-			break // the answers of the other calls are saved; adk-go would ask the model again
-		}
 		if event.IsFinalResponse() {
 			answer = event.Content
 		}
 	}
+	// adk-go runs the turns in a goroutine of its own, so what they changed is read only after the end.
 	switch {
+	case e.saved.failure != nil:
+		return nil, e.saved.failure
 	case len(e.saved.open) > 0:
 		return nil, errWaiting
 	case answer == nil && !called:
@@ -442,10 +442,14 @@ func (m agentModel) GenerateContent(ctx context.Context, req *model.LLMRequest, 
 	}
 }
 
-// beginTurn numbers the model turn that starts, and stops a run whose state cannot be saved.
+// beginTurn numbers the model turn that starts. It refuses one while calls of the turn before are open,
+// since the model would go on without their answers, and one of a run whose state cannot be saved.
 func (e *agentExecutor) beginTurn(agent.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+	if e.saved.failure != nil || len(e.saved.open) > 0 {
+		return nil, errTurnRefused
+	}
 	e.saved.beginTurn(e.saved.turn + 1)
-	return nil, e.saved.failure
+	return nil, nil
 }
 
 // setSystemPrompt sends the node's system prompt exactly as written. adk-go's own instruction would
