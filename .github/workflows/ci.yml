@@ -68,7 +68,7 @@ jobs:
         run: make test-benchmark
 
       - name: Install Helm
-        # Pinned to v4.3.1 (same commit as the @v4 major tag).
+        # Pinned to a commit of v5. Dependabot moves it.
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
 
       - name: Helm lint
