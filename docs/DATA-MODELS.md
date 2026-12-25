@@ -76,8 +76,11 @@ curl -X POST http://localhost:9090/v1/data-models/customer/from-sql \
 | `sql`, `args` | Instead of `table`: a read query and its bound values |
 | `dryRun` | Returns the schema without saving it |
 
-It follows the rules of [`sql/query`](packages/sql.md#safety): only reads, in a read-only
-transaction, and never the engine's own database.
+It follows the rules of [`sql/query`](packages/sql.md#safety): one statement that only reads, and
+never the engine's own database. `table` is only looked up in the catalog, as a bound value. For
+`sql`, Postgres prepares the query without running it, and MySQL runs it in a read-only transaction
+with a limit of zero rows (a `LIMIT` of its own counts instead). Both have 30 seconds, and the answer
+never has data of the table.
 
 | Column | JSON Schema |
 | --- | --- |

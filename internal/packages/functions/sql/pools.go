@@ -141,10 +141,10 @@ func (p *Pools) get(driver, dsn string) (*sql.DB, error) {
 }
 
 // openHardened opens a pool with the options that could break sql/query's read-only promise
-// forced off, whatever the dsn says: no multi statements and no local files on MySQL, and the
-// extended protocol on Postgres (one statement per call, never the simple protocol). While the
-// engine's database is blocked, every connection dials through guardedDialer, so DNS is checked
-// again on each new connection.
+// forced off, whatever the dsn says. On MySQL: no multi statements, no local files and no values
+// written into the text of a query. On Postgres: the extended protocol, with one statement per
+// call. While the engine's database is blocked, every connection dials through guardedDialer, so
+// DNS is checked again on each new connection.
 func openHardened(name, dsn string) (*sql.DB, error) {
 	switch name {
 	case "mysql":
@@ -155,6 +155,7 @@ func openHardened(name, dsn string) (*sql.DB, error) {
 		}
 		cfg.MultiStatements = false
 		cfg.AllowAllFiles = false
+		cfg.InterpolateParams = false
 		shared := sharesServer(name, dsn)
 		if guarding() && !shared {
 			cfg.DialFunc = guardedDialer(cfg.Timeout)

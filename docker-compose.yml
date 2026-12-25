@@ -322,7 +322,7 @@ services:
       retries: 30
 
   rabbitmq:
-    image: public.ecr.aws/docker/library/rabbitmq:4
+    image: rabbitmq:4
     container_name: fuse-rabbitmq
     profiles: ["e2e", "e2e-mysql"]
     ports:
@@ -337,7 +337,7 @@ services:
       retries: 30
 
   nats:
-    image: public.ecr.aws/docker/library/nats:2
+    image: nats:2
     container_name: fuse-nats
     profiles: ["e2e", "e2e-mysql"]
     command: ["-js", "--user", "fuse", "--pass", "fuse"]
