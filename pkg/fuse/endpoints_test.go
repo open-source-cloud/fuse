@@ -165,6 +165,15 @@ func TestClient_Endpoints(t *testing.T) {
 			query: "from=2026-12-01T00%3A00%3A00Z&page=2&schemaId=orders&status=error",
 		},
 		{
+			name: "AISpend",
+			call: func(c *fuse.Client) error {
+				_, err := c.AISpend(context.Background(), fuse.AISpendOptions{From: "2026-12-01", GroupBy: "day", MetadataName: "client", MetadataValue: "a c", Limit: 5})
+				return err
+			},
+			method: http.MethodGet, path: "/v1/ai/spend",
+			query: "from=2026-12-01&groupBy=day&limit=5&meta.client=a+c",
+		},
+		{
 			name: "ListExecutions with filters",
 			call: func(c *fuse.Client) error {
 				_, err := c.ListExecutions(context.Background(), "orders", fuse.ListExecutionsOptions{Page: 2, Size: 50, Status: fuse.StateError, From: from})

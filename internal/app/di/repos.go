@@ -220,7 +220,7 @@ func provideApprovalRepository(p repoParams) repositories.ApprovalRepository {
 	return repositories.NewMemoryApprovalRepository()
 }
 
-func provideSpendRepository(p repoParams) repositories.SpendRepository {
+func provideSpendRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.SpendRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres spend repository")
 		return postgres.NewSpendRepository(p.Pool)
@@ -230,7 +230,7 @@ func provideSpendRepository(p repoParams) repositories.SpendRepository {
 		return mysql.NewSpendRepository(p.MySQL)
 	}
 	log.Debug().Msg("using memory spend repository")
-	return repositories.NewMemorySpendRepository()
+	return repositories.NewMemorySpendRepository().WithMetadataOf(workflows)
 }
 
 func provideTestSetRepository(p repoParams) repositories.TestSetRepository {

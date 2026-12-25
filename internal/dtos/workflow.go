@@ -96,6 +96,9 @@ type GetWorkflowResponse struct {
 	FailureNotices []FailureNoticeDTO `json:"failureNotices,omitempty"`
 	// EndNotices are the notices sent to other systems each time the run ended (ADR-0099).
 	EndNotices []EndNoticeDTO `json:"endNotices,omitempty"`
+	// AISpend is what the model calls of the run cost so far, when it made any that is not free
+	// (ADR-0100). Sub-workflows are runs of their own.
+	AISpend *AISpendAmount `json:"aiSpend,omitempty"`
 }
 
 // FailureNoticeDTO is a notice that a workflow failed, sent to one destination.

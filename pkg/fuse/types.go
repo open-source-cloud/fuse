@@ -84,6 +84,46 @@ type WorkflowStatus struct {
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
 	// EndNotices are the notices sent to other systems each time the run ended.
 	EndNotices []EndNotice `json:"endNotices,omitempty"`
+	// AISpend is what the model calls of the execution cost so far. Nil when it made none that costs.
+	AISpend *AISpendAmount `json:"aiSpend,omitempty"`
+}
+
+// AISpendAmount is what model calls cost.
+type AISpendAmount struct {
+	CostUSD float64 `json:"costUsd"`
+	// UnpricedCalls counts the calls whose cost is unknown, which are not in CostUSD.
+	UnpricedCalls int64 `json:"unpricedCalls"`
+}
+
+// AISpendOptions says what AISpend adds up. Zero values are left out.
+type AISpendOptions struct {
+	// From and To are the first and the last day, in UTC, such as "2026-12-31". The default is this
+	// month until today.
+	From, To string
+	// GroupBy is "schema" (default), "day" or "meta.NAME" for a value of Schema.RunMetadata.
+	GroupBy  string
+	SchemaID string
+	// MetadataName and MetadataValue leave only the executions with this value.
+	MetadataName, MetadataValue string
+	Limit                       int
+}
+
+// AISpendReport is what the AI nodes cost in a period.
+type AISpendReport struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	GroupBy string `json:"groupBy"`
+	// Total also has the executions without the value of GroupBy.
+	Total AISpendAmount `json:"total"`
+	Items []AISpendItem `json:"items"`
+	// More tells that there are more items than the limit.
+	More bool `json:"more"`
+}
+
+// AISpendItem is one line of AISpendReport. Key is a schema id, a day or a value.
+type AISpendItem struct {
+	Key string `json:"key"`
+	AISpendAmount
 }
 
 // EndNotice is a notice that a run ended, sent to one destination.

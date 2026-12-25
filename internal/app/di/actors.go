@@ -34,6 +34,7 @@ type workerHandlerRegistrationParams struct {
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
 	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
+	AISpendHandlerFactory               *handlers.AISpendHandlerFactory
 	GetWorkflowResultHandlerFactory     *handlers.GetWorkflowResultHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
 	ListAwakeablesHandlerFactory        *handlers.ListAwakeablesHandlerFactory
@@ -98,6 +99,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.AISpendHandlerName, p.AISpendHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowResultHandlerName, p.GetWorkflowResultHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListAwakeablesHandlerName, p.ListAwakeablesHandlerFactory.Factory)
@@ -164,6 +166,7 @@ var WorkerModule = fx.Module(
 		handlers.NewRegisterPackageHandler,
 		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
+		handlers.NewAISpendHandlerFactory,
 		handlers.NewGetWorkflowResultHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
 		handlers.NewListAwakeablesHandlerFactory,

@@ -15,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/runend"
+	"github.com/open-source-cloud/fuse/internal/spend"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -46,7 +47,7 @@ func TestGetWorkflowHandler_HandleGet_FailureNotices(t *testing.T) {
 				}})
 				require.NoError(t, err)
 			}
-			h := NewGetWorkflowHandlerFactory(workflows, repositories.NewMemoryReplayRepository(workflows, nil), failures, repositories.NewMemoryRunEndRepository()).Factory().(*GetWorkflowHandler)
+			h := NewGetWorkflowHandlerFactory(workflows, repositories.NewMemoryReplayRepository(workflows, nil), failures, repositories.NewMemoryRunEndRepository(), repositories.NewMemorySpendRepository()).Factory().(*GetWorkflowHandler)
 			w := httptest.NewRecorder()
 			r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"workflowID": wf.ID().String()})
 
@@ -60,7 +61,7 @@ func TestGetWorkflowHandler_HandleGet_FailureNotices(t *testing.T) {
 	}
 }
 
-func TestGetWorkflowHandler_HandleGet_EndNotices(t *testing.T) {
+func TestGetWorkflowHandler_HandleGet_EndNoticesAndSpend(t *testing.T) {
 	workflows, ends := repositories.NewMemoryWorkflowRepository(), repositories.NewMemoryRunEndRepository()
 	graph, err := internalworkflow.NewGraph(&internalworkflow.GraphSchema{
 		ID: "orders", Name: "Orders",
@@ -75,11 +76,14 @@ func TestGetWorkflowHandler_HandleGet_EndNotices(t *testing.T) {
 		{Source: runend.SourceEngine, Status: runend.StatusPending, Attempts: 1, Error: "the webhook answered HTTP 502"},
 	}})
 	require.NoError(t, err)
-	h := &GetWorkflowHandler{workflowRepo: workflows, replayRepo: repositories.NewMemoryReplayRepository(workflows, nil), ends: ends}
+	spent := repositories.NewMemorySpendRepository()
+	require.NoError(t, spent.Add(spend.Charge{WorkflowID: "run-1", SchemaID: "orders", At: time.Now(), Cost: spend.FromFloat(0.25)}))
+	h := &GetWorkflowHandler{workflowRepo: workflows, replayRepo: repositories.NewMemoryReplayRepository(workflows, nil), ends: ends, spent: spent}
 	w := httptest.NewRecorder()
 
 	require.NoError(t, h.HandleGet(gen.PID{}, w, mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"workflowID": "run-1"})))
 
 	assert.JSONEq(t, `{"workflowId":"run-1","status":"finished","endNotices":[
-		{"id":"run-1-6","result":"finished","source":"engine","status":"pending","attempts":1,"error":"the webhook answered HTTP 502"}]}`, w.Body.String())
+		{"id":"run-1-6","result":"finished","source":"engine","status":"pending","attempts":1,"error":"the webhook answered HTTP 502"}],
+		"aiSpend":{"costUsd":0.25,"unpricedCalls":0}}`, w.Body.String())
 }

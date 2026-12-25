@@ -222,7 +222,52 @@ Tokens read from or written to a prompt cache count at the prompt price. Reads c
 to Anthropic's cache cost more, about 1.25 times for `5m` and 2 times for `1h`, so with
 `LLM_ANTHROPIC_PROMPT_CACHE` the bill can be above the count. Raise the prompt price in `LLM_PRICES` to stay on the safe side.
 
-The count is kept in the database, for all replicas. With the memory driver it is lost at a restart. Only
-calls made while a limit applies are counted. A call that times out may be billed by the provider without
+The count is kept in the database, for all replicas. With the memory driver it is lost at a restart. It goes
+on without a limit too, so a limit set in the middle of a month starts from what was already spent. A call
+that times out may be billed by the provider without
 being counted, so also set a limit in the provider's own account. See
 [ADR-0058](adr/0058-ai-spending-limits.md).
+
+## See what was spent
+
+What each model call cost is recorded, with or without a limit. `GET /v1/ai/spend` adds it up:
+
+```http
+GET /v1/ai/spend?from=2026-12-01&to=2026-12-31&groupBy=meta.client
+```
+
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "groupBy": "meta.client",
+  "total": { "costUsd": 12.4, "unpricedCalls": 0 },
+  "items": [
+    { "key": "acme", "costUsd": 9.1, "unpricedCalls": 0 },
+    { "key": "zeta", "costUsd": 2.8, "unpricedCalls": 0 }
+  ],
+  "more": false
+}
+```
+
+| Parameter | What it does |
+| --- | --- |
+| `from`, `to` | First and last day, in UTC, up to 366 days. Default: this month until today |
+| `groupBy` | `schema` (default), `day`, or `meta.NAME` for a value of the [run metadata](API.md#run-metadata) |
+| `schemaId` | Only runs of this workflow |
+| `meta.NAME` | Only runs with this value, for example `groupBy=day&meta.client=acme`. One at most, and not together with `groupBy=meta.NAME` |
+| `limit` | Most items, up to 1,000 (default 100). `more` tells that there are others |
+
+- `total` has every run that the filters let through. By a value of the metadata it can be more than the sum
+  of the items: the rest was spent by runs without that value.
+- `unpricedCalls` counts the calls whose cost is unknown, because the provider did not report it and
+  `LLM_PRICES` has no price for the model. They are not in `costUsd`. While it is above zero, the real cost is
+  higher. A price added later does not change calls already made.
+- Free models are not recorded. Calls made without a limit before this feature existed are missing.
+- A sub-workflow is a run of its own. To count it for a client, give its schema the same `runMetadata` and
+  pass the value in its input.
+- The daily totals stay after the retention deletes the runs, with the values of the metadata. Do not use a
+  value that is different in every run, such as an order number: each one is a row that stays.
+
+`GET /v1/workflows/{workflowID}` has `aiSpend` with the cost of one run. The reasons are in
+[ADR-0100](adr/0100-ai-spend-report.md).

@@ -90,6 +90,7 @@ same machine, turn the keys on.
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_workflows` | `GET /v1/workflows` |
+| `get_ai_spend` | `GET /v1/ai/spend` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
 | `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
 | `replay_workflow` | `POST /v1/workflows/{workflowID}/replay` |
@@ -381,6 +382,8 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status`, the `metadata` of the run and, for
 an execution that failed, the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
 `endNotices` lists those sent to other systems when it ended ([run end notices](RUN-END-NOTICES.md)).
+`aiSpend` is what its model calls cost. **`GET /v1/ai/spend`** adds up the cost of a period by workflow, day or
+run metadata ([what was spent](AI-DATA.md#see-what-was-spent)).
 
 ---
 
@@ -462,7 +465,8 @@ them:
   the run goes on.
 - Only new runs get the values. A sub-workflow uses the `runMetadata` of its own schema.
 - The values are stored as plain text and shown to whoever can list runs. Do not keep a secret or
-  personal data in them. They are deleted with the run.
+  personal data in them. They are deleted with the run, except in the daily totals of
+  [what AI nodes spent](AI-DATA.md#see-what-was-spent).
 
 See [ADR-0098](adr/0098-run-metadata.md).
 
