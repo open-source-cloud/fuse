@@ -80,8 +80,23 @@ type WorkflowStatus struct {
 	ReplayOf string `json:"replayOf,omitempty"`
 	// JoinedInto is the execution that ran in the place of this one, which a debounce cancelled.
 	JoinedInto string `json:"joinedInto,omitempty"`
+	// Metadata is what Schema.RunMetadata keeps of the execution.
+	Metadata map[string]string `json:"metadata,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+	// EndNotices are the notices sent to other systems each time the run ended.
+	EndNotices []EndNotice `json:"endNotices,omitempty"`
+}
+
+// EndNotice is a notice that a run ended, sent to one destination.
+type EndNotice struct {
+	ID       string     `json:"id"`     // the webhook-id header of the notice
+	Result   string     `json:"result"` // finished, error or cancelled
+	Source   string     `json:"source"` // workflow or engine
+	Status   string     `json:"status"` // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // FailureNotice is a notice that a workflow failed, sent to one destination.
@@ -164,6 +179,12 @@ type ListExecutionsOptions struct {
 	Status string
 	From   time.Time
 	To     time.Time
+	// Environment lists only the executions of one environment.
+	Environment string
+	// Error lists only failed executions whose error has this text.
+	Error string
+	// Metadata lists only the executions with all of these values of Schema.RunMetadata, by name.
+	Metadata map[string]string
 }
 
 // ListWorkflowsOptions filters ListWorkflows. Zero values are left out.
@@ -183,11 +204,16 @@ type ExecutionList struct {
 
 // ExecutionSummary is one row of ExecutionList.
 type ExecutionSummary struct {
-	WorkflowID string    `json:"workflowId"`
-	SchemaID   string    `json:"schemaId"`
-	State      string    `json:"state"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	WorkflowID  string `json:"workflowId"`
+	SchemaID    string `json:"schemaId"`
+	State       string `json:"state"`
+	Environment string `json:"environment"`
+	// Error is the start of why the execution failed. The trace has all of it.
+	Error string `json:"error,omitempty"`
+	// Metadata is what Schema.RunMetadata keeps of the execution.
+	Metadata  map[string]string `json:"metadata,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
 
 // ApprovalList holds the human approvals of a workflow, oldest first.

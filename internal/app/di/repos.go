@@ -39,6 +39,7 @@ var RepoModule = fx.Module(
 		provideDataModelRegistry,
 		provideDataTableRepository,
 		provideFailureRepository,
+		provideRunEndRepository,
 		provideTestSetRepository,
 		provideRetentionRepository,
 		provideScheduleRepository,
@@ -398,4 +399,17 @@ func provideReplayRepository(
 	}
 	log.Debug().Msg("using memory replay repository")
 	return repositories.NewMemoryReplayRepository(workflows, journals)
+}
+
+func provideRunEndRepository(p repoParams) repositories.RunEndRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres run end repository")
+		return postgres.NewRunEndRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql run end repository")
+		return mysql.NewRunEndRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory run end repository")
+	return repositories.NewMemoryRunEndRepository()
 }

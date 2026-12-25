@@ -149,6 +149,13 @@ func (c *schemaChecker) checkQueueing() {
 	}
 }
 
+// checkRunMetadata reports the runMetadata that CheckRunMetadata refuses.
+func (c *schemaChecker) checkRunMetadata() {
+	if err := c.schema.CheckRunMetadata(); err != nil {
+		c.fail(ProblemInvalidMetadata, "runMetadata", "%s", err)
+	}
+}
+
 // checkA2A reports the a2a block that CheckA2A refuses.
 func (c *schemaChecker) checkA2A() {
 	if err := c.schema.CheckA2A(); err != nil {

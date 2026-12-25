@@ -62,7 +62,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 	`,
 		trace.WorkflowID, trace.SchemaID, trace.Status.String(),
 		trace.TriggeredAt, trace.CompletedAt,
-		trace.Duration, trace.Error,
+		trace.Duration, repositories.StoredTraceError(trace.Error),
 	)
 	if err != nil {
 		return fmt.Errorf("postgres/trace: upsert header: %w", err)
@@ -88,7 +88,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 			trace.WorkflowID, step.ExecID, safeUint16ToInt16(step.ThreadID),
 			step.FunctionNodeID, step.StartedAt, step.CompletedAt,
 			step.Duration, refs[i].input, refs[i].output,
-			step.Status, step.Attempt, step.Error,
+			step.Status, step.Attempt, repositories.StoredTraceError(step.Error),
 		)
 		if err != nil {
 			return fmt.Errorf("postgres/trace: insert step %s: %w", step.ExecID, err)

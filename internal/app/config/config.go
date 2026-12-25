@@ -74,6 +74,7 @@ type (
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
 		Failure     FailureConfig
+		RunEnd      RunEndConfig
 		A2A         A2AConfig
 		Sync        SyncConfig
 	}
@@ -90,6 +91,13 @@ type (
 		// Notify is who to tell when a workflow without its own onFailure fails: a JSON list, as in
 		// onFailure.notify. References resolve in FUSE_ENVIRONMENT.
 		Notify string `env:"FAILURE_NOTIFY"`
+	}
+
+	// RunEndConfig configures the notices about runs that ended (ADR-0099).
+	RunEndConfig struct {
+		// Notify is which systems to tell about every run, besides those of its onEnd: a JSON list, as in
+		// onEnd.notify. References resolve in FUSE_ENVIRONMENT.
+		Notify string `env:"RUN_END_NOTIFY"`
 	}
 
 	// SQLConfig configures the sql package.

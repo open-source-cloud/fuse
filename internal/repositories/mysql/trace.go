@@ -67,7 +67,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 		`,
 			trace.WorkflowID, trace.SchemaID, trace.Status.String(),
 			trace.TriggeredAt.UTC(), utcPtr(trace.CompletedAt),
-			trace.Duration, trace.Error,
+			trace.Duration, repositories.StoredTraceError(trace.Error),
 		)
 		if err != nil {
 			return fmt.Errorf("mysql/trace: upsert header: %w", err)
@@ -133,7 +133,7 @@ func insertStep(ctx context.Context, tx *sql.Tx, workflowID string, step workflo
 	`,
 		workflowID, step.ExecID, step.ThreadID, step.FunctionNodeID,
 		step.StartedAt.UTC(), utcPtr(step.CompletedAt), step.Duration,
-		refs.input, refs.output, step.Status, step.Attempt, step.Error,
+		refs.input, refs.output, step.Status, step.Attempt, repositories.StoredTraceError(step.Error),
 	)
 	if err != nil {
 		return fmt.Errorf("mysql/trace: insert step %s: %w", step.ExecID, err)

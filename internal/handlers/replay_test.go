@@ -90,7 +90,7 @@ func TestReplayWorkflowHandler_StartsANewExecution(t *testing.T) {
 	trigger, err := api.process.sent[0].(messaging.Message).TriggerWorkflowMessage()
 	require.NoError(t, err)
 	assert.Equal(t, res.WorkflowID, trigger.WorkflowID.String())
-	get := &GetWorkflowHandler{workflowRepo: api.workflows, replayRepo: api.replays}
+	get := &GetWorkflowHandler{workflowRepo: api.workflows, replayRepo: api.replays, ends: repositories.NewMemoryRunEndRepository()}
 	get.Process = api.process
 	_, status := serveReplay[dtos.GetWorkflowResponse](t, get.HandleGet, map[string]string{"workflowID": res.WorkflowID}, "/", "")
 	assert.Equal(t, api.source, status.ReplayOf)

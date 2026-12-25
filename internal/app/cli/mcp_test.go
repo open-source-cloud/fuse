@@ -209,8 +209,8 @@ func TestMCPInstall_RefusesWhatItCannotSetUp(t *testing.T) {
 		args []string
 		want string
 	}{
-		"unknown agent":    {[]string{"mcp", "install", "other"}, "invalid argument"},
-		"address":          {[]string{"mcp", "install", "claude", "--server", "https://new.example.com"}, "is not saved"},
+		"unknown agent":       {[]string{"mcp", "install", "other"}, "invalid argument"},
+		"address":             {[]string{"mcp", "install", "claude", "--server", "https://new.example.com"}, "is not saved"},
 		"name like an option": {[]string{"mcp", "install", "claude", "--name=--scope"}, "may have letters"},
 	}
 	for name, tt := range tests {

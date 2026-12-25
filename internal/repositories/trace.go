@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/strutil"
 )
 
 var (
@@ -36,4 +37,14 @@ type TraceRepository interface {
 	FindBySchemaID(schemaID string, opts TraceQueryOpts) (*TraceQueryResult, error)
 	// Delete removes a trace
 	Delete(workflowID string) error
+}
+
+// StoredTraceError cuts an error to what the column of a trace holds. A longer one would make the
+// database refuse the whole trace.
+func StoredTraceError(message *string) *string {
+	if message == nil {
+		return nil
+	}
+	cut := strutil.FirstRunes(*message, MaxTraceError)
+	return &cut
 }

@@ -18,6 +18,7 @@ type (
 		replayRepo   repositories.ReplayRepository
 		failures     repositories.FailureRepository
 		debounces    repositories.DebounceRepository
+		ends         repositories.RunEndRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -36,6 +37,7 @@ func NewGetWorkflowHandlerFactory(
 	replayRepo repositories.ReplayRepository,
 	failures repositories.FailureRepository,
 	debounces repositories.DebounceRepository,
+	ends repositories.RunEndRepository,
 ) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -44,6 +46,7 @@ func NewGetWorkflowHandlerFactory(
 				replayRepo:   replayRepo,
 				failures:     failures,
 				debounces:    debounces,
+				ends:         ends,
 			}
 		},
 	}
@@ -77,7 +80,12 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendInternalError(w, err)
 	}
 
-	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf}
+	metadata, err := h.workflowRepo.FindRunMetadata(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+
+	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf, Metadata: metadata}
 	if wf.State() == internalworkflow.StateError {
 		f, findErr := h.failures.FindByWorkflow(workflowID)
 		if findErr != nil && !errors.Is(findErr, repositories.ErrFailureNotFound) {
@@ -90,5 +98,10 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 			return h.SendInternalError(w, err)
 		}
 	}
+	ends, err := h.ends.FindByWorkflow(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+	resp.EndNotices = dtos.ToEndNotices(ends)
 	return h.SendJSON(w, http.StatusOK, resp)
 }

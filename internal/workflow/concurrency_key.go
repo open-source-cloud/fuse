@@ -6,11 +6,12 @@ import (
 	"strconv"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 )
 
-// queueExpressionOptions leave out the functions that loop, such as map and filter: they are
+// inputExpressionOptions leave out the functions that loop, such as map and filter: they are
 // evaluated before the workflow starts, and a slow one would hold back the starts of others.
-var queueExpressionOptions = []expr.Option{
+var inputExpressionOptions = []expr.Option{
 	expr.DisableAllBuiltins(),
 	expr.EnableBuiltin("string"),
 	expr.EnableBuiltin("int"),
@@ -26,7 +27,20 @@ const MaxPriority = 1000
 // "input.customerId") against the trigger input. It returns "" when there is no expression or no
 // value, and also with an error, so those executions share one limit.
 func ConcurrencyKey(expression string, input map[string]any) (string, error) {
-	value, err := evalQueueExpression(expression, input)
+	if expression == "" {
+		return "", nil
+	}
+	value, err := evaluateOnInput(expression, input)
+	if err != nil {
+		return "", fmt.Errorf("concurrency key: %w", err)
+	}
+	return value, nil
+}
+
+// evaluateOnInput returns the value of an expression over the trigger input as text, "" when there
+// is none.
+func evaluateOnInput(expression string, input map[string]any) (string, error) {
+	value, err := runOnInput(expression, input)
 	if err != nil {
 		return "", err
 	}
@@ -40,7 +54,7 @@ func ConcurrencyKey(expression string, input map[string]any) (string, error) {
 	case bool, int, int64:
 		return fmt.Sprint(v), nil
 	default:
-		return "", fmt.Errorf("concurrency key %q is a %T, not a text, number or boolean", expression, value)
+		return "", fmt.Errorf("%q is a %T, not a text, number or boolean", expression, value)
 	}
 }
 
@@ -48,7 +62,10 @@ func ConcurrencyKey(expression string, input map[string]any) (string, error) {
 // of range becomes the nearest one in it, and a fraction is cut off. It returns 0 when there is no
 // expression or no value, and also with an error.
 func ConcurrencyPriority(expression string, input map[string]any) (int, error) {
-	value, err := evalQueueExpression(expression, input)
+	if expression == "" {
+		return 0, nil
+	}
+	value, err := runOnInput(expression, input)
 	if err != nil || value == nil {
 		return 0, err
 	}
@@ -59,19 +76,15 @@ func ConcurrencyPriority(expression string, input map[string]any) (int, error) {
 	return int(max(-MaxPriority, min(MaxPriority, number))), nil
 }
 
-func evalQueueExpression(expression string, input map[string]any) (any, error) {
-	if expression == "" {
-		return nil, nil
-	}
+func runOnInput(expression string, input map[string]any) (any, error) {
 	if input == nil {
 		input = map[string]any{}
 	}
-	env := map[string]any{"input": input}
-	program, err := expr.Compile(expression, append([]expr.Option{expr.Env(env)}, queueExpressionOptions...)...)
+	program, err := compileOnInput(expression)
 	if err != nil {
-		return nil, fmt.Errorf("invalid expression %q: %w", expression, err)
+		return nil, err
 	}
-	value, err := expr.Run(program, env)
+	value, err := expr.Run(program, map[string]any{"input": input})
 	if err != nil {
 		return nil, fmt.Errorf("failed to evaluate %q: %w", expression, err)
 	}
@@ -83,7 +96,15 @@ func checkQueueExpression(expression string) error {
 	if expression == "" {
 		return nil
 	}
-	env := map[string]any{"input": map[string]any{}}
-	_, err := expr.Compile(expression, append([]expr.Option{expr.Env(env)}, queueExpressionOptions...)...)
+	_, err := compileOnInput(expression)
 	return err
+}
+
+func compileOnInput(expression string) (*vm.Program, error) {
+	env := map[string]any{"input": map[string]any{}}
+	program, err := expr.Compile(expression, append([]expr.Option{expr.Env(env)}, inputExpressionOptions...)...)
+	if err != nil {
+		return nil, fmt.Errorf("invalid expression %q: %w", expression, err)
+	}
+	return program, nil
 }

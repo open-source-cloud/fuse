@@ -165,6 +165,8 @@ type (
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
 		triggerInput map[string]any
+		// runMetadata is what lists of runs can be filtered by, see SetRunMetadata.
+		runMetadata map[string]string
 		// inputErrors holds, by exec ID, why a step cannot run with the input it was given.
 		inputErrors map[string]string
 		state       RunningState
@@ -187,6 +189,7 @@ type (
 // saved before it starts can be started by any node, at any time, with Start.
 func (w *Workflow) Accept(input map[string]any) {
 	w.triggerInput = input
+	w.SetRunMetadata(input)
 	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
 }
 

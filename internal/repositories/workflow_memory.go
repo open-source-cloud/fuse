@@ -2,11 +2,14 @@ package repositories
 
 import (
 	"fmt"
+	"maps"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/strutil"
 )
 
 // MemoryWorkflowRepository is the default implementation of the WorkflowRepository interface (in-memory)
@@ -155,6 +158,10 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 		if filter.Status != "" && wf.State().String() != filter.Status {
 			continue
 		}
+		runError := memoryRunError(wf)
+		if !filter.matches(wf, runError) {
+			continue
+		}
 		times := m.savedAt[id]
 		if !filter.From.IsZero() && times.created.Before(filter.From) {
 			continue
@@ -163,11 +170,14 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 			continue
 		}
 		matching = append(matching, ExecutionListItem{
-			WorkflowID: id,
-			SchemaID:   wf.Graph().ID(),
-			State:      wf.State().String(),
-			CreatedAt:  times.created,
-			UpdatedAt:  times.updated,
+			WorkflowID:  id,
+			SchemaID:    wf.Graph().ID(),
+			State:       wf.State().String(),
+			Environment: wf.Environment(),
+			Error:       strutil.FirstRunes(runError, MaxListedError),
+			Metadata:    wf.RunMetadata(),
+			CreatedAt:   times.created,
+			UpdatedAt:   times.updated,
 		})
 	}
 
@@ -208,6 +218,46 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 		Size:     size,
 		LastPage: lastPage,
 	}, nil
+}
+
+// matches applies the filters by environment, error and metadata.
+func (f ExecutionListFilter) matches(wf *workflow.Workflow, runError string) bool {
+	if f.Environment != "" && wf.Environment() != f.Environment {
+		return false
+	}
+	if f.Error != "" && !strings.Contains(strings.ToLower(runError), strings.ToLower(f.Error)) {
+		return false
+	}
+	values := wf.RunMetadata()
+	for name, want := range f.Metadata {
+		if got, exists := values[name]; !exists || got != want {
+			return false
+		}
+	}
+	return true
+}
+
+// memoryRunError returns why a workflow failed, which the database drivers read from its trace.
+func memoryRunError(wf *workflow.Workflow) string {
+	if wf.State() != workflow.StateError {
+		return ""
+	}
+	trace := workflow.BuildTrace(wf.ID().String(), wf.Graph().ID(), wf.Journal().Entries())
+	if trace.Error == nil {
+		return ""
+	}
+	return *trace.Error
+}
+
+// FindRunMetadata returns what a workflow keeps for lists.
+func (m *MemoryWorkflowRepository) FindRunMetadata(workflowID string) (map[string]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	wf, exists := m.workflows[workflowID]
+	if !exists {
+		return map[string]string{}, nil
+	}
+	return maps.Clone(wf.RunMetadata()), nil
 }
 
 // FindActiveSubWorkflows finds all sub-workflow references for a parent

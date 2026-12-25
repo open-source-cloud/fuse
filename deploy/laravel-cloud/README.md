@@ -62,6 +62,7 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials. External managers such as `vault` or `aws-secrets-manager` keep them outside Fuse ([secrets](../../docs/DEPLOYMENT.md#secrets)) |
 | `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram, and build the links of [human approvals](../../docs/packages/approval.md) |
 | `FAILURE_NOTIFY` | a JSON list, optional | Who to tell when a workflow without its own `onFailure` fails ([failure notices](../../docs/FAILURE-NOTICES.md)) |
+| `RUN_END_NOTIFY` | a JSON list, optional | Which systems get a signed webhook when any run ends ([run end notices](../../docs/RUN-END-NOTICES.md)) |
 
 `PORT` and `DATABASE_URL` are provided by the platform; do not set them.
 
