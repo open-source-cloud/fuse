@@ -1,4 +1,6 @@
-# Agent2Agent package (`fuse/pkg/a2a`)
+# Agent2Agent
+
+Package id: `fuse/pkg/a2a`
 
 Calls an agent that speaks the [Agent2Agent](https://a2a-protocol.org) protocol (A2A), versions 1.0 and
 0.3, whatever it was built with. To let other agents call a workflow, see

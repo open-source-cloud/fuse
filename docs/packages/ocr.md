@@ -1,4 +1,6 @@
-# OCR package (`fuse/pkg/ocr`)
+# OCR
+
+Package id: `fuse/pkg/ocr`
 
 Reads text from scanned PDFs and pictures. For a PDF that already has text, the
 [PDF package](pdf.md) is faster and exact; its `needsOcr` output tells which one a file needs.

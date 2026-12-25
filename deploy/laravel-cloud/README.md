@@ -56,7 +56,7 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
 | `OBJECT_STORE_S3_REJECT_HTML` | `true` | Laravel Cloud buckets [do not accept `.html` or `.htm` files](https://cloud.laravel.com/docs/resources/object-storage#restricted-file-types) and delete them. A step that tries to save a web page fails with a clear error instead of uploading it |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |
-| `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)) |
+| `FUSE_ENVIRONMENT` | `staging` or `production` | Selects the settings environment ([ADR-0031](../../docs/adr/0031-settings-secrets-and-environments.md)). Create it once with `PUT /v1/environments/<name>`; until then every trigger answers 400 `unknown environment` |
 | `SECRETS_DRIVER`, `SECRETS_ENCRYPTION_KEY` | as needed | Set before storing real credentials. External managers such as `vault` or `aws-secrets-manager` keep them outside Fuse ([secrets](../../docs/DEPLOYMENT.md#secrets)) |
 | `PUBLIC_URL` | `https://<your domain>` (with any base path) | Lets the engine register webhooks with providers such as Telegram, and build the links of [human approvals](../../docs/packages/approval.md) |
 | `FAILURE_NOTIFY` | a JSON list, optional | Who to tell when a workflow without its own `onFailure` fails ([failure notices](../../docs/FAILURE-NOTICES.md)) |

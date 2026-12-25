@@ -1,4 +1,6 @@
-# WhatsApp package (`fuse/pkg/whatsapp`)
+# WhatsApp
+
+Package id: `fuse/pkg/whatsapp`
 
 Sends WhatsApp messages through the official
 [WhatsApp Business Platform Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/)

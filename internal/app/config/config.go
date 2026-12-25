@@ -422,6 +422,10 @@ type (
 		Region    string `env:"AWS_DEFAULT_REGION"`
 		AccessKey string `env:"AWS_ACCESS_KEY_ID"`
 		SecretKey string `env:"AWS_SECRET_ACCESS_KEY"`
+		// SessionToken goes with temporary keys.
+		SessionToken string `env:"AWS_SESSION_TOKEN"`
+		// AWSRegion is what AWS sets in its containers. AWS_DEFAULT_REGION comes with an attached bucket and wins.
+		AWSRegion string `env:"AWS_REGION"`
 	}
 
 	// IdempotencyConfig sets how long each kind of trigger remembers what it already started

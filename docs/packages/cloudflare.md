@@ -1,4 +1,6 @@
-# Cloudflare packages (`fuse/pkg/cloudflare/...`)
+# Cloudflare
+
+Package id: `fuse/pkg/cloudflare/...`
 
 One package per Cloudflare product. They all take the same credential and call Cloudflare's REST
 API ([ADR-0054](../adr/0054-cloudflare-over-its-rest-api.md)).

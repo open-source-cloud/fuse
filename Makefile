@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -44,8 +44,8 @@ test-mysql-sql: install-gotestsum
 FUSE_TEST_RABBITMQ ?= amqp://guest:guest@localhost:5672/
 FUSE_TEST_NATS ?= nats://fuse:fuse@localhost:4222
 brokers-up:
-	docker run -d --name fuse-rabbitmq -p 5672:5672 public.ecr.aws/docker/library/rabbitmq:4
-	docker run -d --name fuse-nats -p 4222:4222 public.ecr.aws/docker/library/nats:2 -js --user fuse --pass fuse
+	docker run -d --name fuse-rabbitmq -p 5672:5672 rabbitmq:4
+	docker run -d --name fuse-nats -p 4222:4222 nats:2 -js --user fuse --pass fuse
 	@# Read the log: a command run in the container too early leaves it a cookie file of root, and it does not start.
 	timeout 120 sh -c 'until docker logs fuse-rabbitmq 2>&1 | grep -q "Server startup complete"; do sleep 1; done'
 
@@ -136,6 +136,12 @@ test-cloud:
 # Pipeline order: CI → Functional → E2E → Load Testing → Release
 e2e-k8s:
 	E2E_API_URL=http://localhost:9091 go test -tags=e2e ./tests/e2e -v -count=1 -timeout 5m
+
+# How many workflows one and two replicas can run (docs/CAPACITY.md). Takes about an hour and a quarter; the
+# LOAD_* variables in scripts/load-test.sh pick fewer cases.
+load-test:
+	docker build -t fuse-app:test .
+	./scripts/load-test.sh
 
 build: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go

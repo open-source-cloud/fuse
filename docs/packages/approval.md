@@ -1,4 +1,6 @@
-# Approval package (`fuse/pkg/approval`)
+# Approval
+
+Package id: `fuse/pkg/approval`
 
 Asks people to approve something by e-mail or WhatsApp. The workflow waits for the answer, for up to
 30 days, and goes on from there. It keeps waiting when the engine restarts.

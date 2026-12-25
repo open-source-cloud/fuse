@@ -1,5 +1,5 @@
 // Package archive reads the text files inside a ZIP, for exports that arrive as one archive of XML,
-// CSV or JSON files.
+// CSV or JSON files, and makes a ZIP out of files.
 package archive
 
 import (
@@ -51,7 +51,11 @@ var (
 
 // New creates the archive package. store may be nil, then only inline content works.
 func New(store *files.Store) *workflow.Package {
-	return workflow.NewPackage(PackageID, workflow.NewFunction(ZipReadFunctionID, zipReadMetadata(), makeZipRead(store)))
+	return workflow.NewPackage(
+		PackageID,
+		workflow.NewFunction(ZipReadFunctionID, zipReadMetadata(), makeZipRead(store)),
+		workflow.NewFunction(ZipWriteFunctionID, zipWriteMetadata(), makeZipWrite(store)),
+	)
 }
 
 func zipReadMetadata() workflow.FunctionMetadata {

@@ -4,6 +4,7 @@
 #   infra   – PostgreSQL + S3 (rustfs) + etcd         (standalone infra for local dev)
 #   ha      – 3 Fuse nodes (HA) + infra               (build from source, HA cluster)
 #   e2e     – 3 Fuse nodes (HA) + infra + migrate     (pre-built image, CI/E2E)
+#   load    – 2 Fuse nodes with CPU and memory limits (pre-built image, `make load-test`)
 #   e2e-mysql – the same as e2e, on MySQL             (needs E2E_DB_DRIVER=mysql)
 #   rehearsal – 2 Fuse nodes that cannot reach each other, on MySQL and S3, set up as in production
 #   cloud   – AWS, GCP and Azure emulators            (for `make test-cloud`)
@@ -126,6 +127,17 @@ x-fuse-env-rehearsal: &fuse-env-rehearsal
   EXECUTION_CLEANUP_INTERVAL: "5m"
   A2A_ALLOWED_PRIVATE_NETWORKS: "127.0.0.0/8"
 
+# Load test variant: LOAD_DB_DRIVER picks the database, and the engine settings are the defaults.
+x-fuse-env-load: &fuse-env-load
+  <<: *fuse-env-common
+  DB_DRIVER: "${LOAD_DB_DRIVER:-mysql}"
+  DB_MYSQL_DSN: "fuse:fuse@tcp(mysql:3306)/fuse"
+  DB_MAX_OPEN_CONNS: "25"
+  DB_MAX_IDLE_CONNS: "5"
+  OBJECT_STORE_S3_BUCKET: "fuse-load"
+  OBJECT_STORE_S3_ENDPOINT: "s3-delay:9000"
+  CLUSTER_ETCD_CLUSTER: "fuse-load"
+
 # ─── Shared service templates ───────────────────────────────────────────────
 
 x-fuse-ha-service: &fuse-ha-service
@@ -174,6 +186,22 @@ x-fuse-e2e-service: &fuse-e2e-service
     retries: 10
     start_period: 10s
 
+x-fuse-load-service: &fuse-load-service
+  image: fuse-app:test
+  # The limits are part of the published result: see docs/CAPACITY.md.
+  cpus: "${LOAD_CPUS:-1}"
+  mem_limit: "${LOAD_MEMORY:-2g}"
+  command: ["/fuse", "server", "-l", "info", "-p", "9090"]
+  restart: "no"
+  networks:
+    - fuse-network
+  healthcheck:
+    test: ["CMD", "/fuse", "health"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 30s
+
 x-fuse-rehearsal-service: &fuse-rehearsal-service
   image: fuse-app:test
   profiles: ["rehearsal"]
@@ -193,7 +221,7 @@ services:
   postgres:
     image: postgres:17
     container_name: fuse-postgres
-    profiles: ["infra", "ha", "e2e"]
+    profiles: ["infra", "ha", "e2e", "load"]
     ports:
       - "${PG_PORT:-5432}:5432"
     environment:
@@ -214,7 +242,7 @@ services:
   mysql:
     image: mysql:8.4
     container_name: fuse-mysql
-    profiles: ["mysql", "e2e-mysql", "rehearsal"]
+    profiles: ["mysql", "e2e-mysql", "rehearsal", "load"]
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     environment:
@@ -238,7 +266,7 @@ services:
   s3:
     image: rustfs/rustfs:latest
     container_name: fuse-s3
-    profiles: ["infra", "ha", "e2e", "e2e-mysql", "rehearsal"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql", "rehearsal", "load"]
     ports:
       - "${S3_PORT:-9000}:9000"
     environment:
@@ -264,7 +292,7 @@ services:
   etcd:
     image: quay.io/coreos/etcd:v3.5.21
     container_name: fuse-etcd
-    profiles: ["infra", "ha", "e2e", "e2e-mysql"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql", "load"]
     ports:
       - "${ETCD_PORT:-2379}:2379"
     command:
@@ -531,6 +559,41 @@ services:
     environment:
       <<: *fuse-env-e2e
       HA_NODE_ID: "fuse-e2e-node-3"
+
+  # ─── Load profile: 2 Fuse nodes with limits ─────────────────────────────
+
+  # Between the nodes and the bucket. scripts/load-test.sh sets the delay of a request.
+  s3-delay:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    container_name: fuse-s3-delay
+    profiles: ["load"]
+    ports:
+      - "8474:8474"
+    networks:
+      - fuse-network
+
+  # scripts/load-test.sh starts only the nodes and the database that a case needs.
+  fuse-load-1:
+    <<: *fuse-load-service
+    container_name: fuse-load-1
+    hostname: fuse-load-node-1
+    profiles: ["load"]
+    ports:
+      - "9091:9090"
+    environment:
+      <<: *fuse-env-load
+      HA_NODE_ID: "fuse-load-node-1"
+
+  fuse-load-2:
+    <<: *fuse-load-service
+    container_name: fuse-load-2
+    hostname: fuse-load-node-2
+    profiles: ["load"]
+    ports:
+      - "9092:9090"
+    environment:
+      <<: *fuse-env-load
+      HA_NODE_ID: "fuse-load-node-2"
 
   # ─── Rehearsal profile: 2 copies with no network between them ───────────
 

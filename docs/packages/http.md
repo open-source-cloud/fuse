@@ -1,4 +1,6 @@
-# HTTP package (`fuse/pkg/http`)
+# HTTP
+
+Package id: `fuse/pkg/http`
 
 | Function | What it does |
 | --- | --- |

@@ -35,11 +35,22 @@ func zipOf(t *testing.T, entries ...entry) []byte {
 
 func read(t *testing.T, store *files.Store, data map[string]any) workflow.FunctionOutput {
 	t.Helper()
+	return run(t, store, archive.ZipReadFunctionID, data)
+}
+
+func run(t *testing.T, store *files.Store, id string, data map[string]any) workflow.FunctionOutput {
+	t.Helper()
 	input, err := workflow.NewFunctionInputWith(data)
 	require.NoError(t, err)
-	result, err := archive.New(store).Functions[0].Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
-	require.NoError(t, err)
-	return result.Output
+	for _, fn := range archive.New(store).Functions {
+		if fn.ID == id {
+			result, err := fn.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+			require.NoError(t, err)
+			return result.Output
+		}
+	}
+	require.Fail(t, "no function "+id)
+	return workflow.FunctionOutput{}
 }
 
 func TestZipRead_ReadsTheFilesThatMatch(t *testing.T) {

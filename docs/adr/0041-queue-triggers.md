@@ -109,5 +109,5 @@ A `webhook` trigger takes Pub/Sub push with `verify.type` `google` and `format` 
 ## More Information
 
 - Code: `internal/queue` (drivers), `internal/actors/queue_trigger.go`.
-- Docs: `docs/triggers/queue.md`.
+- Docs: `docs/triggers/queue.md` and one page per provider (`docs/triggers/queue-*.md`).
 - Depends on the trigger input fix in #152, which delivers trigger input to the trigger node.

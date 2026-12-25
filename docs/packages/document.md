@@ -1,4 +1,6 @@
-# Document package (`fuse/pkg/document`)
+# Document
+
+Package id: `fuse/pkg/document`
 
 Makes PDF, Word and PowerPoint files from Markdown. The text can be a template that is filled with
 data, so one template makes every invoice, report or proposal. Everything runs inside the engine,

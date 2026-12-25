@@ -30,6 +30,12 @@ When you add or change HTTP behavior:
 2. Update [docs/API.md](API.md) for human-readable REST docs.
 3. Keep the root [README.md](../README.md) short. Details go in `docs/`.
 
+Page titles name the thing, not its id: `# Archive`, not ``# Archive package (`fuse/pkg/archive`)``.
+Put the id on the line below (``Package id: `fuse/pkg/archive` ``), where people copy it into a
+workflow. docs.uranus.com.br copies these pages and its build fails when a title shows an id. A queue
+or broker gets its own page under `docs/triggers/queue-<driver>.md`, linked from
+[the queue triggers page](triggers/queue.md).
+
 Follow the project’s quality workflow: **Lint → Build → Test** (`make lint && make build && make test`) before every commit.
 
 ## Development Workflow

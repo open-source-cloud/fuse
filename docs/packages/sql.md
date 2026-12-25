@@ -1,4 +1,6 @@
-# SQL package (`fuse/pkg/sql`)
+# SQL
+
+Package id: `fuse/pkg/sql`
 
 Runs parameterized SQL on a customer database, for example an ERP that has no usable API.
 Postgres uses `pgx` (already an engine dependency) and MySQL or MariaDB uses

@@ -41,8 +41,8 @@ type DescribeRequest struct {
 	DSN    string
 	// Table may include its schema, as in sales.orders.
 	Table string
-	SQL   string
-	Args  []any
+	// SQL is a read query. It is prepared, never run, so its placeholders need no values.
+	SQL string
 }
 
 // column is what the database says about one column, in the terms JSON Schema needs.

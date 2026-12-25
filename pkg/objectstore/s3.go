@@ -11,17 +11,21 @@ import (
 	"time"
 
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 // S3Config holds the configuration for an S3-compatible object store.
 type S3Config struct {
-	Endpoint  string
-	Bucket    string
-	Region    string
+	// Endpoint is the server. Empty means AWS S3 in Region, over TLS.
+	Endpoint string
+	Bucket   string
+	Region   string
+	// AccessKey and SecretKey sign the requests. Without them the AWS identity of the server does,
+	// such as the role of an ECS task, an EKS service account or an EC2 instance.
 	AccessKey string
 	SecretKey string
-	UseSSL    bool
+	// SessionToken goes with temporary keys.
+	SessionToken string
+	UseSSL       bool
 	// RejectHTML refuses HTML files with ErrHTMLRefused, for providers that do not allow them.
 	RejectHTML bool
 }
@@ -31,6 +35,14 @@ type S3ObjectStore struct {
 	client     *minio.Client
 	bucket     string
 	rejectHTML bool
+}
+
+// awsS3Endpoint is the address of AWS S3 in a region.
+func awsS3Endpoint(region string) string {
+	if strings.HasPrefix(region, "cn-") {
+		return "https://s3." + region + ".amazonaws.com.cn"
+	}
+	return "https://s3." + region + ".amazonaws.com"
 }
 
 // normalizeS3Endpoint converts OBJECT_STORE_S3_ENDPOINT values into the host:port
@@ -71,13 +83,20 @@ func normalizeS3Endpoint(endpoint string, useSSL bool) (host string, secure bool
 // NewS3ObjectStore creates an S3-backed object store. It ensures the bucket
 // exists, creating it if necessary.
 func NewS3ObjectStore(ctx context.Context, cfg S3Config) (*S3ObjectStore, error) {
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = awsS3Endpoint(cfg.Region)
+	}
 	endpoint, useSSL, err := normalizeS3Endpoint(cfg.Endpoint, cfg.UseSSL)
+	if err != nil {
+		return nil, err
+	}
+	creds, err := s3Credentials(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	client, err := minio.New(endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Creds:  creds,
 		Secure: useSSL,
 		Region: cfg.Region,
 	})
@@ -115,25 +134,21 @@ func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error 
 
 // Get retrieves data from the S3 bucket by key.
 func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	// One request brings the size and the content. Client.GetObject asks for them apart, and fails when
+	// the object is replaced in between.
+	body, info, _, err := minio.Core{Client: s.client}.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == s3NoSuchKey {
+			return nil, ErrObjectNotFound
+		}
 		return nil, fmt.Errorf("objectstore/s3: get %q: %w", key, err)
 	}
-	defer func() { _ = obj.Close() }()
+	defer func() { _ = body.Close() }()
 
 	// Reading into a buffer of the object's size avoids the copies of a growing one.
 	var data bytes.Buffer
-	info, err := obj.Stat()
-	if err == nil {
-		data.Grow(int(info.Size) + bytes.MinRead)
-		_, err = data.ReadFrom(obj)
-	}
-	if err != nil {
-		// MinIO client returns an error when the object doesn't exist.
-		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == s3NoSuchKey {
-			return nil, ErrObjectNotFound
-		}
+	data.Grow(int(max(info.Size, 0)) + bytes.MinRead)
+	if _, err := data.ReadFrom(body); err != nil {
 		return nil, fmt.Errorf("objectstore/s3: read %q: %w", key, err)
 	}
 	return data.Bytes(), nil

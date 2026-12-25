@@ -9,6 +9,7 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/google/jsonschema-go/jsonschema"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -235,8 +236,13 @@ func TestDescribe_DoesNotRunTheQuery(t *testing.T) {
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
 
+			query := "SELECT COUNT(*) AS total, pg_sleep(60) FROM generate_series(1, 10) LIMIT 5"
+			if driver == sqlpkg.DriverMySQL {
+				query = "SELECT 1 AS total, SLEEP(60) AS waited LIMIT 5"
+			}
+
 			start := time.Now()
-			schema, err := pools.Describe(t.Context(), sqlpkg.DescribeRequest{Driver: driver, DSN: dsn, SQL: slow(driver, "total")})
+			schema, err := pools.Describe(t.Context(), sqlpkg.DescribeRequest{Driver: driver, DSN: dsn, SQL: query})
 
 			require.NoError(t, err)
 			assert.Contains(t, schema.Properties, "total")
@@ -245,8 +251,8 @@ func TestDescribe_DoesNotRunTheQuery(t *testing.T) {
 	}
 }
 
-// TestDescribe_LeavesNoLimitBehind checks that a query after a description still returns its rows.
-func TestDescribe_LeavesNoLimitBehind(t *testing.T) {
+// TestDescribe_LeavesConnectionsUsable checks that a query after a description still returns its rows.
+func TestDescribe_LeavesConnectionsUsable(t *testing.T) {
 	for driver, dsn := range engines(t) {
 		t.Run(driver, func(t *testing.T) {
 			v := newVictim(t, driver, dsn)
@@ -307,4 +313,35 @@ func TestInjection_DataTables(t *testing.T) {
 			assert.Equal(t, value, out["rows"].([]any)[0].(map[string]any)["maker"].(map[string]any)["name"])
 		}
 	})
+}
+
+// TestDescribe_MySQLQueryKeepsTheRulesOfItsConnection covers the second MySQL client that describes a
+// query: encryption, the block on the engine's own database, and statements it cannot describe.
+func TestDescribe_MySQLQueryKeepsTheRulesOfItsConnection(t *testing.T) {
+	dsn, ok := engines(t)[sqlpkg.DriverMySQL]
+	if !ok {
+		t.Skip("no MySQL server")
+	}
+	describe := func(dsn, query string) (*jsonschema.Schema, error) {
+		pools := sqlpkg.NewPools()
+		t.Cleanup(func() { _ = pools.Close() })
+		return pools.Describe(t.Context(), sqlpkg.DescribeRequest{Driver: sqlpkg.DriverMySQL, DSN: dsn, SQL: query})
+	}
+
+	for _, tls := range []string{"skip-verify", "preferred"} {
+		schema, err := describe(dsn+sep(dsn)+"tls="+tls, "SELECT CAST(1 AS UNSIGNED) AS n, ? AS given")
+		require.NoError(t, err, tls)
+		assert.Equal(t, "integer", schema.Properties["n"].Type)
+		assert.Contains(t, schema.Properties, "given")
+	}
+	_, err := describe(dsn+sep(dsn)+"tls=true", "SELECT 1 AS n")
+	require.Error(t, err, "the certificate of the test server is not trusted")
+
+	_, err = describe(dsn, "EXPLAIN SELECT 1")
+	require.ErrorIs(t, err, sqlpkg.ErrNoColumns)
+
+	sqlpkg.BlockInternalDatabases(dsn)
+	t.Cleanup(func() { sqlpkg.BlockInternalDatabases() })
+	_, err = describe(dsn, "SELECT 1 AS n")
+	require.ErrorIs(t, err, sqlpkg.ErrInternalDatabase)
 }
