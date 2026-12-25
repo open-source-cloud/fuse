@@ -108,7 +108,7 @@ copying [`template.md`](template.md).
 | 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
 | 0093 | [Workflows are turned off and deleted by a mark, checked where a run starts](0093-turn-off-and-delete-workflows.md) | Accepted | 2026-12-25 |
-| 0097 | [Workers that take their steps](0097-workers-that-take-their-steps.md) | Accepted | 2026-12-25 |
+| 0097 | [Workers that take their steps](0097-workers-that-take-their-steps.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 
