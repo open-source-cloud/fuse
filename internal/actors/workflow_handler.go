@@ -142,6 +142,9 @@ type (
 		// iterThreadToForEach maps a live iteration thread ID back to its parent
 		// foreach execID so the completion handler can find the ForEachState.
 		iterThreadToForEach map[uint16]string
+
+		// retries holds how to call off the next try of each step that failed and waits for it.
+		retries map[string]gen.CancelFunc
 	}
 
 	// WorkflowHandlerInitArgs defines the typed arguments for the WorkflowHandler Actor Init message
@@ -236,7 +239,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	}
 	if msg.args.cancel {
 		a.startRootSpan()
-		a.cancelWorkflow()
+		a.cancelWorkflow(false)
 		return
 	}
 	if !a.enterConcurrencyLimit(msg.args) {
@@ -245,6 +248,10 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	a.startRootSpan()
 
 	if a.finishInterruptedEnd() {
+		return
+	}
+	if a.workflow.ResumeUndo() {
+		a.resumeUndo()
 		return
 	}
 	if a.workflow.State() == internalworkflow.StateUntriggered {
@@ -296,7 +303,7 @@ func (a *WorkflowHandler) finishInterruptedEnd() bool {
 		return false
 	}
 	if a.workflow.State() == internalworkflow.StateError {
-		if a.failReason = a.workflow.FailReason(); a.failReason == "" {
+		if a.failedNode, a.failReason = a.workflow.FailReason(); a.failReason == "" {
 			node, result := a.workflow.LastFailure()
 			a.failedNode, a.failReason = node, failureReason(result)
 		}
@@ -410,8 +417,12 @@ func (a *WorkflowHandler) startRootSpan() {
 
 // HandleMessage processes messages that are sent to a WorkflowHandler actor
 func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
-	if startMsg, ok := message.(startWorkflowMsg); ok {
-		a.start(startMsg)
+	switch own := message.(type) {
+	case startWorkflowMsg:
+		a.start(own)
+		return nil
+	case retryUndoMsg:
+		a.retryUndo(own)
 		return nil
 	}
 	msg, ok := message.(messaging.Message)
@@ -426,6 +437,10 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 	}
 	if a.waitsForSlot {
 		a.handleMsgWhileWaiting(msg)
+		return nil
+	}
+	if a.workflow.Undoing() {
+		a.handleMsgWhileUndoing(msg)
 		return nil
 	}
 
@@ -489,6 +504,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	delete(a.retries, fnResultMsg.ExecID.String())
 	if entry, _ := a.workflow.AuditLog().Get(fnResultMsg.ExecID.String()); fnResultMsg.Result.Async && entry.Result != nil && entry.Result.IsAccepted() {
 		return nil // an agent that was started again: the journal has this already
 	}
@@ -765,8 +781,12 @@ func failureReason(result *workflow.FunctionResult) string {
 	return fmt.Sprintf("%v", result.Output.Data["error"])
 }
 
-// completeWithError ends the workflow in error. nodeID is empty when no single node failed.
+// completeWithError ends the workflow in error, after it undid the steps that say how. nodeID is empty
+// when no single node failed.
 func (a *WorkflowHandler) completeWithError(nodeID, reason string) {
+	if a.startUndo(internalworkflow.StateError, nodeID, reason) {
+		return
+	}
 	a.failedNode, a.failReason = nodeID, reason
 	if nodeID == "" {
 		a.workflow.Fail(reason)
@@ -913,14 +933,8 @@ func (a *WorkflowHandler) handleMsgTimeout(msg messaging.Message) error {
 func (a *WorkflowHandler) failTimedOutStep(execID workflow.ExecID) error {
 	a.Log().Warning("execution timeout for exec %s", execID)
 
-	// Create a timeout error result and feed through normal error handling
-	result := &workflow.FunctionResult{
-		Output: workflow.FunctionOutput{
-			Status: workflow.FunctionError,
-			Data:   map[string]any{"error": "execution timeout exceeded"},
-		},
-	}
-	a.workflow.SetResultFor(execID, result)
+	// Feed a timeout error through normal error handling
+	a.workflow.SetTimedOut(execID)
 
 	action := a.workflow.HandleNodeFailure(execID.Thread(), execID)
 	if action == nil {
@@ -946,26 +960,40 @@ func (a *WorkflowHandler) handleMsgCancelWorkflow(msg messaging.Message) error {
 		return nil
 	}
 
-	a.cancelWorkflow()
+	a.cancelWorkflow(cancelMsg.SkipUndo)
 	return nil
 }
 
-func (a *WorkflowHandler) cancelWorkflow() {
+// cancelWorkflow ends the workflow as cancelled, after it undid the steps that say how, unless
+// skipUndo is set.
+func (a *WorkflowHandler) cancelWorkflow(skipUndo bool) {
+	if !skipUndo && a.startUndo(internalworkflow.StateCancelled, "", "") {
+		return
+	}
 	a.workflow.SetState(internalworkflow.StateCancelled)
 	a.executionTimer.CancelAll()
 	a.cancelWaits()
 	a.persistJournal()
+	a.cancelChildren(skipUndo)
+	a.sendWorkflowCompleted()
+}
 
-	// Cascade cancel to active sub-workflows
+// cancelChildren passes a cancel on to the active sub-workflows.
+func (a *WorkflowHandler) cancelChildren(skipUndo bool) {
 	children, _ := a.workflowRepository.FindActiveSubWorkflows(a.workflow.ID().String())
 	for _, child := range children {
-		childCancelMsg := messaging.NewCancelWorkflowMessage(child.ChildWorkflowID, "parent cancelled")
-		if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), childCancelMsg); err != nil {
-			a.Log().Error("failed to cascade cancel to sub-workflow %s: %s", child.ChildWorkflowID, err)
-		}
+		a.cancelChild(child.ChildWorkflowID, skipUndo)
 	}
+}
 
-	a.sendWorkflowCompleted()
+func (a *WorkflowHandler) cancelChild(childID workflow.ID, skipUndo bool) {
+	msg := messaging.NewCancelWorkflowMessage(childID, "parent cancelled")
+	if skipUndo {
+		msg = messaging.NewCancelWithoutUndoMessage(childID, "parent cancelled")
+	}
+	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+		a.Log().Error("failed to cascade cancel to sub-workflow %s: %s", childID, err)
+	}
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {
@@ -1027,8 +1055,11 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 			retryAction.Attempt, retryAction.FunctionExecID, retryAction.Delay)
 		workflowPool := WorkflowFuncPoolName(a.workflow.ID())
 		retryMsg := a.executeFunctionMessage(&retryAction.RunFunctionAction)
-		if _, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay); err != nil {
+		cancel, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay)
+		if err != nil {
 			a.Log().Error("failed to schedule retry: %s", err)
+		} else {
+			a.rememberRetry(retryAction.FunctionExecID, cancel)
 		}
 		a.workflow.SetState(internalworkflow.StateRunning)
 	}
@@ -1066,6 +1097,9 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 }
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
+	if a.workflow.Undoing() {
+		return // a parallel step failed at once, before this one began
+	}
 	execAction := action.(*workflowactions.RunFunctionAction)
 	if next, reused := a.workflow.CompleteReused(execAction.FunctionExecID); reused {
 		a.persistJournal()
@@ -1441,6 +1475,7 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	}
 	if err := a.workflowRepository.SaveSubWorkflowRef(ref); err != nil {
 		a.Log().Error("failed to save sub-workflow ref: %s", err)
+		a.failUndo(action.ParentExecID, "the sub-workflow could not be saved")
 		return
 	}
 
@@ -1462,15 +1497,24 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childWorkflowID, action.Input, a.workflow.Environment())
 	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow: %s", err)
+		a.failUndo(action.ParentExecID, "the sub-workflow could not be started")
 		return
 	}
 
 	if action.Async {
 		a.completeAsyncSubWorkflowStep(action, childWorkflowID)
 	} else {
-		a.workflow.SetState(internalworkflow.StateSleeping)
-		a.persistWorkflowState()
+		a.sleepUntilChildEnds()
 	}
+}
+
+// sleepUntilChildEnds stores that the workflow waits for a sub-workflow. One that undoes its steps
+// stays in its state.
+func (a *WorkflowHandler) sleepUntilChildEnds() {
+	if !a.workflow.Undoing() {
+		a.workflow.SetState(internalworkflow.StateSleeping)
+	}
+	a.persistWorkflowState()
 }
 
 // completeAsyncSubWorkflowStep records an async sub-workflow step as triggered and moves the
@@ -1491,15 +1535,21 @@ func (a *WorkflowHandler) completeAsyncSubWorkflowStep(action *workflowactions.R
 // step execution, if the journal recorded one.
 func (a *WorkflowHandler) journaledSubWorkflowChild(parentExecID workflow.ExecID) (workflow.ID, bool) {
 	execID := parentExecID.String()
+	var child string
 	for _, entry := range a.workflow.Journal().Entries() {
-		if entry.Type != internalworkflow.JournalSubWorkflowStarted || entry.ExecID != execID {
+		if entry.ExecID != execID {
 			continue
 		}
-		if childID, ok := entry.Data["childWorkflowId"].(string); ok && childID != "" {
-			return workflow.ID(childID), true
+		switch entry.Type {
+		case internalworkflow.JournalSubWorkflowStarted:
+			if child == "" {
+				child, _ = entry.Data["childWorkflowId"].(string)
+			}
+		case internalworkflow.JournalUndoRetrying:
+			child = "" // each try to undo a step starts its own
 		}
 	}
-	return "", false
+	return workflow.ID(child), child != ""
 }
 
 // reattachSubWorkflow resumes a sub-workflow step whose child was already started before a
@@ -1516,6 +1566,7 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
+			a.failUndo(action.ParentExecID, "the sub-workflow could not be started")
 			return
 		}
 		child = nil
@@ -1531,23 +1582,31 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 		return
 	}
 	if child != nil && isFinalWorkflowState(child.State()) {
-		_ = a.handleMsgSubWorkflowCompleted(messaging.NewSubWorkflowCompletedMessage(
+		completed := messaging.NewSubWorkflowCompletedMessage(
 			action.ParentWorkflowID,
 			action.ParentThreadID,
 			action.ParentExecID,
 			childID,
 			child.State().String(),
 			child.AggregatedOutputSnapshot(),
-		))
+		)
+		if a.workflow.Undoing() {
+			a.handleMsgWhileUndoing(completed)
+			return
+		}
+		_ = a.handleMsgSubWorkflowCompleted(completed)
 		return
 	}
-	a.workflow.SetState(internalworkflow.StateSleeping)
-	a.persistWorkflowState()
+	a.sleepUntilChildEnds()
 }
 
 func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWorkflowAction, childID workflow.ID, cause error) {
 	if cause == nil {
 		cause = fmt.Errorf("sub-workflow %s not found", childID)
+	}
+	if a.workflow.Undoing() {
+		a.failUndo(action.ParentExecID, fmt.Sprintf("load sub-workflow: %s", cause))
+		return
 	}
 	a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
 		Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{
@@ -1786,32 +1845,38 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 
 	a.workflow.SetState(internalworkflow.StateRunning)
 
-	outputStatus := workflow.FunctionSuccess
-	if completedMsg.ChildFinalState != internalworkflow.StateFinished.String() {
-		outputStatus = workflow.FunctionError
-	}
-
-	a.workflow.SetResultFor(completedMsg.ParentExecID, &workflow.FunctionResult{
-		Output: workflow.FunctionOutput{
-			Status: outputStatus,
-			Data: map[string]any{
-				"workflowId": completedMsg.ChildWorkflowID.String(),
-				"status":     completedMsg.ChildFinalState,
-				"output":     completedMsg.ChildOutput,
-			},
-		},
-	})
-	a.workflow.Journal().Append(internalworkflow.JournalEntry{
-		Type:     internalworkflow.JournalSubWorkflowCompleted,
-		ThreadID: completedMsg.ParentThreadID,
-		ExecID:   completedMsg.ParentExecID.String(),
-		Data: map[string]any{
-			"childWorkflowId": completedMsg.ChildWorkflowID.String(),
-			"childFinalState": completedMsg.ChildFinalState,
-		},
-	})
+	a.workflow.SetResultFor(completedMsg.ParentExecID, subWorkflowResult(completedMsg))
+	a.journalSubWorkflowEnd(completedMsg)
 	a.persistJournal()
 
 	a.advance(completedMsg.ParentThreadID, a.workflow.Next(completedMsg.ParentThreadID))
 	return nil
+}
+
+// subWorkflowResult is the result of a step that ran a sub-workflow.
+func subWorkflowResult(msg messaging.SubWorkflowCompletedMessage) *workflow.FunctionResult {
+	status := workflow.FunctionSuccess
+	if msg.ChildFinalState != internalworkflow.StateFinished.String() {
+		status = workflow.FunctionError
+	}
+	return &workflow.FunctionResult{Output: workflow.FunctionOutput{
+		Status: status,
+		Data: map[string]any{
+			"workflowId": msg.ChildWorkflowID.String(),
+			"status":     msg.ChildFinalState,
+			"output":     msg.ChildOutput,
+		},
+	}}
+}
+
+func (a *WorkflowHandler) journalSubWorkflowEnd(msg messaging.SubWorkflowCompletedMessage) {
+	a.workflow.Journal().Append(internalworkflow.JournalEntry{
+		Type:     internalworkflow.JournalSubWorkflowCompleted,
+		ThreadID: msg.ParentThreadID,
+		ExecID:   msg.ParentExecID.String(),
+		Data: map[string]any{
+			"childWorkflowId": msg.ChildWorkflowID.String(),
+			"childFinalState": msg.ChildFinalState,
+		},
+	})
 }

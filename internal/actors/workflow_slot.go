@@ -137,7 +137,7 @@ func (a *WorkflowHandler) handleMsgWhileWaiting(msg messaging.Message) {
 	case waiting:
 		a.waitsForSlot = false
 		a.startRootSpan()
-		a.cancelWorkflow()
+		a.cancelWorkflow(false)
 	default:
 		// It was admitted meanwhile, so the cancel is for the next instance.
 		if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {

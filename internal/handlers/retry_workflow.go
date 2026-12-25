@@ -61,6 +61,7 @@ func NewRetryWorkflowHandlerFactory(
 // @Success 202 {object} dtos.RetryWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/retry [post]
@@ -125,6 +126,9 @@ func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *inter
 func (h *RetryWorkflowHandler) retryFromFailed(w http.ResponseWriter, workflowID string, wf *internalworkflow.Workflow, execID string) error {
 	if wf.State() != internalworkflow.StateError {
 		return h.SendBadRequest(w, nil, []string{"workflow must be in error state for from-failed retry"})
+	}
+	if undone, err := h.refuseUndone(w, h.journalRepo, workflowID); undone || err != nil {
+		return err
 	}
 
 	// If no execID provided, auto-discover the last failed exec

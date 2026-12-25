@@ -149,6 +149,19 @@ func (g *Graph) UpdateNodeMetadata(nodeID string, metadata *packages.FunctionMet
 	return nil
 }
 
+// UpdateUndoMetadata sets the metadata of the function that undoes a node.
+func (g *Graph) UpdateUndoMetadata(nodeID string, metadata *packages.FunctionMetadata) error {
+	node, err := g.FindNode(nodeID)
+	if err != nil {
+		return err
+	}
+	if node.undo == nil {
+		return fmt.Errorf("node %s has no undo", nodeID)
+	}
+	node.undo.node.functionMetadata = metadata
+	return nil
+}
+
 // Schema returns a deep copy of the graph's schema
 func (g *Graph) Schema() GraphSchema {
 	return g.schema.Clone()
@@ -394,7 +407,7 @@ func (g *Graph) compute() error {
 // IsNodesMetadataPopulated checks if the metadata of the graph's nodes are populated
 func (g *Graph) IsNodesMetadataPopulated() bool {
 	for _, node := range g.nodes {
-		if node.functionMetadata == nil {
+		if node.functionMetadata == nil || (node.undo != nil && node.undo.node.functionMetadata == nil) {
 			return false
 		}
 	}

@@ -8,6 +8,8 @@ type (
 		Retry    *RetryPolicy   `json:"retry,omitempty" yaml:"retry,omitempty"`
 		Timeout  *TimeoutConfig `json:"timeout,omitempty" yaml:"timeout,omitempty"`
 		Merge    *MergeConfig   `json:"merge,omitempty" yaml:"merge,omitempty"`
+		// Undo says how to undo what the step did when the execution fails or is cancelled (ADR-0095)
+		Undo *UndoConfig `json:"undo,omitempty" yaml:"undo,omitempty"`
 	}
 )
 
@@ -29,5 +31,6 @@ func (n *NodeSchema) Clone() *NodeSchema {
 		m := *n.Merge
 		clone.Merge = &m
 	}
+	clone.Undo = n.Undo.clone()
 	return clone
 }

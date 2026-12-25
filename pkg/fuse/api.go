@@ -16,6 +16,7 @@ type API interface {
 	GetWorkflowResult(ctx context.Context, workflowID string, wait time.Duration) (*WorkflowResult, error)
 	WaitForWorkflow(ctx context.Context, workflowID string, interval time.Duration) (*WorkflowStatus, error)
 	CancelWorkflow(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error)
+	CancelWorkflowWithoutUndo(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error)
 	RetryWorkflow(ctx context.Context, workflowID string, req RetryWorkflowRequest) (*RetryWorkflowResponse, error)
 	RetryNode(ctx context.Context, workflowID, execID string) (*RetryNodeResponse, error)
 	ReplayWorkflow(ctx context.Context, workflowID string, req ReplayWorkflowRequest) (*ReplayWorkflowResponse, error)

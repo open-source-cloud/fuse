@@ -14,12 +14,14 @@ type (
 		parentThreads    []uint16
 		inputEdges       []*Edge
 		outputEdges      []*Edge
+		undo             *undoStep
 	}
 )
 
 // newNode creates a new Graph Node
 func newNode(schema *NodeSchema) *Node {
 	return &Node{
+		undo:          newUndoStep(schema),
 		schema:        schema,
 		thread:        0,
 		parentThreads: []uint16{},

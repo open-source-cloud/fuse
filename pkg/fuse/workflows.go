@@ -113,12 +113,25 @@ func (c *Client) WaitForWorkflow(ctx context.Context, workflowID string, interva
 	}
 }
 
-// CancelWorkflow stops a running workflow (POST /v1/workflows/{workflowID}/cancel).
+// CancelWorkflow stops a running workflow (POST /v1/workflows/{workflowID}/cancel). Finished nodes that
+// have an Undo are undone first.
 func (c *Client) CancelWorkflow(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error) {
+	return c.cancelWorkflow(ctx, workflowID, cancelRequest{Reason: reason})
+}
+
+// CancelWorkflowWithoutUndo stops a running workflow and leaves what its nodes did as it is. It also
+// stops a workflow that is undoing its nodes.
+func (c *Client) CancelWorkflowWithoutUndo(ctx context.Context, workflowID, reason string) (*CancelWorkflowResponse, error) {
+	return c.cancelWorkflow(ctx, workflowID, cancelRequest{Reason: reason, SkipUndo: true})
+}
+
+type cancelRequest struct {
+	Reason   string `json:"reason"`
+	SkipUndo bool   `json:"skipUndo,omitempty"`
+}
+
+func (c *Client) cancelWorkflow(ctx context.Context, workflowID string, body cancelRequest) (*CancelWorkflowResponse, error) {
 	var out CancelWorkflowResponse
-	body := struct {
-		Reason string `json:"reason"`
-	}{Reason: reason}
 	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "workflows", workflowID, "cancel"), nil, body, &out); err != nil {
 		return nil, err
 	}

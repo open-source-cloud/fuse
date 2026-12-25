@@ -48,7 +48,8 @@ type awakeablePayload struct {
 }
 
 type cancelPayload struct {
-	Reason string `json:"reason"`
+	Reason   string `json:"reason"`
+	SkipUndo bool   `json:"skipUndo,omitempty"`
 }
 
 type subWorkflowPayload struct {
@@ -73,9 +74,9 @@ func NewAwakeableResolved(workflowID workflow.ID, awakeableID string, execID wor
 
 // NewCancel builds the signal that cancels a workflow. Each request is its own signal: a workflow
 // that ended and was retried can be cancelled again.
-func NewCancel(workflowID workflow.ID, reason string) (*Signal, error) {
-	return newSignal(fmt.Sprintf("cancel:%s:%s", workflowID, uuid.NewString()), workflowID, KindCancel,
-		cancelPayload{Reason: reason})
+func NewCancel(msg messaging.CancelWorkflowMessage) (*Signal, error) {
+	return newSignal(fmt.Sprintf("cancel:%s:%s", msg.WorkflowID, uuid.NewString()), msg.WorkflowID, KindCancel,
+		cancelPayload{Reason: msg.Reason, SkipUndo: msg.SkipUndo})
 }
 
 // NewSubWorkflowCompleted builds the signal for a child that ended. A child reports once.
@@ -114,6 +115,9 @@ func (s *Signal) Message() (messaging.Message, error) {
 		var p cancelPayload
 		if err := json.Unmarshal(s.Payload, &p); err != nil {
 			return messaging.Message{}, fmt.Errorf("signals: decode %s: %w", s.Kind, err)
+		}
+		if p.SkipUndo {
+			return messaging.NewCancelWithoutUndoMessage(s.WorkflowID, p.Reason), nil
 		}
 		return messaging.NewCancelWorkflowMessage(s.WorkflowID, p.Reason), nil
 	case KindSubWorkflowCompleted:

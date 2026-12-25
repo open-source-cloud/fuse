@@ -218,6 +218,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	if err := schema.CheckStaticInputs(); err != nil {
 		return nil, err
 	}
+	if err := schema.CheckUndo(); err != nil {
+		return nil, err
+	}
 	if err := schema.CheckA2A(); err != nil {
 		return nil, err
 	}
@@ -370,9 +373,24 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 			log.Error().Err(err).Msgf("failed to update node %s metadata", node.ID)
 			return err
 		}
+		if err := populateUndoMetadata(graph, node, functionMetadata); err != nil {
+			log.Error().Err(err).Msgf("failed to set the metadata of the undo of node %s", node.ID)
+			return err
+		}
 	}
 
 	return nil
+}
+
+func populateUndoMetadata(graph *workflow.Graph, node *workflow.NodeSchema, lookup func(string) (*packages.FunctionMetadata, error)) error {
+	if node.Undo == nil {
+		return nil
+	}
+	metadata, err := lookup(node.Undo.Function)
+	if err != nil {
+		return fmt.Errorf("undo of node %q: function %q: %w", node.ID, node.Undo.Function, err)
+	}
+	return graph.UpdateUndoMetadata(node.ID, metadata)
 }
 
 // FunctionLookup returns a function that finds the metadata of a registered function by its full

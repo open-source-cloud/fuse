@@ -18,6 +18,9 @@ type stepProgress struct {
 // acts: every step in progress waits for an event, for a person, or for a sleep that ends later. It
 // reads the journal, so any replica can tell, not only the one that runs the workflow.
 func IsParked(schema *GraphSchema, entries []JournalEntry, until time.Time) bool {
+	if isUndoing(entries) {
+		return false
+	}
 	functions := make(map[string]string, len(schema.Nodes))
 	for _, node := range schema.Nodes {
 		functions[node.ID] = node.Function

@@ -40,6 +40,12 @@ curl -X POST http://localhost:9090/v1/workflows/$ID/replay \
 
 `run` lists every step that can run. A step behind a condition only runs when the condition is true.
 
+### Steps that were undone
+
+An execution that failed can have [undone](UNDO.md) some of its steps. What they did is gone, so their
+results are not used again: `fromFailed` starts at the first of them, and a start after one of them, or
+`keepResults` with one of them, is refused. A replay that fails undoes only the steps it ran itself.
+
 ## Replay one execution
 
 `POST /v1/workflows/{workflowID}/replay`. All fields are optional. Without any, the whole execution runs

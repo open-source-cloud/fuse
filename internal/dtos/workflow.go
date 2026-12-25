@@ -74,6 +74,9 @@ type AsyncFunctionResultResponse struct {
 // CancelWorkflowRequest is the request body for the CancelWorkflowHandler
 type CancelWorkflowRequest struct {
 	Reason string `json:"reason"`
+	// SkipUndo leaves what the finished steps did as it is, and stops a workflow that is undoing its
+	// steps (ADR-0095).
+	SkipUndo bool `json:"skipUndo,omitempty"`
 }
 
 // CancelWorkflowResponse represents cancel workflow response

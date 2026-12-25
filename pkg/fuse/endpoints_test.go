@@ -65,6 +65,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", wantBody: `{"reason":"user asked"}`,
 		},
 		{
+			name: "CancelWorkflowWithoutUndo",
+			call: func(c *fuse.Client) error {
+				_, err := c.CancelWorkflowWithoutUndo(context.Background(), "wf-1", "user asked")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", wantBody: `{"reason":"user asked","skipUndo":true}`,
+		},
+		{
 			name: "RetryWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.RetryWorkflow(context.Background(), "wf-1", fuse.RetryWorkflowRequest{Strategy: fuse.RetryFromScratch})

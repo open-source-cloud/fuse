@@ -17,7 +17,10 @@ func BuildTrace(workflowID, schemaID string, entries []JournalEntry) *ExecutionT
 	// Track steps by execID for updating across multiple journal entries
 	stepIdx := make(map[string]int) // execID -> index in trace.Steps
 
+	undoes := undoTraces{trace: trace, stepIdx: stepIdx, byExec: make(map[string]*StepUndoTrace)}
+
 	for _, entry := range entries {
+		undoes.read(&entry)
 		switch entry.Type {
 		case JournalStepStarted:
 			step := ExecutionStepTrace{

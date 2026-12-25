@@ -74,12 +74,18 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 		}
 
 		// Full replace of the steps on each save.
+		if _, err = tx.ExecContext(ctx, `DELETE FROM execution_trace_undos WHERE workflow_id = ?`, trace.WorkflowID); err != nil {
+			return fmt.Errorf("mysql/trace: delete undos: %w", err)
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM execution_trace_steps WHERE workflow_id = ?`, trace.WorkflowID); err != nil {
 			return fmt.Errorf("mysql/trace: delete steps: %w", err)
 		}
 
 		for i, step := range trace.Steps {
 			if err := insertStep(ctx, tx, trace.WorkflowID, step, refs[i]); err != nil {
+				return err
+			}
+			if err := insertUndo(ctx, tx, trace.WorkflowID, step.ExecID, step.Undo, *refs[i].undo); err != nil {
 				return err
 			}
 		}
@@ -90,6 +96,7 @@ func (r *TraceRepository) Save(trace *workflow.ExecutionTrace) error {
 // traceRefs are the object store keys of a step's payloads, nil for the ones it does not have.
 type traceRefs struct {
 	input, output *string
+	undo          *traceRefs // of the undo of the step
 }
 
 func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.ExecutionTrace) ([]traceRefs, error) {
@@ -107,6 +114,11 @@ func (r *TraceRepository) storeSteps(ctx context.Context, trace *workflow.Execut
 				return nil, err
 			}
 		}
+		undo, err := storeUndo(batch, trace.WorkflowID, step.Undo)
+		if err != nil {
+			return nil, err
+		}
+		refs[i].undo = &undo
 	}
 	return refs, batch.Store(ctx)
 }
@@ -263,7 +275,10 @@ func (r *TraceRepository) loadSteps(ctx context.Context, workflowID string) ([]w
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql/trace: steps: %w", err)
 	}
-	return steps, r.loadStepPayloads(ctx, steps, refs)
+	if err := r.loadStepPayloads(ctx, steps, refs); err != nil {
+		return nil, err
+	}
+	return steps, r.loadUndos(ctx, workflowID, steps)
 }
 
 // loadStepPayloads fills the inputs and outputs of steps, reading several at once.

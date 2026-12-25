@@ -37,6 +37,8 @@ const (
 	ApprovalRequired string = "APPROVAL_REQUIRED"
 	// WorkflowEnded is the error code for a cancel of a workflow that already ended
 	WorkflowEnded string = "WORKFLOW_ENDED"
+	// WorkflowUndone is the error code for a retry of a workflow whose steps were undone
+	WorkflowUndone string = "WORKFLOW_UNDONE"
 )
 
 // EmptyFields use it when you want to send empty fields to the client
