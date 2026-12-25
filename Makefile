@@ -27,8 +27,11 @@ test: install-gotestsum docs/docs.go
 
 # Every test with the race detector. The CLI tests start the whole engine, and ergo itself has races
 # while it starts, so they are left out: e2e-measured looks for races in the built engine instead.
+# The race detector makes the code up to 20 times slower, so the tests that check how long a function takes
+# run only in `make test`.
+TIMED_TESTS = ^(TestReconcile_ManyEqualAmounts|TestForecast_Weeks|TestConvert_AdversarialDocuments_AreBounded)$$
 test-race: docs/docs.go
-	go test -race $$(go list ./pkg/... ./internal/... | grep -v /internal/app/cli)
+	go test -race -skip '$(TIMED_TESTS)' $$(go list ./pkg/... ./internal/... | grep -v /internal/app/cli)
 
 # Random input for the parsers, the expressions and the restart of workflows: make fuzz FUZZ_TIME=5m
 FUZZ_TIME ?= 30s
@@ -142,7 +145,7 @@ e2e-restart: test-reports
 # in coverage/e2e for `make coverage`, and fails on a race in the code of Fuse.
 MEASURED_COMPOSE = docker compose -f docker-compose.yml -f deploy/e2e/measured.yml --profile $(E2E_PROFILE)
 MEASURED_NODES = fuse-e2e-1 fuse-e2e-2 fuse-e2e-3
-e2e-measured:
+e2e-measured: docs/docs.go
 	docker build -t fuse-app:measured -f deploy/e2e/measured.Dockerfile .
 	mkdir -p coverage/e2e reports
 	$(MEASURED_COMPOSE) up -d --wait --wait-timeout 240
