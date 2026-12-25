@@ -135,7 +135,6 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		return nil
 	}
 	a.Log().Info("got message from %s - %s", from, msg.Type)
-	a.Log().Debug("args: %s", msg.Args)
 
 	switch msg.Type {
 	case messaging.TriggerWorkflow:
@@ -236,7 +235,7 @@ func (a *WorkflowSupervisor) HandleChildTerminate(name gen.Atom, pid gen.PID, re
 
 // HandleEvent handles events within a WorkflowSupervisor supervisor actor context
 func (a *WorkflowSupervisor) HandleEvent(event gen.MessageEvent) error {
-	a.Log().Info("received event %s with value: %#v", event.Event, event.Message)
+	a.Log().Info("received event %s", event.Event)
 	return nil
 }
 
@@ -283,7 +282,7 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *requeuedTrigger) {
 	triggerMsg, err := msg.TriggerWorkflowMessage()
 	if err != nil {
-		a.Log().Error("failed to get trigger workflow message from message: %s", msg)
+		a.Log().Error("failed to get trigger workflow message: %s", err)
 		return
 	}
 	id := triggerMsg.WorkflowID

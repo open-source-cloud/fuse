@@ -992,9 +992,6 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 	args := store.New()
 	var inputErrs []error
 
-	log.Debug().Msgf("mappings: %+v", mappings)
-	log.Debug().Msgf("edge: %+v, from: %+v, to: %+v", edge, edge.From(), edge.To())
-
 	for _, mapping := range mappings {
 		nodeTo := edge.To()
 		if nodeTo == nil {
@@ -1024,7 +1021,7 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 				log.Error().
 					Str("edge", edge.ID()).
 					Str("param", mapping.MapTo).
-					Any("value", mapping.Value).
+					Str("type", fmt.Sprintf("%T", mapping.Value)).
 					Msg(logMsgFailedParamValidation)
 				if mapping.Value != nil {
 					inputErrs = append(inputErrs, newInputTypeError(nodeTo.ID(), mapping.MapTo, inputParamSchema.Type, mapping.Value))
@@ -1058,8 +1055,6 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 			inputErrs = append(inputErrs, w.applyFlowMapping(args, outputs, edge, mapping, inputParamSchema, allowCustomInputParameters))
 		}
 	}
-
-	log.Debug().Msgf("Args: %+v", args.Raw())
 
 	return args.Raw(), errors.Join(inputErrs...)
 }
@@ -1097,6 +1092,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 
 	outputParamSchema, exists := nodeFromMetadata.Output.Parameters[outputParamName]
 	// The trigger payload is not described by the trigger function's metadata.
+	// The logs below name the type of a value and never the value, which can be personal data.
 	fromTrigger := w.isTriggerNode(nodeFrom.ID())
 	if !allowCustomInputParameters && !exists && !fromTrigger {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
@@ -1128,10 +1124,9 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			parsedScalar, err = typeschema.ParseValue(outputParamSchema.Type, rawValue)
 			if err != nil {
 				log.Error().
-					Err(err).
 					Str("edge", edge.ID()).
 					Str("param", mapping.MapTo).
-					Any("value", rawValue).
+					Str("type", fmt.Sprintf("%T", rawValue)).
 					Msg(logMsgErrorParsingValue)
 				return typeError()
 			}
@@ -1140,17 +1135,16 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			log.Error().
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", parsedScalar).
+				Str("type", fmt.Sprintf("%T", parsedScalar)).
 				Msg(logMsgFailedParamValidation)
 			return typeError()
 		}
 		value, err = typeschema.ParseValue(inputParamSchema.Type, parsedScalar)
 		if err != nil {
 			log.Error().
-				Err(err).
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", parsedScalar).
+				Str("type", fmt.Sprintf("%T", parsedScalar)).
 				Msg(logMsgErrorParsingValue)
 			return typeError()
 		}
@@ -1159,10 +1153,9 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 		value, err = typeschema.ParseValue(inputParamSchema.Type, rawValue)
 		if err != nil {
 			log.Error().
-				Err(err).
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", mapping.Value).
+				Str("type", fmt.Sprintf("%T", rawValue)).
 				Msg(logMsgErrorParsingValue)
 			return typeError()
 		}
@@ -1170,7 +1163,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			log.Error().
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", value).
+				Str("type", fmt.Sprintf("%T", value)).
 				Msg(logMsgFailedParamValidation)
 			return typeError()
 		}

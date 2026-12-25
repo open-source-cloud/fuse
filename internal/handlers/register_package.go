@@ -78,7 +78,7 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 
 	pkg, err = h.packageService.Save(pkg)
 	if err != nil {
-		h.Log().Error("failed to save package", "error", err, "packageID", packageID)
+		h.Log().Error("failed to save package: %v, packageID %v", err, packageID)
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
 		}
@@ -123,20 +123,20 @@ func (h *RegisterPackageHandler) HandleGet(from gen.PID, w http.ResponseWriter, 
 		return h.SendBadRequest(w, err, []string{"packageID is required"})
 	}
 
-	h.Log().Info("fetching package", "packageID", packageID)
+	h.Log().Info("fetching package: packageID %v", packageID)
 
 	pkg, err := h.packageService.FindByID(packageID, services.PackageOptions{
 		Load: true,
 	})
 	if err != nil {
-		h.Log().Error("failed to get package", "error", err, "packageID", packageID)
+		h.Log().Error("failed to get package: %v, packageID %v", err, packageID)
 		if errors.Is(err, repositories.ErrPackageNotFound) {
 			return h.SendNotFound(w, fmt.Sprintf("package %s not found", packageID), []string{"packageID"})
 		}
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("package fetched", "packageID", packageID)
+	h.Log().Info("package fetched: packageID %v", packageID)
 
 	// Convert to DTO
 	pkgDTO := dtos.ToPackageDTO(pkg)

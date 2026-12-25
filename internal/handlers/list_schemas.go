@@ -51,7 +51,7 @@ func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 
 	items, err := h.graphService.ListSchemas()
 	if err != nil {
-		h.Log().Error("failed to list schemas", "error", err, "from", from)
+		h.Log().Error("failed to list schemas: %v, from %v", err, from)
 		return h.SendInternalError(w, err)
 	}
 
@@ -60,7 +60,7 @@ func (h *ListSchemasHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *h
 		dtoItems[i] = dtos.GraphSchemaSummaryDTO{SchemaID: it.SchemaID, Name: it.Name}
 	}
 
-	h.Log().Info("schemas listed", "from", from, "count", len(items))
+	h.Log().Info("schemas listed: from %v, count %v", from, len(items))
 
 	return h.SendJSON(w, http.StatusOK, dtos.SchemaListResponse{
 		Metadata: dtos.PaginationMetadata{

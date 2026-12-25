@@ -143,6 +143,8 @@ type queueManager struct {
 	createTimeout time.Duration
 	pollEvery     time.Duration
 	backoff       time.Duration
+	schemas       triggerSchemas // used by sync only, like lastRoutes
+	lastRoutes    []queueRoute
 
 	mu      sync.Mutex
 	running map[string]*runningConsumer
@@ -157,28 +159,32 @@ func newQueueManager(deps queueManagerDeps) *queueManager {
 		pollEvery:        50 * time.Millisecond,
 		backoff:          queueRestartBackoff,
 		running:          make(map[string]*runningConsumer),
+		schemas:          triggerSchemas{graphs: deps.graphService},
 	}
 	m.listRoutes = m.routes
 	return m
 }
 
+// routes returns the queue triggers of the saved schemas. A schema that cannot be read now keeps its
+// last route, so one failed read does not stop its consumer.
 func (m *queueManager) routes() ([]queueRoute, error) {
-	schemas, err := m.graphService.ListSchemas()
+	routes := make([]queueRoute, 0, len(m.lastRoutes))
+	err := m.schemas.each(m.logf, func(graph *internalworkflow.Graph) {
+		tc := graph.Schema().TriggerConfig
+		if tc != nil && tc.Type == internalworkflow.TriggerQueue && tc.Queue != nil {
+			routes = append(routes, queueRoute{schemaID: graph.Schema().ID, cfg: *tc.Queue})
+		}
+	}, func(schemaID string) {
+		for _, route := range m.lastRoutes {
+			if route.schemaID == schemaID {
+				routes = append(routes, route)
+			}
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	routes := make([]queueRoute, 0)
-	for _, item := range schemas {
-		graph, gErr := m.graphService.FindByID(item.SchemaID)
-		if gErr != nil {
-			continue
-		}
-		tc := graph.Schema().TriggerConfig
-		if tc == nil || tc.Type != internalworkflow.TriggerQueue || tc.Queue == nil {
-			continue
-		}
-		routes = append(routes, queueRoute{schemaID: graph.Schema().ID, cfg: *tc.Queue})
-	}
+	m.lastRoutes = routes
 	return routes, nil
 }
 

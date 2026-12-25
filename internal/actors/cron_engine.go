@@ -65,6 +65,7 @@ type cronEngine struct {
 	log  cronLog
 
 	entries  map[string]*cronEntry
+	skipped  map[string]error // schemas the last sync left out
 	lastSync time.Time
 	busy     bool // runs wait or start, or a backfill is in progress
 }
@@ -161,8 +162,11 @@ func (e *cronEngine) sync() {
 		entries[schemaID] = &cronEntry{def: def, state: state}
 	}
 	for schemaID, reason := range skipped {
-		e.log.Warning("cron: schema %s is left out: %s", schemaID, reason)
+		if e.skipped[schemaID] == nil { // once, and not on every sync
+			e.log.Warning("cron: schema %s is left out: %s", schemaID, reason)
+		}
 	}
+	e.skipped = skipped
 	for schemaID := range stored {
 		if defs[schemaID] != nil || skipped[schemaID] != nil {
 			continue

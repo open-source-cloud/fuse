@@ -85,7 +85,6 @@ func (gs *DefaultGraphService) FindByID(schemaID string) (*workflow.Graph, error
 
 	// populate the metadata of the graph's nodes if the nodes are not set
 	if !graph.IsNodesMetadataPopulated() {
-		log.Warn().Msgf("graph's %s nodes metadata is not populated, populating...", graph.ID())
 		if err := gs.populateNodeMetadata(graph, nil); err != nil {
 			return nil, err
 		}
@@ -345,7 +344,7 @@ func (gs *DefaultGraphService) EnsureNodeMetadata(graph *workflow.Graph) error {
 
 // populateNodeMetadata populates the metadata of the graph's nodes
 func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes []*workflow.NodeSchema) error {
-	log.Info().Msgf("populating node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
+	log.Debug().Msgf("populating node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	// if the package registry is not set, return nil
 	// in the mermaid flowchart; the nodes are not populated with the metadata
@@ -362,22 +361,16 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 
 	functionMetadata := FunctionLookup(gs.packageRegistry)
 	for _, node := range nodes {
-		log.Info().Msgf("populating node metadata for node %s", node.ID)
-
 		pkgFnMetadata, err := functionMetadata(node.Function)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to get function %s metadata for node %s", node.Function, node.ID)
 			return nodeFunctionError(node, err)
 		}
-		log.Debug().Msgf("updating node %s metadata", node.ID)
 		if err := graph.UpdateNodeMetadata(node.ID, pkgFnMetadata); err != nil {
 			log.Error().Err(err).Msgf("failed to update node %s metadata", node.ID)
 			return err
 		}
-		log.Debug().Msgf("updated node %s metadata", node.ID)
 	}
-
-	log.Info().Msgf("populated node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	return nil
 }

@@ -20,6 +20,7 @@ import (
 type awakeablesLog struct{ gen.Log }
 
 func (awakeablesLog) Error(string, ...any)   {}
+func (awakeablesLog) Info(string, ...any)    {}
 func (awakeablesLog) Warning(string, ...any) {}
 func (awakeablesLog) Debug(string, ...any)   {}
 

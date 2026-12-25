@@ -176,7 +176,7 @@ const (
 // first message and not here: the workflow supervisor waits for Init, so the requests that a start
 // makes would hold every other trigger of this node (ADR-0066).
 func (a *WorkflowHandler) Init(args ...any) error {
-	a.Log().Debug("starting process %s with args %s", a.PID(), args)
+	a.Log().Debug("starting process %s", a.PID())
 	a.executionTimer = NewExecutionTimer()
 	a.waits = make(map[string]string)
 	a.parkedAgents = make(map[workflow.ExecID]struct{})
@@ -415,8 +415,6 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		return nil
 	}
 	a.Log().Info("got message from %s - %s", from, msg.Type)
-	jsonArgs, _ := json.Marshal(msg.Args)
-	a.Log().Debug("args: %s", string(jsonArgs))
 	if a.workflow == nil {
 		a.Log().Warning("ignoring %s: the workflow did not start", msg.Type)
 		return nil
@@ -463,7 +461,7 @@ func (a *WorkflowHandler) Terminate(reason error) {
 func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	fnResultMsg, ok := msg.Args.(messaging.FunctionResultMessage)
 	if !ok {
-		a.Log().Error("failed to get function result from %s", msg)
+		a.Log().Error("failed to get function result: got %T", msg.Args)
 	}
 
 	if a.isTerminalState() {
@@ -551,7 +549,7 @@ func (a *WorkflowHandler) checkResponse(output *workflow.FunctionOutput) {
 func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) error {
 	fnResultMsg, ok := msg.Args.(messaging.AsyncFunctionResultMessage)
 	if !ok {
-		a.Log().Error("failed to get async function result from %s", msg)
+		a.Log().Error("failed to get async function result: got %T", msg.Args)
 	}
 
 	if a.isTerminalState() {
@@ -771,7 +769,8 @@ func failureReason(result *workflow.FunctionResult) string {
 func (a *WorkflowHandler) completeWithError(nodeID, reason string) {
 	a.failedNode, a.failReason = nodeID, reason
 	if nodeID == "" {
-		a.Log().Warning("workflow %s failed: %s", a.workflow.ID(), reason)
+		// The reason can quote the input or the result, so only the execution has it.
+		a.Log().Warning("workflow %s failed", a.workflow.ID())
 		a.workflow.Fail(reason)
 	} else {
 		a.workflow.SetState(internalworkflow.StateError)

@@ -280,7 +280,7 @@ func (h *WebhookHandler) verify(ctx context.Context, cfg *internalworkflow.Webho
 func (h *WebhookHandler) challenge(ctx context.Context, cfg *internalworkflow.WebhookConfig, query url.Values) (int, string) {
 	token, err := h.resolve(ctx, h.environment(cfg), cfg.Challenge.VerifyToken)
 	if err != nil {
-		h.Log().Error("webhook challenge token could not be resolved", "error", err)
+		h.Log().Error("webhook challenge token could not be resolved: %v", err)
 		return http.StatusInternalServerError, "challenge token unavailable"
 	}
 	if query.Get("hub.mode") != "subscribe" || !constantTimeEqual(query.Get("hub.verify_token"), token) {

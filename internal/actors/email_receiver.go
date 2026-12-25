@@ -149,7 +149,7 @@ type emailRoute struct {
 // emailRouter maps recipients to schemas and starts the workflows. It is
 // called from SMTP session goroutines, so the routes are guarded by a lock.
 type emailRouter struct {
-	graphService   services.GraphService
+	schemas        triggerSchemas // used by reload only
 	files          *files.Store
 	idempotency    idempotency.Store
 	idempotencyTTL time.Duration
@@ -162,7 +162,7 @@ type emailRouter struct {
 }
 
 func newEmailRouter(graphService services.GraphService, store *files.Store, idem idempotency.Store, idemTTL time.Duration) *emailRouter {
-	return &emailRouter{graphService: graphService, files: store, idempotency: idem, idempotencyTTL: idemTTL, logf: func(string, ...any) {}}
+	return &emailRouter{schemas: triggerSchemas{graphs: graphService}, files: store, idempotency: idem, idempotencyTTL: idemTTL, logf: func(string, ...any) {}}
 }
 
 // warnOnce logs, once per schema, that an email trigger has no address and gets no mail.
@@ -179,26 +179,32 @@ func (r *emailRouter) warnOnce(schemaID string) {
 	r.logf("schema %s has trigger type email but no triggerConfig.email.address: it receives no mail", schemaID)
 }
 
+// reload reads the routes again. A schema that cannot be read now keeps its last route, so one
+// failed read does not refuse its mail.
 func (r *emailRouter) reload() error {
-	schemas, err := r.graphService.ListSchemas()
-	if err != nil {
-		return err
-	}
-	routes := make([]emailRoute, 0)
-	for _, item := range schemas {
-		graph, gErr := r.graphService.FindByID(item.SchemaID)
-		if gErr != nil {
-			continue
-		}
+	r.mu.RLock()
+	last := r.routes
+	r.mu.RUnlock()
+	routes := make([]emailRoute, 0, len(last))
+	err := r.schemas.each(r.logf, func(graph *internalworkflow.Graph) {
 		tc := graph.Schema().TriggerConfig
 		if tc == nil || tc.Type != internalworkflow.TriggerEmail {
-			continue
+			return
 		}
 		if tc.Email == nil || tc.Email.Address == "" {
 			r.warnOnce(graph.Schema().ID)
-			continue
+			return
 		}
 		routes = append(routes, emailRoute{schemaID: graph.Schema().ID, address: tc.Email.Address, environment: tc.Email.Environment})
+	}, func(schemaID string) {
+		for _, route := range last {
+			if route.schemaID == schemaID {
+				routes = append(routes, route)
+			}
+		}
+	})
+	if err != nil {
+		return err
 	}
 	r.mu.Lock()
 	r.routes = routes

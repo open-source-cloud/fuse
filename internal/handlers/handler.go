@@ -113,7 +113,7 @@ func (h *Handler) GetPathParam(r *http.Request, key string) (string, error) {
 
 // SendInternalError sends 500 status code to client
 func (h *Handler) SendInternalError(w http.ResponseWriter, err error) error {
-	h.Log().Error("sending internal error to client", "error", err)
+	h.Log().Error("sending internal error to client: %v", err)
 	return h.SendJSON(w, http.StatusInternalServerError, dtos.ErrorResponse{
 		Message: "Internal server error",
 		Code:    InternalServerError,
@@ -123,7 +123,7 @@ func (h *Handler) SendInternalError(w http.ResponseWriter, err error) error {
 
 // SendBadRequest sends 400 status code to client
 func (h *Handler) SendBadRequest(w http.ResponseWriter, err error, fields []string) error {
-	h.Log().Error("sending bad request to client", "error", err)
+	h.Log().Info("sending bad request to client: %v", err)
 	message := strings.Join(fields, "; ")
 	if err != nil {
 		message = fmt.Sprintf("failed to read request: %s", err)
@@ -137,7 +137,7 @@ func (h *Handler) SendBadRequest(w http.ResponseWriter, err error, fields []stri
 
 // SendNotFound sends 404 status code to client
 func (h *Handler) SendNotFound(w http.ResponseWriter, msg string, fields []string) error {
-	h.Log().Error("sending not found to client", "message", msg)
+	h.Log().Info("sending not found to client: %s", msg)
 	return h.SendJSON(w, http.StatusNotFound, dtos.NotFoundError{
 		Message: msg,
 		Code:    EntityNotFound,
@@ -147,7 +147,7 @@ func (h *Handler) SendNotFound(w http.ResponseWriter, msg string, fields []strin
 
 // SendValidationErr returns a 400 with a mapping from validator.Validation errors to a error response
 func (h *Handler) SendValidationErr(w http.ResponseWriter, err error) error {
-	h.Log().Error("sending validation to client", "error", err)
+	h.Log().Info("sending validation to client: %v", err)
 	fields := h.mapErrorToFields(err)
 	return h.SendJSON(w, http.StatusBadRequest, dtos.ValidationErrorResponse{
 		Message: "validation failed, please check the sent request and the schema",
@@ -164,7 +164,7 @@ func (h *Handler) mapErrorToFields(err error) []string {
 
 	var validations validator.ValidationErrors
 	if !errors.As(err, &validations) {
-		h.Log().Warning("failed to unmarshal validation fields", "error", err)
+		h.Log().Warning("failed to unmarshal validation fields: %v", err)
 		return []string{err.Error()}
 	}
 

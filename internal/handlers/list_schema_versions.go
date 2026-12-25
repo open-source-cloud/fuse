@@ -52,7 +52,7 @@ func NewListSchemaVersionsHandlerFactory(graphService services.GraphService) *Li
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/versions [get]
 func (h *ListSchemaVersionsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list schema versions request", "from", from, "remoteAddr", r.RemoteAddr)
+	h.Log().Info("received list schema versions request: from %v, remoteAddr %v", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {

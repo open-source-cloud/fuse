@@ -54,11 +54,11 @@ func (h *PackagesHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http
 		Load: true,
 	})
 	if err != nil {
-		h.Log().Error("failed to list packages", "error", err, "from", from, "remoteAddr", r.RemoteAddr)
+		h.Log().Error("failed to list packages: %v, from %v, remoteAddr %v", err, from, r.RemoteAddr)
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("packages listed", "from", from, "remoteAddr", r.RemoteAddr, "packages", len(packages))
+	h.Log().Info("packages listed: from %v, remoteAddr %v, packages %v", from, r.RemoteAddr, len(packages))
 
 	// Convert packages to DTOs
 	items := make([]dtos.PackageDTO, len(packages))

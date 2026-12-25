@@ -66,6 +66,7 @@ func (a *EventTrigger) Init(_ ...any) error {
 	for _, item := range schemas {
 		graph, gErr := a.graphService.FindByID(item.SchemaID)
 		if gErr != nil {
+			a.Log().Warning("event trigger: schema %s is left out: %s", item.SchemaID, gErr)
 			continue
 		}
 		tc := graph.Schema().TriggerConfig

@@ -51,8 +51,6 @@ type (
 
 // Init invoked on a spawn Supervisor process. This is a mandatory callback for the implementation
 func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, error) {
-	a.Log().Info("starting process %s with args %s", a.PID(), args)
-
 	if len(args) < 3 || len(args) > 5 {
 		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]")
 	}
@@ -68,6 +66,9 @@ func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, erro
 	if !ok {
 		return act.SupervisorSpec{}, fmt.Errorf("workflow instance supervisor init args must be 3 == [workflowID, workflowSchemaID, environment]; third arg must be a string, got %T", args[2])
 	}
+
+	// The input is not logged: it can hold personal data. The execution trace has it.
+	a.Log().Info("starting process %s for workflow %s of schema %s", a.PID(), workflowID, schemaID)
 
 	// An optional fourth arg carries the trigger input (nil on recovery and retry).
 	var input map[string]any
@@ -126,7 +127,6 @@ func (a *WorkflowInstanceSupervisor) HandleMessage(from gen.PID, message any) er
 		return fmt.Errorf("message from %s is not a messaging.Message", from)
 	}
 	a.Log().Info("got message from %s - %s", from, msg.Type)
-	a.Log().Debug("args: %s", msg.Args)
 
 	if msg.Type == messaging.WorkflowCompleted {
 		a.Log().Info("workflow completed, shutting down actor tree")
@@ -149,6 +149,6 @@ func (a *WorkflowInstanceSupervisor) HandleInspect(from gen.PID, _ ...string) ma
 
 // HandleEvent handles events in the context of a WorkflowInstanceSupervisor
 func (a *WorkflowInstanceSupervisor) HandleEvent(event gen.MessageEvent) error {
-	a.Log().Debug("received event %s with value: %#v", event.Event, event.Message)
+	a.Log().Debug("received event %s", event.Event)
 	return nil
 }
