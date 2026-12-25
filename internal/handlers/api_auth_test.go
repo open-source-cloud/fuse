@@ -25,6 +25,9 @@ func TestAPIKeyMiddleware(t *testing.T) {
 	adminKey, _, err := svc.Create("admin", []auth.Scope{auth.ScopeAdmin}, nil)
 	require.NoError(t, err)
 
+	workerKey, _, err := svc.Create("erp server", []auth.Scope{auth.ScopeWorker}, nil, "acme/erp")
+	require.NoError(t, err)
+
 	var reachedWith *auth.APIKey
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reachedWith, _ = handlers.APIKeyFromContext(r.Context())
@@ -57,6 +60,10 @@ func TestAPIKeyMiddleware(t *testing.T) {
 		{name: "a published agent needs a key", method: http.MethodPost, path: "/a2a/s1", wantStatus: http.StatusUnauthorized, wantCode: handlers.Unauthorized},
 		{name: "an agent card needs a key", method: http.MethodGet, path: "/a2a/s1/.well-known/agent-card.json", wantStatus: http.StatusUnauthorized, wantCode: handlers.Unauthorized},
 		{name: "read key connects to a published agent", method: http.MethodPost, path: "/a2a/s1", header: "Bearer " + readKey, wantStatus: http.StatusOK},
+		{name: "worker key takes steps", method: http.MethodPost, path: "/v1/worker/take", header: "Bearer " + workerKey, wantStatus: http.StatusOK},
+		{name: "worker key reads nothing", method: http.MethodGet, path: "/v1/workflows", header: "Bearer " + workerKey, wantStatus: http.StatusForbidden, wantCode: handlers.Forbidden},
+		{name: "worker key triggers nothing", method: http.MethodPost, path: "/v1/workflows/trigger", header: "Bearer " + workerKey, wantStatus: http.StatusForbidden, wantCode: handlers.Forbidden},
+		{name: "read key takes no steps", method: http.MethodPost, path: "/v1/worker/take", header: "Bearer " + readKey, wantStatus: http.StatusForbidden, wantCode: handlers.Forbidden},
 		{name: "admin key manages keys", method: http.MethodDelete, path: "/v1/api-keys/abc", header: "Bearer " + adminKey, wantStatus: http.StatusOK},
 	}
 	for _, tt := range tests {

@@ -13,6 +13,8 @@ const (
 	NoticeSignalStored = "signal_stored"
 	// NoticePackageSaved says that a package changed.
 	NoticePackageSaved = "package_saved"
+	// NoticeWorkerTask, followed by a package ID, says that a step of the package waits for a worker.
+	NoticeWorkerTask = "worker_task:"
 )
 
 // Notice tells the other nodes to look at the database now instead of at their next poll. It

@@ -25,7 +25,9 @@ func NewAPIKeyRepository(pool *pgxpool.Pool) repositories.APIKeyRepository {
 	return &APIKeyRepository{pool: pool}
 }
 
-const apiKeyColumns = `id, name, key_hash, scopes, created_at, last_used_at, expires_at, revoked_at` //nolint:gosec // G101 false positive: column list
+//nolint:gosec // G101 false positive: a list of columns
+const apiKeyColumns = `id, name, key_hash, scopes, created_at, last_used_at, expires_at, revoked_at,
+	ARRAY(SELECT p.package_id FROM api_key_packages p WHERE p.api_key_id = api_keys.id ORDER BY p.package_id)`
 
 // Save inserts a key or updates its name, scopes and expiry.
 func (r *APIKeyRepository) Save(key *auth.APIKey) error {
@@ -33,7 +35,9 @@ func (r *APIKeyRepository) Save(key *auth.APIKey) error {
 	for i, s := range key.Scopes {
 		scopes[i] = string(s)
 	}
-	_, err := r.pool.Exec(context.Background(), `
+	ctx := context.Background()
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
 		INSERT INTO api_keys (id, name, key_hash, scopes, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (id) DO UPDATE SET
@@ -41,6 +45,17 @@ func (r *APIKeyRepository) Save(key *auth.APIKey) error {
 			scopes = EXCLUDED.scopes,
 			expires_at = EXCLUDED.expires_at
 	`, key.ID, key.Name, key.Hash, scopes, key.CreatedAt, key.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM api_key_packages WHERE api_key_id = $1`, key.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO api_key_packages (api_key_id, package_id) SELECT $1, unnest($2::text[])
+		`, key.ID, key.Packages)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("postgres/apikey: save %q: %w", key.ID, err)
 	}
@@ -108,7 +123,7 @@ func scanAPIKey(row pgx.Row) (*auth.APIKey, error) {
 	var key auth.APIKey
 	var scopes []string
 	if err := row.Scan(&key.ID, &key.Name, &key.Hash, &scopes, &key.CreatedAt,
-		&key.LastUsedAt, &key.ExpiresAt, &key.RevokedAt); err != nil {
+		&key.LastUsedAt, &key.ExpiresAt, &key.RevokedAt, &key.Packages); err != nil {
 		return nil, err
 	}
 	key.Scopes = make([]auth.Scope, len(scopes))

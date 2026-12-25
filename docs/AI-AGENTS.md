@@ -49,6 +49,7 @@ goes on when the outcome is there. Nothing runs in between, and a restart change
 | `fuse/pkg/ocr/tesseract` | `file`, `pages`, `languages`, `layout` | |
 | `fuse/pkg/ocr/datalab`, `datalab-extract` | `file`, `pages`, `mode`, `schema` | `apiKey` |
 | `fuse/pkg/fiscal/read-any-xml` | `file` | |
+| Functions that [workers](WORKERS.md) take | Their inputs | |
 
 They are offered only when the node names them. The ones without a bound input go in `allowedTools`,
 the others in `toolBindings`:

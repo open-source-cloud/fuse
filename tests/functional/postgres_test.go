@@ -79,6 +79,7 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 		TRUNCATE TABLE
 			debounce_events,
 			debounce_windows,
+			workflow_signals,
 			concurrency_slots,
 			concurrency_groups,
 			test_sets,

@@ -178,6 +178,7 @@ func subwfNewHandler(
 		journalRepo:         journalRepo,
 		graphService:        newAnyGraphs(),
 		workflow:            wf,
+		workerTasks:         newMemoryWorkerTasks(),
 		forEachStates:       make(map[string]*internalworkflow.ForEachState),
 		iterThreadToForEach: make(map[uint16]string),
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -43,6 +44,7 @@ type booking struct {
 	handler *WorkflowHandler
 	process *loggedProcess
 	notices *notifierSpy
+	workers *services.WorkerTaskService
 }
 
 func tries(again int) *internalworkflow.RetryPolicy {
@@ -71,7 +73,7 @@ func newBooking(t *testing.T, change func(*internalworkflow.GraphSchema)) *booki
 	}
 	graph, err := internalworkflow.NewGraph(schema)
 	require.NoError(t, err)
-	b := &booking{waitFixture: newWaitFixture(t), t: t, notices: &notifierSpy{}}
+	b := &booking{waitFixture: newWaitFixture(t), t: t, notices: &notifierSpy{}, workers: newMemoryWorkerTasks()}
 	b.graph = graph
 	b.newProcess()
 	return b
@@ -83,6 +85,7 @@ func (b *booking) newProcess() {
 	b.handler, b.process = handler, &loggedProcess{waitProcess: *process, lines: &lineLog{}}
 	handler.Process = b.process
 	handler.failureNotifier = b.notices
+	handler.workerTasks = b.workers
 }
 
 func (b *booking) restartUndoing() {

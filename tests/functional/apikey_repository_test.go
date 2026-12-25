@@ -16,7 +16,7 @@ import (
 
 func TestPostgresAPIKeyRepository_Contract(t *testing.T) {
 	pool := setupTestPool(t)
-	_, err := pool.Exec(context.Background(), `TRUNCATE TABLE api_keys`)
+	_, err := pool.Exec(context.Background(), `TRUNCATE TABLE api_keys CASCADE`)
 	require.NoError(t, err)
 	repo := postgres.NewAPIKeyRepository(pool)
 
@@ -60,6 +60,20 @@ func TestPostgresAPIKeyRepository_Contract(t *testing.T) {
 		keys, err := repo.FindAll()
 		require.NoError(t, err)
 		assert.Len(t, keys, 1)
+	})
+
+	t.Run("the packages of a worker key", func(t *testing.T) {
+		worker := *key
+		worker.ID, worker.Scopes, worker.Packages = "worker", []auth.Scope{auth.ScopeWorker}, []string{"acme/crm", "acme/erp"}
+		require.NoError(t, repo.Save(&worker))
+		require.NoError(t, repo.Save(&worker))
+		found, err := repo.FindByID("worker")
+		require.NoError(t, err)
+		assert.Equal(t, worker.Scopes, found.Scopes)
+		assert.Equal(t, worker.Packages, found.Packages)
+		keys, err := repo.FindAll()
+		require.NoError(t, err)
+		assert.Len(t, keys, 2)
 	})
 
 	t.Run("missing keys", func(t *testing.T) {

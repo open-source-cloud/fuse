@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/workertask"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -38,6 +39,8 @@ type Signal struct {
 type asyncResultPayload struct {
 	ExecID workflow.ExecID         `json:"execId"`
 	Output workflow.FunctionOutput `json:"output"`
+	// Retry is the try of the step the result is for. It is nil when the sender does not know.
+	Retry *int `json:"retry,omitempty"`
 }
 
 type awakeablePayload struct {
@@ -64,6 +67,15 @@ type subWorkflowPayload struct {
 func NewAsyncResult(workflowID workflow.ID, execID workflow.ExecID, output workflow.FunctionOutput) (*Signal, error) {
 	return newSignal(fmt.Sprintf("async:%s:%s", workflowID, execID), workflowID, KindAsyncResult,
 		asyncResultPayload{ExecID: execID, Output: output})
+}
+
+// WorkerResultKey is the key of the signal with the result of a worker task. One result per task.
+func WorkerResultKey(taskID int64) string { return fmt.Sprintf("task:%d", taskID) }
+
+// NewWorkerResult builds the signal for the result of a worker task (ADR-0097).
+func NewWorkerResult(task *workertask.Task, output workflow.FunctionOutput) (*Signal, error) {
+	return newSignal(WorkerResultKey(task.ID), task.WorkflowID, KindAsyncResult,
+		asyncResultPayload{ExecID: task.ExecID, Output: output, Retry: &task.Retry})
 }
 
 // NewAwakeableResolved builds the signal for a resolved awakeable. One resolution per awakeable.
@@ -104,7 +116,11 @@ func (s *Signal) Message() (messaging.Message, error) {
 		if err := json.Unmarshal(s.Payload, &p); err != nil {
 			return messaging.Message{}, fmt.Errorf("signals: decode %s: %w", s.Kind, err)
 		}
-		return messaging.NewAsyncFunctionResultMessage(s.WorkflowID, p.ExecID, p.Output), nil
+		msg := messaging.NewAsyncFunctionResultMessage(s.WorkflowID, p.ExecID, p.Output)
+		if p.Retry != nil {
+			msg = messaging.NewWorkerResultMessage(s.WorkflowID, p.ExecID, *p.Retry, p.Output)
+		}
+		return msg, nil
 	case KindAwakeableResolved:
 		var p awakeablePayload
 		if err := json.Unmarshal(s.Payload, &p); err != nil {

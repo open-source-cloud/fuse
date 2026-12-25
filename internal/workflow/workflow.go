@@ -116,17 +116,14 @@ func (w *Workflow) ResolveSchemaValue(value any) (any, error) {
 		}
 		return sv.Reveal(), nil
 	}
-	resolved, err := secrets.ReplaceSecretRefs(s, reveal)
-	if err != nil {
-		return nil, err
-	}
 	// Credential refs map to the reserved cred/<id>/<field> secret name and resolve via the same
 	// environment-scoped resolver.
-	resolved, err = secrets.ReplaceCredentialRefs(resolved, reveal)
+	ref := secrets.Ref{Template: s}
+	resolved, err := ref.Read(reveal)
 	if err != nil {
 		return nil, err
 	}
-	return secrets.NewSecretValue(resolved), nil
+	return secrets.NewSecretValue(resolved).WithRef(ref), nil
 }
 
 // resolveSecret resolves a SourceSecret mapping (the secret name) to a SecretValue.
@@ -150,7 +147,8 @@ func (w *Workflow) secretValueByName(name string) (secrets.SecretValue, error) {
 	if w.secretResolver == nil {
 		return secrets.SecretValue{}, fmt.Errorf("secret %q referenced but no secret store is configured", name)
 	}
-	return w.secretResolver.Resolve(context.Background(), string(w.id), name)
+	value, err := w.secretResolver.Resolve(context.Background(), string(w.id), name)
+	return value.WithRef(secrets.Ref{Name: name}), err
 }
 
 type (
@@ -796,6 +794,60 @@ func (w *Workflow) IsCurrentExec(execID workflow.ExecID) bool {
 	}
 	t := w.threads.Get(entry.ThreadID)
 	return t != nil && t.State() != ThreadFinished && t.CurrentExecID() == execID
+}
+
+// FailedTries counts how many times a step, or the undo of one, failed. The journal has them, so the count is the same
+// after a restart.
+func (w *Workflow) FailedTries(execID workflow.ExecID) int {
+	failed := 0
+	for _, e := range w.journal.Entries() {
+		if e.ExecID == execID.String() && (e.Type == JournalStepFailed || e.Type == JournalUndoRetrying) {
+			failed++
+		}
+	}
+	return failed
+}
+
+// HasStep reports whether execID is a step of the workflow, or the undo of one. The calls of an agent
+// are not.
+func (w *Workflow) HasStep(execID workflow.ExecID) bool {
+	_, exists := w.auditLog.Get(execID.String())
+	return exists || w.undoFunctionOf(execID) != nil
+}
+
+// IsWorkerStep reports whether a worker takes the step, or the function that undoes one (ADR-0097).
+func (w *Workflow) IsWorkerStep(execID workflow.ExecID) bool {
+	if function := w.undoFunctionOf(execID); function != nil {
+		return function.isTakenByWorker()
+	}
+	entry, exists := w.auditLog.Get(execID.String())
+	if !exists {
+		return false
+	}
+	node, err := w.graph.FindNode(entry.FunctionNodeID)
+	return err == nil && node.isTakenByWorker()
+}
+
+// AbandonedWorkerSteps returns the unfinished steps of loop iterations that workers may still take.
+// A loop starts again from its first item when a workflow resumes, with other steps.
+func (w *Workflow) AbandonedWorkerSteps() []workflow.ExecID {
+	abandoned := make(map[workflow.ExecID]struct{})
+	loops := iterationThreads{}
+	for _, entry := range w.journal.Entries() {
+		execID := workflow.ExecID(entry.ExecID)
+		onIteration := loops.track(entry)
+		switch entry.Type {
+		case JournalStepStarted:
+			if node, err := w.graph.FindNode(entry.FunctionNodeID); onIteration && err == nil && node.isTakenByWorker() {
+				abandoned[execID] = struct{}{}
+			}
+		case JournalStepCompleted:
+			if entry.Result != nil && !entry.Result.IsAccepted() {
+				delete(abandoned, execID)
+			}
+		}
+	}
+	return slices.Collect(maps.Keys(abandoned))
 }
 
 // alreadyAdvanced reports whether a finished thread already started a thread that follows it.

@@ -23,8 +23,12 @@ type ExecutionInfo struct {
 	// SchemaID is the schema of the running workflow. The engine sets it for the functions of a
 	// workflow; it is empty when a function runs outside of one.
 	SchemaID string
-	Input    *FunctionInput
-	Finish   func(FunctionOutput)
+	// Retry counts how many times the step failed before this try.
+	Retry int
+	// AgentTool is true when an agent asked for the call, and not a node of the workflow.
+	AgentTool bool
+	Input     *FunctionInput
+	Finish    func(FunctionOutput)
 
 	ctx context.Context
 }

@@ -91,11 +91,12 @@ func isReadRequest(op *workflow.HTTPOperation) bool {
 
 // MapToRegistryPackage converts from pkg/packages.Package into internal/packages.LoadedPackage
 func MapToRegistryPackage(pkg *workflow.Package) *LoadedPackage {
-	return mapToRegistryPackage(pkg, nil)
+	return mapToRegistryPackage(pkg, nil, nil)
 }
 
-// mapToRegistryPackage gives rest functions the store their file uploads are read from.
-func mapToRegistryPackage(pkg *workflow.Package, store *files.Store) *LoadedPackage {
+// mapToRegistryPackage gives rest functions the store their file uploads are read from, and pull
+// functions the place where workers take their steps.
+func mapToRegistryPackage(pkg *workflow.Package, store *files.Store, tasks transport.WorkerTasks) *LoadedPackage {
 	functions := make(map[string]*LoadedFunction, len(pkg.Functions))
 	for _, function := range pkg.Functions {
 		functionID := fmt.Sprintf("%s/%s", pkg.ID, function.ID)
@@ -168,6 +169,12 @@ func mapToRegistryPackage(pkg *workflow.Package, store *files.Store) *LoadedPack
 				ID:        functionID,
 				Metadata:  metadata,
 				Transport: transport.NewHTTPFunctionTransport(pkg.Endpoint, pkg.ID, function.ID, store),
+			}
+		case function.Metadata.Transport == pkgtransport.Pull:
+			functions[functionID] = &LoadedFunction{
+				ID:        functionID,
+				Metadata:  metadata,
+				Transport: transport.NewPullFunctionTransport(pkg.ID, function.ID, tasks),
 			}
 		default:
 			// Either a non-internal transport, or an internal package without its code-backed

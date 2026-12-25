@@ -115,7 +115,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 			continue // every ai/* function (chat, agent) is async, so never a tool
 		}
 		for fullID, fn := range pkg.Functions {
-			if slow, ok := slowTools[fullID]; ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
+			if slow, ok := slowToolFor(fullID, fn); ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
 				tools = append(tools, slow.describe(fullID, fn, nil))
 				continue
 			}
@@ -204,7 +204,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		return ai.ToolDescriptor{}, err
 	}
 	required, bindable := bindableTools[functionID]
-	slow, isSlow := slowTools[functionID]
+	slow, isSlow := slowToolFor(functionID, fn)
 	if isSlow {
 		required, bindable = slow.bind, true
 	}
@@ -265,7 +265,7 @@ func isExposableIgnoringDenylist(fn *LoadedFunction) bool {
 		return false
 	}
 	switch fn.Metadata.Transport {
-	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST:
+	case transport.Internal, pkgtransport.HTTP, pkgtransport.REST, pkgtransport.Pull:
 		return true
 	default:
 		return false

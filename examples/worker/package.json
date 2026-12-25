@@ -1,0 +1,37 @@
+{
+  "id": "example/orders",
+  "functions": [
+    {
+      "id": "find-order",
+      "metadata": {
+        "transport": "pull",
+        "input": {
+          "customParameters": false,
+          "parameters": [
+            {
+              "name": "orderId",
+              "type": "string",
+              "required": true,
+              "description": "The number of the order"
+            }
+          ]
+        },
+        "output": {
+          "conditionalOutput": false,
+          "parameters": [
+            {
+              "name": "customer",
+              "type": "string",
+              "description": "Who placed the order"
+            },
+            {
+              "name": "total",
+              "type": "float",
+              "description": "The value of the order"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

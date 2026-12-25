@@ -98,6 +98,7 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | Describe your data and map SQL rows to it | [Data models](docs/DATA-MODELS.md) |
 | Keep rows in a table of your database and query them over HTTP or GraphQL | [Data tables](docs/DATA-TABLES.md) |
 | Keep workflows in Git and publish them with a merge | [Workflows in Git](docs/WORKFLOWS-IN-GIT.md) |
+| Run steps in your own program, also behind a firewall | [Workers](docs/WORKERS.md) |
 | Call it from your code | [HTTP API](docs/API.md) and [Go SDK](https://docs.uranus.com.br/fuse/guides/go-sdk/) |
 | Connect Claude or another AI agent | [Agents and MCP](https://docs.uranus.com.br/fuse/agents/) |
 | Put it in production | [AWS, Google Cloud, Azure or DigitalOcean](docs/deploy/README.md), [Kubernetes](docs/DEPLOYMENT.md), [Docker](https://docs.uranus.com.br/fuse/deploy/docker/) or [Laravel Cloud](deploy/laravel-cloud/README.md) |

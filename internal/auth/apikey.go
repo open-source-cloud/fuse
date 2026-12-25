@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,6 +24,9 @@ const (
 	ScopeWrite Scope = "write"
 	// ScopeAdmin allows managing API keys. It implies ScopeWrite and ScopeRead.
 	ScopeAdmin Scope = "admin"
+	// ScopeWorker allows taking steps and sending their results, for the packages of the key and
+	// nothing else (ADR-0097). ScopeWrite and ScopeAdmin allow it for every package.
+	ScopeWorker Scope = "worker"
 )
 
 // keyPrefix starts every key, so a leaked key is easy to recognise in logs and secret scanners.
@@ -36,16 +40,20 @@ const (
 var (
 	// ErrMalformedKey is returned when a value does not have the fuse_<id>_<secret> shape.
 	ErrMalformedKey = errors.New("malformed API key")
-	// ErrUnknownScope is returned when a scope name is not read, write or admin.
+	// ErrUnknownScope is returned when a scope name is not read, write, admin or worker.
 	ErrUnknownScope = errors.New("unknown scope")
+	// ErrWorkerPackages is returned when the scopes and the packages of a key do not fit together.
+	ErrWorkerPackages = errors.New(`a key with the scope "worker" has no other scope and needs a list of packages, which no other key has`)
 )
 
 // APIKey is the stored form of an API key. The plaintext is never stored, only its SHA-256 hash.
 type APIKey struct {
-	ID         string
-	Name       string
-	Hash       string
-	Scopes     []Scope
+	ID     string
+	Name   string
+	Hash   string
+	Scopes []Scope
+	// Packages are the ones a key with ScopeWorker works for. Other keys have none.
+	Packages   []string
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	ExpiresAt  *time.Time
@@ -70,9 +78,25 @@ func (k *APIKey) Allows(required Scope) bool {
 	return false
 }
 
+// WorksFor reports whether the key may take the steps of a package.
+func (k *APIKey) WorksFor(packageID string) bool {
+	return k.Allows(ScopeWrite) || (k.Allows(ScopeWorker) && slices.Contains(k.Packages, packageID))
+}
+
+// CheckPackages rejects a worker key without packages, or that could do more than work for them.
+func CheckPackages(scopes []Scope, packages []string) error {
+	isWorker := slices.Contains(scopes, ScopeWorker)
+	if isWorker != (len(packages) > 0) || (isWorker && len(scopes) > 1) {
+		return ErrWorkerPackages
+	}
+	return nil
+}
+
+// rank orders the scopes: one implies those with a lower rank. ScopeRead and ScopeWorker do not imply
+// each other.
 func rank(s Scope) int {
 	switch s {
-	case ScopeRead:
+	case ScopeRead, ScopeWorker:
 		return 1
 	case ScopeWrite:
 		return 2

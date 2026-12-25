@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"context"
 	"time"
 
 	"ergo.services/ergo/gen"
@@ -44,13 +45,27 @@ func (a *WorkflowHandler) callOffRetries() []string {
 	return calledOff
 }
 
+// withdrawWorkerTasks takes back the steps that wait for a worker and returns them. They did nothing,
+// and a worker must not start one while the others are undone.
+func (a *WorkflowHandler) withdrawWorkerTasks() []string {
+	execIDs, err := a.workerTasks.Withdraw(context.Background(), a.workflow.ID())
+	if err != nil {
+		a.Log().Error("failed to withdraw the worker tasks of workflow %s: %s", a.workflow.ID(), err)
+	}
+	withdrawn := make([]string, len(execIDs))
+	for i, execID := range execIDs {
+		withdrawn[i] = execID.String()
+	}
+	return withdrawn
+}
+
 // startUndo undoes the steps of a workflow that is about to end in outcome. It returns false when there
 // is nothing to undo and the workflow can end now.
 func (a *WorkflowHandler) startUndo(outcome internalworkflow.State, nodeID, reason string) bool {
 	if a.isTerminalState() || a.workflow.Undoing() || !a.workflow.HasUndo() {
 		return false
 	}
-	if !a.workflow.BeginUndo(outcome, nodeID, reason, a.callOffRetries()) {
+	if !a.workflow.BeginUndo(outcome, nodeID, reason, append(a.callOffRetries(), a.withdrawWorkerTasks()...)) {
 		return false
 	}
 	a.executionTimer.CancelAll()
@@ -206,6 +221,10 @@ func (a *WorkflowHandler) handleMsgWhileUndoing(msg messaging.Message) {
 		if args.Output.Status == workflow.FunctionWaiting {
 			return
 		}
+		if a.isOfEarlierTry(args) {
+			a.Log().Warning("ignoring late result for exec %s of workflow %s", args.ExecID, a.workflow.ID())
+			return
+		}
 		a.handleUndoResult(args.ExecID, &workflow.FunctionResult{Async: true, Output: args.Output})
 	case messaging.SubWorkflowCompletedMessage:
 		// A child that an earlier try started counts no more.
@@ -238,6 +257,9 @@ func (a *WorkflowHandler) handleUndoResult(execID workflow.ExecID, result *workf
 	progress, ok := a.workflow.SetUndoResult(execID, result)
 	if !ok {
 		a.Log().Warning("ignoring result for exec %s: workflow %s undoes its steps", execID, a.workflow.ID())
+		if result.Async && a.workflow.IsWorkerStep(execID) {
+			a.dropWorkerTasks(execID) // nobody waited for it any more when it was stored for the workers
+		}
 		return
 	}
 	a.persistJournal()
@@ -273,6 +295,9 @@ func (a *WorkflowHandler) retryUndo(msg retryUndoMsg) {
 func (a *WorkflowHandler) handleUndoTimeout(execID workflow.ExecID) {
 	if !a.executionTimer.Expire(execID.String()) {
 		return
+	}
+	if a.workflow.IsWorkerStep(execID) {
+		a.dropWorkerTasks(execID)
 	}
 	if a.workflow.GiveUpUndoWait(execID) {
 		a.Log().Warning("stopped waiting for exec %s of workflow %s before undoing its steps", execID, a.workflow.ID())

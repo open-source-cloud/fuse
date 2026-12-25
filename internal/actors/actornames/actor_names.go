@@ -55,5 +55,8 @@ const ReplayRunnerName = "replay_runner"
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
 
+// WorkerTaskWatchName is the actor that fails the steps no worker finishes.
+const WorkerTaskWatchName = "worker_task_watch"
+
 // ConcurrencyQueueName is the actor that starts workflows waiting for a concurrency slot.
 const ConcurrencyQueueName = "concurrency_queue"

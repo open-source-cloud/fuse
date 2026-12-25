@@ -43,7 +43,7 @@ func (a *WorkflowHandler) enterDebounce(args WorkflowHandlerInitArgs) bool {
 	case repositories.DebounceJoined:
 		a.Log().Info("workflow %s does not run: its event was joined into a later one", args.workflowID)
 		a.startRootSpan()
-		a.cancelWorkflow()
+		a.cancelWorkflow(false)
 		return false
 	default:
 		if replaced != "" {

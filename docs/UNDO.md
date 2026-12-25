@@ -73,6 +73,10 @@ all the same. Use it when the undo does no harm if there is nothing to undo.
 A step that is still running when the execution fails is waited for, up to its own timeout and at most 5
 minutes, and undone if it worked. An agent or an approval is not waited for.
 
+A step that waits for a [worker](WORKERS.md) and that none took yet is withdrawn: it never ran. One that a
+worker has is waited for like any other, and after that the worker can no longer answer it. A worker can
+also run the function that undoes a step.
+
 ## When an undo fails
 
 After its last try the step counts as not undone, and Fuse goes on with the others. The execution ends in

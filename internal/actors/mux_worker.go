@@ -446,6 +446,27 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.WorkerTakeHandlerName,
+				Pattern: "/v1/worker/take",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.WorkerTakeHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.WorkerTaskHandlerName,
+				Pattern: "/v1/worker/tasks/{taskID}/{action:heartbeat|result|release}",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				MaxBody: handlers.MaxWorkerResult,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.WorkerTaskHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.GetWorkflowHandlerName,
 				Pattern: "/v1/workflows/{workflowID}",
 				Methods: []string{"GET"},

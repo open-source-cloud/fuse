@@ -39,13 +39,33 @@ func TestClusterConfig_DiscoveryModeNormalized_Default(t *testing.T) {
 	assert.Equal(t, config.ClusterDiscoveryModeEtcd, etcdMode.DiscoveryModeNormalized())
 }
 
+// workerTasks is a valid value, for tests of other settings.
+var workerTasks = config.WorkerTasksConfig{Lease: time.Minute, MaxDeliveries: 3, TakeTimeout: time.Hour}
+
+func TestConfigValidate_WorkerTasks(t *testing.T) {
+	for name, change := range map[string]func(*config.WorkerTasksConfig){
+		"lease":        func(c *config.WorkerTasksConfig) { c.Lease = 0 },
+		"deliveries":   func(c *config.WorkerTasksConfig) { c.MaxDeliveries = 0 },
+		"take timeout": func(c *config.WorkerTasksConfig) { c.TakeTimeout = -time.Hour },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks}
+			require.NoError(t, cfg.Validate())
+
+			change(&cfg.WorkerTasks)
+
+			assert.ErrorContains(t, cfg.Validate(), "WORKER_TASKS_LEASE")
+		})
+	}
+}
+
 func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 	c := &config.Config{
 		Cluster: config.ClusterConfig{
 			Enabled:       true,
 			DiscoveryMode: config.ClusterDiscoveryModeEtcd,
 		},
-		Replay: config.ReplayConfig{Concurrency: 5},
+		Replay: config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks,
 	}
 	assert.Error(t, c.Validate())
 
@@ -54,7 +74,7 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 }
 
 func TestConfigValidate_APIAuthAdminKeyLength(t *testing.T) {
-	c := &config.Config{Replay: config.ReplayConfig{Concurrency: 5}}
+	c := &config.Config{Replay: config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks}
 	c.APIAuth.AdminKey = "short"
 	assert.Error(t, c.Validate())
 
@@ -172,7 +192,7 @@ func TestConfigValidate_Retention(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.Config{
 				Retention: config.RetentionConfig{Period: tt.period, Conversations: tt.chats, Memories: tt.memories, CleanupInterval: tt.interval},
-				Replay:    config.ReplayConfig{Concurrency: 5},
+				Replay:    config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks,
 			}
 
 			err := cfg.Validate()
@@ -190,7 +210,7 @@ func TestConfigValidate_OrphanAge(t *testing.T) {
 	for age, valid := range map[time.Duration]bool{
 		0: true, config.MinOrphanAge: true, time.Hour: false, -time.Hour: false,
 	} {
-		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks, ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
 		if valid {
 			assert.NoError(t, cfg.Validate(), age)
 		} else {
@@ -201,7 +221,7 @@ func TestConfigValidate_OrphanAge(t *testing.T) {
 
 func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
 	for ttl, valid := range map[string]bool{"": true, "5m": true, "1h": true, "10m": false} {
-		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks, LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
 		if valid {
 			assert.NoError(t, cfg.Validate(), ttl)
 		} else {
@@ -211,6 +231,6 @@ func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
 }
 
 func TestConfigValidate_ReplayConcurrency(t *testing.T) {
-	assert.NoError(t, (&config.Config{Replay: config.ReplayConfig{Concurrency: 1}}).Validate())
+	assert.NoError(t, (&config.Config{Replay: config.ReplayConfig{Concurrency: 1}, WorkerTasks: workerTasks}).Validate())
 	assert.ErrorContains(t, (&config.Config{}).Validate(), "REPLAY_CONCURRENCY")
 }

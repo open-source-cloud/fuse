@@ -639,6 +639,8 @@ const (
 	ScopeRead  = "read"
 	ScopeWrite = "write"
 	ScopeAdmin = "admin"
+	// ScopeWorker only takes the steps of the packages of the key and sends their results.
+	ScopeWorker = "worker"
 )
 
 // APIKey is an API key without its secret.
@@ -646,6 +648,7 @@ type APIKey struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Scopes     []string   `json:"scopes"`
+	Packages   []string   `json:"packages,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
@@ -660,8 +663,10 @@ type APIKeyList struct {
 // CreateAPIKeyRequest creates an API key. Scopes take ScopeRead, ScopeWrite or ScopeAdmin; a
 // nil ExpiresAt means the key does not expire.
 type CreateAPIKeyRequest struct {
-	Name      string     `json:"name"`
-	Scopes    []string   `json:"scopes"`
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+	// Packages are the ones a key with ScopeWorker works for. Other keys have none.
+	Packages  []string   `json:"packages,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 

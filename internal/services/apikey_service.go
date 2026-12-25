@@ -24,8 +24,9 @@ const lastUsedResolution = time.Minute
 type (
 	// APIKeyService creates, lists, revokes and authenticates API keys (ADR-0034).
 	APIKeyService interface {
-		// Create stores a new key and returns its plaintext, which is not retrievable later.
-		Create(name string, scopes []auth.Scope, expiresAt *time.Time) (string, *auth.APIKey, error)
+		// Create stores a new key and returns its plaintext, which is not retrievable later. A
+		// key with the worker scope needs the packages it works for.
+		Create(name string, scopes []auth.Scope, expiresAt *time.Time, packages ...string) (string, *auth.APIKey, error)
 		List() ([]*auth.APIKey, error)
 		Get(id string) (*auth.APIKey, error)
 		Revoke(id string) error
@@ -51,13 +52,16 @@ func NewAPIKeyService(repo repositories.APIKeyRepository, cfg *config.Config) AP
 }
 
 // Create stores a new key and returns its plaintext.
-func (s *DefaultAPIKeyService) Create(name string, scopes []auth.Scope, expiresAt *time.Time) (string, *auth.APIKey, error) {
+func (s *DefaultAPIKeyService) Create(name string, scopes []auth.Scope, expiresAt *time.Time, packages ...string) (string, *auth.APIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", nil, errors.New("name is required")
 	}
 	if len(scopes) == 0 {
 		scopes = []auth.Scope{auth.ScopeRead}
+	}
+	if err := auth.CheckPackages(scopes, packages); err != nil {
+		return "", nil, err
 	}
 	plaintext, id, err := auth.GenerateKey()
 	if err != nil {
@@ -68,6 +72,7 @@ func (s *DefaultAPIKeyService) Create(name string, scopes []auth.Scope, expiresA
 		Name:      name,
 		Hash:      auth.HashKey(plaintext),
 		Scopes:    scopes,
+		Packages:  packages,
 		CreatedAt: s.now().UTC(),
 		ExpiresAt: expiresAt,
 	}

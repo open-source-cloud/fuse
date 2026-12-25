@@ -112,6 +112,7 @@ copying [`template.md`](template.md).
 | 0094 | [Priority in the queue and debounce of repeated events](0094-queue-priority-and-debounce.md) | Proposed | 2026-12-25 |
 | 0095 | [Undo the steps of a failed execution](0095-undo-steps-of-a-failed-execution.md) | Proposed | 2026-12-25 |
 | 0096 | [Publish workflows from files with diff and apply](0096-publish-workflows-from-files.md) | Proposed | 2026-12-25 |
+| 0097 | [Workers that take their steps](0097-workers-that-take-their-steps.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

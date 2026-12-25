@@ -103,3 +103,19 @@ func TestAPIKeyService_CreateRequiresName(t *testing.T) {
 	_, _, err := svc.Create("  ", nil, nil)
 	assert.Error(t, err)
 }
+
+func TestAPIKeyService_AWorkerKeyNeedsPackages(t *testing.T) {
+	svc := services.NewAPIKeyService(repositories.NewMemoryAPIKeyRepository(), &config.Config{})
+
+	_, _, err := svc.Create("erp", []auth.Scope{auth.ScopeWorker}, nil)
+	require.ErrorIs(t, err, auth.ErrWorkerPackages)
+	_, _, err = svc.Create("erp", []auth.Scope{auth.ScopeWrite}, nil, "acme/erp")
+	require.ErrorIs(t, err, auth.ErrWorkerPackages)
+
+	plaintext, _, err := svc.Create("erp", []auth.Scope{auth.ScopeWorker}, nil, "acme/erp")
+	require.NoError(t, err)
+	key, err := svc.Authenticate(plaintext)
+	require.NoError(t, err)
+	assert.True(t, key.WorksFor("acme/erp"))
+	assert.False(t, key.WorksFor("acme/crm"))
+}

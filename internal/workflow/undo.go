@@ -176,7 +176,8 @@ func (w *Workflow) ResumeUndo() bool {
 	w.undo.steps = w.stepsToUndo(entries, nil)
 	for _, step := range w.undo.steps {
 		elsewhere := step.node.FunctionID() == system.SubWorkflowFullFunctionID ||
-			(step.accepted && !step.node.isResumable() && !slices.Contains(notUndoFunctions, step.node.FunctionID()))
+			(step.accepted && (!step.node.isResumable() || step.node.isTakenByWorker()) &&
+				!slices.Contains(notUndoFunctions, step.node.FunctionID()))
 		if step.outcome == stepRunning && !elsewhere {
 			w.undo.gaveUp[step.execID] = true
 		}
@@ -273,6 +274,19 @@ func (w *Workflow) StepsLeftToUndo() int {
 		}
 	}
 	return left
+}
+
+// undoFunctionOf returns the function that execID runs to undo a step, nil when it is something else.
+func (w *Workflow) undoFunctionOf(execID workflow.ExecID) *Node {
+	if w.undo == nil || execID == "" {
+		return nil
+	}
+	for _, step := range w.undo.steps {
+		if step.undoExecID == execID {
+			return step.node.undo.node
+		}
+	}
+	return nil
 }
 
 // NextUndo starts to undo the next step: the last one to end that is not undone yet. It returns nil

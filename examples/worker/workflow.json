@@ -1,0 +1,25 @@
+{
+  "id": "order-lookup",
+  "name": "Look up an order in a private database",
+  "output": { "value": "order" },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    {
+      "id": "order",
+      "function": "example/orders/find-order",
+      "timeout": { "execution": "10m" },
+      "retry": {
+        "maxAttempts": 2,
+        "backoff": { "type": "fixed", "initialInterval": "5s", "maxInterval": "5s" }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-order",
+      "from": "start",
+      "to": "order",
+      "input": [{ "source": "flow", "variable": "start.orderId", "mapTo": "orderId" }]
+    }
+  ]
+}

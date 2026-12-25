@@ -2,7 +2,9 @@ package workflow
 
 import (
 	"fmt"
+
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/pkg/transport"
 )
 
 type (
@@ -79,9 +81,14 @@ func (n *Node) IsConditional() bool {
 	return n.functionMetadata.Output.ConditionalOutput
 }
 
-// isResumable reports whether the node's function runs again when a restart cut it off.
+// isResumable reports whether the node's function runs again when a restart cut it off. A step that a
+// worker takes is asked for again too: that finds the task, or its result, where it was left.
 func (n *Node) isResumable() bool {
-	return n.functionMetadata != nil && n.functionMetadata.Resumable
+	return n.functionMetadata != nil && (n.functionMetadata.Resumable || n.isTakenByWorker())
+}
+
+func (n *Node) isTakenByWorker() bool {
+	return n.functionMetadata != nil && n.functionMetadata.Transport == transport.Pull
 }
 
 // AddInputEdge adds an input Edge

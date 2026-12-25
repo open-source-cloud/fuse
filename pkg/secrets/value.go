@@ -21,7 +21,36 @@ const RedactedMarker = "***"
 // plaintext only where the value is actually used.
 type SecretValue struct {
 	plaintext string
+	ref       Ref
 }
+
+// Ref says where a secret value came from, so it can be read again: the name of a secret in the store,
+// or a text with {{secret:NAME}} and {{credential:ID.FIELD}} references. It holds no secret.
+type Ref struct {
+	Name     string `json:"name,omitempty"`
+	Template string `json:"template,omitempty"`
+}
+
+// Read returns the value that the reference has now. read returns the value of one secret by name.
+func (r Ref) Read(read func(name string) (string, error)) (string, error) {
+	if r.Name != "" {
+		return read(r.Name)
+	}
+	text, err := ReplaceSecretRefs(r.Template, read)
+	if err != nil {
+		return "", err
+	}
+	return ReplaceCredentialRefs(text, read)
+}
+
+// WithRef returns the value with the place it came from.
+func (s SecretValue) WithRef(ref Ref) SecretValue {
+	s.ref = ref
+	return s
+}
+
+// Ref returns where the value came from, and false when that is not known.
+func (s SecretValue) Ref() (Ref, bool) { return s.ref, s.ref != Ref{} }
 
 // NewSecretValue wraps a plaintext secret.
 func NewSecretValue(plaintext string) SecretValue {
