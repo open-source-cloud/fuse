@@ -63,6 +63,8 @@ make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 a
 The [CI/CD diagram](images/ci-cd-pipeline.svg) shows when each of these runs. Every release publishes
 the image to Docker Hub as [`uranustechnologies/fuse`](https://hub.docker.com/r/uranustechnologies/fuse)
 and the Helm chart as [`uranustechnologies/fuse-chart`](https://hub.docker.com/r/uranustechnologies/fuse-chart).
+It also adds the program for macOS and Linux to the release, which [the install script](INSTALL.md)
+downloads. `make release-binaries VERSION=x.y.z` builds the same files in `dist/`.
 Its [release notes](releases/README.md) are written in the pull request of the release.
 
 ### Linting

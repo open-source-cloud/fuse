@@ -4,6 +4,8 @@ This directory contains auto-generated Swagger/OpenAPI documentation for the FUS
 
 **Human-readable REST overview:** [API.md](API.md).
 
+**Command line:** [CLI.md](CLI.md).
+
 **Architecture Decision Records:** [adr/](adr/README.md) — significant architectural decisions and their rationale.
 
 ## Generated Files

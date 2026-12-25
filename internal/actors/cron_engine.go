@@ -162,9 +162,14 @@ func (e *cronEngine) sync() {
 		entries[schemaID] = &cronEntry{def: def, state: state}
 	}
 	for schemaID, reason := range skipped {
-		if e.skipped[schemaID] == nil { // once, and not on every sync
-			e.log.Warning("cron: schema %s is left out: %s", schemaID, reason)
+		if e.skipped[schemaID] != nil {
+			continue // once, and not on every sync
 		}
+		if errors.Is(reason, services.ErrSchemaDisabled) {
+			e.log.Info("cron: schedule of schema %s is off: %s", schemaID, reason)
+			continue
+		}
+		e.log.Warning("cron: schema %s is left out: %s", schemaID, reason)
 	}
 	e.skipped = skipped
 	for schemaID := range stored {
@@ -198,6 +203,7 @@ func (e *cronEngine) advance() error {
 		open[runOwner(run)] = append(open[runOwner(run)], run)
 	}
 
+	e.dropDisabled(backfills, open)
 	e.busy = len(backfills) > 0
 	for schemaID, entry := range e.entries {
 		runs := e.promote(entry, open["schema:"+schemaID])
@@ -215,6 +221,23 @@ func (e *cronEngine) advance() error {
 		}
 	}
 	return nil
+}
+
+// dropDisabled forgets the schedules with something to start whose schema was turned off or deleted
+// since the last sync, maybe on another replica. Their times would be used up without a run.
+func (e *cronEngine) dropDisabled(backfills []*schedule.Backfill, open map[string][]*schedule.Run) {
+	now := e.now()
+	for schemaID, entry := range e.entries {
+		active := entry.due(now) || len(open["schema:"+schemaID]) > 0 ||
+			slices.ContainsFunc(backfills, func(b *schedule.Backfill) bool { return b.SchemaID == schemaID })
+		if !active {
+			continue
+		}
+		if refusal := newExecutionRefusal(e.graphs, schemaID); refusal != nil {
+			e.log.Info("cron: schedule of schema %s stops: %s", schemaID, refusal)
+			delete(e.entries, schemaID)
+		}
+	}
 }
 
 func runOwner(run *schedule.Run) string {
@@ -284,6 +307,13 @@ func (e *cronEngine) trigger(def *schedule.Definition, run *schedule.Run) {
 	if errors.Is(err, repositories.ErrWorkflowExists) {
 		// Whoever saved it starts it, and it may have ended already. A second start could run it twice.
 		e.log.Info("cron: workflow %s of schema %s was already started", run.WorkflowID, run.SchemaID)
+		return
+	}
+	if errors.Is(err, services.ErrSchemaDisabled) || errors.Is(err, repositories.ErrGraphNotFound) {
+		// It must not start when the schema is turned on again, which can be days later.
+		if _, err := e.schedules.SetRunStatus(run.WorkflowID, run.Status, schedule.RunSkipped); err != nil {
+			e.log.Error("cron: failed to skip run %s: %s", run.WorkflowID, err)
+		}
 		return
 	}
 	if err != nil {
@@ -433,7 +463,17 @@ func (e *cronEngine) slotsDone(b *schedule.Backfill) (map[time.Time]bool, error)
 	return done, nil
 }
 
+// finish ends a backfill with nothing left to start, unless another replica started a run since b was
+// read: that run counts as done, but it is still open.
 func (e *cronEngine) finish(b *schedule.Backfill) {
+	current, err := e.schedules.GetBackfill(b.SchemaID, b.ID)
+	if err != nil {
+		e.log.Error("cron: failed to read backfill %s: %s", b.ID, err)
+		return
+	}
+	if !current.Cursor.Equal(b.Cursor) {
+		return
+	}
 	first, err := e.schedules.EndBackfill(b.ID, schedule.BackfillFinished, e.now().UTC().Truncate(time.Microsecond))
 	if err != nil {
 		e.log.Error("cron: failed to end backfill %s: %s", b.ID, err)

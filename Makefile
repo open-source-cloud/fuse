@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -152,6 +152,11 @@ load-test:
 
 build: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go
+
+# The programs of a release, in dist/. Usage: make release-binaries VERSION=0.36.0
+release-binaries: docs/docs.go
+	@test -n "$(VERSION)" || (echo "Usage: make release-binaries VERSION=x.y.z" >&2; exit 1)
+	./scripts/build-release.sh $(VERSION)
 
 build-browser:
 	go build -o bin/fuse-browser ./cmd/fuse-browser

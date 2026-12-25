@@ -76,6 +76,10 @@ curl -X POST http://localhost:9090/v1/schemas/daily-download/schedule/resume \
 A paused schedule starts nothing. Runs in progress go on, and runs that wait stay waiting. Resume
 starts from now on. With `runMissed` it also runs the times that passed meanwhile, oldest first.
 
+A pause holds only the schedule. To stop everything that starts the workflow,
+[turn it off](../API.md#turn-a-workflow-off-and-on). The times that pass while it is off are not run
+later, also with `catchUp`.
+
 ## Run a past period
 
 ```bash

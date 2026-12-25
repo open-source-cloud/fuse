@@ -12,6 +12,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set at build time by scripts/build-release.sh and the Dockerfile.
+var version = "dev"
+
 var loglevel string
 var logformat string
 var observer bool
@@ -31,6 +34,7 @@ func newRoot() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           "fuse",
 		Short:         "FUSE Workflow Engine application server",
+		Version:       version,
 		SilenceErrors: false,
 		SilenceUsage:  false,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
@@ -63,12 +67,15 @@ func newRoot() *cobra.Command {
 func setupGlobalConfig(cmd *cobra.Command) {
 	cfg := config.Instance()
 
-	level, err := zerolog.ParseLevel(strings.ToLower(loglevel))
+	// Like --port, --loglevel overrides the environment only when it is given.
+	if cmd.Flags().Changed("loglevel") || cfg.Params.LogLevel == "" {
+		cfg.Params.LogLevel = loglevel
+	}
+	level, err := zerolog.ParseLevel(strings.ToLower(cfg.Params.LogLevel))
 	if err != nil {
 		level = zerolog.InfoLevel // Default fallback
 	}
 	zerolog.SetGlobalLevel(level)
-	cfg.Params.LogLevel = loglevel
 	if logformat != "" {
 		cfg.Params.LogFormat = logformat
 	}

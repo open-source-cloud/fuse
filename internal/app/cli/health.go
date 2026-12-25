@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/spf13/cobra"
 )
 
@@ -13,7 +14,7 @@ func newHealthCommand() *cobra.Command {
 		Use:   "health",
 		Short: "Check the health of the FUSE server",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			url := fmt.Sprintf("http://127.0.0.1:%s/health", port)
+			url := fmt.Sprintf("http://127.0.0.1:%s/health", config.Instance().Server.Port)
 			client := &http.Client{Timeout: 3 * time.Second}
 
 			resp, err := client.Get(url)

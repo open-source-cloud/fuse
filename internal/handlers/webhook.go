@@ -176,7 +176,7 @@ func (h *WebhookHandler) serve(w http.ResponseWriter, r *http.Request) error {
 
 	workflowID := workflow.NewID()
 	if err := h.acceptor.Accept(schema.ID, workflowID, input, c.environment); err != nil {
-		return h.SendInternalError(w, err)
+		return h.sendNotAccepted(w, schema.ID, err)
 	}
 	h.startAccepted(schema.ID, workflowID, input, c.environment)
 	return h.reply(w, r, c, workflowID.String())
@@ -362,7 +362,7 @@ func (h *WebhookHandler) resolveWebhook(path, method string) (*internalworkflow.
 	var found *internalworkflow.GraphSchema
 	for _, item := range schemas {
 		graph, gErr := h.graphService.FindByID(item.SchemaID)
-		if gErr != nil {
+		if gErr != nil || graph.Disabled() != nil {
 			continue
 		}
 		schema := graph.Schema()
