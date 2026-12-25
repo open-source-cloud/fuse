@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 )
 
 // ErrOneSource is returned when an image upload gets both a url and a file, or neither
@@ -85,13 +87,13 @@ func imagesOperations() []operation {
 				}
 				if address != "" {
 					values["url"] = address
-					return form{fields: values}.payload()
+					return formPayload(apikit.Form{Fields: values})
 				}
 				data, err := c.load()
 				if err != nil {
 					return payload{}, err
 				}
-				return form{fields: values, field: "file", name: c.fileName(), data: data}.payload()
+				return formPayload(apikit.Form{Fields: values, Field: "file", Name: c.fileName(), Data: data})
 			},
 			outputs: described,
 		},
@@ -104,7 +106,7 @@ func imagesOperations() []operation {
 					return payload{}, err
 				}
 				values["expiry"] = c.str("expiry")
-				return form{fields: values}.payload()
+				return formPayload(apikit.Form{Fields: values})
 			},
 			outputs: []output{
 				out("imageId", typeString, "result.id", "Id the image will have"),

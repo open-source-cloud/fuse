@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/aws"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -129,7 +130,7 @@ func (k *kit) tokenID(ctx context.Context, account, token string) (string, error
 			failed = err
 			continue
 		}
-		if id, ok := lookup(answer, "result.id").(string); ok && id != "" {
+		if id, ok := apikit.Lookup(answer, "result.id").(string); ok && id != "" {
 			k.tokenIDs.put(cacheKey, id)
 			return id, nil
 		}

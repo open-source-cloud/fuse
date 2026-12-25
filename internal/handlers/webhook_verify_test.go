@@ -142,3 +142,48 @@ func TestVerifyWebhook_Token(t *testing.T) {
 	assert.ErrorIs(t, wrong, errInvalidSignature)
 	assert.ErrorIs(t, missing, errInvalidSignature)
 }
+
+func TestVerifyWebhook_Svix(t *testing.T) {
+	// The example of the Svix documentation, so the signature is not made by our own code.
+	const (
+		secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" //nolint:gosec // the public example secret
+		id     = "msg_p5jXN8AQM9LWM0D4loKWxJek"
+		sent   = "1614265330"
+		good   = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+	)
+	body := []byte(`{"test": 2432232314}`)
+	at := time.Unix(1614265330, 0)
+	cfg := &internalworkflow.WebhookVerify{Type: internalworkflow.WebhookVerifySvix}
+
+	tests := []struct {
+		name    string
+		header  http.Header
+		secret  string
+		now     time.Time
+		wantErr error
+	}{
+		{name: "valid", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", good)},
+		{name: "standard webhooks names", header: headers("webhook-id", id, "webhook-timestamp", sent, "webhook-signature", good)},
+		{name: "second of two signatures", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", "v1,AAAA "+good)},
+		{name: "stale", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", good), now: at.Add(301 * time.Second), wantErr: errStaleSignature},
+		{name: "another id", header: headers("svix-id", "msg_2", "svix-timestamp", sent, "svix-signature", good), wantErr: errInvalidSignature},
+		{name: "another version", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", "v2"+good[2:]), wantErr: errInvalidSignature},
+		{name: "wrong secret", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", good), secret: "whsec_AAAA", wantErr: errInvalidSignature},
+		{name: "secret that is not base64", header: headers("svix-id", id, "svix-timestamp", sent, "svix-signature", good), secret: "whsec_?", wantErr: errInvalidSignature},
+		{name: "no headers", header: headers(), wantErr: errInvalidSignature},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.secret == "" {
+				tt.secret = secret
+			}
+			if tt.now.IsZero() {
+				tt.now = at
+			}
+
+			_, err := verifyWebhook(cfg, tt.header, body, tt.secret, tt.now)
+
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}

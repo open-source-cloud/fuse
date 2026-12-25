@@ -32,6 +32,7 @@ answer again.
 | HTTP request with `POST` or `PATCH` | Header `Idempotency-Key` | Nothing, if the service knows it, as Stripe does. For another name, set `idempotencyHeader`: `X-Idempotency-Key` for Mercado Pago, `PayPal-Request-Id` for PayPal |
 | Function made from an OpenAPI document | The same, under the name that the document gives | Nothing |
 | E-mail through Resend | Header `Idempotency-Key` | Nothing. Resend remembers it for 24 hours |
+| Other [Resend functions](packages/resend.md#when-a-step-runs-again) | The same header, for replies, drafts and events | Use `save` instead of `create` for templates and contacts. Resend knows no key for the others |
 | E-mail over SMTP or Cloudflare | The same `Message-ID` | A second copy can still arrive. Some mailboxes hide it |
 | SQS and SNS, queues with `.fifo` | The deduplication id | Nothing. AWS remembers it for 5 minutes |
 | Azure Service Bus | The message id | Turn on duplicate detection on the queue |

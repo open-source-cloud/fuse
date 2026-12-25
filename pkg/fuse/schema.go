@@ -330,6 +330,7 @@ type WebhookTelegram struct {
 const (
 	WebhookVerifyHMAC   = "hmac"
 	WebhookVerifyStripe = "stripe"
+	WebhookVerifySvix   = "svix"
 	WebhookVerifyToken  = "token"
 )
 

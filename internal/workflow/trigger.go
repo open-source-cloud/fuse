@@ -134,6 +134,10 @@ const (
 	WebhookVerifyStripe = "stripe"
 	// WebhookVerifyToken compares a header with the secret (Telegram X-Telegram-Bot-Api-Secret-Token)
 	WebhookVerifyToken = "token"
+	// WebhookVerifySvix checks the signature of services that send webhooks through Svix, such as
+	// Resend and Clerk, or by the Standard Webhooks specification. A webhook that comes again does not
+	// start a second workflow.
+	WebhookVerifySvix = "svix"
 	// WebhookVerifyGoogle checks the ID token that Google sends as a bearer token (Pub/Sub push,
 	// Cloud Scheduler, Cloud Tasks, Eventarc)
 	WebhookVerifyGoogle = "google"
@@ -141,8 +145,8 @@ const (
 
 // WebhookVerify configures how the webhook secret is checked
 type WebhookVerify struct {
-	// Type is hmac (default), stripe, token or google
-	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe token google"`
+	// Type is hmac (default), stripe, svix, token or google
+	Type string `json:"type,omitempty" validate:"omitempty,oneof=hmac stripe svix token google"`
 	// Header carrying the signature or token. Defaults: X-Hub-Signature-256 (hmac),
 	// Stripe-Signature (stripe), X-Telegram-Bot-Api-Secret-Token (token)
 	Header string `json:"header,omitempty"`
@@ -153,7 +157,7 @@ type WebhookVerify struct {
 	Algorithm string `json:"algorithm,omitempty" validate:"omitempty,oneof=sha256 sha1 sha512"`
 	// Encoding of the hmac signature: hex (default) or base64
 	Encoding string `json:"encoding,omitempty" validate:"omitempty,oneof=hex base64"`
-	// ToleranceSeconds is how old a stripe timestamp may be (default 300)
+	// ToleranceSeconds is how old a stripe or svix timestamp may be (default 300)
 	ToleranceSeconds int `json:"toleranceSeconds,omitempty" validate:"omitempty,min=1"`
 	// Audience the google token must be made for. Pub/Sub uses the push endpoint URL by default.
 	Audience string `json:"audience,omitempty" validate:"required_if=Type google"`

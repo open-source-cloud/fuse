@@ -30,6 +30,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	pdfpkg "github.com/open-source-cloud/fuse/internal/packages/functions/pdf"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/resend"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sftp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -199,7 +200,8 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 			SendWhatsAppText:     functionOf(whatsappPkg, "send-text"),
 			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
 		}),
-	}, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud}))
+	}, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud}),
+		resend.New(resend.Options{Files: p.files, Credentials: p.credentials}))
 }
 
 // functionOf returns a function of a package, so another package can reuse it.

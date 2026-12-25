@@ -6,6 +6,8 @@ Sends and reads e-mail. Sending works over SMTP or through Resend or Cloudflare 
 Receiving works through the built-in SMTP receiver (an `email` trigger) or through a provider
 that forwards inbound mail to a webhook, with `email/parse` turning the raw message into data.
 
+For templates, contacts, broadcasts and the rest of Resend, see the [Resend packages](resend.md).
+
 ## Functions
 
 | Function | What it does |
@@ -97,8 +99,8 @@ call a `webhook` trigger:
 
 - Cloudflare Email Routing: an Email Worker reads `message.raw` and posts it to the webhook as
   text; the first node is `email/parse` with `raw` mapped from the trigger input.
-- Resend inbound: the webhook payload already carries parsed fields; call `email/parse` only
-  when you fetch the raw message.
+- Resend inbound: the webhook says only that a message came in. [`received/get`](resend.md#start-a-workflow-from-resend)
+  fetches it, already parsed.
 
 ## AI agents
 
