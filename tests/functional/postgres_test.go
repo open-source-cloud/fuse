@@ -328,3 +328,26 @@ func TestPostgresDataModelRepository_Contract(t *testing.T) {
 func TestPostgresDataTableRepository_Contract(t *testing.T) {
 	repotest.DataTables(t, postgres.NewDataTableRepository(setupTestPool(t)))
 }
+
+func TestPostgresRunMigrations_LeavesADatabaseOfANewerVersionAsItIs(t *testing.T) {
+	pool := setupTestPool(t)
+	dsn := withSearchPath(testDSN(t), functionalSchema)
+	ctx := context.Background()
+	var version int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT version FROM schema_migrations").Scan(&version))
+	set := func(version int, dirty bool) {
+		_, err := pool.Exec(ctx, "UPDATE schema_migrations SET version = $1, dirty = $2", version, dirty)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() { set(version, false) })
+	set(version+1, false)
+
+	require.NoError(t, postgres.RunMigrations(dsn))
+
+	var after int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT version FROM schema_migrations").Scan(&after))
+	require.Equal(t, version+1, after)
+
+	set(version+1, true)
+	require.ErrorContains(t, postgres.RunMigrations(dsn), "did not finish")
+}

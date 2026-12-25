@@ -17,7 +17,6 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	migratemysql "github.com/golang-migrate/migrate/v4/database/mysql"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/rs/zerolog/log"
 
 	"github.com/open-source-cloud/fuse/internal/repositories"
 )
@@ -159,7 +158,6 @@ func Open(ctx context.Context, dsn string, opts PoolOptions) (*sql.DB, error) {
 
 // RunMigrations applies all pending embedded migrations. It opens its own connection with
 // multiStatements enabled, which the migration files need and the application pool must not have.
-// A database that a newer version migrated is left as it is.
 func RunMigrations(dsn string) error {
 	cfg, err := ParseDSN(dsn)
 	if err != nil {
@@ -189,22 +187,9 @@ func RunMigrations(dsn string) error {
 		return fmt.Errorf("mysql: create migrator: %w", err)
 	}
 
-	newerVersion, newer, err := repositories.NewerDatabase(m, source)
-	if err != nil {
+	if err := repositories.Migrate(m, source); err != nil {
 		return fmt.Errorf("mysql: %w", err)
 	}
-	if newer {
-		// This is an older replica in a rolling update, or a way back to the version before.
-		log.Warn().Uint("version", newerVersion).Msg("a newer version of Fuse migrated the database; starting without migrations")
-		return nil
-	}
-
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return fmt.Errorf("mysql: run migrations: %w", err)
-	}
-
-	version, dirty, _ := m.Version()
-	log.Info().Uint("version", version).Bool("dirty", dirty).Msg("database migrations applied")
 	return nil
 }
 

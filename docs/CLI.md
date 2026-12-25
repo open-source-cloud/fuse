@@ -379,7 +379,7 @@ It has no command to go back. Back up the database first.
 
 A database that a newer version of Fuse migrated is left as it is, and Fuse starts with a warning. An older
 replica can so restart during a rolling update, and you can go back to the version before. Versions before
-v0.37.0 do not start then.
+v0.36.0 do not start then.
 
 ## fuse seed examples
 

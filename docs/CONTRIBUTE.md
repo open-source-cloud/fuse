@@ -60,9 +60,6 @@ make test-benchmark     # benchmarks
 make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 and etcd, and tests them
 ```
 
-The version before has to work on a migrated database, for rolling updates and to go back. So a migration only
-adds: a new column has a default or can be null, and a column is removed one version after its last use.
-
 The [CI/CD diagram](images/ci-cd-pipeline.svg) shows when each of these runs. Every release publishes
 the image to Docker Hub as [`uranustechnologies/fuse`](https://hub.docker.com/r/uranustechnologies/fuse)
 and the Helm chart as [`uranustechnologies/fuse-chart`](https://hub.docker.com/r/uranustechnologies/fuse-chart).
@@ -107,6 +104,12 @@ make lint-fix
 - `docs/`: Documentation
 - `deploy/laravel-cloud/`: Laravel Cloud runbook
 - `examples/`: Example usage and configurations
+
+### Database Migrations
+
+- A schema change needs a migration in `internal/repositories/mysql/migrations` and in `internal/repositories/postgres/migrations`, each with an `up` and a `down` file.
+- The version before must keep working on the new schema, because it runs next to the new one during an update and people go back to it. Add tables, columns with a default and values. Remove or rename something only in the release after the one that stopped using it.
+- A migration that was released does not change. Add another one.
 
 ### Architecture and Main Libraries
 
