@@ -91,7 +91,7 @@ func TestInjection_AQueryNeverWrites(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			for name, attack := range attacks {
 				t.Run(name, func(t *testing.T) {
 					text := v.in(attack)
@@ -130,7 +130,7 @@ func TestInjection_ValuesAreOnlyValues(t *testing.T) {
 				}
 				unsafe += separator + "interpolateParams=true"
 			}
-			pkg := sqlpkg.New(nil)
+			pkg := sqlpkg.New(nil, nil)
 			for _, pattern := range hostile {
 				value := v.in(pattern)
 				t.Run(value, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestInjection_ExecRunsOneStatement(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 
-			out := run(t, sqlpkg.New(nil), sqlpkg.ExecFunctionID, map[string]any{"driver": driver, "dsn": dsn,
+			out := run(t, sqlpkg.New(nil, nil), sqlpkg.ExecFunctionID, map[string]any{"driver": driver, "dsn": dsn,
 				"sql": "UPDATE " + v.table + " SET name = 'Ana' WHERE id = 1; DROP TABLE " + v.table})
 
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
@@ -215,7 +215,7 @@ func TestQuery_TheServerStopsWhenTheTimeIsOver(t *testing.T) {
 
 			// Act
 			start := time.Now()
-			out := run(t, sqlpkg.New(nil), sqlpkg.QueryFunctionID, map[string]any{"driver": driver, "dsn": dsn, "sql": slow(driver, mark), "timeout": 1})
+			out := run(t, sqlpkg.New(nil, nil), sqlpkg.QueryFunctionID, map[string]any{"driver": driver, "dsn": dsn, "sql": slow(driver, mark), "timeout": 1})
 
 			// Assert
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
@@ -252,7 +252,7 @@ func TestDescribe_LeavesNoLimitBehind(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			query := "SELECT id FROM " + v.table
 
 			for range 8 {
