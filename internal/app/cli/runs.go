@@ -171,6 +171,9 @@ func printTrace(w io.Writer, trace *fuse.ExecutionTrace, full bool) error {
 	say(w, "%s, started %s, took %s", stateColor(trace.Status), ago(trace.TriggeredAt), shortDuration(trace.Duration))
 	for _, step := range trace.Steps {
 		say(w, "%s", stepLine(step))
+		if step.Undo != nil {
+			say(w, "%s", undoLine(step))
+		}
 		if !full {
 			continue
 		}
@@ -369,6 +372,32 @@ func stepLine(step fuse.TraceStep) string {
 	}
 	if step.Error != nil {
 		line += "\n           " + red(clean(*step.Error))
+	}
+	return line
+}
+
+// undoneMark is the Status of a step that was undone.
+const undoneMark = "undone"
+
+// undoLine says how a step was undone, or that it was not.
+func undoLine(step fuse.TraceStep) string {
+	mark := yellow(fmt.Sprintf("%-7s", "undo"))
+	text := step.Undo.Status
+	switch step.Undo.Status {
+	case undoneMark:
+		mark, text = green("undone "), ""
+	case stepFailed:
+		mark, text = red("undo   "), stepFailed
+	}
+	line := fmt.Sprintf("  %s  %s", mark, clean(step.FunctionNodeID))
+	if text != "" {
+		line += "  " + clean(text)
+	}
+	if step.Undo.CompletedAt != nil {
+		line += "  " + faint(shortDuration(step.Undo.Duration))
+	}
+	if step.Undo.Error != nil {
+		line += "\n           " + red(clean(*step.Undo.Error))
 	}
 	return line
 }

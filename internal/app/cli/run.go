@@ -236,7 +236,8 @@ func stillRuns(ctx context.Context, client fuse.API, workflowID string) bool {
 	return err == nil && !fuse.IsTerminalState(run.Status)
 }
 
-// stepPrinter prints each step once when it ends, and once when it takes long enough to wonder.
+// stepPrinter prints each step once when it ends, once when it takes long enough to wonder, and once
+// when it was undone.
 type stepPrinter struct {
 	out     io.Writer
 	ended   map[string]bool
@@ -261,6 +262,10 @@ func (p *stepPrinter) print(trace *fuse.ExecutionTrace) {
 		case step.Status == stepRunning && !p.waiting[id] && time.Since(step.StartedAt) > stepIsLong:
 			p.waiting[id] = true
 			say(p.out, "%s", stepLine(step))
+		}
+		if undo := id + "/undo"; step.Undo != nil && step.Undo.Status != stepRunning && !p.ended[undo] {
+			p.ended[undo] = true
+			say(p.out, "%s", undoLine(step))
 		}
 	}
 }

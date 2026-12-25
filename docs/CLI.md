@@ -199,7 +199,7 @@ fuse runs show 01a2abb2-705b-7ea9-a59f-82f476748bc1 --full
 | Command | What it does |
 | --- | --- |
 | `fuse runs` | Lists runs. `--workflow` and `--status` filter, `--limit` says how many, up to 100 |
-| `fuse runs show` | The steps of a run and its errors. `--full` adds the input and output of each step |
+| `fuse runs show` | The steps of a run, its errors and which steps were [undone](UNDO.md). `--full` adds the input and output of each step |
 | `fuse runs follow` | Prints the steps as they end, and the result, like `fuse run` |
 | `fuse runs cancel` | Stops a run. `--reason` says why |
 | `fuse runs retry` | Goes on with a failed run from the step that failed. `--from-start` starts a new run |
