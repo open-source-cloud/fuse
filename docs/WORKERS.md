@@ -87,6 +87,25 @@ others back.
 An error fails the step, and the engine then follows the `retry` of the node. The `ctx` of a handler ends
 when the result does not matter any more, for example after a cancel.
 
+## Write the worker in JavaScript
+
+The [JavaScript SDK](https://github.com/open-source-cloud/fuse-sdk-js) works in Node.js and Bun, with any framework, and has a
+package with decorators for NestJS. It is not on npm yet: its README shows how to try it.
+
+```ts
+const findOrder = step({
+  id: 'find-order',
+  input: { orderId: 'string' },
+  output: { total: 'number' },
+  run: async ({ orderId }) => ({ total: await findTotal(orderId) }),
+});
+
+const client = new FuseClient({ url: process.env.FUSE_URL!, apiKey: process.env.FUSE_API_KEY });
+await new FuseWorker(client, definePackage({ id: 'acme/erp', steps: [findOrder] }), { concurrency: 4 }).run();
+```
+
+`registerPackage` sends the package to the engine, so you do not write its JSON by hand.
+
 ## Write the worker in another language
 
 Every call is a `POST` with JSON and `Authorization: Bearer <key>`.
