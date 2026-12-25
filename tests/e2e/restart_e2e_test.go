@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/pkg/fuse"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 )
 
 // These tests kill the node that runs a workflow and check that another one carries on from what
@@ -287,4 +288,126 @@ func TestRestart_nodeKilledWhileADebounceWaits_theExecutionStillRuns(t *testing.
 	trace := runAndKill(t, schema, time.Second)
 
 	assert.Len(t, outputs(trace, "after"), 1)
+}
+
+// undoneByWorker is a workflow that fails after one step, whose undo is done by a worker.
+func undoneByWorker(t *testing.T, c *fuse.Client) (packageID, schemaID string) {
+	t.Helper()
+	packageID, schemaID = workerPackage(t, c, fuse.Node{}, constantInput("name", "Ana"))
+	schema := chain(schemaID,
+		step{"first", fnSum, inputs{"values": []any{1, 2}}},
+		step{"second", fnSum, inputs{"values": []any{3, 4}}},
+		step{"broken", "fuse/pkg/debug/fail", inputs{"failCount": 9, "message": "no luck"}},
+	)
+	schema.ID = schemaID
+	schema.Concurrency = &fuse.Concurrency{Limit: 1, Priority: `input.plan == "paid" ? 10 : 0`}
+	schema.Nodes[1].Undo = &fuse.Undo{Function: fnSum, Input: []fuse.InputMapping{{Source: fuse.SourceFlow, Variable: "first.sum", MapTo: "values"}}}
+	schema.Nodes[2].Undo = &fuse.Undo{Function: packageID + "/greet", Input: []fuse.InputMapping{constantInput("name", "undo")}}
+	_, err := c.UpsertSchema(t.Context(), schemaID, schema)
+	require.NoError(t, err)
+	return packageID, schemaID
+}
+
+// The undo keeps the place of its execution in the queue, also when its node dies.
+func TestRestart_nodeKilledDuringAnUndoByAWorker_theUndoEndsAndThePriorityHolds(t *testing.T) {
+	hc := NewHTTPClient()
+	owner, other := sdkClient(t, hc, "http://localhost:9091"), sdkClient(t, hc, "http://localhost:9092")
+	packageID, schemaID := undoneByWorker(t, owner)
+	start := func(c *fuse.Client, plan string) string {
+		run, err := c.TriggerWorkflow(t.Context(), fuse.TriggerWorkflowRequest{SchemaID: schemaID, Input: map[string]any{"plan": plan}})
+		require.NoError(t, err)
+		return run.WorkflowID
+	}
+	running := start(owner, "free")
+	task := takeOne(t, owner, packageID, "2m")
+	require.Equal(t, running, task.WorkflowID)
+	free := start(other, "free")
+	paid := start(other, "paid")
+
+	docker(t, "kill", "fuse-e2e-1")
+	t.Cleanup(func() { startAgain(t, "fuse-e2e-1", "http://localhost:9091") })
+	require.NoError(t, other.SendWorkerResult(t.Context(), task.TaskID, fuse.WorkerResultRequest{LeaseToken: task.LeaseToken, Data: map[string]any{"text": "undone"}}))
+
+	next := takeOne(t, other, packageID, "2m")
+	assert.Equal(t, paid, next.WorkflowID, "the paid run goes before the free one, and the ended undo is not given out again")
+	require.NoError(t, other.SendWorkerResult(t.Context(), next.TaskID, fuse.WorkerResultRequest{LeaseToken: next.LeaseToken, Data: map[string]any{"text": "undone"}}))
+	last := takeOne(t, other, packageID, "2m")
+	assert.Equal(t, free, last.WorkflowID)
+	require.NoError(t, other.SendWorkerResult(t.Context(), last.TaskID, fuse.WorkerResultRequest{LeaseToken: last.LeaseToken, Data: map[string]any{"text": "undone"}}))
+
+	for _, id := range []string{running, paid, free} {
+		assert.Equal(t, fuse.StateError, waitForEnd(t, other, id).Status)
+		trace, err := other.GetWorkflowTrace(t.Context(), id)
+		require.NoError(t, err)
+		undone := map[string]*fuse.StepUndo{}
+		for _, s := range trace.Steps {
+			undone[s.FunctionNodeID] = s.Undo
+		}
+		require.NotNil(t, undone["first"], id)
+		require.NotNil(t, undone["second"], id)
+		assert.Equal(t, "undone", undone["first"].Status)
+		assert.Equal(t, "undone", undone["second"].Status)
+		assert.False(t, undone["first"].StartedAt.Before(*undone["second"].CompletedAt), "the last step is undone first")
+	}
+}
+
+// Every node goes down while a worker has the step of a debounced execution, and the worker answers
+// once they are back.
+func TestRestart_allNodesKilledWhileAWorkerHasADebouncedStep_theAnswerCounts(t *testing.T) {
+	hc := NewHTTPClient()
+	urls := []string{"http://localhost:9091", "http://localhost:9092", "http://localhost:9093"}
+	c := sdkClient(t, hc, urls[1])
+	packageID, schemaID := workerPackage(t, c, fuse.Node{}, constantInput("name", "Ana"))
+	schema, err := c.GetSchema(t.Context(), schemaID)
+	require.NoError(t, err)
+	schema.Debounce = &fuse.Debounce{Wait: "2s"}
+	_, err = c.UpsertSchema(t.Context(), schemaID, *schema)
+	require.NoError(t, err)
+	joined, latest := runSchema(t, c, schemaID), runSchema(t, c, schemaID)
+	task := takeOne(t, c, packageID, "3m")
+	require.Equal(t, latest, task.WorkflowID)
+
+	docker(t, "kill", "fuse-e2e-1", "fuse-e2e-2", "fuse-e2e-3")
+	for i, url := range urls {
+		startAgain(t, "fuse-e2e-"+string(rune('1'+i)), url)
+	}
+	require.NoError(t, c.SendWorkerResult(t.Context(), task.TaskID, fuse.WorkerResultRequest{LeaseToken: task.LeaseToken, Data: map[string]any{"text": "in time"}}))
+
+	require.Equal(t, fuse.StateFinished, waitForEnd(t, c, latest).Status)
+	assert.Equal(t, fuse.StateCancelled, waitForEnd(t, c, joined).Status)
+	trace, err := c.GetWorkflowTrace(t.Context(), latest)
+	require.NoError(t, err)
+	assert.Len(t, outputs(trace, "greet"), 1)
+	assert.Len(t, outputs(trace, "print"), 1)
+}
+
+// The next node cannot go on with an execution whose history is gone from the bucket, and leaves it
+// open. Any node can cancel it.
+func TestRestart_historyGoneFromTheBucket_canBeCancelled(t *testing.T) {
+	hc := NewHTTPClient()
+	owner, other := sdkClient(t, hc, "http://localhost:9091"), sdkClient(t, hc, "http://localhost:9092")
+	schema := chain("restart-no-history", step{"rest", fnSleep, inputs{"duration": "20s"}}, step{"after", fnSum, inputs{"values": []any{1, 2}}})
+	_, err := owner.UpsertSchema(t.Context(), schema.ID, schema)
+	require.NoError(t, err)
+	id := runSchema(t, owner, schema.ID)
+	time.Sleep(time.Second)
+	docker(t, "kill", "fuse-e2e-1")
+	t.Cleanup(func() { startAgain(t, "fuse-e2e-1", "http://localhost:9091") })
+	bucket, err := objectstore.NewS3ObjectStore(t.Context(), objectstore.S3Config{
+		Endpoint: "http://localhost:9000", Bucket: "fuse-e2e", Region: "us-east-1", AccessKey: "rustfsadmin", SecretKey: "rustfsadmin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, bucket.DeletePrefix(t.Context(), "workflows/"+id+"/journal/"))
+
+	time.Sleep(50 * time.Second) // the lease of the dead node ends, and so would the pause
+	status, err := other.GetWorkflow(t.Context(), id)
+	require.NoError(t, err)
+	require.Equal(t, fuse.StateSleeping, status.Status, "it neither ends nor goes on by itself")
+	_, err = other.CancelWorkflow(t.Context(), id, "its history is gone")
+	require.NoError(t, err)
+
+	assert.Equal(t, fuse.StateCancelled, waitForEnd(t, other, id).Status)
+	trace, err := other.GetWorkflowTrace(t.Context(), id)
+	require.NoError(t, err)
+	assert.NotEmpty(t, trace.Steps)
 }

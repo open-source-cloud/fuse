@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/signals"
 )
 
 // signalBatchSize bounds how many signals one poll delivers.
@@ -49,6 +50,8 @@ type SignalDispatcherActor struct {
 	store   repositories.SignalRepository
 	tracker *activity.Tracker
 	polls   int
+	// lastPoll is when an idle engine last looked for the cancel of a workflow that cannot start.
+	lastPoll time.Time
 }
 
 // Init schedules the first poll.
@@ -68,8 +71,9 @@ func (a *SignalDispatcherActor) HandleMessage(_ gen.PID, message any) error {
 		a.Log().Warning("unknown message type: %T", message)
 		return nil
 	}
-	// Signals are only delivered to workflows that run here.
-	if a.tracker.Running() > 0 {
+	// Signals are only delivered to workflows that run here, and a cancel also to one that cannot start.
+	if a.tracker.Running() > 0 || (a.tracker.HasUnreadable() && !a.tracker.Skip(a.lastPoll)) {
+		a.lastPoll = time.Now()
 		a.poll()
 	}
 	if _, now := message.(signalPollNowMsg); now {
@@ -102,8 +106,11 @@ func (a *SignalDispatcherActor) poll() {
 			a.Log().Error("dropping unreadable signal %s: %s", sig.Key, msgErr)
 			continue
 		}
-		handlerName := gen.Atom(actornames.WorkflowHandlerName(sig.WorkflowID))
-		if sendErr := a.Send(handlerName, msg); sendErr != nil {
+		sendErr := a.Send(gen.Atom(actornames.WorkflowHandlerName(sig.WorkflowID)), msg)
+		if sendErr != nil && sig.Kind == signals.KindCancel && a.tracker.Unreadable(sig.WorkflowID.String()) {
+			sendErr = a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
+		}
+		if sendErr != nil {
 			// Not running here (yet): put it back for the next poll or another replica.
 			if releaseErr := a.store.Release(sig.ID); releaseErr != nil {
 				a.Log().Error("failed to release signal %s: %s", sig.Key, releaseErr)

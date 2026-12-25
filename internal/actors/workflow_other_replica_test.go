@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -51,6 +52,7 @@ func TestWorkflowSupervisor_CancelIsStoredForTheReplicaThatRunsTheWorkflow(t *te
 				config:             &config.Config{},
 				workflowRepository: repo,
 				signalStore:        store,
+				tracker:            activity.NewTracker(&config.Config{}),
 				slots:              repositories.NewMemorySlotRepository(),
 				debounces:          repositories.NewMemoryDebounceRepository(),
 			}

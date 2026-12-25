@@ -456,6 +456,10 @@ Finished steps that have an `undo` are [undone](UNDO.md) first, and the run is `
 
 An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
 
+A run whose history was deleted from the object store cannot go on after a restart, and stays open in case
+the history comes back. A cancel ends it, without undoing its steps. The steps in its trace have no inputs
+or outputs.
+
 ### Run metadata
 
 `runMetadata` in the workflow schema says which values to keep for each run, so that runs can be found by

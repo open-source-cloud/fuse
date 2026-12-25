@@ -12,6 +12,10 @@ type JournalRepository interface {
 	// LoadAll retrieves the full journal for a workflow, ordered by sequence
 	LoadAll(workflowID string) ([]workflow.JournalEntry, error)
 
+	// LoadSteps retrieves the journal without the inputs, results and data of its entries, which are in
+	// the object store. It works when they are gone from there.
+	LoadSteps(workflowID string) ([]workflow.JournalEntry, error)
+
 	// LastSequence returns the highest sequence number for a workflow
 	LastSequence(workflowID string) (uint64, error)
 

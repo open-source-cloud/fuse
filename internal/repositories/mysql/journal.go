@@ -145,11 +145,6 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 		return []workflow.JournalEntry{}, nil
 	}
 
-	parents, err := r.loadParentThreads(ctx, workflowID)
-	if err != nil {
-		return nil, err
-	}
-
 	// Fetch payloads in parallel with bounded concurrency.
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(10)
@@ -157,7 +152,6 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 
 	for i := range entryRows {
 		entries[i] = entryRows[i].entry
-		entries[i].ParentThreads = parents[entries[i].Sequence]
 		er := entryRows[i]
 		idx := i
 
@@ -200,6 +194,16 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 		return nil, fmt.Errorf("mysql/journal: fetch payloads: %w", err)
 	}
 	return entries, nil
+}
+
+// LoadSteps retrieves the journal without the inputs, results and data of its entries.
+func (r *JournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
+	rows, err := r.loadRows(context.Background(), workflowID)
+	entries := make([]workflow.JournalEntry, len(rows))
+	for i := range rows {
+		entries[i] = rows[i].entry
+	}
+	return entries, err
 }
 
 func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]journalRow, error) {
@@ -245,6 +249,16 @@ func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql/journal: rows error: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	parents, err := r.loadParentThreads(ctx, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].entry.ParentThreads = parents[out[i].entry.Sequence]
 	}
 	return out, nil
 }

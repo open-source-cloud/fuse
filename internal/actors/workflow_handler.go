@@ -246,12 +246,14 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	// The environment is the one saved with the workflow, so resolution stays deterministic across
 	// restart and recovery (ADR-0031).
 	a.workflow.SetSecretResolver(a.newSecretResolver(a.workflow.Environment()))
-	if saved && !a.loadJournal() {
+	if saved && !a.loadJournal(msg.args.cancel) {
 		return
 	}
 	if msg.args.cancel {
 		a.startRootSpan()
-		a.cancelWorkflow(false)
+		// An undo needs the outputs of the steps.
+		a.cancelWorkflow(a.tracker.Unreadable(id.String()))
+		a.tracker.SetUnreadable(id.String(), false)
 		return
 	}
 	if !a.enterDebounce(msg.args) || !a.enterConcurrencyLimit(msg.args) {
@@ -343,9 +345,16 @@ func (a *WorkflowHandler) load(id workflow.ID) bool {
 	return true
 }
 
-func (a *WorkflowHandler) loadJournal() bool {
+func (a *WorkflowHandler) loadJournal(cancel bool) bool {
 	id := a.workflow.ID()
 	entries, err := a.journalRepo.LoadAll(id.String())
+	// The workflow is not ended here: with a wrong bucket in the settings, every open one would be.
+	unreadable := errors.Is(err, objectstore.ErrObjectNotFound)
+	a.tracker.SetUnreadable(id.String(), unreadable)
+	if unreadable && cancel {
+		a.Log().Warning("cancelling workflow %s without its history: %s", id, err)
+		entries, err = a.journalRepo.LoadSteps(id.String())
+	}
 	if err != nil {
 		a.Log().Error("failed to load journal for workflow %s: %s", id, err)
 		a.leaving = true

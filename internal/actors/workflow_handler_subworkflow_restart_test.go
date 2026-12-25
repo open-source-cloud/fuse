@@ -60,6 +60,7 @@ import (
 	"testing"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/packages"
@@ -179,6 +180,7 @@ func subwfNewHandler(
 		graphService:        newAnyGraphs(),
 		workflow:            wf,
 		workerTasks:         newMemoryWorkerTasks(),
+		tracker:             activity.NewTracker(&config.Config{}),
 		forEachStates:       make(map[string]*internalworkflow.ForEachState),
 		iterThreadToForEach: make(map[uint16]string),
 	}

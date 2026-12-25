@@ -119,10 +119,24 @@ func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, ent
 	return refs, nil
 }
 
-// LoadAll retrieves the full journal for a workflow, ordered by sequence.
-func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry, error) {
-	ctx := context.Background()
+type journalRow struct {
+	entry     workflow.JournalEntry
+	inputRef  *string
+	resultRef *string
+	dataRef   *string
+}
 
+// LoadSteps retrieves the journal without the inputs, results and data of its entries.
+func (r *JournalRepository) LoadSteps(workflowID string) ([]workflow.JournalEntry, error) {
+	rows, err := r.loadRows(context.Background(), workflowID)
+	entries := make([]workflow.JournalEntry, len(rows))
+	for i := range rows {
+		entries[i] = rows[i].entry
+	}
+	return entries, err
+}
+
+func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]journalRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT sequence, entry_type, thread_id, function_node_id, exec_id,
 		       state, parent_threads, input_ref, result_ref, data_ref, created_at
@@ -135,16 +149,9 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 	}
 	defer rows.Close()
 
-	type entryRow struct {
-		entry     workflow.JournalEntry
-		inputRef  *string
-		resultRef *string
-		dataRef   *string
-	}
-
-	var entryRows []entryRow
+	var entryRows []journalRow
 	for rows.Next() {
-		var er entryRow
+		var er journalRow
 		var entryType string
 		var fnNodeID, execID, state *string
 		var parentThreads []int16
@@ -175,7 +182,17 @@ func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry,
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres/journal: rows error: %w", err)
 	}
+	return entryRows, nil
+}
 
+// LoadAll retrieves the full journal for a workflow, ordered by sequence.
+func (r *JournalRepository) LoadAll(workflowID string) ([]workflow.JournalEntry, error) {
+	ctx := context.Background()
+
+	entryRows, err := r.loadRows(ctx, workflowID)
+	if err != nil {
+		return nil, err
+	}
 	if len(entryRows) == 0 {
 		return []workflow.JournalEntry{}, nil
 	}

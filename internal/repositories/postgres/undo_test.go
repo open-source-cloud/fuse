@@ -37,6 +37,9 @@ func TestUndo_IsStored(t *testing.T) {
 	wf.SetState(workflow.StateRunning)
 	require.NoError(t, postgres.NewWorkflowRepository(pool, store).Save(wf))
 
+	t.Run("journal", func(t *testing.T) {
+		repotest.Accept(t, postgres.NewWorkflowRepository(pool, store), postgres.NewJournalRepository(pool, store), graph)
+	})
 	t.Run("trace", func(t *testing.T) {
 		repotest.TraceUndos(t, postgres.NewTraceRepository(pool, store), id)
 	})

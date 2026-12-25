@@ -6,6 +6,7 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -27,6 +28,7 @@ func NewWorkflowSupervisorFactory(
 	slots repositories.SlotRepository,
 	debounces repositories.DebounceRepository,
 	signalStore repositories.SignalRepository,
+	tracker *activity.Tracker,
 ) *WorkflowSupervisorFactory {
 	return &WorkflowSupervisorFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -38,6 +40,7 @@ func NewWorkflowSupervisorFactory(
 				slots:               slots,
 				debounces:           debounces,
 				signalStore:         signalStore,
+				tracker:             tracker,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
 			}
@@ -56,6 +59,7 @@ type WorkflowSupervisor struct {
 	slots               repositories.SlotRepository
 	debounces           repositories.DebounceRepository
 	signalStore         repositories.SignalRepository // nil with the memory driver
+	tracker             *activity.Tracker
 
 	workflowActors map[workflow.ID]gen.PID
 	// queuedTriggers are triggers waiting for another try, by workflow id
@@ -336,8 +340,8 @@ func (a *WorkflowSupervisor) requeue(id workflow.ID, trigger requeuedTrigger) {
 }
 
 // cancelAbsent cancels a workflow without an instance here. One that waits for a concurrency slot
-// or a debounce gets an instance that ends at once, so the end is saved and announced like any other. The cancel
-// of another one is left for the replica that runs it.
+// or a debounce, or whose history is gone, gets an instance that ends at once, so the end is saved and
+// announced like any other. The cancel of another one is left for the replica that runs it.
 func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 	id := msg.WorkflowID
 	waiting, err := a.slots.Leave(resolveNodeID(a.config), id.String())
@@ -348,7 +352,8 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 		a.Log().Error("failed to take workflow %s out of the queue: %s", id, err)
 		return
 	}
-	if !waiting {
+	_, starting := a.workflowActors[id]
+	if !waiting && (starting || !a.tracker.Unreadable(id.String())) {
 		cancelElsewhere(a, a.workflowRepository, a.signalStore, msg)
 		return
 	}
@@ -358,7 +363,7 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 		return
 	}
 	if err := a.spawnWorkflowActor(wf.Graph().ID(), id, wf.Environment(), nil, true); err != nil {
-		a.Log().Error("failed to cancel waiting workflow %s: %s", id, err)
+		a.Log().Error("failed to cancel workflow %s: %s", id, err)
 		cancelElsewhere(a, a.workflowRepository, a.signalStore, msg) // it left the queue, so it is cancelled when it starts
 	}
 }

@@ -2,16 +2,21 @@ package actors
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"ergo.services/ergo/gen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/activity"
+	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/signals"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
+	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -115,4 +120,93 @@ func TestWorkflowHandler_UnreadableJournal_KeepsACancelForTheNextInstance(t *tes
 	require.Len(t, store.all, 1)
 	assert.Equal(t, signals.KindCancel, store.all[0].Kind)
 	assert.Empty(t, spy.state, "the workflow must not be saved here")
+}
+
+type journalWithoutPayloads struct{ repositories.JournalRepository }
+
+func (journalWithoutPayloads) LoadAll(string) ([]internalworkflow.JournalEntry, error) {
+	return nil, fmt.Errorf("fetch input seq=1: %w", objectstore.ErrObjectNotFound)
+}
+
+func TestWorkflowHandler_HistoryGoneFromTheBucket(t *testing.T) {
+	setup := func(t *testing.T) (*WorkflowHandler, *terminalSaveSpy, workflow.ID) {
+		handler, spy := newTerminalHandler(t)
+		stored := handler.workflow
+		stored.SetState(internalworkflow.StateRunning)
+		require.NoError(t, spy.WorkflowRepository.Save(stored))
+		require.NoError(t, handler.journalRepo.Append(stored.ID().String(), stored.Journal().NewEntries()...))
+		handler.workflow, handler.rootSpan = nil, nil
+		handler.graphService = noMetadata{}
+		handler.claimRepo = repositories.NewMemoryClaimRepository()
+		handler.journalRepo = journalWithoutPayloads{handler.journalRepo}
+		handler.startSlots = make(chan struct{}, 1)
+		handler.tracker = activity.NewTracker(&config.Config{})
+		return handler, spy, stored.ID()
+	}
+
+	t.Run("a start leaves the workflow open", func(t *testing.T) {
+		handler, spy, id := setup(t)
+		require.NoError(t, handler.HandleMessage(gen.PID{}, startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: id}}))
+		assert.Empty(t, spy.state)
+		assert.True(t, handler.tracker.Unreadable(id.String()))
+	})
+
+	t.Run("a cancel ends it", func(t *testing.T) {
+		handler, spy, id := setup(t)
+		require.NoError(t, handler.HandleMessage(gen.PID{}, startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: id, cancel: true}}))
+		assert.Equal(t, internalworkflow.StateCancelled, spy.state)
+		assert.False(t, handler.tracker.Unreadable(id.String()))
+		entries, err := handler.journalRepo.LoadSteps(id.String())
+		require.NoError(t, err)
+		assert.Len(t, entries, 2, "the end is added to the steps that are still known")
+	})
+}
+
+type claimedSignals struct {
+	repositories.SignalRepository
+	pending  []*signals.Signal
+	released int
+}
+
+func (s *claimedSignals) ClaimPending(string, int) ([]*signals.Signal, error) {
+	return s.pending, nil
+}
+
+func (s *claimedSignals) Release(int64) error {
+	s.released++
+	return nil
+}
+
+// noInstanceProcess reaches every process but the instances of workflows.
+type noInstanceProcess struct{ queueProcess }
+
+func (p *noInstanceProcess) Send(to any, message any) error {
+	if to != gen.Atom(actornames.WorkflowSupervisorName) {
+		return gen.ErrProcessUnknown
+	}
+	return p.queueProcess.Send(to, message)
+}
+
+func TestSignalDispatcher_CancelOfAWorkflowWithoutHistoryGoesToTheSupervisor(t *testing.T) {
+	for _, unreadable := range []bool{true, false} {
+		id := workflow.NewID()
+		sig, err := signals.NewCancel(messaging.CancelWorkflowMessage{WorkflowID: id})
+		require.NoError(t, err)
+		store := &claimedSignals{pending: []*signals.Signal{sig}}
+		process := &noInstanceProcess{queueProcess{subwfProcess: subwfProcess{log: &subwfLog{}}}}
+		dispatcher := &SignalDispatcherActor{config: &config.Config{}, store: store, tracker: activity.NewTracker(&config.Config{})}
+		dispatcher.Process = process
+		dispatcher.tracker.SetUnreadable("another", true)
+		dispatcher.tracker.SetUnreadable(id.String(), unreadable)
+
+		require.NoError(t, dispatcher.HandleMessage(gen.PID{}, signalPollNowMsg{}))
+
+		if unreadable {
+			assert.Len(t, process.sent, 1)
+			assert.Zero(t, store.released)
+		} else {
+			assert.Empty(t, process.sent)
+			assert.Equal(t, 1, store.released)
+		}
+	}
 }
