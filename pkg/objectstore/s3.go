@@ -3,28 +3,46 @@ package objectstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"iter"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 // S3Config holds the configuration for an S3-compatible object store.
 type S3Config struct {
-	Endpoint  string
-	Bucket    string
-	Region    string
+	// Endpoint is the server. Empty means AWS S3 in Region, over TLS.
+	Endpoint string
+	Bucket   string
+	Region   string
+	// AccessKey and SecretKey sign the requests. Without them the AWS identity of the server does,
+	// such as the role of an ECS task, an EKS service account or an EC2 instance.
 	AccessKey string
 	SecretKey string
-	UseSSL    bool
+	// SessionToken goes with temporary keys.
+	SessionToken string
+	UseSSL       bool
+	// RejectHTML refuses HTML files with ErrHTMLRefused, for providers that do not allow them.
+	RejectHTML bool
 }
 
 // S3ObjectStore stores objects in an S3-compatible service (AWS S3, MinIO, LocalStack).
 type S3ObjectStore struct {
-	client *minio.Client
-	bucket string
+	client     *minio.Client
+	bucket     string
+	rejectHTML bool
+}
+
+// awsS3Endpoint is the address of AWS S3 in a region.
+func awsS3Endpoint(region string) string {
+	if strings.HasPrefix(region, "cn-") {
+		return "https://s3." + region + ".amazonaws.com.cn"
+	}
+	return "https://s3." + region + ".amazonaws.com"
 }
 
 // normalizeS3Endpoint converts OBJECT_STORE_S3_ENDPOINT values into the host:port
@@ -65,13 +83,20 @@ func normalizeS3Endpoint(endpoint string, useSSL bool) (host string, secure bool
 // NewS3ObjectStore creates an S3-backed object store. It ensures the bucket
 // exists, creating it if necessary.
 func NewS3ObjectStore(ctx context.Context, cfg S3Config) (*S3ObjectStore, error) {
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = awsS3Endpoint(cfg.Region)
+	}
 	endpoint, useSSL, err := normalizeS3Endpoint(cfg.Endpoint, cfg.UseSSL)
+	if err != nil {
+		return nil, err
+	}
+	creds, err := s3Credentials(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	client, err := minio.New(endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Creds:  creds,
 		Secure: useSSL,
 		Region: cfg.Region,
 	})
@@ -89,11 +114,14 @@ func NewS3ObjectStore(ctx context.Context, cfg S3Config) (*S3ObjectStore, error)
 		}
 	}
 
-	return &S3ObjectStore{client: client, bucket: cfg.Bucket}, nil
+	return &S3ObjectStore{client: client, bucket: cfg.Bucket, rejectHTML: cfg.RejectHTML}, nil
 }
 
 // Put uploads data to the S3 bucket under the given key.
 func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error {
+	if s.rejectHTML && isHTML(key, data) {
+		return fmt.Errorf("objectstore/s3: put %q: %w", key, ErrHTMLRefused)
+	}
 	reader := bytes.NewReader(data)
 	_, err := s.client.PutObject(ctx, s.bucket, key, reader, int64(len(data)), minio.PutObjectOptions{
 		ContentType: "application/json",
@@ -106,25 +134,21 @@ func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error 
 
 // Get retrieves data from the S3 bucket by key.
 func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	// One request brings the size and the content. Client.GetObject asks for them apart, and fails when
+	// the object is replaced in between.
+	body, info, _, err := minio.Core{Client: s.client}.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == s3NoSuchKey {
+			return nil, ErrObjectNotFound
+		}
 		return nil, fmt.Errorf("objectstore/s3: get %q: %w", key, err)
 	}
-	defer func() { _ = obj.Close() }()
+	defer func() { _ = body.Close() }()
 
 	// Reading into a buffer of the object's size avoids the copies of a growing one.
 	var data bytes.Buffer
-	info, err := obj.Stat()
-	if err == nil {
-		data.Grow(int(info.Size) + bytes.MinRead)
-		_, err = data.ReadFrom(obj)
-	}
-	if err != nil {
-		// MinIO client returns an error when the object doesn't exist.
-		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == s3NoSuchKey {
-			return nil, ErrObjectNotFound
-		}
+	data.Grow(int(max(info.Size, 0)) + bytes.MinRead)
+	if _, err := data.ReadFrom(body); err != nil {
 		return nil, fmt.Errorf("objectstore/s3: read %q: %w", key, err)
 	}
 	return data.Bytes(), nil
@@ -135,6 +159,43 @@ func (s *S3ObjectStore) Delete(ctx context.Context, key string) error {
 	err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 	if err != nil {
 		return fmt.Errorf("objectstore/s3: delete %q: %w", key, err)
+	}
+	return nil
+}
+
+// DeletePrefix lists the objects under the prefix and removes them in batches. Besides deleting,
+// the access key needs permission to list the bucket.
+func (s *S3ObjectStore) DeletePrefix(ctx context.Context, prefix string) error {
+	if err := checkPrefix(prefix); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var listErr error
+	found := make(chan minio.ObjectInfo)
+	go func() {
+		defer close(found)
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+			if obj.Err != nil {
+				listErr = obj.Err
+				return
+			}
+			select {
+			case found <- obj:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	var removeErr error
+	for failed := range s.client.RemoveObjects(ctx, s.bucket, found, minio.RemoveObjectsOptions{}) {
+		removeErr = fmt.Errorf("remove %q: %w", failed.ObjectName, failed.Err)
+	}
+	// The result channel closes only after found did, so listErr is set by now.
+	if err := errors.Join(listErr, removeErr); err != nil {
+		return fmt.Errorf("objectstore/s3: delete prefix %q: %w", prefix, err)
 	}
 	return nil
 }
@@ -165,4 +226,49 @@ func (s *S3ObjectStore) Exists(ctx context.Context, key string) (bool, error) {
 		return false, fmt.Errorf("objectstore/s3: stat %q: %w", key, err)
 	}
 	return true, nil
+}
+
+// Folders goes through the names of the folders under prefix. The access key needs permission to
+// list the bucket.
+func (s *S3ObjectStore) Folders(ctx context.Context, prefix string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		if err := checkPrefix(prefix); err != nil {
+			yield("", err)
+			return
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix}) {
+			if obj.Err != nil {
+				yield("", fmt.Errorf("objectstore/s3: list %q: %w", prefix, obj.Err))
+				return
+			}
+			folder, ok := strings.CutSuffix(strings.TrimPrefix(obj.Key, prefix), "/")
+			if ok && !yield(folder, nil) {
+				return
+			}
+		}
+	}
+}
+
+// LastModified returns the time of the newest object under prefix.
+func (s *S3ObjectStore) LastModified(ctx context.Context, prefix string) (time.Time, error) {
+	if err := checkPrefix(prefix); err != nil {
+		return time.Time{}, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var newest time.Time
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if obj.Err != nil {
+			return time.Time{}, fmt.Errorf("objectstore/s3: list %q: %w", prefix, obj.Err)
+		}
+		if obj.LastModified.After(newest) {
+			newest = obj.LastModified
+		}
+	}
+	if newest.IsZero() {
+		return time.Time{}, ErrObjectNotFound
+	}
+	return newest, nil
 }

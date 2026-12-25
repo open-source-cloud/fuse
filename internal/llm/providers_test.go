@@ -183,3 +183,73 @@ func TestProvider_NoModelErrors(t *testing.T) {
 
 	require.ErrorIs(t, err, llm.ErrNoModel)
 }
+
+func TestProvider_JSONSchemaReachesEachBackend(t *testing.T) {
+	schema := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"total": map[string]any{"type": "integer"}},
+		"required":   []string{"total"},
+	}
+	object := func(v any, keys ...string) map[string]any {
+		for _, key := range keys {
+			v = v.(map[string]any)[key]
+		}
+		return v.(map[string]any)
+	}
+	tests := []struct {
+		provider string
+		response string
+		schema   func(body map[string]any) map[string]any
+	}{
+		{llm.ProviderOpenAI, chatCompletion, func(b map[string]any) map[string]any {
+			return object(b, "response_format", "json_schema", "schema")
+		}},
+		{llm.ProviderAnthropic, anthropicMessage, func(b map[string]any) map[string]any {
+			return object(b, "output_config", "format", "schema")
+		}},
+		{llm.ProviderGemini, geminiContent, func(b map[string]any) map[string]any {
+			return object(b, "generationConfig", "responseJsonSchema")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.provider, func(t *testing.T) {
+			srv := newBackend(t, tt.response)
+			p := llm.NewProvider(llm.Config{Name: tt.provider, APIKey: "key", BaseURL: srv.URL, Model: "m", JSONSchemaOutput: true})
+			assert.True(t, p.JSONSchemaOutput())
+			m, err := p.Model(t.Context(), "")
+			require.NoError(t, err)
+
+			for _, err := range m.GenerateContent(t.Context(), &model.LLMRequest{
+				Contents: []*genai.Content{genai.NewContentFromText("how much?", genai.RoleUser)},
+				Config:   &genai.GenerateContentConfig{ResponseMIMEType: "application/json", ResponseJsonSchema: schema},
+			}, false) {
+				require.NoError(t, err)
+			}
+
+			assert.Contains(t, tt.schema(srv.body)["properties"], "total")
+			assert.NotContains(t, srv.body, "tools")
+		})
+	}
+}
+
+func TestProvider_AnthropicPromptCache(t *testing.T) {
+	const cached = `{"id":"msg_1","type":"message","role":"assistant","model":"m","stop_reason":"end_turn",
+		"content":[{"type":"text","text":"hi"}],
+		"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":3}}`
+	for _, ttl := range []string{"", "1h"} {
+		t.Run("ttl "+ttl, func(t *testing.T) {
+			srv := newBackend(t, cached)
+
+			resp := generate(t, llm.Config{Name: llm.ProviderAnthropic, APIKey: "key", BaseURL: srv.URL, Model: "m", PromptCache: ttl}, "")
+
+			raw, err := json.Marshal(srv.body["system"])
+			require.NoError(t, err)
+			if ttl == "" {
+				assert.NotContains(t, string(raw), "cache_control")
+			} else {
+				assert.Contains(t, string(raw), `"cache_control":{"ttl":"1h","type":"ephemeral"}`)
+			}
+			assert.Equal(t, llm.Usage{PromptTokens: 100, CompletionTokens: 3, TotalTokens: 103, CachedTokens: 90}, llm.UsageFrom(resp.UsageMetadata))
+		})
+	}
+}

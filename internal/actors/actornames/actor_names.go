@@ -28,6 +28,9 @@ const PgListenerActorName = "pg_listener"
 // CronSchedulerName is the cron scheduler actor name.
 const CronSchedulerName = "cron_scheduler"
 
+// IdempotencyCleanerName is the actor that deletes expired idempotency keys.
+const IdempotencyCleanerName = "idempotency_cleaner"
+
 // EventTriggerName is the event trigger actor name.
 const EventTriggerName = "event_trigger"
 
@@ -36,6 +39,15 @@ const EmailReceiverName = "email_receiver"
 
 // SignalDispatcherActorName is the actor that delivers stored workflow signals.
 const SignalDispatcherActorName = "signal_dispatcher"
+
+// PackageSyncName is the actor that registers the packages other replicas saved.
+const PackageSyncName = "package_sync"
+
+// ExecutionCleanerName is the actor that deletes ended executions after their retention period.
+const ExecutionCleanerName = "execution_cleaner"
+
+// OrphanCleanerName is the actor that deletes stored payloads no execution points at.
+const OrphanCleanerName = "orphan_cleaner"
 
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"

@@ -1,4 +1,6 @@
-# Cloud packages (`fuse/pkg/aws`, `fuse/pkg/gcp`, `fuse/pkg/azure`)
+# AWS, Google Cloud and Azure
+
+Package id: `fuse/pkg/aws`, `fuse/pkg/gcp`, `fuse/pkg/azure`
 
 Object storage and messaging on the three main clouds, with their official Go SDKs. The
 storage functions have the same inputs and outputs on every provider, so a workflow can move
@@ -29,7 +31,8 @@ Map keys from a credential (ADR-0031) on the edge, never as literals:
 A node without its own credentials fails by default. The server's own cloud identity (its IAM
 role, Application Default Credentials or managed identity) belongs to the engine, and every
 workflow author would share it. Set `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true` only on a server
-where everyone who can save a schema may use that identity. With it on, the schema still picks
+where everyone who can save a schema may use that identity
+([setup on AWS](../DEPLOYMENT.md#running-on-aws-with-a-role)). With it on, the schema still picks
 `endpoint`, `accountUrl` and `namespace`, so the identity's credentials go to whatever host the
 author names: AWS signs requests to a custom `endpoint` and sends the role's session token in
 the `X-Amz-Security-Token` header, and Azure sends the managed identity's bearer token to the
@@ -37,7 +40,7 @@ account URL. GCP nodes need no key when
 `STORAGE_EMULATOR_HOST` or `PUBSUB_EMULATOR_HOST` points them at an emulator.
 
 `endpoint` with `forcePathStyle: true` points the S3 functions at any S3 compatible store
-(Cloudflare R2, MinIO, LocalStack). `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` work
+(MinIO, an [emulator](../SETUP.md#cloud-emulators), and Cloudflare R2, which also has [its own package](cloudflare.md)). `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` work
 for the GCP functions.
 
 ## Storage

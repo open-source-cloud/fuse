@@ -2,6 +2,9 @@
 
 FUSE ships a Helm chart under [`deploy/helm/fuse/`](../deploy/helm/fuse/). It targets any CNCF-compatible cluster (EKS, GKE, AKS, on-prem, etc.); wire your own Ingress or cloud load balancer in front of the Service.
 
+For a cloud without Kubernetes, there are step by step tutorials for
+[AWS, Google Cloud, Azure and DigitalOcean](deploy/README.md).
+
 ## Prerequisites
 
 - Kubernetes 1.24+ (typical; align with your platform)
@@ -88,7 +91,7 @@ You must run a reachable **etcd** cluster yourself; the chart does not deploy et
 
 ### Schema replication (cluster mode)
 
-After a successful `PUT /v1/schemas/{schemaID}` on one pod, the engine publishes the schema via [ergo Events](https://docs.ergo.services/basics/events); other pods apply it locally **without** republishing (best-effort fan-out, no quorum). Concurrent conflicting edits can still diverge; this does not replace a durable shared store for strong consistency.
+With PostgreSQL or MySQL, every pod reads the schemas from the database, so a saved schema works on all of them at once and nothing is sent between pods. Use a shared database for any cluster: with the memory driver each pod keeps its own schemas, and the engine only tries to send them to the others through [ergo Events](https://docs.ergo.services/basics/events), without any guarantee that they arrive.
 
 For non-Helm deployments, set variables so peer names match each node’s actual ergo name (`CLUSTER_NODE_NAME` is only used when it contains `@`; otherwise the node name is derived from `POD_NAME` + `CLUSTER_HEADLESS_SERVICE_FQDN` or `POD_IP`). For etcd discovery, set `CLUSTER_ETCD_ENDPOINTS` and use the same application name (`fuse_app`) across nodes.
 
@@ -99,9 +102,192 @@ Environment variables are injected from a ConfigMap (`values.yaml` key `env`). D
 Probes (defaults in `values.yaml`):
 
 - **Liveness:** `GET /health` on the HTTP port  
-- **Readiness:** `GET /health` on the HTTP port  
+- **Readiness:** `GET /readyz` on the HTTP port, 503 until the node can start workflows and reach its database  
 
 Tune `initialDelaySeconds`, `resources`, and `affinity` for your SLOs.
+
+## Secrets
+
+`SECRETS_DRIVER` picks where `{{secret:NAME}}` and credentials are read from
+([ADR-0031](adr/0031-settings-secrets-and-environments.md)):
+
+| Driver | Where the values live |
+| --- | --- |
+| `memory` (default) | The process, seeded from `FUSE_SECRET_<NAME>` variables. For development |
+| `postgres`, `mysql` | The Fuse database, encrypted with `SECRETS_ENCRYPTION_KEY` (a base64 key of 32 bytes) |
+| `vault` | HashiCorp Vault or OpenBao, in a KV version 2 engine. Read-only |
+| `infisical` | An Infisical project. Read-only |
+| `aws-secrets-manager` | AWS Secrets Manager. Read-only |
+| `aws-parameter-store` | AWS Systems Manager Parameter Store. Read-only |
+| `gcp-secret-manager` | Google Cloud Secret Manager. Read-only |
+| `azure-key-vault` | Azure Key Vault. Read-only |
+
+With the read-only ones, you create and rotate values in the external service, and Fuse only reads them. A
+value is kept in memory for `SECRETS_CACHE_TTL` (`30s`), so a rotated secret reaches new runs within
+that time. When the service cannot be reached and the value is not in memory, the workflow step that needs it fails.
+
+A name that the external service does not have is looked up in the `FUSE_SECRET_<NAME>` variables, so you
+can move secrets one by one. When both have it, the external service wins.
+
+With an external service, the names of environments, secrets and credentials may only have letters,
+digits and `_ . @ + = -`. Any other name is refused before the service is asked, so a workflow cannot
+use a name such as `../staging/API_KEY` to read another environment.
+
+### Vault
+
+A secret is at `<mount>/<prefix>/<environment>/<NAME>` under the key `value`. A credential is one
+secret at `<mount>/<prefix>/<environment>/cred/<id>`, with one key per field:
+
+```bash
+vault kv put secret/fuse/production/API_KEY value=...
+vault kv put secret/fuse/production/cred/smtp host=... user=... password=...
+```
+
+The token needs only `read` on `<mount>/data/<prefix>/*`.
+
+| Variable | Value |
+| --- | --- |
+| `VAULT_ADDR`, `VAULT_NAMESPACE`, `VAULT_CACERT` | Read by the Vault client as usual |
+| `VAULT_TOKEN` | A fixed token. Fuse does not renew it, so prefer one of the next two |
+| `SECRETS_VAULT_ROLE_ID`, `SECRETS_VAULT_SECRET_ID` | Sign in with AppRole |
+| `SECRETS_VAULT_KUBERNETES_ROLE` | Sign in with the service account of the pod |
+| `SECRETS_VAULT_MOUNT` | `secret` by default |
+| `SECRETS_PREFIX` | `fuse` by default |
+
+### Infisical
+
+Create a machine identity with Universal Auth and give it read access to the project. A secret is in
+the folder `SECRETS_INFISICAL_PATH`, and a credential is the folder `cred/<id>` inside it, with one
+secret per field.
+
+| Variable | Value |
+| --- | --- |
+| `SECRETS_INFISICAL_PROJECT_ID` | The project |
+| `SECRETS_INFISICAL_CLIENT_ID`, `SECRETS_INFISICAL_CLIENT_SECRET` | The machine identity |
+| `SECRETS_INFISICAL_PATH` | `/` by default |
+| `SECRETS_INFISICAL_ENVIRONMENTS` | Which Infisical environment each Fuse environment reads, as in `default:prod,production:prod`. One that is not listed has the same name in both |
+| `SECRETS_INFISICAL_SITE_URL` | Only for a self-hosted server |
+
+### AWS, Google Cloud and Azure
+
+Fuse uses the identity of the machine it runs on, the way each cloud's own tools do: an IAM role, a
+workload identity or a managed identity. No key is needed inside that cloud. Outside it, set the
+usual variables, such as `AWS_ACCESS_KEY_ID`, `GOOGLE_APPLICATION_CREDENTIALS` or `AZURE_CLIENT_ID`.
+
+Where the secret `API_KEY` and the credential `smtp` of the environment `production` live:
+
+| Driver | Secret | Credential |
+| --- | --- | --- |
+| `aws-secrets-manager` | `fuse/production/API_KEY` | `fuse/production/cred/smtp` |
+| `aws-parameter-store` | `/fuse/production/API_KEY` | `/fuse/production/cred/smtp/<field>`, one per field |
+| `gcp-secret-manager` | `fuse--production--API_KEY` | `fuse--production--cred--smtp` |
+| `azure-key-vault` | `fuse--production--API-KEY` | `fuse--production--cred--smtp` |
+
+- Except in Parameter Store, a credential is one secret with a JSON object, as in
+  `{"host": "...", "user": "...", "password": "..."}`.
+- Google and Azure allow fewer characters. A `.` becomes `_` on Google, and `_` and `.` become `-` on
+  Azure. An environment name with one of those characters, or with `--`, is refused there, because two
+  environments could end up with the same name.
+- `fuse` is `SECRETS_PREFIX`.
+
+| Driver | Settings | Permission |
+| --- | --- | --- |
+| `aws-secrets-manager` | `AWS_REGION` | `secretsmanager:GetSecretValue` on `secret:fuse/*`, and `kms:Decrypt` with your own key |
+| `aws-parameter-store` | `AWS_REGION` | `ssm:GetParameter` on `parameter/fuse/*`, and `kms:Decrypt` with your own key |
+| `gcp-secret-manager` | `SECRETS_GCP_PROJECT` | Secret Manager Secret Accessor on the project. Granted per secret, a missing one answers as forbidden and the `FUSE_SECRET_*` value is not used |
+| `azure-key-vault` | `SECRETS_AZURE_VAULT_URL` | Key Vault Secrets User |
+
+## Running on AWS with a role
+
+On AWS, Fuse can use the IAM role of its ECS task, EKS pod or EC2 instance, with no access keys. AWS
+renews the credentials of a role every few hours, and Fuse follows without a restart.
+
+| Part | How to use the role |
+| --- | --- |
+| File storage (`OBJECT_STORE_DRIVER=s3`) | Leave `OBJECT_STORE_S3_ACCESS_KEY` and `OBJECT_STORE_S3_SECRET_KEY` unset |
+| Secrets (`aws-secrets-manager`, `aws-parameter-store`) | Nothing to set |
+| Nodes for S3, SQS and SNS, and the SQS trigger | `CLOUD_ALLOW_AMBIENT_CREDENTIALS=true`, and no credential in the workflow |
+
+The switch in the last row is off by default, because it lets everyone who can save a workflow use the
+role. See [cloud packages](packages/cloud.md#credentials) before you turn it on.
+
+Keys win over the role: check that `AWS_ACCESS_KEY_ID` is not set either. The database still uses the
+user and password of its connection string. Signing in to RDS with a role is not supported.
+
+### Settings
+
+```bash
+AWS_REGION=us-east-1
+OBJECT_STORE_DRIVER=s3
+OBJECT_STORE_S3_BUCKET=my-fuse-bucket
+```
+
+- Leave `OBJECT_STORE_S3_ENDPOINT` unset. Fuse then uses AWS S3 in the region, over TLS.
+- Fargate and EKS roles for service accounts set `AWS_REGION` by themselves. Set it yourself elsewhere.
+- Create the bucket first. Fuse creates a missing one only when the role has `s3:CreateBucket`.
+
+### Permissions
+
+The file storage needs this policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::my-fuse-bucket"},
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::my-fuse-bucket/*"
+    }
+  ]
+}
+```
+
+Add only what you use:
+
+| For | Actions |
+| --- | --- |
+| A bucket encrypted with your own KMS key | `kms:GenerateDataKey` and `kms:Decrypt` on the key |
+| Secrets | See [the table above](#aws-google-cloud-and-azure) |
+| SQS trigger | `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue |
+| `sqs-send`, `sns-publish` | `sqs:SendMessage` on the queue, `sns:Publish` on the topic |
+| S3 nodes | `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on the buckets they use |
+
+### Where the role goes
+
+- **ECS (Fargate or EC2):** put it in `taskRoleArn` of the task definition. `executionRoleArn` is another
+  role: ECS uses it to pull the image and write logs, and Fuse never sees it.
+- **EKS, role for the service account (IRSA):** annotate the service account of the chart.
+
+  ```yaml
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/fuse
+  objectStore:
+    driver: s3
+    s3Bucket: my-fuse-bucket
+    s3Region: us-east-1
+  ```
+
+- **EKS Pod Identity:** install the Pod Identity agent and associate the role with the namespace and the
+  service account of the chart. No annotation is needed. Set `AWS_REGION` in `env` of the chart.
+- **EC2:** attach an instance profile. Docker with a bridge network is one hop further from the
+  metadata service, so set the hop limit of the instance metadata options to 2.
+
+On EC2, an HTTP step of a workflow can also reach the metadata service and read the credentials of the
+role, even with `CLOUD_ALLOW_AMBIENT_CREDENTIALS` off. Give the role only what every workflow author may
+use, or run Fuse on ECS or EKS.
+
+### When it does not work
+
+Fuse checks the bucket when it starts, so a wrong role stops it with a message in the log:
+
+| Message | Cause |
+| --- | --- |
+| `no access key is set and no AWS role was found` | The task, pod or instance has no role, or the container cannot reach the metadata service |
+| `check bucket ...: Access Denied` | The role has no `s3:ListBucket` on the bucket, or the bucket belongs to another account |
+| `set both the access key and the secret key` | Only one of the two is set |
 
 ## Service
 
@@ -110,9 +296,12 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 ## Production and HA checklist
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
-2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are replicated across peers in cluster mode via ergo Events (see above). Configure durable stores for crash safety and consistent behavior across restarts.
-3. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions.
-4. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
+2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are read from the shared database (see above). Configure durable stores for crash safety and consistent behavior across restarts.
+3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.
+4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
+   each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
+   `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
+5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
 
 ## Sending traces and metrics
 

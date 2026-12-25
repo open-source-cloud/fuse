@@ -1,6 +1,6 @@
 # 0037. Package workers over HTTP
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: FUSE maintainers
 
@@ -37,6 +37,13 @@ environment, input}` off the function pool. The worker answers:
 - `202` when it will post the output later to `POST /v1/workflows/{workflowId}/execs/{execId}`
   (with an API key that has the write scope);
 - anything else, which fails the node with the worker's answer.
+
+A worker has no access to the object store, so a `200` answer can carry files next to the output:
+`"files": [{"file": "<key>", "contentBase64": "..."}]`. The engine saves them under the `files/`
+folder before the node finishes, and the node fails when one cannot be saved. The request has
+`"acceptsFiles": true` when the engine does this. It is not set by older engines, nor when an agent
+calls the function as a tool, because a model must not choose which file is replaced. A worker
+should then refuse to make a file. Answers sent later, after a `202`, carry no files.
 
 `PACKAGE_WORKERS_TOKEN` is sent as a bearer token so workers can reject other callers; the engine refuses to start with a token and no `PACKAGE_WORKERS_ALLOWED_HOSTS`, so the token only goes to listed hosts, and
 `PACKAGE_WORKERS_TIMEOUT` (default 5m) bounds one call. Secret inputs are sent in plaintext, as an

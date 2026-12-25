@@ -2,13 +2,16 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/google/uuid"
 )
 
 // MinAdminKeyLength is the minimum length of API_AUTH_ADMIN_KEY.
@@ -42,6 +45,7 @@ type (
 		ObjectStore ObjectStoreConfig
 		HA          HAConfig
 		Idle        IdleConfig
+		Retention   RetentionConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -58,6 +62,15 @@ type (
 		Signals     SignalsConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
+		Failure     FailureConfig
+		A2A         A2AConfig
+	}
+
+	// FailureConfig configures the notices about failed workflows (ADR-0057).
+	FailureConfig struct {
+		// Notify is who to tell when a workflow without its own onFailure fails: a JSON list, as in
+		// onFailure.notify. References resolve in FUSE_ENVIRONMENT.
+		Notify string `env:"FAILURE_NOTIFY"`
 	}
 
 	// SQLConfig configures the sql package.
@@ -130,6 +143,19 @@ type (
 		Enabled bool `env:"MCP_ENABLED" envDefault:"true"`
 	}
 
+	// A2AConfig configures the Agent2Agent protocol (ADR-0063).
+	A2AConfig struct {
+		// Enabled serves the workflows whose schema publishes them as an agent, at
+		// /a2a/{schemaID}. It uses the same API keys as the HTTP API.
+		Enabled bool `env:"A2A_ENABLED" envDefault:"true"`
+		// MaxWait is how long a message waits for the workflow to end before the caller gets the
+		// task as it is. Keep it under the time after which a proxy in front cuts requests.
+		MaxWait time.Duration `env:"A2A_MAX_WAIT" envDefault:"15s"`
+		// AllowedPrivateNetworks is the comma separated list of non-public networks, in CIDR form,
+		// where a2a nodes may call an agent. Empty means public addresses only.
+		AllowedPrivateNetworks []netip.Prefix `env:"A2A_ALLOWED_PRIVATE_NETWORKS" envSeparator:","`
+	}
+
 	// APIAuthConfig configures API key authentication of the HTTP API (ADR-0034).
 	APIAuthConfig struct {
 		// Enabled requires a valid API key on every /v1 route except webhooks. Off by default
@@ -185,12 +211,49 @@ type (
 	// reference secrets by name; the engine resolves them per environment at
 	// input-mapping time and redacts them from all sinks.
 	SecretsConfig struct {
-		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql"
-		// (both encrypted at rest). Infisical is added in a follow-up.
+		// Driver selects the backend: "memory" (default, dev), "postgres" or "mysql" (both
+		// encrypted at rest), or a read-only external manager: "vault", "infisical",
+		// "aws-secrets-manager", "aws-parameter-store", "gcp-secret-manager" or "azure-key-vault".
 		Driver string `env:"SECRETS_DRIVER" envDefault:"memory"`
 		// EncryptionKey is a base64-encoded 32-byte AES-256 key; required for the
 		// postgres and mysql drivers.
 		EncryptionKey string `env:"SECRETS_ENCRYPTION_KEY"`
+		// CacheTTL is how long a value read from an external manager is kept in memory (0 = never).
+		CacheTTL time.Duration `env:"SECRETS_CACHE_TTL" envDefault:"30s"`
+		// Prefix starts the name of every secret in an external manager, before the environment.
+		Prefix    string `env:"SECRETS_PREFIX" envDefault:"fuse"`
+		Vault     VaultSecretsConfig
+		Infisical InfisicalSecretsConfig
+		// GCPProject is the project of the gcp-secret-manager driver.
+		GCPProject string `env:"SECRETS_GCP_PROJECT"`
+		// AzureVaultURL is the address of the vault of the azure-key-vault driver.
+		AzureVaultURL string `env:"SECRETS_AZURE_VAULT_URL"`
+	}
+
+	// VaultSecretsConfig locates the secrets in HashiCorp Vault or OpenBao. The address, namespace,
+	// TLS settings and a fixed token come from the standard VAULT_* variables.
+	VaultSecretsConfig struct {
+		// Mount is the path of the KV version 2 engine.
+		Mount string `env:"SECRETS_VAULT_MOUNT" envDefault:"secret"`
+		// RoleID and SecretID sign in with AppRole.
+		RoleID   string `env:"SECRETS_VAULT_ROLE_ID"`
+		SecretID string `env:"SECRETS_VAULT_SECRET_ID"`
+		// KubernetesRole signs in with the pod's service account.
+		KubernetesRole string `env:"SECRETS_VAULT_KUBERNETES_ROLE"`
+	}
+
+	// InfisicalSecretsConfig locates the secrets in an Infisical project, read as a machine identity
+	// with Universal Auth.
+	InfisicalSecretsConfig struct {
+		// SiteURL is the address of a self-hosted server. Empty means Infisical Cloud.
+		SiteURL      string `env:"SECRETS_INFISICAL_SITE_URL"`
+		ProjectID    string `env:"SECRETS_INFISICAL_PROJECT_ID"`
+		ClientID     string `env:"SECRETS_INFISICAL_CLIENT_ID"`
+		ClientSecret string `env:"SECRETS_INFISICAL_CLIENT_SECRET"`
+		// Path is the folder of the secrets in every environment.
+		Path string `env:"SECRETS_INFISICAL_PATH" envDefault:"/"`
+		// Environments maps Fuse environments to Infisical slugs, as in "default:prod,staging:staging".
+		Environments map[string]string `env:"SECRETS_INFISICAL_ENVIRONMENTS"`
 	}
 
 	// LLMConfig configures the available LLM provider connections. Each provider
@@ -203,6 +266,23 @@ type (
 		Ollama          LLMProviderConfig `envPrefix:"LLM_OLLAMA_"`
 		Gemini          LLMProviderConfig `envPrefix:"LLM_GEMINI_"`
 		Anthropic       LLMProviderConfig `envPrefix:"LLM_ANTHROPIC_"`
+		// AnthropicPromptCache is how long Anthropic keeps the start of a prompt: "5m", "1h" or empty
+		// for no cache.
+		AnthropicPromptCache string `env:"LLM_ANTHROPIC_PROMPT_CACHE"`
+		SpendLimit           LLMSpendLimitConfig
+		// Prices lists what models cost in US dollars per million prompt and completion tokens, as
+		// "provider/model=prompt:completion", for example "openai/gpt-4o=2.50:10".
+		Prices []string `env:"LLM_PRICES" envSeparator:","`
+	}
+
+	// LLMSpendLimitConfig caps what AI nodes may spend, in US dollars (ADR-0058). 0 is no limit.
+	// A workflow can set its own limits too, and every limit applies.
+	LLMSpendLimitConfig struct {
+		// RunUSD caps each run of every workflow.
+		RunUSD float64 `env:"LLM_SPEND_LIMIT_RUN_USD" envDefault:"0"`
+		// DayUSD and MonthUSD cap all workflows together, per day and calendar month in UTC.
+		DayUSD   float64 `env:"LLM_SPEND_LIMIT_DAY_USD" envDefault:"0"`
+		MonthUSD float64 `env:"LLM_SPEND_LIMIT_MONTH_USD" envDefault:"0"`
 	}
 
 	// LLMProviderConfig configures a single LLM provider connection.
@@ -215,6 +295,9 @@ type (
 		// provider's apiKey is taken from that credential's apiKey field (resolved per environment).
 		Credential  string  `env:"CREDENTIAL"`
 		Temperature float32 `env:"TEMPERATURE" envDefault:"0.7"`
+		// JSONSchemaOutput asks for structured answers through the provider's JSON output instead of
+		// a forced tool call (ADR-0030). Its models must support it.
+		JSONSchemaOutput bool `env:"JSON_SCHEMA_OUTPUT" envDefault:"false"`
 	}
 
 	// ParamsConfig configuration parameters
@@ -290,6 +373,11 @@ type (
 		S3AccessKey string `env:"OBJECT_STORE_S3_ACCESS_KEY"`
 		S3SecretKey string `env:"OBJECT_STORE_S3_SECRET_KEY"`
 		S3UseSSL    bool   `env:"OBJECT_STORE_S3_USE_SSL" envDefault:"false"`
+		// OrphanAge deletes payloads of executions that are not in the database once they are this
+		// old (0 = never). It needs a database, and a bucket no other database uses.
+		OrphanAge time.Duration `env:"OBJECT_STORE_ORPHAN_AGE" envDefault:"0"`
+		// S3RejectHTML refuses to upload HTML files, which some providers delete or forbid.
+		S3RejectHTML bool `env:"OBJECT_STORE_S3_REJECT_HTML" envDefault:"false"`
 		// Platform holds the variables managed platforms inject when a bucket is attached.
 		Platform PlatformBucketConfig
 	}
@@ -302,11 +390,24 @@ type (
 		Region    string `env:"AWS_DEFAULT_REGION"`
 		AccessKey string `env:"AWS_ACCESS_KEY_ID"`
 		SecretKey string `env:"AWS_SECRET_ACCESS_KEY"`
+		// SessionToken goes with temporary keys.
+		SessionToken string `env:"AWS_SESSION_TOKEN"`
+		// AWSRegion is what AWS sets in its containers. AWS_DEFAULT_REGION comes with an attached bucket and wins.
+		AWSRegion string `env:"AWS_REGION"`
 	}
 
-	// IdempotencyConfig configuration for idempotency key tracking
+	// IdempotencyConfig sets how long each kind of trigger remembers what it already started
+	// (ADR-0017). 0 turns deduplication off for that kind.
 	IdempotencyConfig struct {
+		// TTL keeps the idempotencyKey of an HTTP trigger request.
 		TTL time.Duration `env:"IDEMPOTENCY_TTL" envDefault:"24h"`
+		// CronTTL keeps each minute a cron schedule fired in. It must outlast the clock difference
+		// between replicas.
+		CronTTL time.Duration `env:"IDEMPOTENCY_CRON_TTL" envDefault:"1h"`
+		// EventTTL is how long an equal event from the same source starts nothing.
+		EventTTL time.Duration `env:"IDEMPOTENCY_EVENT_TTL" envDefault:"10m"`
+		// EmailTTL is how long a message that is sent again starts nothing.
+		EmailTTL time.Duration `env:"IDEMPOTENCY_EMAIL_TTL" envDefault:"24h"`
 	}
 
 	// IdleConfig configures how the engine stops polling the database while it has no work, so a
@@ -316,6 +417,14 @@ type (
 		After time.Duration `env:"IDLE_AFTER" envDefault:"5m"`
 		// CheckInterval is how often an idle engine still looks at the database (0 = never idle).
 		CheckInterval time.Duration `env:"IDLE_CHECK_INTERVAL" envDefault:"1h"`
+	}
+
+	// RetentionConfig configures the deletion of ended executions (ADR-0056). It needs a database.
+	RetentionConfig struct {
+		// Period is how long a finished, failed or cancelled execution is kept (0 = forever).
+		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
+		// CleanupInterval is how often expired executions are looked for.
+		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
 	}
 
 	// HAConfig configuration for high availability mode
@@ -354,14 +463,27 @@ func Instance() *Config {
 	return config
 }
 
-// EffectiveNodeID is the configured node ID, or the hostname when there is none.
+// EffectiveNodeID is the configured node ID, or the hostname when there is none. Every replica
+// needs its own: two with the same ID both believe they own the same workflows.
 func (h HAConfig) EffectiveNodeID() string {
 	if h.NodeID != "" {
 		return h.NodeID
 	}
 	hostname, _ := os.Hostname()
+	return nodeIDFromHostname(hostname, processID())
+}
+
+// nodeIDFromHostname adds unique to a hostname that says nothing about the replica. Cloud Run, for
+// one, calls every instance "localhost".
+func nodeIDFromHostname(hostname, unique string) string {
+	if hostname == "" || strings.EqualFold(hostname, "localhost") {
+		return "node-" + unique
+	}
 	return hostname
 }
+
+// processID is random and stays the same while the process runs.
+var processID = sync.OnceValue(uuid.NewString)
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.
 func (c *Config) Validate() error {
@@ -372,6 +494,34 @@ func (c *Config) Validate() error {
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
 		return fmt.Errorf("API_AUTH_ADMIN_KEY must be at least %d characters", MinAdminKeyLength)
+	}
+	if age := c.ObjectStore.OrphanAge; age != 0 && age < MinOrphanAge {
+		return fmt.Errorf("OBJECT_STORE_ORPHAN_AGE must be 0 or at least %s", MinOrphanAge)
+	}
+	switch c.LLM.AnthropicPromptCache {
+	case "", "5m", "1h":
+	default:
+		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
+	}
+	return c.Retention.validate()
+}
+
+// MinOrphanAge is the shortest OBJECT_STORE_ORPHAN_AGE. A payload is written before its row.
+const MinOrphanAge = 24 * time.Hour
+
+// MinExecutionRetention is the shortest EXECUTION_RETENTION. An execution that has just ended is
+// still being written, and a queue may deliver its message again.
+const MinExecutionRetention = time.Hour
+
+func (r RetentionConfig) validate() error {
+	if r.Period == 0 {
+		return nil
+	}
+	if r.Period < MinExecutionRetention {
+		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.CleanupInterval < time.Minute {
+		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")
 	}
 	return nil
 }
@@ -415,4 +565,16 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 		}
 	}
 	return out
+}
+
+// Shared reports whether every node reads and writes the same database.
+func (c DatabaseConfig) Shared() bool {
+	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
+}
+
+// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
+// With a shared database every node reads them from there. Subscribing to the events of another node
+// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
+func (c *Config) ReplicatesSchemas() bool {
+	return c.Cluster.Enabled && !c.Database.Shared()
 }

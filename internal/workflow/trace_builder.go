@@ -73,10 +73,10 @@ func BuildTrace(workflowID, schemaID string, entries []JournalEntry) *ExecutionT
 			if entry.State.IsTerminal() {
 				ts := entry.Timestamp
 				trace.CompletedAt = &ts
-				if !trace.TriggeredAt.IsZero() {
-					dur := ts.Sub(trace.TriggeredAt)
-					trace.Duration = durationStr(dur)
+				if trace.TriggeredAt.IsZero() {
+					trace.TriggeredAt = ts // cancelled before it started
 				}
+				trace.Duration = durationStr(ts.Sub(trace.TriggeredAt))
 			}
 			if entry.State == StateError {
 				// Try to extract error from the last failed step

@@ -274,6 +274,31 @@ func TestParse_CharsetAndSafeAttachmentName(t *testing.T) {
 	assert.Equal(t, "produto;qtd\nvaso;2", string(data))
 }
 
+// refusingStore refuses HTML files, as the S3 store does when it is told to.
+type refusingStore struct{ objectstore.ObjectStore }
+
+func (s refusingStore) Put(ctx context.Context, key string, data []byte) error {
+	if strings.HasSuffix(key, ".html") {
+		return objectstore.ErrHTMLRefused
+	}
+	return s.ObjectStore.Put(ctx, key, data)
+}
+
+func TestParse_AttachmentRefusedAsHTML(t *testing.T) {
+	// Arrange
+	pkg := email.New(email.Options{Files: files.New(refusingStore{objectstore.NewMemoryObjectStore()})})
+	raw := strings.ReplaceAll(latin1Message, "itens.csv", "itens.html")
+
+	// Act
+	out := run(t, pkg, "parse", map[string]any{"rawBase64": base64.StdEncoding.EncodeToString([]byte(raw))})
+
+	// Assert
+	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
+	att := out.Data["attachments"].([]any)[0].(map[string]any)
+	assert.Equal(t, "itens.html", att["filename"])
+	assert.Empty(t, att["file"])
+}
+
 func TestParse_NoMessage(t *testing.T) {
 	out := run(t, email.New(email.Options{}), "parse", map[string]any{})
 

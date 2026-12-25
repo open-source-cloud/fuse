@@ -35,6 +35,7 @@ memory backend guards `CheckAndSet` with a single write lock and purges expired 
 periodically; the Postgres backend (`internal/repositories/postgres/idempotency.go`) does it
 atomically with `INSERT … ON CONFLICT DO NOTHING` + a CTE select, so concurrent HA nodes racing
 on the same key produce exactly one winner. TTL is config-driven (`IDEMPOTENCY_TTL`, default 24h).
+The update at the end of this record changes the Postgres statement and the HTTP flow.
 
 Usage by trigger type:
 - **HTTP** — client-supplied `idempotencyKey`: `Check` on arrival returns the existing workflow
@@ -48,7 +49,8 @@ Usage by trigger type:
 
 - Good: at-most-once triggering per logical event, correct across HA nodes via atomic CheckAndSet.
 - Good: bounded storage via TTL; backend follows the same memory/Postgres split as other repos.
-- Bad: per-trigger TTLs (24h/1h/10m) are tuned constants, not yet centrally documented/configurable.
+- Neutral: each kind of trigger has its own TTL, because a client retry, a cron tick and an event
+  repeat over different periods.
 - Neutral: dedup is at the *trigger* boundary; idempotency of side effects inside a workflow is a
   separate concern (handled by journal replay, [ADR-0010](0010-durable-execution-journal-and-replay.md)).
 
@@ -77,3 +79,18 @@ Usage by trigger type:
   `event_trigger.go`. Config: `IdempotencyConfig` (`internal/app/config/config.go`).
 - Related: [ADR-0004](0004-multi-trigger-workflow-initiation.md),
   [ADR-0018](0018-high-availability-and-clustering.md).
+
+## Update 2026-12-24
+
+- **TTLs are settings**: `IDEMPOTENCY_TTL` (HTTP, 24h), `IDEMPOTENCY_CRON_TTL` (1h),
+  `IDEMPOTENCY_EVENT_TTL` (10m) and `IDEMPOTENCY_EMAIL_TTL` (24h).
+- **HTTP claims its key with `CheckAndSet` before the trigger is sent.** It used `Check` and then
+  `Set`, so two equal requests that overlapped both started a workflow. If the trigger cannot be
+  sent, the key is released.
+- **The Postgres `CheckAndSet` is now one upsert.** With `DO NOTHING` plus a `SELECT`, a caller that
+  waited for another insert could not see the row it had waited for, and took the key as new. That
+  let two replicas start the same cron run. An expired key also stayed expired, so it no longer
+  stopped duplicates after its first period.
+- **Expired keys are deleted.** The databases kept them forever; only the store in memory removed them.
+  Every hour `internal/actors/idempotency_cleaner.go` deletes them in batches, unless the engine is
+  idle. A key that is taken over at that moment is kept.

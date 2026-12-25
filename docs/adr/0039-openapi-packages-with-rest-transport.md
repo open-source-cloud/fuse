@@ -1,6 +1,6 @@
 # 0039. Packages generated from OpenAPI, run by a "rest" transport
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 - Deciders: Gustavo Bertoi
 
@@ -68,10 +68,24 @@ operation.
   redirects and only on the host of `specUrl`, so an allowed URL cannot bounce to another host,
   but the first host is not checked against private ranges. Deployments exposed to untrusted
   writers should block internal ranges and metadata endpoints at the network.
-- Neutral: Swagger 2.0, multipart bodies, external `$ref`s and OAuth token flows are out of scope
-  for now; such operations are reported as skipped.
+- Neutral: Swagger 2.0 and external `$ref`s are out of scope for now; such operations are reported as
+  skipped.
 - Neutral: the `rest` value is added to the stored transport enum: PostgreSQL `transport_type`
   (migration 000014) and MySQL `package_functions.transport` (migration 000004).
+
+## Update 2026-12-24: file uploads and OAuth client credentials
+
+- A `multipart/form-data` body maps like a form, one input per field. A binary field, or a binary body, is
+  marked `file` and takes a file key of the object store ([ADR-0019](0019-object-store-payload-externalization.md))
+  or inline content, as the other file functions do. The request is built in memory, within `FILES_MAX_SIZE_MB`
+  per file. Other multipart types are still skipped.
+- An `oauth2` scheme with the `clientCredentials` flow gets a second credential input next to the access token.
+  The token comes from `golang.org/x/oauth2` and is kept in memory per function until it expires. The scopes
+  are the ones the operation asks for.
+- The client id and secret go to the `tokenUrl` of the document, so a document is trusted with them as it
+  already was with the API key: import only documents you trust.
+- Flows that need a person to sign in stay out. They would need a callback and stored refresh tokens.
+- Packages imported before keep working as they were. Import the document again to get the new inputs.
 
 ## Pros and Cons of the Options
 

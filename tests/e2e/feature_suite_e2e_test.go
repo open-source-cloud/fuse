@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 //
 //	E2E_API_KEY        key sent as a bearer token when API keys are enforced
 //	E2E_NETWORK=1      the engine may reach the internet
+//	E2E_A2A_SELF_URL   address where the engine reaches itself, allowed in A2A_ALLOWED_PRIVATE_NETWORKS
 //	E2E_TESSERACT=1    the engine's image has tesseract
 //	E2E_AI_PROVIDER    a configured LLM provider, with E2E_AI_MODEL
 //	E2E_DECISION_MODEL a decision model on OpenRouter
@@ -207,6 +209,29 @@ func TestE2E_feature_officeFiles_areWrittenAndReadBack(t *testing.T) {
 	assert.Contains(t, output(t, trace, "csv")["content"], "007", "leading zeros are kept")
 }
 
+func TestE2E_feature_zip_isWrittenAndReadBack(t *testing.T) {
+	t.Parallel()
+
+	trace := run(t, chain("zip",
+		step{"csv", "fuse/pkg/sheet/csv-write", inputs{
+			"rows": []any{map[string]any{"id": "007"}}, "columns": []string{"id"}, "file": "e2e/feature/zip/orders.csv",
+		}},
+		step{"zip", "fuse/pkg/archive/zip-write", inputs{
+			"entries": []any{"e2e/feature/zip/orders.csv", map[string]any{"name": "notes/readme.txt", "text": "ação"}},
+			"output":  "e2e/feature/zip/all.zip",
+		}},
+		step{"read", "fuse/pkg/archive/zip-read", inputs{"file": from("zip.file")}},
+		step{"again", "fuse/pkg/archive/zip-write", inputs{"entries": from("read.entries")}},
+	))
+
+	entries := output(t, trace, "read")["entries"].([]any)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "orders.csv", entries[0].(map[string]any)["name"])
+	assert.Contains(t, entries[0].(map[string]any)["text"], "007")
+	assert.Equal(t, "ação", entries[1].(map[string]any)["text"])
+	assert.InDelta(t, 2, output(t, trace, "again")["count"], 0)
+}
+
 func TestE2E_feature_foreach_runsABodyWithTwoNodes(t *testing.T) {
 	t.Parallel()
 	schema := fuse.Schema{
@@ -253,6 +278,67 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+// The condition node returns true. Whatever branches match have to run and meet again at the join.
+func TestE2E_feature_branches_runAndJoin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		id          string
+		left, right *fuse.EdgeCondition
+		wantRight   int
+	}{
+		{"without-condition", nil, &fuse.EdgeCondition{Name: "yes", Value: true}, 1},
+		{"two-names", &fuse.EdgeCondition{Name: "yes", Value: true}, &fuse.EdgeCondition{Name: "also", Value: true}, 1},
+		{"either-or", &fuse.EdgeCondition{Name: "result", Value: true}, &fuse.EdgeCondition{Name: "result", Value: false}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			t.Parallel()
+			schema := chain("branches-"+tt.id, step{"check", "fuse/pkg/logic/if", inputs{"expression": "1 < 2"}})
+			schema.Nodes = append(schema.Nodes, fuse.Node{ID: "left", Function: fnNil},
+				fuse.Node{ID: "right", Function: fnNil}, fuse.Node{ID: "join", Function: fnNil})
+			left, right := edge("check", "left", nil), edge("check", "right", nil)
+			left.Conditional, right.Conditional = tt.left, tt.right
+			schema.Edges = append(schema.Edges, left, right, edge("left", "join", nil), edge("right", "join", nil))
+
+			trace := run(t, schema)
+
+			assert.Len(t, outputs(trace, "left"), 1)
+			assert.Len(t, outputs(trace, "right"), tt.wantRight)
+			assert.Len(t, outputs(trace, "join"), 1)
+		})
+	}
+}
+
+func TestE2E_feature_dataModel_shapesRows(t *testing.T) {
+	t.Parallel()
+	hc, base := RequireE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	schema := `{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"active":{"type":"boolean"},` +
+		`"address":{"type":["object","null"],"properties":{"city":{"type":"string"}}}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/v1/data-models/e2e-customer", strings.NewReader(schema))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	trace := run(t, chain("data-model",
+		step{"check", "fuse/pkg/data/validate", inputs{
+			"dataModel": "e2e-customer", "shape": true, "onError": "skip",
+			"items": []any{
+				map[string]any{"id": "7", "active": 1, "address.city": "Curitiba"},
+				map[string]any{"id": "seven"},
+			},
+		}},
+	))
+
+	out := output(t, trace, "check")
+	assert.Equal(t, []any{map[string]any{"id": 7.0, "active": true, "address": map[string]any{"city": "Curitiba"}}}, out["items"])
+	assert.EqualValues(t, 1, out["errorCount"])
+}
+
 func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	t.Parallel()
 	hc, base := RequireE2E(t)
@@ -290,14 +376,55 @@ func TestE2E_feature_mcp_savesAndRunsAWorkflow(t *testing.T) {
 	assert.False(t, res.IsError, toJSON(t, res.Content))
 }
 
+// The engine calls, as an outside agent, a workflow that it publishes itself. The agent asks a
+// question, and its answer is what the caller sends next.
+func TestE2E_feature_a2a_callsAPublishedWorkflowThatAsksAQuestion(t *testing.T) {
+	t.Parallel()
+	self := requireEnv(t, "E2E_A2A_SELF_URL")
+
+	agent := chain("a2a-agent", step{"ask", "system/wait", nil})
+	agent.A2A = &fuse.A2AConfig{
+		Enabled: true, Description: "Repeats your answer", Output: "ask.data.message",
+		Questions: []fuse.A2AQuestion{{Node: "ask", Prompt: "Which year?"}},
+	}
+	_, err := featureClient(t).UpsertSchema(context.Background(), agent.ID, agent)
+	require.NoError(t, err)
+
+	connection := func(more inputs) inputs {
+		in := inputs{"url": self + "/a2a/" + agent.ID + "/.well-known/agent-card.json", "timeout": 60}
+		if key := os.Getenv("E2E_API_KEY"); key != "" {
+			in["token"] = key
+		}
+		for name, value := range more {
+			in[name] = value
+		}
+		return in
+	}
+	trace := run(t, chain("a2a-caller",
+		step{"question", "fuse/pkg/a2a/send", connection(inputs{"message": "How much?"})},
+		step{"answer", "fuse/pkg/a2a/send", connection(inputs{
+			"message": "2026", "taskId": from("question.taskId"), "contextId": from("question.contextId"),
+		})},
+	))
+
+	question, answer := output(t, trace, "question"), output(t, trace, "answer")
+	assert.Equal(t, "input-required", question["state"])
+	assert.Equal(t, "Which year?", question["text"])
+	assert.Equal(t, "completed", answer["state"])
+	assert.Equal(t, "2026", answer["text"])
+	assert.Equal(t, question["taskId"], answer["taskId"])
+	assert.Equal(t, question["contextId"], answer["contextId"])
+}
+
 func TestE2E_feature_network_downloadsAFileAndCallsBrasilAPI(t *testing.T) {
 	t.Parallel()
 	requireEnv(t, "E2E_NETWORK")
 
 	trace := run(t, chain("network",
+		// A plain text file: some object stores refuse HTML, and the README starts with it.
 		step{"file", "fuse/pkg/http/download", inputs{
-			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/README.md",
-			"file": "e2e/feature/readme.md",
+			"url":  "https://raw.githubusercontent.com/open-source-cloud/fuse/main/LICENSE",
+			"file": "e2e/feature/license.txt",
 		}},
 		step{"cep", "fuse/pkg/brasilapi/cep-v1", inputs{"cep": "01001000"}},
 	))
@@ -353,6 +480,24 @@ func TestE2E_feature_ai_answersInEveryNode(t *testing.T) {
 	assert.Contains(t, toJSON(t, output(t, trace, "classify")["output"]), "refund")
 	assert.Contains(t, strings.ReplaceAll(toJSON(t, output(t, trace, "agent")["output"]), ",", ""), "5555")
 	assert.Contains(t, toJSON(t, output(t, trace, "agent")["steps"]), "sum", "the agent called the tool")
+}
+
+// The first call spends more than the limit of the run, so the second one is refused before it is made.
+func TestE2E_feature_ai_spendLimitStopsTheNextCall(t *testing.T) {
+	t.Parallel()
+	limit := 0.0000001
+	schema := chain("ai-spend-limit",
+		step{"first", "fuse/pkg/ai/chat", aiInputs(t, inputs{"input": "Reply with the single word: ready"})},
+		step{"second", "fuse/pkg/ai/chat", aiInputs(t, inputs{"input": "Reply with the single word: ready"})},
+	)
+	schema.SpendLimit = &fuse.SpendLimit{RunUSD: &limit}
+
+	trace := waitTrace(t, startSchema(t, schema), failed)
+
+	assert.NotEmpty(t, output(t, trace, "first")["output"])
+	last := trace.Steps[len(trace.Steps)-1]
+	assert.Equal(t, "second", last.FunctionNodeID)
+	assert.Contains(t, toJSON(t, last), "AI spending limit reached")
 }
 
 func TestE2E_feature_ai_decides(t *testing.T) {

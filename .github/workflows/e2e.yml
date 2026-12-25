@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   e2e-fast:
-    name: "E2E (fast tier)"
+    name: "E2E (fast tier)" # PostgreSQL. MySQL runs in ci.yml, also on pull requests.
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'pull_request' ||
@@ -43,18 +43,22 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
 
       - name: Start infrastructure
-        run: docker compose --profile e2e up -d --wait --wait-timeout 120
+        run: make e2e-up
 
       - name: Health check
         run: curl -sf --retry 10 --retry-delay 3 --retry-connrefused http://localhost:9091/health
 
       - name: Run E2E fast tests
-        run: go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
-        env:
-          E2E_API_URL: http://localhost:9091
+        run: make e2e-test
+
+      - name: Sweep of payloads without an execution
+        run: make e2e-orphans
 
       - name: Run E2E multi-node signal tests
         run: make e2e-multinode
+
+      - name: Run E2E restart tests
+        run: make e2e-restart
 
       - name: Dump container logs on failure
         if: failure()

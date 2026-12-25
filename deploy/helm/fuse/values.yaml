@@ -23,7 +23,7 @@ fullnameOverride: ""
 serviceAccount:
   # -- Whether to create a service account
   create: true
-  # -- Annotations to add to the service account
+  # -- Annotations to add to the service account, such as eks.amazonaws.com/role-arn
   annotations: {}
   # -- The name of the service account (auto-generated if empty)
   name: ""
@@ -85,16 +85,20 @@ objectStore:
   fsBasePath: /data/fuse
   # -- S3 bucket name
   s3Bucket: fuse-data
-  # -- S3 endpoint (e.g. http://minio:9000)
+  # -- S3 endpoint (e.g. http://minio:9000). Empty means AWS S3 in s3Region
   s3Endpoint: ""
   # -- S3 region
   s3Region: us-east-1
-  # -- S3 access key
+  # -- S3 access key. Empty with s3SecretKey means the AWS role of the pod
   s3AccessKey: ""
   # -- S3 secret key
   s3SecretKey: ""
   # -- Use SSL for S3
   s3UseSSL: false
+  # -- Once a day, delete payloads whose execution is not in the database when older than this (0 = never; at least 24h). Not when another Fuse with its own database uses the same bucket, whatever keyPrefix says
+  orphanAge: "0"
+  # -- Refuse HTML files, for buckets that do not accept them
+  s3RejectHTML: false
 
 ha:
   # -- Enable HA mode (claim-based workflow distribution across nodes)
@@ -113,6 +117,12 @@ idle:
   after: 5m
   # -- How often an idle engine still looks at the database
   checkInterval: 1h
+
+executions:
+  # -- Delete ended executions, with their history and payloads, after this long (0 = keep them; at least 1h, 720h is 30 days)
+  retention: "0"
+  # -- How often expired executions are looked for
+  cleanupInterval: 1h
 
 # -- Environment variables injected into the FUSE container via ConfigMap
 env:
@@ -160,10 +170,10 @@ livenessProbe:
   timeoutSeconds: 3
   failureThreshold: 3
 
-# -- Readiness probe configuration
+# -- Readiness probe configuration. /readyz answers 503 until the node can start workflows
 readinessProbe:
   httpGet:
-    path: /health
+    path: /readyz
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10

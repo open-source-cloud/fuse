@@ -42,12 +42,17 @@ func provideObjectStore(cfg *config.Config) (objectstore.ObjectStore, error) {
 
 // s3Config fills what OBJECT_STORE_S3_* leaves unset with the bucket the platform attached.
 func s3Config(c config.ObjectStoreConfig) objectstore.S3Config {
-	return objectstore.S3Config{
-		Endpoint:  cmp.Or(c.S3Endpoint, c.Platform.Endpoint),
-		Bucket:    cmp.Or(c.S3Bucket, c.Platform.Bucket, "fuse-data"),
-		Region:    cmp.Or(c.S3Region, c.Platform.Region, "us-east-1"),
-		AccessKey: cmp.Or(c.S3AccessKey, c.Platform.AccessKey),
-		SecretKey: cmp.Or(c.S3SecretKey, c.Platform.SecretKey),
-		UseSSL:    c.S3UseSSL,
+	s3 := objectstore.S3Config{
+		Endpoint:   cmp.Or(c.S3Endpoint, c.Platform.Endpoint),
+		Bucket:     cmp.Or(c.S3Bucket, c.Platform.Bucket, "fuse-data"),
+		Region:     cmp.Or(c.S3Region, c.Platform.Region, c.Platform.AWSRegion, "us-east-1"),
+		AccessKey:  cmp.Or(c.S3AccessKey, c.Platform.AccessKey),
+		SecretKey:  cmp.Or(c.S3SecretKey, c.Platform.SecretKey),
+		UseSSL:     c.S3UseSSL,
+		RejectHTML: c.S3RejectHTML,
 	}
+	if c.S3AccessKey == "" {
+		s3.SessionToken = c.Platform.SessionToken
+	}
+	return s3
 }

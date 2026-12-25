@@ -22,7 +22,9 @@ import (
 // The database is migrated and every table is emptied before each test.
 
 var allTables = []string{
-	"approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
+	"ai_run_spend", "ai_daily_spend",
+	"data_model_versions", "data_models",
+	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
 	"credential_fields", "credentials", "environments", "secrets",
 	"execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
 	"package_functions", "package_tags", "packages", "awakeables",

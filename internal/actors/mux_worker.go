@@ -31,6 +31,10 @@ type (
 	}
 )
 
+// startWorkers is the number of requests that start a workflow served at once. Each one waits for the
+// database and the object store to save it.
+const startWorkers = 16
+
 // NewWorkers creates a new Workers
 func NewWorkers() *Workers {
 	return &Workers{
@@ -72,7 +76,7 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.TriggerWorkflowHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{
@@ -102,6 +106,16 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WorkflowSchemaHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ValidateSchemaHandlerName,
+				Pattern: "/v1/schemas/{schemaID}/validate",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ValidateSchemaHandlerPoolName,
 					PoolSize: 3,
 				},
 			},
@@ -154,6 +168,46 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.EnvironmentHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelsHandlerName,
+				Pattern: "/v1/data-models",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelHandlerName,
+				Pattern: "/v1/data-models/{modelID}",
+				Methods: []string{"GET", "PUT", "DELETE"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelVersionsHandlerName,
+				Pattern: "/v1/data-models/{modelID}/versions",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelVersionsHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.DataModelFromSQLHandlerName,
+				Pattern: "/v1/data-models/{modelID}/from-sql",
+				Methods: []string{"POST"},
+				Timeout: 40 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.DataModelFromSQLHandlerPoolName,
 					PoolSize: 3,
 				},
 			},
@@ -344,7 +398,7 @@ func NewWorkers() *Workers {
 				Timeout: 30 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,
-					PoolSize: 3,
+					PoolSize: startWorkers,
 				},
 			},
 			{

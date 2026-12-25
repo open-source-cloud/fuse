@@ -56,6 +56,17 @@ type TriggerWorkflowResponse struct {
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// FailureNotices are the notices about the failure of the workflow, when it has any.
+	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
+}
+
+// FailureNotice is a notice that a workflow failed, sent to one destination.
+type FailureNotice struct {
+	Channel  string     `json:"channel"` // email, telegram, whatsapp or webhook
+	Status   string     `json:"status"`  // pending, sent or failed
+	Attempts int        `json:"attempts"`
+	SentAt   *time.Time `json:"sentAt,omitempty"`
+	Error    string     `json:"error,omitempty"`
 }
 
 // CancelWorkflowResponse is the result of CancelWorkflow.
@@ -294,6 +305,32 @@ type UpsertSchemaResponse struct {
 	TelegramWebhook *TelegramWebhookResult `json:"telegramWebhook,omitempty"`
 }
 
+// Severities of a SchemaProblem.
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// ValidateSchemaResponse is the result of ValidateSchema. Valid is true when a save would accept
+// the schema; Problems can still hold warnings.
+type ValidateSchemaResponse struct {
+	SchemaID string          `json:"schemaId"`
+	Valid    bool            `json:"valid"`
+	Problems []SchemaProblem `json:"problems"`
+}
+
+// SchemaProblem is one thing wrong with a schema. Path is its place in the JSON, for example
+// "edges[0].input[1].mapTo". Severity is one of the Severity* constants: an error makes a save
+// fail, a warning is accepted but the workflow will not run as written.
+type SchemaProblem struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Path     string `json:"path"`
+	Node     string `json:"node,omitempty"`
+	Edge     string `json:"edge,omitempty"`
+	Message  string `json:"message"`
+}
+
 // TelegramWebhookResult says what the engine did with a Telegram bot's webhook after a save or
 // an activation: Action is set, deleted or failed (with Error). The schema is saved either way.
 type TelegramWebhookResult struct {
@@ -399,20 +436,26 @@ type HTTPRequestBody struct {
 	ContentType string          `json:"contentType"`
 	Input       string          `json:"input,omitempty"`
 	Fields      []HTTPBodyField `json:"fields,omitempty"`
+	// File is true when Input is a file: a file key, or an object with file, content or contentBase64.
+	File bool `json:"file,omitempty"`
 }
 
-// HTTPBodyField maps the input Input to the body property Name.
+// HTTPBodyField maps the input Input to the body property Name. File is true for a file part.
 type HTTPBodyField struct {
 	Input string `json:"input"`
 	Name  string `json:"name"`
+	File  bool   `json:"file,omitempty"`
 }
 
-// HTTPAuth sends the input Input as a credential: bearer, basic or apiKey (placed by In and Name).
+// HTTPAuth sends the input Input as a credential: bearer, basic, apiKey (placed by In and Name) or
+// oauth2ClientCredentials (traded for an access token at TokenURL).
 type HTTPAuth struct {
-	Input  string `json:"input"`
-	Scheme string `json:"scheme"`
-	In     string `json:"in,omitempty"`
-	Name   string `json:"name,omitempty"`
+	Input    string   `json:"input"`
+	Scheme   string   `json:"scheme"`
+	In       string   `json:"in,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	TokenURL string   `json:"tokenUrl,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
 }
 
 // ImportOpenAPIRequest asks the engine to turn an OpenAPI 3.x document into a package. Set Spec

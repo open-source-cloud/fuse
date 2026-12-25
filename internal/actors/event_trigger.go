@@ -8,8 +8,9 @@ import (
 
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
-	"github.com/expr-lang/expr"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/condition"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
@@ -18,20 +19,19 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
-// eventIdempotencyTTL is the TTL for event trigger idempotency keys.
-const eventIdempotencyTTL = 10 * time.Minute
-
 // EventTriggerFactory is a factory for creating EventTrigger actors
 type EventTriggerFactory ActorFactory[*EventTrigger]
 
 // NewEventTriggerFactory creates a new EventTriggerFactory
-func NewEventTriggerFactory(graphService services.GraphService, eventBus events.EventBus, idempotencyStore idempotency.Store) *EventTriggerFactory {
+func NewEventTriggerFactory(cfg *config.Config, graphService services.GraphService, acceptor services.WorkflowAcceptor, eventBus events.EventBus, idempotencyStore idempotency.Store) *EventTriggerFactory {
 	return &EventTriggerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &EventTrigger{
 				graphService:     graphService,
+				acceptor:         acceptor,
 				eventBus:         eventBus,
 				idempotencyStore: idempotencyStore,
+				idempotencyTTL:   cfg.Idempotency.EventTTL,
 				subscriptions:    make([]events.SubscriptionID, 0),
 			}
 		},
@@ -46,8 +46,10 @@ type EventTrigger struct {
 	act.Actor
 
 	graphService     services.GraphService
+	acceptor         services.WorkflowAcceptor
 	eventBus         events.EventBus
 	idempotencyStore idempotency.Store
+	idempotencyTTL   time.Duration
 	subscriptions    []events.SubscriptionID
 }
 
@@ -95,11 +97,15 @@ func (a *EventTrigger) subscribeEventTrigger(schemaID string, cfg *internalworkf
 		idempotencyKey := buildEventIdempotencyKey(schemaID, event)
 		workflowID := workflow.NewID()
 
-		if existingID, existed := a.idempotencyStore.CheckAndSet(idempotencyKey, workflowID.String(), eventIdempotencyTTL); existed {
+		if existingID, existed := a.idempotencyStore.CheckAndSet(idempotencyKey, workflowID.String(), a.idempotencyTTL); existed {
 			a.Log().Debug("event trigger for schema %s already claimed by workflow %s, skipping", schemaID, existingID)
 			return nil
 		}
 
+		if acceptErr := a.acceptor.Accept(schemaID, workflowID, event.Data, ""); acceptErr != nil {
+			// Nobody waits for an answer here, so the workflow handler keeps trying to save it.
+			a.Log().Error("event trigger failed to save workflow %s of schema %s: %s", workflowID, schemaID, acceptErr)
+		}
 		triggerMsg := messaging.NewTriggerWorkflowWithInputMessage(schemaID, workflowID, event.Data)
 		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
 			a.Log().Error("event trigger failed to send for schema %s: %s", schemaID, sendErr)
@@ -125,15 +131,7 @@ func buildEventIdempotencyKey(schemaID string, event events.Event) string {
 }
 
 func evaluateFilter(filter string, data map[string]any) (bool, error) {
-	program, err := expr.Compile(filter, expr.Env(data), expr.AsBool())
-	if err != nil {
-		return false, err
-	}
-	result, err := expr.Run(program, data)
-	if err != nil {
-		return false, err
-	}
-	return result.(bool), nil
+	return condition.EvalBool(filter, data)
 }
 
 // HandleMessage handles messages sent to the EventTrigger

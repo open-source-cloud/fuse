@@ -1,4 +1,6 @@
-# Fiscal notes package (`fuse/pkg/fiscal`)
+# Brazil Fiscal Invoices
+
+Package id: `fuse/pkg/fiscal`
 
 Reads the XML of Brazilian fiscal notes. Every value in the output is copied from the file by code, so
 no amount or tax id is ever written by a model ([ADR-0049](../adr/0049-fiscal-notes-read-by-code.md)).

@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -68,7 +69,8 @@ func metadata(params, output []workflow.ParameterSchema) workflow.FunctionMetada
 
 func queryMetadata() workflow.FunctionMetadata {
 	params := append(commonParams(),
-		param("limit", "int", false, "Maximum rows returned (default 1000)", defaultLimit))
+		param("limit", "int", false, "Maximum rows returned (default 1000)", defaultLimit),
+		param("dataModel", "string", false, "Data model each row becomes, e.g. customer or customer@2. Name columns after its fields, with dots for nested ones: city AS \"address.city\"", nil))
 	return metadata(params, []workflow.ParameterSchema{
 		param("rows", "[]map", false, "Rows as objects keyed by column name", nil),
 		param("columns", "[]string", false, "Column names in result order", nil),
@@ -88,6 +90,7 @@ func execMetadata() workflow.FunctionMetadata {
 
 // request is the parsed input shared by query and exec
 type request struct {
+	driver  string
 	db      *sql.DB
 	sql     string
 	args    []any
@@ -114,7 +117,8 @@ func (p *Pools) request(input *workflow.FunctionInput) (request, error) {
 		return r, ErrBadTimeout
 	}
 	r.timeout = time.Duration(secs) * time.Second
-	db, err := p.get(input.GetStr("driver"), input.GetStr("dsn"))
+	r.driver = input.GetStr("driver")
+	db, err := p.get(r.driver, input.GetStr("dsn"))
 	r.db = db
 	return r, err
 }
@@ -163,17 +167,18 @@ func writesFile(query string) bool {
 // table write. A read-only transaction still lets a statement read server files or take
 // locks when the user has the privilege, so the docs ask for a least-privilege user; and
 // sql/query is not an agent tool, since it takes the DSN as input.
-func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+func (p *functions) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	input := execInfo.Input
 	req, err := p.request(input)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
-	if !isReadStatement(req.sql) {
-		return workflow.NewFunctionResultError(ErrNotAQuery)
+	if err := checkQuery(req.sql); err != nil {
+		return workflow.NewFunctionResultError(err)
 	}
-	if writesFile(req.sql) {
-		return workflow.NewFunctionResultError(ErrIntoFile)
+	model, err := p.model(input.GetStr("dataModel"))
+	if err != nil {
+		return workflow.NewFunctionResultError(err)
 	}
 	limit := input.GetInt("limit")
 	if limit > maxLimit {
@@ -185,9 +190,9 @@ func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 
 	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
-	tx, err := req.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := beginRead(ctx, req.db, req.driver, req.timeout)
 	if err != nil {
-		return workflow.NewFunctionResultError(fmt.Errorf("connect: %w", err))
+		return workflow.NewFunctionResultError(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -197,7 +202,7 @@ func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 	}
 	defer func() { _ = rows.Close() }()
 
-	output, err := scanRows(rows, limit)
+	output, err := scanRows(rows, limit, model)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -208,7 +213,7 @@ func (p *Pools) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 	return workflow.NewFunctionResultSuccessWith(output), nil
 }
 
-func (p *Pools) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+func (p *functions) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	input := execInfo.Input
 	if boolInput(input, "readOnly") {
 		return workflow.NewFunctionResultError(ErrReadOnly)
@@ -220,7 +225,7 @@ func (p *Pools) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 
 	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
-	res, err := req.db.ExecContext(ctx, req.sql, req.args...)
+	res, err := execOne(ctx, req)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -232,10 +237,31 @@ func (p *Pools) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 	return workflow.NewFunctionResultSuccessWith(output), nil
 }
 
-func scanRows(rows *sql.Rows, limit int) (map[string]any, error) {
+// execOne runs exactly one statement. The Postgres driver sends a statement without args in a way
+// that accepts several, unless it was prepared; the MySQL one never accepts several.
+func execOne(ctx context.Context, req request) (sql.Result, error) {
+	if isMySQL(req.driver) {
+		return req.db.ExecContext(ctx, req.sql, req.args...)
+	}
+	stmt, err := req.db.PrepareContext(ctx, req.sql)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stmt.Close() }()
+	return stmt.ExecContext(ctx, req.args...)
+}
+
+// scanRows reads up to limit rows. With a model, each row becomes the object the model describes.
+func scanRows(rows *sql.Rows, limit int, model *datamodel.Compiled) (map[string]any, error) {
 	columns, err := rows.Columns()
 	if err != nil {
 		return nil, err
+	}
+	var arrays map[int]struct{}
+	if model != nil {
+		if arrays, err = mappableColumns(rows, columns); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]any, 0)
 	truncated := false
@@ -248,6 +274,9 @@ func scanRows(rows *sql.Rows, limit int) (map[string]any, error) {
 		ptrs := make([]any, len(columns))
 		for i := range values {
 			ptrs[i] = &values[i]
+			if _, ok := arrays[i]; ok {
+				ptrs[i] = &arrayColumn{into: &values[i]}
+			}
 		}
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, err
@@ -255,6 +284,11 @@ func scanRows(rows *sql.Rows, limit int) (map[string]any, error) {
 		row := make(map[string]any, len(columns))
 		for i, name := range columns {
 			row[name] = plainValue(values[i])
+		}
+		if model != nil {
+			if row, err = model.Shape(row); err != nil {
+				return nil, fmt.Errorf("row %d does not fit the data model %s: %w", len(out)+1, model.Model.ID, err)
+			}
 		}
 		out = append(out, row)
 	}

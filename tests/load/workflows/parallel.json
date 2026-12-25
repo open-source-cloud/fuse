@@ -1,0 +1,235 @@
+{
+  "id": "load-parallel",
+  "name": "Load test: ten steps, four branches at once",
+  "nodes": [
+    {
+      "id": "start",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "a1",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "a2",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "b1",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "b2",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "c1",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "c2",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "d1",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "d2",
+      "function": "fuse/pkg/logic/rand"
+    },
+    {
+      "id": "join",
+      "function": "fuse/pkg/logic/sum",
+      "merge": {
+        "strategy": "keyed"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-to-a1",
+      "from": "start",
+      "to": "a1",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "a1-to-a2",
+      "from": "a1",
+      "to": "a2",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "a2-to-join",
+      "from": "a2",
+      "to": "join",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "a2.rand",
+          "mapTo": "values"
+        }
+      ]
+    },
+    {
+      "id": "start-to-b1",
+      "from": "start",
+      "to": "b1",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "b1-to-b2",
+      "from": "b1",
+      "to": "b2",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "b2-to-join",
+      "from": "b2",
+      "to": "join",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "b2.rand",
+          "mapTo": "values"
+        }
+      ]
+    },
+    {
+      "id": "start-to-c1",
+      "from": "start",
+      "to": "c1",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "c1-to-c2",
+      "from": "c1",
+      "to": "c2",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "c2-to-join",
+      "from": "c2",
+      "to": "join",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "c2.rand",
+          "mapTo": "values"
+        }
+      ]
+    },
+    {
+      "id": "start-to-d1",
+      "from": "start",
+      "to": "d1",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "d1-to-d2",
+      "from": "d1",
+      "to": "d2",
+      "input": [
+        {
+          "source": "schema",
+          "value": 1,
+          "mapTo": "min"
+        },
+        {
+          "source": "schema",
+          "value": 100,
+          "mapTo": "max"
+        }
+      ]
+    },
+    {
+      "id": "d2-to-join",
+      "from": "d2",
+      "to": "join",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "d2.rand",
+          "mapTo": "values"
+        }
+      ]
+    }
+  ]
+}

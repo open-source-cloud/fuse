@@ -141,7 +141,7 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	worker := &LoadedFunction{
 		ID:        "browser/playwright/run",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.HTTP},
-		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run"),
+		Transport: transport.NewHTTPFunctionTransport("http://browser-worker:9100", "browser/playwright", "run", nil),
 	}
 	assert.True(t, isExposableTool("browser/playwright/run", worker))
 
@@ -151,7 +151,7 @@ func TestIsExposableTool_Predicate(t *testing.T) {
 	rest := &LoadedFunction{
 		ID:        "petstore/listPets",
 		Metadata:  &FunctionMetadata{Transport: pkgtransport.REST},
-		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}),
+		Transport: transport.NewRESTFunctionTransport(&workflow.HTTPOperation{Method: "GET", Path: "/pets"}, nil),
 	}
 	assert.True(t, isExposableTool("petstore/listPets", rest))
 }
@@ -175,7 +175,7 @@ func TestListTools_RESTFunctionsAreOptIn(t *testing.T) {
 
 func TestListTools_DataFunctionsAreOptIn(t *testing.T) {
 	reg := newTestRegistry(t)
-	reg.Register(data.New())
+	reg.Register(data.New(nil))
 
 	byID := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
@@ -197,7 +197,7 @@ func TestListTools_NoMCPFunctions(t *testing.T) {
 func TestListTools_NoSQLFunctions(t *testing.T) {
 	t.Parallel()
 	reg := &MemoryRegistry{packages: make(map[string]*LoadedPackage)}
-	reg.Register(sqlpkg.New())
+	reg.Register(sqlpkg.New(nil))
 
 	tools := toolIDSet(NewAgentToolRegistry(reg).ListTools())
 
@@ -229,7 +229,7 @@ func TestListTools_NoWhatsAppFunctions(t *testing.T) {
 func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
 	t.Parallel()
 	reg := newTestRegistry(t)
-	reg.Register(sqlpkg.New())
+	reg.Register(sqlpkg.New(nil))
 	adapter := NewAgentToolRegistry(reg)
 	queryID := sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID
 
@@ -247,7 +247,7 @@ func TestBoundTool_SQLQueryWithDSNBound(t *testing.T) {
 func TestBoundTool_Refusals(t *testing.T) {
 	t.Parallel()
 	reg := newTestRegistry(t)
-	reg.Register(sqlpkg.New())
+	reg.Register(sqlpkg.New(nil))
 	reg.Register(whatsapp.New(whatsapp.Options{}))
 	adapter := NewAgentToolRegistry(reg)
 

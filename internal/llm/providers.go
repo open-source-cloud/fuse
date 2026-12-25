@@ -48,6 +48,11 @@ type Config struct {
 	BaseURL string
 	// Model is used when a node does not name one.
 	Model string
+	// JSONSchemaOutput is what Provider.JSONSchemaOutput returns.
+	JSONSchemaOutput bool
+	// PromptCache is how long Anthropic keeps the start of a prompt, "5m" or "1h". Empty turns it
+	// off. The other backends decide themselves what they cache.
+	PromptCache string
 }
 
 // newModelFunc builds an adk-go model for one backend.
@@ -66,7 +71,9 @@ func NewProvider(cfg Config) Provider {
 	if cfg.Name == ProviderOpenRouter && cfg.BaseURL == "" {
 		cfg.BaseURL = defaultOpenRouterURL
 	}
-	p := &provider{cfg: cfg, client: fusehttp.NewTracingClient(), newModel: newChatCompletionsModel}
+	client := fusehttp.NewTracingClient()
+	client.Transport = receiptTransport{base: client.Transport}
+	p := &provider{cfg: cfg, client: client, newModel: newChatCompletionsModel}
 	switch cfg.Name {
 	case ProviderOpenRouter:
 		return openRouter{p}
@@ -82,6 +89,9 @@ func NewProvider(cfg Config) Provider {
 
 // Name returns the provider's registry key.
 func (p *provider) Name() string { return p.cfg.Name }
+
+// JSONSchemaOutput reports whether structured answers use the backend's own JSON output.
+func (p *provider) JSONSchemaOutput() bool { return p.cfg.JSONSchemaOutput }
 
 // Model returns the model called name, or the default model when name is empty.
 func (p *provider) Model(ctx context.Context, name string) (model.LLM, error) {
@@ -114,11 +124,15 @@ func newChatCompletionsModel(ctx context.Context, name string, cfg Config, clien
 }
 
 func newAnthropicModel(ctx context.Context, name string, cfg Config, client *http.Client) (model.LLM, error) {
-	return anthropicmodel.NewModel(ctx, name, anthropicmodel.ClientConfig{
+	conf := anthropicmodel.ClientConfig{
 		APIKey:     cfg.APIKey,
 		BaseURL:    cfg.BaseURL,
 		HTTPClient: client,
-	})
+	}
+	if cfg.PromptCache != "" {
+		conf.PromptCache = &anthropicmodel.PromptCacheConfig{TTL: anthropicmodel.PromptCacheTTL(cfg.PromptCache)}
+	}
+	return anthropicmodel.NewModel(ctx, name, conf)
 }
 
 func newGeminiModel(ctx context.Context, name string, cfg Config, client *http.Client) (model.LLM, error) {

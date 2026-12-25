@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/open-source-cloud/fuse/internal/app/config"
@@ -144,4 +145,56 @@ func TestSSHConfig_AllowedPrivateNetworks(t *testing.T) {
 
 	t.Setenv("SSH_ALLOWED_PRIVATE_NETWORKS", "10.0.0.0")
 	assert.Error(t, env.Parse(&config.SSHConfig{}))
+}
+
+func TestConfigValidate_Retention(t *testing.T) {
+	tests := []struct {
+		name     string
+		period   time.Duration
+		interval time.Duration
+		wantErr  string
+	}{
+		{name: "off", period: 0},
+		{name: "a month", period: 720 * time.Hour, interval: time.Hour},
+		{name: "too short", period: time.Minute, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
+		{name: "negative", period: -time.Hour, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
+		{name: "no interval", period: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := config.Config{Retention: config.RetentionConfig{Period: tt.period, CleanupInterval: tt.interval}}
+
+			err := cfg.Validate()
+
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestConfigValidate_OrphanAge(t *testing.T) {
+	for age, valid := range map[time.Duration]bool{
+		0: true, config.MinOrphanAge: true, time.Hour: false, -time.Hour: false,
+	} {
+		cfg := config.Config{ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), age)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "OBJECT_STORE_ORPHAN_AGE", age)
+		}
+	}
+}
+
+func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
+	for ttl, valid := range map[string]bool{"": true, "5m": true, "1h": true, "10m": false} {
+		cfg := config.Config{LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
+		if valid {
+			assert.NoError(t, cfg.Validate(), ttl)
+		} else {
+			assert.ErrorContains(t, cfg.Validate(), "LLM_ANTHROPIC_PROMPT_CACHE", ttl)
+		}
+	}
 }

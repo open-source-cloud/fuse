@@ -34,6 +34,8 @@ const (
 	EntityNotFound string = "ENTITY_NOT_FOUND"
 	// ApprovalRequired is the error code for a step that only a person can answer
 	ApprovalRequired string = "APPROVAL_REQUIRED"
+	// WorkflowEnded is the error code for a cancel of a workflow that already ended
+	WorkflowEnded string = "WORKFLOW_ENDED"
 )
 
 // EmptyFields use it when you want to send empty fields to the client

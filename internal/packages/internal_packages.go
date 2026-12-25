@@ -1,9 +1,13 @@
 package packages
 
 import (
+	"slices"
+
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/archive"
@@ -11,6 +15,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/azure"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/brasilapi"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare"
+	cfbrowser "github.com/open-source-cloud/fuse/internal/packages/functions/cloudflare/browser"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
@@ -69,7 +75,7 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// MaxFileSize caps the files functions read, in bytes. 0 means files.DefaultMaxSize.
 	MaxFileSize int64
-	// Cloud configures the aws, gcp and azure packages
+	// Cloud configures the aws, gcp, azure and cloudflare packages
 	Cloud cloud.Options
 	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
 	SSH ssh.Options
@@ -83,6 +89,10 @@ type InternalOptions struct {
 	OCR ocr.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
+	// DataModels finds the saved data models (ADR-0060)
+	DataModels *datamodel.Registry
+	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
+	A2A a2a.Options
 	// PublicURL is the engine's address on the internet, used in approval links
 	PublicURL string
 }
@@ -95,6 +105,9 @@ func NewInternalWithOptions(
 	opts InternalOptions,
 ) InternalPackages {
 	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize), pdf.New(opts.PDF)
+	if r, ok := registry.(FileUser); ok {
+		r.UseFiles(store)
+	}
 	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{
 		providers:   providers,
@@ -108,6 +121,8 @@ func NewInternalWithOptions(
 		credentials: opts.Credentials,
 		agent:       agentOptions(opts.Secrets),
 		approvals:   opts.Approvals,
+		dataModels:  opts.DataModels,
+		a2a:         opts.A2A,
 		publicURL:   opts.PublicURL,
 	}
 }
@@ -125,6 +140,8 @@ type DefaultInternalPackages struct {
 	credentials whatsapp.CredentialSaver
 	agent       ai.Options
 	approvals   approval.Store
+	dataModels  *datamodel.Registry
+	a2a         a2a.Options
 	publicURL   string
 }
 
@@ -132,18 +149,19 @@ type DefaultInternalPackages struct {
 func (p *DefaultInternalPackages) List() []*workflow.Package {
 	emailPkg := email.New(email.Options{Files: p.files})
 	whatsappPkg := whatsapp.New(whatsapp.Options{Files: p.files, Credentials: p.credentials})
-	return []*workflow.Package{
+	return slices.Concat([]*workflow.Package{
 		debug.New(),
 		logic.New(),
 		http.New(p.files),
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
-		sqlpkg.New(),
+		sqlpkg.New(p.dataModels),
+		a2a.New(p.a2a),
 		brasilapi.New(),
 		sheet.New(p.files),
 		archive.New(p.files),
-		data.New(),
+		data.New(p.dataModels),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),
@@ -154,6 +172,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
+		cfbrowser.New(p.files, cfbrowser.Options{}),
 		emailPkg,
 		telegram.New(p.files),
 		whatsappPkg,
@@ -164,7 +183,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 			SendWhatsAppText:     functionOf(whatsappPkg, "send-text"),
 			SendWhatsAppTemplate: functionOf(whatsappPkg, "send-template"),
 		}),
-	}
+	}, cloudflare.New(p.files, cloudflare.Options{Cloud: p.cloud}))
 }
 
 // functionOf returns a function of a package, so another package can reuse it.

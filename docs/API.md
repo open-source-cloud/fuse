@@ -70,7 +70,7 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`) needs `write`, and errors come back with the same codes as the REST API.
+`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -80,14 +80,79 @@ same machine, turn the keys on.
 | --- | --- |
 | `list_schemas` | `GET /v1/schemas` |
 | `get_schema` | `GET /v1/schemas/{schemaID}` |
+| `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `list_data_models` | `GET /v1/data-models` |
+| `get_data_model` | `GET /v1/data-models/{model}` |
+| `upsert_data_model` | `PUT /v1/data-models/{model}` |
+| `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+
+---
+
+## Publish a workflow as an agent (A2A)
+
+Other agents can call a workflow over the [Agent2Agent](https://a2a-protocol.org) protocol. A workflow is
+only published when its schema says so:
+
+```json
+{
+  "id": "quotes",
+  "name": "Quotes",
+  "nodes": [],
+  "edges": [],
+  "a2a": {
+    "enabled": true,
+    "description": "Gives a price for a list of products",
+    "output": "answer.text",
+    "questions": [{ "node": "ask-year", "prompt": "Which year is this for?" }]
+  }
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `enabled` | `true` publishes the workflow. Off without it |
+| `description` | Required. Tells other agents what this one does |
+| `output` | What the caller gets, `node` or `node.field`. Without it, the whole output of the nodes with nothing after them |
+| `questions` | The `system/wait` nodes that the caller answers, and the question it sees |
+| `environment` | Where the executions run. Without it, the engine's default |
+
+The agent is at `/a2a/{schemaID}` and its card at `/a2a/{schemaID}/.well-known/agent-card.json`. With
+`API_AUTH_ENABLED=true` both need a key: `read` for the card and for reading a task, `write` to send a
+message or cancel. **Turn the keys on before publishing on the internet.** The same key also works on the
+REST API, so give it only to callers you would let use that.
+
+A message starts an execution, and the task id is the workflow id. The trigger input is:
+
+| Field | Value |
+| --- | --- |
+| `message` | The text of the message |
+| `data` | The structured parts of the message, as one object |
+| `contextId` | The conversation. Generated when the caller sends none |
+| `messageId` | The id of the message. The same id sent again does not run the workflow twice |
+
+The answer comes when the execution ends or needs an answer, or after `A2A_MAX_WAIT` with the task still
+`working`. The caller then reads the task again until it ends. A wait that is not in `questions`, a timer and
+a human approval all show as `working`. The answer to a question is the output of the wait node, for example
+`ask-year.data.message`.
+
+A failed task does not say why. The reason is in the execution's trace.
+
+Files, streaming, push notifications and the list of tasks are not supported. Clients of protocol 1.0 and 0.3
+both work.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `A2A_ENABLED` | `true` | `false` turns off every published agent |
+| `A2A_MAX_WAIT` | `15s` | Keep it under the time after which a proxy in front cuts requests |
+| `PUBLIC_URL` | empty | The address in the agent card. Without it, the address of the request |
 
 Example client config (Claude Code, Cursor and others use the same shape):
 
@@ -125,6 +190,7 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -166,6 +232,11 @@ Starts a new workflow instance for the given schema.
 | Environment | string | no | `environment` |
 | Input | object | no | `input` |
 
+The answer comes after the execution and its input are saved, so an accepted execution runs even when
+the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
+waits for a concurrency slot. A `500` means that nothing was accepted, and the same request can be
+sent again.
+
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
 when the trigger node is `start`. Webhook, event, cron and message triggers fill the same input.
@@ -184,6 +255,9 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
 
+**`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
+the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
 ---
 
 ## Workflow schema
@@ -194,7 +268,7 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 
 Path parameter: `schemaID` — same identifier you pass in `POST /v1/workflows/trigger` as `schemaID`.
 
-**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`.
+**Body:** [`GraphSchema`](../internal/workflow/graph_schema.go): requires `id`, `name`, `nodes`, `edges`. Each node uses `id` and `function` (package path / function id). Edges require `id`, `from`, `to`, and may include `conditional`, `input`, `onError`. `onFailure` says who to tell when the workflow fails: see [failure notices](FAILURE-NOTICES.md).
 
 Minimal example:
 
@@ -203,19 +277,93 @@ Minimal example:
   "id": "smallest-test",
   "name": "Smallest test",
   "nodes": [
-    { "id": "n1", "function": "fuse/pkg/debug/nil" }
+    { "id": "n1", "function": "fuse/pkg/debug/nil" },
+    { "id": "n2", "function": "fuse/pkg/debug/nil" }
   ],
-  "edges": []
+  "edges": [
+    { "id": "e1", "from": "n1", "to": "n2" }
+  ]
 }
 ```
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
+
+#### Limit simultaneous runs
+
+`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+
+```json
+"concurrency": { "limit": 2, "key": "input.customerId" }
+```
+
+`key` is optional. It is an [expression](https://expr-lang.org/docs/language-definition) over the
+trigger input, read once when the execution arrives, and each value gets its own limit. The example
+runs up to two executions per customer. It can combine fields
+(`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
+
+Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
+happens, with a warning in the log, when the expression fails. Limits count per replica, not across
+replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+
+### Validate schema
+
+**`POST /v1/schemas/{schemaID}/validate`**
+
+Checks a schema and saves nothing. The body is the one of the upsert. The answer is 200 with every
+problem at once, also when the body is not valid JSON:
+
+```json
+{
+  "schemaId": "my-workflow",
+  "valid": true,
+  "problems": [
+    {
+      "severity": "warning",
+      "code": "input_type_mismatch",
+      "path": "edges[0].input[0].value",
+      "edge": "start-to-sum",
+      "message": "the node fails when it runs: parameter \"values\": expected []float64, got string"
+    }
+  ]
+}
+```
+
+| Severity | Meaning |
+| --- | --- |
+| `error` | A save refuses the schema. `valid` is `false`. |
+| `warning` | A save accepts it, but the workflow will not run as written. |
+
+Warnings cover what a run gets wrong without failing: unknown fields and inputs, values of the wrong
+type, outputs that do not exist or are not ready yet, conditions that are ignored or never match,
+nodes that no path reaches, loops without an `each` edge, sub-workflows that are not saved, and
+triggers that never start. The [codes](../internal/workflow/schema_report.go) do not change with the
+text of the messages.
+
+It does not check secrets, credentials or environments, the payload of the trigger, or the values
+inside an input. Like the upsert, it needs a key with the `write` scope.
+
+The same check from the command line, for one file or many:
+
+```bash
+fuse workflow validate examples/workflows/*.json
+```
+
+It runs offline with the built-in packages, and exits with an error when a file has one. `--strict`
+fails on warnings too. `--server https://fuse.example.com` asks a running engine, which also knows
+its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 
 ### Get schema
 
 **`GET /v1/schemas/{schemaID}`**
 
 Returns the stored graph schema JSON (same shape as upsert body).
+
+---
+
+## Data models
+
+Named, versioned JSON Schemas that workflows validate data against and map SQL rows to. The calls
+under `/v1/data-models` are in [Data models](DATA-MODELS.md).
 
 ---
 
@@ -264,8 +412,10 @@ How an operation becomes a function:
 
 - The function id is the `operationId` (or `<method>-<path>` when there is none).
 - Path, query, header and cookie parameters become inputs with the same name. When two names clash, the input gets the location as a prefix (`query_id`).
-- A JSON or form body with properties becomes one input per top-level property; any other body is one `body` input.
+- A JSON, form or multipart body with properties becomes one input per top-level property; any other body is one `body` input.
+- A file (`format: binary`, or an `application/octet-stream` body) is given as a [file key](packages/sheet.md#files), or as an object with `file`, `content` or `contentBase64`, and optionally `filename` and `contentType`. A list sends several files in the same field.
 - Each security scheme becomes a string input named after the scheme. Fill it with a credential reference, for example `"{{credential:todo-api.token}}"`. Bearer, basic (`user:password`), apiKey, and OAuth access tokens are supported.
+- An OAuth scheme with the `clientCredentials` flow gets a second input, `<scheme>Client`. Fill it with `"{{credential:ID.clientId}}:{{credential:ID.clientSecret}}"` and Fuse gets the access token, keeps it until it expires and gets a new one when the API refuses it. An access token in the first input wins.
 - Every function also accepts `baseUrl`, `headers` (extra request headers) and `timeout` (seconds, default 30, at most 300).
 - `ai/agent` offers these functions as tools only when its `allowedTools` lists them, so an imported API does not push an agent past a provider's tool limit. Credential references are not resolved in the tool arguments the model writes. To give such a tool a credential, bind the input on the agent node with `toolBindings` (ADR-0042); the model then never sees it.
 - The output is `status`, `headers` and `body` (parsed JSON when the response is JSON). A non-2xx status fails the node with the same output. A body over 10 MB is cut, kept as text, and `truncated` is set.
@@ -274,7 +424,7 @@ How an operation becomes a function:
 
 Limits: at most 1,000 operations and 50,000 function inputs per document, and a body with more than 128 properties becomes one `body` input. The conversion has a fixed work budget and the generated package is capped at about 8 MB; past any of these the import returns `400`. Descriptions are cut at 1 KB and list at most 20 enum values, a default is kept only when it is a scalar up to 256 bytes, and a server URL or a `$ref` pointer longer than 2 KB or 1 KB is rejected or left unresolved.
 
-Not supported yet: Swagger 2.0, multipart bodies and external `$ref`s.
+Not supported yet: Swagger 2.0, multipart bodies other than `multipart/form-data`, OAuth flows that need a person to sign in, and external `$ref`s.
 
 ### Package workers
 
@@ -357,6 +507,9 @@ Routes are looked up on every request, so a schema saved on any replica is route
   - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
     `toleranceSeconds` (default 300).
   - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
+  - `google`: the ID token that Google sends in `Authorization` (Pub/Sub push, Cloud Scheduler, Cloud
+    Tasks, Eventarc). Needs `audience` and `serviceAccount`, both required, and no `secret`.
+- `format`: `pubsub` for a Pub/Sub push subscription. See [push delivery](triggers/queue-pubsub.md#push-delivery).
 - `challenge.verifyToken`: answers Meta's `GET /v1/hooks/{path}?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...`
   with the challenge as text when the token matches, `403` otherwise. It can hold a reference.
 - `response`: replaces the default JSON reply (`status`, `body`, `contentType`).
@@ -475,9 +628,11 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`.
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
+  A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).
+- **Branches:** every edge that matches is followed, and an edge without `conditional` always matches. Branches that run together meet at the next node they share, which starts once and waits only for the branches that ran.
 
 Real examples: [`examples/workflows/`](../examples/workflows/).
 

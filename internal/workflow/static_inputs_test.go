@@ -6,10 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func sqlSchema(m InputMapping) *GraphSchema {
+func sqlSchema(function string, m InputMapping) *GraphSchema {
 	return &GraphSchema{
 		ID:    "s",
-		Nodes: []*NodeSchema{{ID: "start", Function: "fuse/pkg/debug/nil"}, {ID: "q", Function: "fuse/pkg/sql/query"}},
+		Nodes: []*NodeSchema{{ID: "start", Function: "fuse/pkg/debug/nil"}, {ID: "q", Function: function}},
 		Edges: []*EdgeSchema{{ID: "e1", From: "start", To: "q", Input: []InputMapping{
 			{Source: SourceCredential, Variable: "erp.dsn", MapTo: "dsn"},
 			{Source: SourceFlow, Variable: "start.id", MapTo: "args"},
@@ -32,14 +32,16 @@ func TestGraphSchema_CheckStaticInputs(t *testing.T) {
 		{"not a string", InputMapping{Source: SourceSchema, Value: []any{"SELECT 1"}, MapTo: "sql"}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := sqlSchema(tt.m).CheckStaticInputs()
-			if tt.ok {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorIs(t, err, ErrSQLTextNotStatic)
-			}
-		})
+		for _, function := range []string{"fuse/pkg/sql/query", "fuse/pkg/sql/exec", "fuse/pkg/cloudflare/d1/query"} {
+			t.Run(tt.name+" in "+function, func(t *testing.T) {
+				err := sqlSchema(function, tt.m).CheckStaticInputs()
+				if tt.ok {
+					assert.NoError(t, err)
+				} else {
+					assert.ErrorIs(t, err, ErrSQLTextNotStatic)
+				}
+			})
+		}
 	}
 }
 
@@ -114,4 +116,20 @@ func TestGraphSchema_CheckStaticInputs_SSHCommand(t *testing.T) {
 	assert.ErrorIs(t, node(InputMapping{Source: SourceCredential, Variable: "x.command", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
 	assert.ErrorIs(t, node(InputMapping{Source: SourceSchema, Value: "echo {{secret:TOKEN}}", MapTo: "command"}).CheckStaticInputs(), ErrSSHCommandNotStatic)
 	assert.ErrorIs(t, node(InputMapping{Source: SourceFlow, Variable: "a.host", MapTo: "host"}).CheckStaticInputs(), ErrSSHServerFromFlow)
+}
+
+func TestGraphSchema_CheckStaticInputs_A2AAgent(t *testing.T) {
+	node := func(m InputMapping) *GraphSchema {
+		return &GraphSchema{
+			Nodes: []*NodeSchema{{ID: "a", Function: "fuse/pkg/debug/nil"}, {ID: "ask", Function: "fuse/pkg/a2a/send"}},
+			Edges: []*EdgeSchema{{ID: "e", From: "a", To: "ask", Input: []InputMapping{m}}},
+		}
+	}
+	assert.NoError(t, node(InputMapping{Source: SourceSchema, Value: "https://agent.example.com", MapTo: "url"}).CheckStaticInputs())
+	assert.NoError(t, node(InputMapping{Source: SourceCredential, Variable: "agent.url", MapTo: "url"}).CheckStaticInputs())
+	assert.NoError(t, node(InputMapping{Source: SourceFlow, Variable: "a.question", MapTo: "message"}).CheckStaticInputs())
+
+	err := node(InputMapping{Source: SourceFlow, Variable: "a.agent", MapTo: "url"}).CheckStaticInputs()
+	assert.ErrorIs(t, err, ErrA2AAgentFromFlow)
+	assert.True(t, IsStaticInputError(err))
 }
