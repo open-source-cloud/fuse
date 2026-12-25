@@ -1,4 +1,6 @@
-# E-mail package (`fuse/pkg/email`)
+# E-mail
+
+Package id: `fuse/pkg/email`
 
 Sends and reads e-mail. Sending works over SMTP or through Resend or Cloudflare Email Service.
 Receiving works through the built-in SMTP receiver (an `email` trigger) or through a provider

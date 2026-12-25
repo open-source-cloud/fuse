@@ -1,4 +1,6 @@
-# Cloud packages (`fuse/pkg/aws`, `fuse/pkg/gcp`, `fuse/pkg/azure`)
+# AWS, Google Cloud and Azure
+
+Package id: `fuse/pkg/aws`, `fuse/pkg/gcp`, `fuse/pkg/azure`
 
 Object storage and messaging on the three main clouds, with their official Go SDKs. The
 storage functions have the same inputs and outputs on every provider, so a workflow can move

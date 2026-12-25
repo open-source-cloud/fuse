@@ -1,4 +1,6 @@
-# Archive package (`fuse/pkg/archive`)
+# Archive
+
+Package id: `fuse/pkg/archive`
 
 | Function | What it does |
 | --- | --- |

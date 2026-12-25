@@ -1,4 +1,6 @@
-# Telegram package (`fuse/pkg/telegram`)
+# Telegram
+
+Package id: `fuse/pkg/telegram`
 
 Sends and manages messages through the official [Telegram Bot API](https://core.telegram.org/bots/api).
 Updates (messages, button presses) start workflows through the webhook trigger.

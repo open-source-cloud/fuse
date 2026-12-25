@@ -1,4 +1,6 @@
-# Google Drive package (`fuse/pkg/gdrive`)
+# Google Drive
+
+Package id: `fuse/pkg/gdrive`
 
 Lists, reads, writes, moves and trashes files on Google Drive, including shared drives.
 
