@@ -48,7 +48,7 @@ func newWorkflowCommand() *cobra.Command {
 	}
 	workflowCmd.Flags().StringVarP(&workflowSpecFile, "config", "c", "", "Path to the workflow spec JSON file")
 	workflowCmd.Flags().StringVarP(&workflowEnvironment, "environment", "e", "", "Environment scope for secret resolution (defaults to FUSE_ENVIRONMENT)")
-	workflowCmd.AddCommand(newWorkflowValidateCommand())
+	workflowCmd.AddCommand(newWorkflowValidateCommand(), newWorkflowListCommand())
 	return workflowCmd
 }
 

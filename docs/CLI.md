@@ -8,6 +8,9 @@ workflow files, prepares the database and manages keys and secrets.
 | [`fuse dev`](#fuse-dev) | Starts an engine in memory, to try things | |
 | [`fuse servers`](#fuse-servers) | Saves the engines you use and picks the current one | |
 | [`fuse doctor`](#fuse-doctor) | Says why an engine does not answer and how to fix it | |
+| [`fuse run`](#fuse-run) | Runs a saved workflow and follows it | A running engine |
+| [`fuse runs`](#fuse-runs) | Lists runs, and shows, cancels or repeats one | A running engine |
+| [`fuse workflow list`](#fuse-workflow-list) | Lists the saved workflows | A running engine |
 | [`fuse diff`](#fuse-diff-and-fuse-apply) | Shows what a publish would change | A running engine |
 | [`fuse apply`](#fuse-diff-and-fuse-apply) | Publishes a folder of workflow files | A running engine |
 | [`fuse server`](#fuse-server) | Starts the engine | |
@@ -68,6 +71,7 @@ The commands that use the database also write log lines. Add `-l warn` to see on
 | `1` | It failed |
 | `2` | A wrong option, argument or server name |
 | `3` | The engine does not answer, or it refuses the API key |
+| `4` | `fuse run` or `fuse runs follow`: the run failed or was cancelled |
 
 ## fuse dev
 
@@ -151,6 +155,67 @@ ok       MCP: AI agents can connect at https://fuse.example.com/mcp
 
 `--server` checks another server and `--json` prints the checks for a script. It fails when a check fails,
 and not because of a warning.
+
+## fuse run
+
+Starts a workflow that is saved on the engine, prints each step when it ends and then the result.
+
+```console
+$ fuse run send-invoice --input '{"order": 42}'
+server: production (https://fuse.example.com)
+run 01a2abb2-705b-7ea9-a59f-82f476748bc1
+  ok       read-order  120ms
+  ok       send-email  1.4s
+finished in 1.5s
+{
+  "sent": true
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `-i`, `--input` | The input: a JSON object, `@order.json` for a file, or `-` for the standard input |
+| `-e`, `--environment` | The environment of its secrets |
+| `-d`, `--detach` | Starts it and does not wait |
+| `--idempotency-key` | Running again with the same key gives the first run back |
+| `--json` | Prints the result with its id and status as JSON |
+
+Only the result goes to the standard output, so `fuse run daily-report > report.json` works. Ctrl+C stops
+following, and the run goes on. To run a file that is not saved anywhere, use [`fuse workflow`](#fuse-workflow).
+
+## fuse runs
+
+```bash
+fuse runs                                     # the latest 20
+fuse runs --workflow send-invoice --status error
+fuse runs show                                # the last run you started
+fuse runs show 01a2abb2-705b-7ea9-a59f-82f476748bc1 --full
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse runs` | Lists runs. `--workflow` and `--status` filter, `--limit` says how many, up to 100 |
+| `fuse runs show` | The steps of a run and its errors. `--full` adds the input and output of each step |
+| `fuse runs follow` | Prints the steps as they end, and the result, like `fuse run` |
+| `fuse runs cancel` | Stops a run. `--reason` says why |
+| `fuse runs retry` | Goes on with a failed run from the step that failed. `--from-start` starts a new run |
+| `fuse runs replay` | Runs an ended run again as a new one. See below |
+
+Each takes the id of a run. Without one, it is the last run you started from this computer on that engine.
+The list, `show` and `follow` have `--json`.
+
+A [replay](REPLAY.md) runs steps again with their effects, so look first with `--dry-run`:
+
+```bash
+fuse runs replay --from calculate-tax --keep send-email --dry-run
+```
+
+`--from-failed` starts from the steps that failed, `--input` changes fields of the input, and `--version`
+picks a version of the workflow.
+
+## fuse workflow list
+
+Lists the workflows saved on an engine, with `--json` for scripts.
 
 ## fuse diff and fuse apply
 

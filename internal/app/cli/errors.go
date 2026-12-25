@@ -19,6 +19,10 @@ const (
 	exitUsage = 2
 	// exitServer is a server that does not answer or refuses the key.
 	exitServer = 3
+	// exitRunFailed is a run that failed or was cancelled.
+	exitRunFailed = 4
+	// exitInterrupted is what shells use for Ctrl+C.
+	exitInterrupted = 130
 )
 
 // exitError is an error with its own exit code.
@@ -53,18 +57,29 @@ func exitCode(err error) int {
 // explain adds what to do about an error of a server.
 func explain(err error) string {
 	var unreachable *url.Error
+	message := plainMessage(err)
 	switch {
 	case errors.As(err, &unreachable):
-		return fmt.Sprintf("%v\nRun fuse doctor to see what is wrong", err)
+		return fmt.Sprintf("%s\nRun fuse doctor to see what is wrong", message)
 	case fuse.IsUnauthorized(err):
-		return fmt.Sprintf("%v\nThe server refused the API key. Save another one with fuse servers add, or set %s", err, apiKeyEnv)
+		return fmt.Sprintf("%s\nThe server refused the API key. Save another one with fuse servers add, or set %s", message, apiKeyEnv)
 	case fuse.IsForbidden(err):
-		return fmt.Sprintf("%v\nThe API key may not do this. Use one with the scope the message names", err)
+		return fmt.Sprintf("%s\nUse a key with that scope", message)
 	case fuse.StatusCode(err) == http.StatusNotFound:
-		return fmt.Sprintf("%v\nCheck the name, and the server with fuse servers", err)
+		return fmt.Sprintf("%s\nIf it should be there, check the server with fuse servers", message)
 	default:
+		return message
+	}
+}
+
+// plainMessage leaves the request and the code out of an error the engine answered with: people
+// did not write the request.
+func plainMessage(err error) string {
+	var apiErr *fuse.APIError
+	if !errors.As(err, &apiErr) || apiErr.Message == "" {
 		return err.Error()
 	}
+	return strings.Replace(err.Error(), apiErr.Error(), clean(apiErr.Message), 1)
 }
 
 // markUsageErrors gives wrong options and arguments of every command the exit code exitUsage.
