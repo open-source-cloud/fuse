@@ -33,6 +33,8 @@ type element struct {
 	attrs    []xml.Attr
 	text     string
 	children []*element
+	// read is the text so far. A comment can cut it into many pieces.
+	read []byte
 }
 
 func parseXML(data []byte) (*element, error) {
@@ -61,12 +63,12 @@ func parseXML(data []byte) (*element, error) {
 			current.children = append(current.children, child)
 			stack = append(stack, child)
 		case xml.EndElement:
-			current.text = strings.TrimSpace(current.text)
+			current.text, current.read = strings.TrimSpace(string(current.read)), nil
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
 			// Text around child elements is only indentation.
 			if len(current.children) == 0 {
-				current.text += string(t)
+				current.read = append(current.read, t...)
 			}
 		}
 	}
