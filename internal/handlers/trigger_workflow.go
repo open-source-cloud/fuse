@@ -100,9 +100,8 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		return h.SendBadRequest(w, err, []string{"wait"})
 	}
 
-	// Check idempotency key
 	if req.IdempotencyKey != "" {
-		if existingID, exists := h.idempotencyStore.Check(req.IdempotencyKey); exists {
+		if existingID, exists := h.idempotencyStore.Check(req.IdempotencyKey); exists && h.acceptor.Accepted(workflow.ID(existingID)) {
 			return h.sendDeduplicated(w, r, req.SchemaID, existingID, wait)
 		}
 	}
@@ -124,11 +123,20 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	// one starts a workflow.
 	if req.IdempotencyKey != "" {
 		if existingID, existed := h.idempotencyStore.CheckAndSet(req.IdempotencyKey, workflowID.String(), h.idempotencyTTL); existed {
-			return h.sendDeduplicated(w, r, req.SchemaID, existingID, wait)
+			// Without a saved workflow, the node that claimed the key stopped too early or is about to
+			// save it. This request saves it with the same ID, so only one of the two can.
+			workflowID = workflow.ID(existingID)
+			if h.acceptor.Accepted(workflowID) {
+				return h.sendDeduplicated(w, r, req.SchemaID, existingID, wait)
+			}
 		}
 	}
 
-	if err := h.accept(req, workflowID, environment); err != nil {
+	err = h.accept(req, workflowID, environment)
+	if errors.Is(err, repositories.ErrWorkflowExists) {
+		return h.sendDeduplicated(w, r, req.SchemaID, workflowID.String(), wait)
+	}
+	if err != nil {
 		return h.SendInternalError(w, err)
 	}
 	h.startAccepted(req.SchemaID, workflowID, req.Input, environment)
@@ -168,7 +176,7 @@ func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.Tri
 // for a new attempt.
 func (h *TriggerWorkflowHandler) accept(req dtos.TriggerWorkflowRequest, id workflow.ID, environment string) error {
 	err := h.acceptor.Accept(req.SchemaID, id, req.Input, environment)
-	if err != nil && req.IdempotencyKey != "" {
+	if err != nil && !errors.Is(err, repositories.ErrWorkflowExists) && req.IdempotencyKey != "" {
 		if delErr := h.idempotencyStore.Delete(req.IdempotencyKey); delErr != nil {
 			h.Log().Warning("failed to release idempotency key: %s", delErr)
 		}
