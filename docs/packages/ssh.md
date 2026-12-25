@@ -1,4 +1,6 @@
-# SSH package (`fuse/pkg/ssh`)
+# SSH
+
+Package id: `fuse/pkg/ssh`
 
 Runs a command on a server over SSH and returns its output and exit code. To move files, use the
 [SFTP package](sftp.md).

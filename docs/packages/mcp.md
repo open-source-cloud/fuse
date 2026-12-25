@@ -1,4 +1,6 @@
-# MCP client package (`fuse/pkg/mcp`)
+# MCP client
+
+Package id: `fuse/pkg/mcp`
 
 Calls tools on any server that speaks the [Model Context Protocol](https://modelcontextprotocol.io)
 over Streamable HTTP. One package gives workflows access to every service that already ships an

@@ -1,4 +1,6 @@
-# SFTP package (`fuse/pkg/sftp`)
+# SFTP
+
+Package id: `fuse/pkg/sftp`
 
 Lists, reads, writes, moves and deletes files on an SFTP server, such as the ones banks,
 accountants and suppliers use to exchange files.

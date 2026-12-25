@@ -1,4 +1,6 @@
-# Spreadsheet package (`fuse/pkg/sheet`)
+# Spreadsheet
+
+Package id: `fuse/pkg/sheet`
 
 Reads and writes CSV and XLSX files, since that is where most small business data starts.
 CSV uses Go's `encoding/csv`; XLSX uses [excelize](https://github.com/xuri/excelize).

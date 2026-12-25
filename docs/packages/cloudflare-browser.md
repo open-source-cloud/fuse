@@ -1,4 +1,6 @@
-# Cloudflare Browser Run package (`fuse/pkg/cloudflare/browser`)
+# Cloudflare Browser Run
+
+Package id: `fuse/pkg/cloudflare/browser`
 
 Opens web pages in browsers that Cloudflare hosts
 ([Browser Run](https://developers.cloudflare.com/browser-run/)). It needs no worker and no Chromium,

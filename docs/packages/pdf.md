@@ -1,4 +1,6 @@
-# PDF package (`fuse/pkg/pdf`)
+# PDF
+
+Package id: `fuse/pkg/pdf`
 
 Reads PDF files as text or Markdown, draws pages as images, and splits and joins files. It uses
 [PDFium](https://pdfium.googlesource.com/pdfium/) (Apache-2.0) through

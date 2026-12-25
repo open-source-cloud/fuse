@@ -1,4 +1,6 @@
-# Data package (`fuse/pkg/data`)
+# Data
+
+Package id: `fuse/pkg/data`
 
 Shapes the records a workflow moves between nodes: map, filter, join, group, convert. Every
 function is deterministic, so the same input always gives the same output, with no model and no
