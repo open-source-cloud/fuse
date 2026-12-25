@@ -148,6 +148,10 @@ func TestPostgresGraphRepository_Contract(t *testing.T) {
 	})
 }
 
+func TestPostgresGraphRepository_SchemaState(t *testing.T) {
+	repotest.SchemaState(t, postgres.NewGraphRepository(setupTestPool(t), testObjectStore()))
+}
+
 // --- Postgres Journal Repository ---
 
 func TestPostgresJournalRepository_Contract(t *testing.T) {

@@ -212,7 +212,7 @@ func (t *tools) register(s *mcp.Server) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_schemas",
-		Description: "List the workflow schemas saved in the engine.",
+		Description: "List the workflow schemas saved in the engine, and whether each one is turned on.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/schemas", nil)
@@ -244,6 +244,8 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in upsertSchemaInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPut, "/v1/schemas/"+url.PathEscape(in.SchemaID), in.Schema)
 	})
+
+	t.registerSchemaSwitch(s)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "trigger_workflow",

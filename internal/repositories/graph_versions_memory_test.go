@@ -6,6 +6,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/repositories/repotest"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,4 +201,8 @@ func TestMemoryGraphRepository_SaveVersion_IsActive_deactivates_others(t *testin
 	history, err := repo.GetVersionHistory(schema.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, history.ActiveVersion)
+}
+
+func TestMemoryGraphRepository_SchemaState(t *testing.T) {
+	repotest.SchemaState(t, repositories.NewMemoryGraphRepository())
 }
