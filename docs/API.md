@@ -555,7 +555,8 @@ fuse workflow validate examples/workflows/*.json
 
 It runs offline with the built-in packages, and exits with an error when a file has one. `--strict`
 fails on warnings too. `--server https://fuse.example.com` asks a running engine, which also knows
-its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
+its other packages and saved workflows; the key comes from `FUSE_API_KEY`. The other commands are in
+[Command line](CLI.md).
 
 ### Get schema
 

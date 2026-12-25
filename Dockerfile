@@ -38,4 +38,4 @@ USER 65532:65532
 
 EXPOSE 9090
 
-CMD ["/fuse", "server", "-l", "debug", "-p", "9090"]
+CMD ["/fuse", "server"]

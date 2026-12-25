@@ -93,14 +93,13 @@ func runSeedExamplesApp() error {
 func seedExamplesModules() fx.Option {
 	return fx.Options(
 		di.CommonModule,
+		di.LLMModule,
+		di.SecretsModule,
 		di.PackageModule,
 		di.DatabaseModule,
 		di.ObjectStoreModule,
 		di.RepoModule,
-		fx.Provide(
-			services.NewGraphService,
-			services.NewPackageService,
-		),
+		di.ServicesModule,
 	)
 }
 
