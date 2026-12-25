@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -37,7 +38,7 @@ func RunStructured(execInfo *workflow.ExecutionInfo, providers llm.Registry, usa
 		Schema:      fields,
 		Check:       req.Check,
 	}
-	go func() {
+	transport.Go(execInfo, func() {
 		answer, err := askModels(execInfo, providers, usage, choices, call)
 		var out map[string]any
 		if err == nil {
@@ -52,6 +53,6 @@ func RunStructured(execInfo *workflow.ExecutionInfo, providers llm.Registry, usa
 		}
 		out["model"], out["usage"] = answer.model, usageMap(answer.usage)
 		execInfo.Finish(workflow.NewFunctionSuccessOutput(out))
-	}()
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }

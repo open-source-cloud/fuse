@@ -36,8 +36,9 @@ func (p *LoadedPackage) GetFunctionMetadata(functionID string) (*FunctionMetadat
 	return function.Metadata, nil
 }
 
-// ExecuteFunction executes function based on FunctionID
-func (p *LoadedPackage) ExecuteFunction(handle actor.Handle, functionID string, execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+// ExecuteFunction executes function based on FunctionID. A panic of the function becomes an error:
+// it would end the worker before it reports a result, and the workflow would wait for it forever.
+func (p *LoadedPackage) ExecuteFunction(handle actor.Handle, functionID string, execInfo *workflow.ExecutionInfo) (result workflow.FunctionResult, err error) {
 	function, exists := p.Functions[functionID]
 	if !exists {
 		return workflow.FunctionResult{}, fmt.Errorf("function %s not found", functionID)
@@ -46,6 +47,11 @@ func (p *LoadedPackage) ExecuteFunction(handle actor.Handle, functionID string, 
 		return workflow.FunctionResult{}, fmt.Errorf("function %s has no transport (package likely loaded from persistence without its code-backed function)", functionID)
 	}
 
+	defer func() {
+		if r := recover(); r != nil {
+			result, err = workflow.FunctionResult{}, transport.PanicError(execInfo, r)
+		}
+	}()
 	return function.Transport.Execute(handle, execInfo)
 }
 

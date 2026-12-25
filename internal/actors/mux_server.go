@@ -185,7 +185,7 @@ func (m *muxServer) Init(_ ...any) error {
 
 // createWorkerPool creates a worker pool for a given route
 func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error {
-	workerPool := meta.CreateWebHandler(meta.WebHandlerOptions{
+	workerPool := handlers.NewPoolHandler(meta.WebHandlerOptions{
 		Worker:         webWorker.PoolConfig.Name,
 		RequestTimeout: webWorker.Timeout,
 	})

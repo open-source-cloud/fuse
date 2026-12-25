@@ -141,7 +141,7 @@ func runDecision(execInfo *workflow.ExecutionInfo, providers llm.Registry, usage
 	if keep, ok := execInfo.Input.Get("zeroDataRetention").(bool); ok {
 		zeroRetention = keep
 	}
-	go func() {
+	transport.Go(execInfo, func() {
 		ctx := execInfo.Context()
 		decider, err := resolveDecider(ctx, providers, execInfo.Environment, providerName)
 		if err != nil {
@@ -170,7 +170,7 @@ func runDecision(execInfo *workflow.ExecutionInfo, providers llm.Registry, usage
 			}
 		}
 		execInfo.Finish(failedOutput(call.function, errors.Join(failures...), total))
-	}()
+	})
 	return workflow.NewFunctionResultAsync(), nil
 }
 

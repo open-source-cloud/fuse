@@ -61,7 +61,7 @@ func (p *a2aPkg) async(call agentCall) workflow.Function {
 		if err != nil {
 			return workflow.NewFunctionResultError(err)
 		}
-		go func() {
+		transport.Go(execInfo, func() {
 			ctx, cancel := context.WithTimeout(execInfo.Context(), conn.timeout)
 			defer cancel()
 			out, err := p.run(ctx, execInfo, conn, call)
@@ -77,7 +77,7 @@ func (p *a2aPkg) async(call agentCall) workflow.Function {
 			}
 			out["error"] = err.Error()
 			execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, out))
-		}()
+		})
 		return workflow.NewFunctionResultAsync(), nil
 	}
 }
