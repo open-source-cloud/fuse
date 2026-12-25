@@ -193,8 +193,8 @@ func TestSend_Resend(t *testing.T) {
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "re_123", out.Data["messageId"])
 	assert.Equal(t, "Bearer re_key", auth)
-	assert.Equal(t, []any{"<ana@x.com>", "<bia@x.com>"}, got["to"])
-	assert.Equal(t, []any{"<arq@loja.com.br>"}, got["bcc"])
+	assert.Equal(t, []any{"ana@x.com", "bia@x.com"}, got["to"], "Resend refuses an address in brackets without a name")
+	assert.Equal(t, []any{"arq@loja.com.br"}, got["bcc"])
 	assert.Equal(t, `"Loja" <oi@loja.com.br>`, got["from"])
 }
 

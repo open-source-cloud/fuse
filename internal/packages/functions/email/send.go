@@ -116,10 +116,19 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 	return sendResult{messageID: id}, nil
 }
 
-func addressStrings(list []*mail.Address) []string {
+// resendAddress leaves out the angle brackets of an address without a name, which Resend refuses
+// with HTTP 422.
+func resendAddress(a *mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
+func resendAddresses(list []*mail.Address) []string {
 	out := make([]string, len(list))
 	for i, a := range list {
-		out[i] = a.String()
+		out[i] = resendAddress(a)
 	}
 	return out
 }
@@ -130,15 +139,15 @@ func (e *emailPkg) sendResend(ctx context.Context, input *workflow.FunctionInput
 	if key == "" {
 		return sendResult{}, errors.New("apiKey is required for the resend driver")
 	}
-	payload := map[string]any{"from": m.from.String(), "to": addressStrings(m.to), "subject": m.subject}
+	payload := map[string]any{"from": resendAddress(m.from), "to": resendAddresses(m.to), "subject": m.subject}
 	if len(m.cc) > 0 {
-		payload["cc"] = addressStrings(m.cc)
+		payload["cc"] = resendAddresses(m.cc)
 	}
 	if len(m.bcc) > 0 {
-		payload["bcc"] = addressStrings(m.bcc)
+		payload["bcc"] = resendAddresses(m.bcc)
 	}
 	if len(m.replyTo) > 0 {
-		payload["reply_to"] = addressStrings(m.replyTo)
+		payload["reply_to"] = resendAddresses(m.replyTo)
 	}
 	if m.text != "" {
 		payload["text"] = m.text
