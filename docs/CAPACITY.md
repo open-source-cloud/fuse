@@ -1,7 +1,7 @@
 # How many workflows a replica can run
 
-Most of these numbers come from containers on one 4 CPU machine. One section has the rates measured on a
-cloud with v0.35.0, with up to four replicas. Use them to compare one replica with more and to find what
+Most of these numbers come from containers on one 4 CPU machine. Two sections come from a cloud with four
+replicas: the highest rates of v0.35.0, and four hours with faults of v0.38.0. Use them to compare one replica with more and to find what
 limits a deployment. They do not say what your server will do: run the test there, as described at the end.
 
 ## Result with v0.38.0
@@ -75,7 +75,39 @@ counts the runs that did more than the step in progress while the database was a
 A replica that starts while the database is away stops again at once. The platform has to restart it until the
 database is back.
 
-These are one measurement of 10 to 12 seconds each, with 100 to 200 workflows open per replica. The rest of
+### Four hours on a cloud, with faults
+
+Measured on 2026-12-25 with a release candidate of v0.38.0 on Laravel Cloud: four replicas of 1 vCPU and 2 GB
+with no network between them, MySQL 8.4 with 2 GB, and a bucket. The load was 40 workflows per second for
+four hours, sent and checked by a program of its own. Of the workflows, 92% had three HTTP steps in a row, 5% slept
+between steps, 2% waited for a sub-workflow and 1% passed data that goes to the bucket.
+
+In that time a replica was killed 12 times with `kill -9`, the connection to the database was cut three times (30 seconds,
+2 minutes, and 2 minutes with two of the kills), the database itself was stopped for 11 minutes, and the engine was
+updated once.
+
+| What was counted | Result |
+| --- | --- |
+| Workflows accepted | 538,900 |
+| Finished | 538,900 |
+| Lost, left open, or ended twice | 0 |
+| With a gap in the history, or without history | 0 |
+| Steps that ran twice, each time with the same key | 11 of 1,616,700 |
+| Steps repeated by the update | 0 |
+| Size of the database at the end | 7 GB, about 12 KB for each run |
+
+- **While the database was stopped nothing moved, and all went on by itself.** By the clock of the database, no run changed
+  until it was back.
+- **The test program flagged 182 runs as working without the database.** They ran in the 3 seconds between the return
+  of the database and the moment the program noticed it: the database had already stored runs of those seconds,
+  with its own time.
+- **This was not a search for the highest rate.** 40 per second is less than half of what four replicas held in the test of
+  v0.35.0 below.
+
+The containers above and the cloud differ in one more thing: a cloud can have a proxy in front of the database that keeps
+connections open while the database is stopped. Queries then fail after some seconds, and Fuse waits in the same way.
+
+The measurements in containers are of 10 to 12 seconds each, with 100 to 200 workflows open per replica. The rest of
 the method is the one below.
 
 ## Result with v0.35.0
@@ -141,7 +173,7 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 Measured on 2026-12-25 with the engine of commit `119a23d`, a release candidate of v0.35.0, on Laravel
 Cloud. The replicas, the MySQL database, the bucket and the load generator run apart, over the network. Each
 replica has 1 vCPU and 2 GB and up to 10 database connections, and no network to the other replicas.
-The workflow is the one with 3 steps in a row. v0.38.0 was not measured this way.
+The workflow is the one with 3 steps in a row. The highest rate of v0.38.0 was not measured on a cloud.
 
 | Replicas | Database | Highest rate without a growing queue | A queue grows at | First limit |
 | --- | --- | --- | --- | --- |
