@@ -1,6 +1,6 @@
 # 0100. What AI nodes spent, always recorded and shown by the API
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

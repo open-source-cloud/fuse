@@ -1,6 +1,6 @@
 # 0101. Saved servers and their keys in the command line
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 
