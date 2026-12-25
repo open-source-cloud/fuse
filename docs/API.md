@@ -691,7 +691,7 @@ answer lists in `usedBy` the other workflows that start this one.
 What exists already goes on:
 
 - Executions that run, sleep, or wait for an approval, an event or a concurrency slot end as usual. To
-  stop them, [cancel](#cancel-a-workflow) them.
+  stop them, [cancel](#cancel-a-run) them.
 - A past execution can be replayed, or retried from the step that failed.
 - The schema can be read and saved. A new version stays off until you turn the workflow on.
 
