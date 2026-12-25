@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories/mysql"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/rs/zerolog/log"
 	"go.uber.org/fx"
 )
@@ -29,6 +30,7 @@ var RepoModule = fx.Module(
 		provideEnvironmentRepository,
 		provideCredentialRepository,
 		provideSignalRepository,
+		provideWorkerTaskRepository,
 		provideAPIKeyRepository,
 		provideApprovalRepository,
 		provideSpendRepository,
@@ -339,6 +341,22 @@ func provideSlotRepository(p repoParams) repositories.SlotRepository {
 	}
 	log.Debug().Msg("using memory slot repository")
 	return repositories.NewMemorySlotRepository()
+}
+
+func provideWorkerTaskRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.WorkerTaskRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres worker task repository")
+		return postgres.NewWorkerTaskRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql worker task repository")
+		return mysql.NewWorkerTaskRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory worker task repository")
+	return repositories.NewMemoryWorkerTaskRepository(func(id workflow.ID) bool {
+		wf, err := workflows.Get(id.String())
+		return err != nil || wf.State().IsTerminal()
+	})
 }
 
 // provideOrphanRepository returns nil for the memory driver, which knows no execution of an earlier

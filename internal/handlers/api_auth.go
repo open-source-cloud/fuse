@@ -30,6 +30,8 @@ const (
 	// ChatPath is where the chats with agents are mounted (ADR-0072).
 	ChatPath = "/v1/chat/"
 
+	workerPathPrefix = "/v1/worker/"
+
 	dataTablesPathPrefix = "/v1/data-tables/"
 )
 
@@ -43,7 +45,7 @@ func APIKeyFromContext(ctx context.Context) (*auth.APIKey, bool) {
 
 // RequiredScope returns the scope a request needs, and false when the route is open.
 // Every /v1 route needs a key except webhooks, which verify their own signatures. Key
-// management needs admin, reads need read, queries of data tables too, and everything else needs write. CORS preflight
+// management needs admin, reads need read, queries of data tables too, the calls of workers need worker, and everything else needs write. CORS preflight
 // requests carry no credentials, so they stay open. The MCP and A2A endpoints need read to
 // connect; each call that changes something then goes through the API with the same key, so writes
 // still need write.
@@ -60,6 +62,9 @@ func RequiredScope(r *http.Request) (auth.Scope, bool) {
 	}
 	if path == apiKeysPathPrefix || strings.HasPrefix(path, apiKeysPathPrefix+"/") {
 		return auth.ScopeAdmin, true
+	}
+	if strings.HasPrefix(path, workerPathPrefix) {
+		return auth.ScopeWorker, true
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead || readsWithBody(r) {
 		return auth.ScopeRead, true

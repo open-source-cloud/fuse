@@ -92,6 +92,7 @@ var ServicesModule = fx.Module(
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
+		services.NewWorkerTaskService,
 		services.NewScheduleService,
 		services.NewSchemaSwitch,
 		services.NewDataModelService,

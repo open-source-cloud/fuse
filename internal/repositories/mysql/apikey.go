@@ -12,7 +12,7 @@ import (
 )
 
 // APIKeyRepository is a MySQL-backed APIKeyRepository (ADR-0034). Scopes live in the
-// api_key_scopes child table.
+// api_key_scopes child table and the packages of a worker key in api_key_packages.
 type APIKeyRepository struct {
 	db *sql.DB
 }
@@ -52,8 +52,21 @@ func (r *APIKeyRepository) Save(key *auth.APIKey) error {
 				return fmt.Errorf("mysql/apikey: insert scope %q: %w", scope, err)
 			}
 		}
-		return nil
+		return savePackages(ctx, tx, key)
 	})
+}
+
+func savePackages(ctx context.Context, tx *sql.Tx, key *auth.APIKey) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM api_key_packages WHERE api_key_id = ?`, key.ID); err != nil {
+		return fmt.Errorf("mysql/apikey: delete packages %q: %w", key.ID, err)
+	}
+	for _, packageID := range key.Packages {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO api_key_packages (api_key_id, package_id) VALUES (?, ?)`,
+			key.ID, packageID); err != nil {
+			return fmt.Errorf("mysql/apikey: insert package %q: %w", packageID, err)
+		}
+	}
+	return nil
 }
 
 // FindByID returns the key with the given id.
@@ -73,6 +86,14 @@ func (r *APIKeyRepository) FindByID(id string) (*auth.APIKey, error) {
 		return nil, err
 	}
 	key.Scopes = scopes[id]
+	// Only the keys with this one scope have packages, so the others cost no query.
+	if key.Allows(auth.ScopeWorker) && !key.Allows(auth.ScopeWrite) {
+		packages, err := r.loadPackages(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		key.Packages = packages[id]
+	}
 	return key, nil
 }
 
@@ -102,7 +123,12 @@ func (r *APIKeyRepository) FindAll() ([]*auth.APIKey, error) {
 	if err != nil {
 		return nil, err
 	}
+	packages, err := r.loadPackages(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	for _, key := range keys {
+		key.Packages = packages[key.ID]
 		key.Scopes = scopes[key.ID]
 		if key.Scopes == nil {
 			key.Scopes = []auth.Scope{}
@@ -137,6 +163,27 @@ func (r *APIKeyRepository) loadScopes(ctx context.Context, id string) (map[strin
 			return nil, fmt.Errorf("mysql/apikey: scan scope: %w", err)
 		}
 		out[keyID] = append(out[keyID], auth.Scope(scope))
+	}
+	return out, rows.Err()
+}
+
+// loadPackages returns packages grouped by key id. An empty id loads those of all keys.
+func (r *APIKeyRepository) loadPackages(ctx context.Context, id string) (map[string][]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT api_key_id, package_id FROM api_key_packages WHERE ? = '' OR api_key_id = ? ORDER BY api_key_id, package_id
+	`, id, id)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/apikey: load packages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string][]string)
+	for rows.Next() {
+		var keyID, packageID string
+		if err := rows.Scan(&keyID, &packageID); err != nil {
+			return nil, fmt.Errorf("mysql/apikey: scan package: %w", err)
+		}
+		out[keyID] = append(out[keyID], packageID)
 	}
 	return out, rows.Err()
 }

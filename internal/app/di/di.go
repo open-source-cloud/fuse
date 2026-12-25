@@ -93,6 +93,7 @@ func provideInternalPackages(
 	agentRuns repositories.AgentRepository,
 	live *agents.Live,
 	dataModels *datamodel.Registry,
+	workerTasks *services.WorkerTaskService,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
@@ -105,6 +106,7 @@ func provideInternalPackages(
 		Agents:        agentRuns,
 		Live:          live,
 		DataModels:    dataModels,
+		WorkerTasks:   workerTasks,
 		PublicURL:     cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,

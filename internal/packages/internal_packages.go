@@ -37,6 +37,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -101,6 +102,8 @@ type InternalOptions struct {
 	DataModels *datamodel.Registry
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
 	A2A a2a.Options
+	// WorkerTasks keeps the steps that workers take (ADR-0097)
+	WorkerTasks transport.WorkerTasks
 	// PublicURL is the engine's address on the internet, used in approval links
 	PublicURL string
 }
@@ -115,6 +118,9 @@ func NewInternalWithOptions(
 	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize).WithMaxStreamSize(opts.MaxStreamSize), pdf.New(opts.PDF)
 	if r, ok := registry.(FileUser); ok {
 		r.UseFiles(store)
+	}
+	if r, ok := registry.(WorkerTasksUser); ok && opts.WorkerTasks != nil {
+		r.UseWorkerTasks(opts.WorkerTasks)
 	}
 	opts.OCR.Files, opts.OCR.Engine = store, engine
 	return &DefaultInternalPackages{

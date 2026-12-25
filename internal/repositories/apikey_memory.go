@@ -83,5 +83,6 @@ func (r *MemoryAPIKeyRepository) TouchLastUsed(id string, at time.Time) error {
 func copyAPIKey(key *auth.APIKey) auth.APIKey {
 	c := *key
 	c.Scopes = append([]auth.Scope(nil), key.Scopes...)
+	c.Packages = append([]string(nil), key.Packages...)
 	return c
 }

@@ -77,6 +77,7 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 	// Truncate all tables for a clean slate (respects FK order via CASCADE)
 	_, err = pool.Exec(context.Background(), `
 		TRUNCATE TABLE
+			workflow_signals,
 			concurrency_slots,
 			concurrency_groups,
 			test_sets,

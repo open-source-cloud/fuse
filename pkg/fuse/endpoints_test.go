@@ -65,6 +65,36 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/workflows/wf-1/cancel", wantBody: `{"reason":"user asked"}`,
 		},
 		{
+			name: "TakeWorkerTasks",
+			call: func(c *fuse.Client) error {
+				_, err := c.TakeWorkerTasks(context.Background(), fuse.TakeWorkerTasksRequest{PackageID: "acme/erp", Max: 2, Wait: "5s"})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/worker/take", wantBody: `{"packageId":"acme/erp","max":2,"wait":"5s"}`,
+		},
+		{
+			name: "HeartbeatWorkerTask",
+			call: func(c *fuse.Client) error {
+				_, err := c.HeartbeatWorkerTask(context.Background(), "42", fuse.WorkerHeartbeatRequest{LeaseToken: "l"})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/heartbeat", wantBody: `{"leaseToken":"l"}`,
+		},
+		{
+			name: "SendWorkerResult",
+			call: func(c *fuse.Client) error {
+				return c.SendWorkerResult(context.Background(), "42", fuse.WorkerResultRequest{LeaseToken: "l", Data: map[string]any{"ok": true}})
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/result", wantBody: `{"leaseToken":"l","data":{"ok":true}}`,
+		},
+		{
+			name: "ReleaseWorkerTask",
+			call: func(c *fuse.Client) error {
+				return c.ReleaseWorkerTask(context.Background(), "42", fuse.WorkerReleaseRequest{LeaseToken: "l"})
+			},
+			method: http.MethodPost, path: "/v1/worker/tasks/42/release", wantBody: `{"leaseToken":"l"}`,
+		},
+		{
 			name: "RetryWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.RetryWorkflow(context.Background(), "wf-1", fuse.RetryWorkflowRequest{Strategy: fuse.RetryFromScratch})

@@ -23,6 +23,7 @@ import (
 
 var (
 	apiKeyScopesFlag    string
+	apiKeyPackagesFlag  []string
 	apiKeyExpiresInFlag time.Duration
 )
 
@@ -58,17 +59,21 @@ func newAPIKeysCreateCommand() *cobra.Command {
 				expiresAt = &at
 			}
 			return runAPIKeysApp(func(svc services.APIKeyService) error {
-				plaintext, key, createErr := svc.Create(args[0], scopes, expiresAt)
+				plaintext, key, createErr := svc.Create(args[0], scopes, expiresAt, apiKeyPackagesFlag...)
 				if createErr != nil {
 					return createErr
 				}
 				fmt.Printf("id:     %s\nname:   %s\nscopes: %s\n", key.ID, key.Name, joinScopes(key.Scopes))
+				if len(key.Packages) > 0 {
+					fmt.Printf("packages: %s\n", strings.Join(key.Packages, ","))
+				}
 				fmt.Printf("key:    %s\n\nStore the key now: it cannot be shown again.\n", plaintext)
 				return nil
 			})
 		},
 	}
-	cmd.Flags().StringVar(&apiKeyScopesFlag, "scopes", "read", "Comma-separated scopes: read, write, admin")
+	cmd.Flags().StringVar(&apiKeyScopesFlag, "scopes", "read", "Comma-separated scopes: read, write, admin, worker")
+	cmd.Flags().StringSliceVar(&apiKeyPackagesFlag, "packages", nil, "Comma-separated packages a worker key takes steps of (needed with --scopes worker)")
 	cmd.Flags().DurationVar(&apiKeyExpiresInFlag, "expires-in", 0, "Expire the key after this duration (e.g. 720h); 0 never expires")
 	return cmd
 }
@@ -98,7 +103,11 @@ func newAPIKeysListCommand() *cobra.Command {
 					if k.LastUsedAt != nil {
 						lastUsed = k.LastUsedAt.Format(time.RFC3339)
 					}
-					fmt.Printf("  - %s %q scopes=%s %s last_used=%s\n", k.ID, k.Name, joinScopes(k.Scopes), status, lastUsed)
+					access := "scopes=" + joinScopes(k.Scopes)
+					if len(k.Packages) > 0 {
+						access += " packages=" + strings.Join(k.Packages, ",")
+					}
+					fmt.Printf("  - %s %q %s %s last_used=%s\n", k.ID, k.Name, access, status, lastUsed)
 				}
 				return nil
 			})

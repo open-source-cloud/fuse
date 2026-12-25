@@ -68,6 +68,7 @@ type (
 		PDF         PDFConfig
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
+		WorkerTasks WorkerTasksConfig
 		Signals     SignalsConfig
 		Concurrency ConcurrencyConfig
 		APIAuth     APIAuthConfig
@@ -205,6 +206,18 @@ type (
 		// AllowedHosts, when set, is the comma separated list of hosts ("host" or "host:port") that
 		// package endpoints may use. Registration and execution reject any other host.
 		AllowedHosts []string `env:"PACKAGE_WORKERS_ALLOWED_HOSTS" envSeparator:","`
+	}
+
+	// WorkerTasksConfig configures the steps that workers take, those of functions with the "pull"
+	// transport (ADR-0097).
+	WorkerTasksConfig struct {
+		// Lease is how long a worker has a step before it must say that it is still working, when it
+		// does not ask for another time.
+		Lease time.Duration `env:"WORKER_TASKS_LEASE" envDefault:"1m"`
+		// MaxDeliveries is how many workers may take a step and stop before the result until it fails.
+		MaxDeliveries int `env:"WORKER_TASKS_MAX_DELIVERIES" envDefault:"3"`
+		// TakeTimeout is how long a step may wait for a worker until it fails.
+		TakeTimeout time.Duration `env:"WORKER_TASKS_TAKE_TIMEOUT" envDefault:"24h"`
 	}
 
 	// CloudConfig configures the aws, gcp and azure packages and the queue triggers.
@@ -552,6 +565,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Replay.Concurrency < 1 {
 		return errors.New("REPLAY_CONCURRENCY must be at least 1")
+	}
+	if c.WorkerTasks.Lease <= 0 || c.WorkerTasks.MaxDeliveries < 1 || c.WorkerTasks.TakeTimeout <= 0 {
+		return errors.New("WORKER_TASKS_LEASE, WORKER_TASKS_MAX_DELIVERIES and WORKER_TASKS_TAKE_TIMEOUT must be positive")
 	}
 	return c.Retention.validate()
 }

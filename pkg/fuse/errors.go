@@ -24,6 +24,8 @@ const (
 	CodeWorkflowDisabled = "WORKFLOW_DISABLED"
 	// CodeWorkflowInUse is a 409 for deleting a workflow that others start. Fields has their IDs.
 	CodeWorkflowInUse = "WORKFLOW_IN_USE"
+	// CodeLeaseLost is a 409 for a step that the worker does not have any more.
+	CodeLeaseLost = "LEASE_LOST"
 )
 
 // APIError is returned when the engine answers with a non-2xx status.

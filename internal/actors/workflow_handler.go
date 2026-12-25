@@ -58,6 +58,7 @@ func NewWorkflowHandlerFactory(
 	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
 	agentRepository repositories.AgentRepository,
+	workerTasks *services.WorkerTaskService,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
 	return &WorkflowHandlerFactory{
@@ -84,6 +85,7 @@ func NewWorkflowHandlerFactory(
 				signalStore:        signalStore,
 				failureNotifier:    failureNotifier,
 				agentRepo:          agentRepository,
+				workerTasks:        workerTasks,
 			}
 		},
 	}
@@ -121,6 +123,7 @@ type (
 		// failedNode and failReason say why the workflow ended in error.
 		failedNode, failReason string
 		agentRepo              repositories.AgentRepository
+		workerTasks            *services.WorkerTaskService
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
@@ -259,6 +262,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	} else {
 		a.Log().Info("workflow %s of schema %s resumed, it was %s", id, a.workflow.Schema().ID, a.workflow.State())
 		unfinished := !a.isTerminalState() && a.workflow.Journal().LastSequence() > 0
+		a.dropWorkerTasks(a.workflow.AbandonedWorkerSteps()...)
 		action := a.workflow.Resume()
 		if unfinished && action.Type() == workflowactions.ActionNoop && a.workflow.AllThreadsFinished() {
 			// The node stopped after the last step and before it wrote the end.
@@ -488,10 +492,16 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	}
 	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
 		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
+		if fnResultMsg.Result.Async && a.workflow.IsWorkerStep(fnResultMsg.ExecID) {
+			a.dropWorkerTasks(fnResultMsg.ExecID) // it timed out before it was stored for the workers
+		}
 		return nil
 	}
 
-	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	if !fnResultMsg.Result.Async || !a.workflow.IsWorkerStep(fnResultMsg.ExecID) {
+		// The timeout of a step that waits for a worker ends with the result of the worker.
+		a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	}
 	if entry, _ := a.workflow.AuditLog().Get(fnResultMsg.ExecID.String()); fnResultMsg.Result.Async && entry.Result != nil && entry.Result.IsAccepted() {
 		return nil // an agent that was started again: the journal has this already
 	}
@@ -565,7 +575,7 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 		a.finishWait(w, fnResultMsg.Output)
 		return nil
 	}
-	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) {
+	if !a.workflow.IsCurrentExec(fnResultMsg.ExecID) || a.isOfEarlierTry(fnResultMsg) {
 		a.Log().Warning("ignoring late or duplicate result for exec %s of workflow %s", fnResultMsg.ExecID, a.workflow.ID())
 		return nil
 	}
@@ -600,6 +610,22 @@ func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) er
 	a.persistJournal()
 	a.advance(fnResultMsg.ExecID.Thread(), action)
 	return nil
+}
+
+// isOfEarlierTry reports whether a worker answers for a try of the step that already failed, as when
+// it timed out.
+func (a *WorkflowHandler) isOfEarlierTry(msg messaging.AsyncFunctionResultMessage) bool {
+	return msg.Retry != nil && *msg.Retry != a.workflow.FailedTries(msg.ExecID)
+}
+
+// dropWorkerTasks keeps workers from doing steps whose result nobody waits for any more.
+func (a *WorkflowHandler) dropWorkerTasks(execIDs ...workflow.ExecID) {
+	if len(execIDs) == 0 {
+		return
+	}
+	if err := a.workerTasks.Drop(context.Background(), a.workflow.ID(), execIDs...); err != nil {
+		a.Log().Error("failed to drop the worker tasks of workflow %s: %s", a.workflow.ID(), err)
+	}
 }
 
 // claimForThisNode claims the workflow for this node before running it (ADR-0018, fixes #89). It
@@ -916,6 +942,9 @@ func (a *WorkflowHandler) handleMsgTimeout(msg messaging.Message) error {
 
 func (a *WorkflowHandler) failTimedOutStep(execID workflow.ExecID) error {
 	a.Log().Warning("execution timeout for exec %s", execID)
+	if a.workflow.IsWorkerStep(execID) {
+		a.dropWorkerTasks(execID)
+	}
 
 	// Create a timeout error result and feed through normal error handling
 	result := &workflow.FunctionResult{
@@ -977,11 +1006,17 @@ func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {
 	return nil
 }
 
-func (a *WorkflowHandler) startExecutionTimeout(execID workflow.ExecID, node *internalworkflow.Node) {
-	if node.Schema().Timeout == nil || node.Schema().Timeout.Execution == 0 {
+// startExecutionTimeout starts the timeout of a step, if its node has one, that begins after delay.
+func (a *WorkflowHandler) startExecutionTimeout(execID workflow.ExecID, delay time.Duration) {
+	entry, exists := a.workflow.AuditLog().Get(execID.String())
+	if !exists {
 		return
 	}
-	a.executionTimer.Start(a, a.PID(), execID.String(), node.Schema().Timeout.Execution.Duration())
+	node, err := a.workflow.Graph().FindNode(entry.FunctionNodeID)
+	if err != nil || node.Schema().Timeout == nil || node.Schema().Timeout.Execution == 0 {
+		return
+	}
+	a.executionTimer.Start(a, a.PID(), execID.String(), delay+node.Schema().Timeout.Execution.Duration())
 }
 
 func (a *WorkflowHandler) cancelExecutionTimeout(execID workflow.ExecID) {
@@ -1034,6 +1069,9 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		if _, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay); err != nil {
 			a.Log().Error("failed to schedule retry: %s", err)
 		}
+		if a.workflow.IsWorkerStep(retryAction.FunctionExecID) {
+			a.startExecutionTimeout(retryAction.FunctionExecID, retryAction.Delay)
+		}
 		a.workflow.SetState(internalworkflow.StateRunning)
 	}
 }
@@ -1046,6 +1084,8 @@ func (a *WorkflowHandler) executeFunctionMessage(action *workflowactions.RunFunc
 		SchemaID:    schema.ID,
 		Environment: a.workflow.Environment(),
 		SpendLimit:  schema.SpendLimit,
+		Retry:       a.workflow.FailedTries(action.FunctionExecID),
+		AgentTool:   !a.workflow.HasStep(action.FunctionExecID),
 	}, action, a.tracingProvider.InjectCarrier(a.spanCtx))
 }
 
@@ -1103,12 +1143,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
 
-	// Start execution timeout if configured for this node
-	if entry, exists := a.workflow.AuditLog().Get(execAction.FunctionExecID.String()); exists {
-		if node, err := a.workflow.Graph().FindNode(entry.FunctionNodeID); err == nil {
-			a.startExecutionTimeout(execAction.FunctionExecID, node)
-		}
-	}
+	a.startExecutionTimeout(execAction.FunctionExecID, 0)
 
 	execFnMsg := a.executeFunctionMessage(execAction)
 	err := a.Send(workflowPool, execFnMsg)

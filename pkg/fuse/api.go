@@ -57,6 +57,12 @@ type API interface {
 	GetPackage(ctx context.Context, packageID string) (*Package, error)
 	ListPackages(ctx context.Context) (*PackageList, error)
 
+	// Workers
+	TakeWorkerTasks(ctx context.Context, req TakeWorkerTasksRequest) (*TakeWorkerTasksResponse, error)
+	HeartbeatWorkerTask(ctx context.Context, taskID string, req WorkerHeartbeatRequest) (*WorkerHeartbeatResponse, error)
+	SendWorkerResult(ctx context.Context, taskID string, req WorkerResultRequest) error
+	ReleaseWorkerTask(ctx context.Context, taskID string, req WorkerReleaseRequest) error
+
 	// Environments and credentials
 	ListEnvironments(ctx context.Context) (*EnvironmentList, error)
 	GetEnvironment(ctx context.Context, name string) (*Environment, error)

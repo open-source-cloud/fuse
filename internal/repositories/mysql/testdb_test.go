@@ -22,13 +22,13 @@ import (
 // The database is migrated and every table is emptied before each test.
 
 var allTables = []string{
-	"concurrency_slots", "concurrency_groups",
+	"worker_tasks", "concurrency_slots", "concurrency_groups",
 	"test_run_score_labels", "test_run_scores", "test_run_results", "test_runs",
 	"test_set_examples", "test_set_checks", "test_sets",
 	"ai_run_spend", "ai_daily_spend",
 	"data_table_keys", "data_tables", "data_model_versions", "data_models",
 	"agent_turns", "agent_tool_waits", "agent_tool_calls", "agent_runs", "agent_shared_state", "agent_session_state", "agent_session_events", "agent_sessions",
-	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_scopes", "api_keys", "workflow_signals",
+	"failure_notices", "workflow_failures", "approval_recipients", "approvals", "api_key_packages", "api_key_scopes", "api_keys", "workflow_signals",
 	"credential_fields", "credentials", "environments", "secrets",
 	"execution_trace_steps", "execution_traces", "idempotency_keys", "node_heartbeats",
 	"package_functions", "package_tags", "packages", "awakeables",

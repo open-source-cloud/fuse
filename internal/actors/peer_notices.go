@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"ergo.services/ergo/act"
@@ -13,6 +14,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
+	"github.com/open-source-cloud/fuse/internal/services"
 )
 
 const (
@@ -25,10 +28,10 @@ const (
 type PeerNoticesFactory ActorFactory[*PeerNotices]
 
 // NewPeerNoticesFactory creates the factory.
-func NewPeerNoticesFactory(cfg *config.Config, claims repositories.ClaimRepository, tracker *activity.Tracker) *PeerNoticesFactory {
+func NewPeerNoticesFactory(cfg *config.Config, claims repositories.ClaimRepository, tracker *activity.Tracker, waiting *runwait.Hub) *PeerNoticesFactory {
 	return &PeerNoticesFactory{
 		Factory: func() gen.ProcessBehavior {
-			return &PeerNotices{config: cfg, claims: claims, tracker: tracker}
+			return &PeerNotices{config: cfg, claims: claims, tracker: tracker, waiting: waiting}
 		},
 	}
 }
@@ -61,6 +64,7 @@ type PeerNotices struct {
 	config  *config.Config
 	claims  repositories.ClaimRepository
 	tracker *activity.Tracker
+	waiting *runwait.Hub // the workers that wait for a step on this node
 
 	pending map[string]struct{}
 	redis   *cluster.RedisBus
@@ -145,6 +149,10 @@ func (a *PeerNotices) publish(kind string) {
 
 func (a *PeerNotices) receive(notice cluster.Notice) {
 	if notice.From == resolveNodeID(a.config) {
+		return
+	}
+	if packageID, ok := strings.CutPrefix(notice.Kind, cluster.NoticeWorkerTask); ok {
+		a.waiting.Changed(services.WorkerTaskKey(packageID))
 		return
 	}
 	var err error

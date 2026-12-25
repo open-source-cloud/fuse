@@ -81,6 +81,8 @@ type workerHandlerRegistrationParams struct {
 	ScheduleRunsHandlerFactory          *handlers.ScheduleRunsHandlerFactory
 	ScheduleBackfillsHandlerFactory     *handlers.ScheduleBackfillsHandlerFactory
 	CancelBackfillHandlerFactory        *handlers.CancelBackfillHandlerFactory
+	WorkerTakeHandlerFactory            *handlers.WorkerTakeHandlerFactory
+	WorkerTaskHandlerFactory            *handlers.WorkerTaskHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -146,6 +148,8 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.ScheduleRunsHandlerName, p.ScheduleRunsHandlerFactory.Factory)
 	w.AddFactory(handlers.ScheduleBackfillsHandlerName, p.ScheduleBackfillsHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelBackfillHandlerName, p.CancelBackfillHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkerTakeHandlerName, p.WorkerTakeHandlerFactory.Factory)
+	w.AddFactory(handlers.WorkerTaskHandlerName, p.WorkerTaskHandlerFactory.Factory)
 	for name, factory := range p.TestSetHandlers {
 		w.AddFactory(name, factory)
 	}
@@ -215,6 +219,8 @@ var WorkerModule = fx.Module(
 		handlers.NewScheduleRunsHandlerFactory,
 		handlers.NewScheduleBackfillsHandlerFactory,
 		handlers.NewCancelBackfillHandlerFactory,
+		handlers.NewWorkerTakeHandlerFactory,
+		handlers.NewWorkerTaskHandlerFactory,
 		newWorkers,
 	),
 )
@@ -247,6 +253,7 @@ var ActorModule = fx.Module(
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
 		actors.NewConcurrencyQueueFactory,
+		actors.NewWorkerTaskWatchFactory,
 		actors.NewOrphanCleanerFactory,
 		actors.NewReplayRunnerFactory,
 	),
