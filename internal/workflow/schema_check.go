@@ -138,3 +138,17 @@ func (c *schemaChecker) checkA2A() {
 		c.fail(ProblemInvalidA2A, "a2a", "%s", err)
 	}
 }
+
+// checkContracts reports the input, output or webhook that a save refuses.
+func (c *schemaChecker) checkContracts() error {
+	check := c.lookups.Contracts
+	if check == nil {
+		check = (*GraphSchema).CheckContract
+	}
+	err := check(c.schema)
+	if errors.Is(err, ErrInvalidContract) {
+		c.fail(ProblemInvalidContract, "", "%s", err)
+		return nil
+	}
+	return err
+}

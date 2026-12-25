@@ -146,11 +146,12 @@ func (j *Journal) MarkPersisted() {
 	j.lastPersisted = j.seq
 }
 
-// AcceptedInput returns the data that Accept wrote to the journal of a workflow. It returns false
-// for a workflow that was saved without it.
+// AcceptedInput returns the trigger input that was saved with a workflow before it started: the one
+// that Accept wrote or, for a replay, the one it takes from another execution. It returns false for a
+// workflow that was saved without it.
 func AcceptedInput(entries []JournalEntry) (map[string]any, bool) {
 	for _, entry := range entries {
-		if entry.Type == JournalStateChanged && entry.State == StateUntriggered {
+		if entry.Type == JournalReplayInput || (entry.Type == JournalStateChanged && entry.State == StateUntriggered) {
 			return entry.Input, true
 		}
 	}

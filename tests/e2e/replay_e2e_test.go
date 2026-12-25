@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
@@ -106,6 +107,31 @@ func TestE2E_replay_runsOnANewerVersionOrTheOriginal(t *testing.T) {
 		require.NoError(t, err)
 		assert.InDelta(t, want, output(t, finish(t, c, replay.WorkflowID, finished), "total")["sum"], 0, version)
 	}
+}
+
+func TestE2E_replay_checksADeclaredInput(t *testing.T) {
+	t.Parallel()
+	c := featureClient(t)
+	ctx := context.Background()
+	schema := chain("replay-typed", step{"total", fnSum, inputs{"values": from("start.numbers")}})
+	schema.Input = &fuse.DataContract{Schema: json.RawMessage(
+		`{"type":"object","required":["numbers"],"properties":{"numbers":{"type":"array","items":{"type":"integer"}}}}`)}
+	_, err := c.UpsertSchema(ctx, schema.ID, schema)
+	require.NoError(t, err)
+	started, err := c.TriggerWorkflow(ctx, fuse.TriggerWorkflowRequest{SchemaID: schema.ID, Input: map[string]any{"numbers": []any{2, 3}}})
+	require.NoError(t, err)
+	finish(t, c, started.WorkflowID, finished)
+
+	for _, opts := range []fuse.ReplayOptions{{}, {FromNode: "total"}} {
+		replay, replayErr := c.ReplayWorkflow(ctx, started.WorkflowID, fuse.ReplayWorkflowRequest{ReplayOptions: opts})
+		require.NoError(t, replayErr)
+		assert.InDelta(t, 5, output(t, finish(t, c, replay.WorkflowID, finished), "total")["sum"], 0)
+	}
+
+	_, err = c.ReplayWorkflow(ctx, started.WorkflowID, fuse.ReplayWorkflowRequest{ReplayOptions: fuse.ReplayOptions{
+		Input: map[string]any{"numbers": "many"},
+	}})
+	require.ErrorContains(t, err, "the input does not fit the workflow: numbers: ")
 }
 
 func TestE2E_replay_batchFixesFailedExecutions(t *testing.T) {

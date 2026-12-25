@@ -118,11 +118,11 @@ func TestWebhookHandler_ResolveWebhook_SeesSchemaSavedAfterStart(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act
-	schemaID, cfg, err := h.resolveWebhook("/second")
+	found, cfg, err := h.resolveWebhook("/second", http.MethodPost)
 
 	// Assert
 	require.NoError(t, err)
-	assert.Equal(t, "second", schemaID)
+	assert.Equal(t, "second", found.ID)
 	assert.Equal(t, "/second", cfg.Path)
 }
 

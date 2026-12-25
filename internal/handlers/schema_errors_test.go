@@ -83,6 +83,7 @@ func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
 				idempotencyTTL:     time.Hour,
 				defaultEnvironment: "default",
 				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
+				graphService:       graphService,
 				acceptor:           newTestAcceptor(graphService, repositories.NewMemoryWorkflowRepository()),
 			}
 			h.Process = process

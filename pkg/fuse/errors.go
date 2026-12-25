@@ -18,6 +18,8 @@ const (
 	CodeUnauthorized = "UNAUTHORIZED"
 	// CodeForbidden comes with a 403: the API key lacks the scope the request needs.
 	CodeForbidden = "FORBIDDEN"
+	// CodeInvalidInput is a 400 for data that does not fit the schema a workflow declares.
+	CodeInvalidInput = "INVALID_INPUT"
 )
 
 // APIError is returned when the engine answers with a non-2xx status.
@@ -33,8 +35,16 @@ type APIError struct {
 	Message string `json:"message"`
 	// Fields lists the request fields the error refers to, when the engine names them.
 	Fields []string `json:"fields"`
+	// Problems says what is wrong with each field of data that does not fit a declared schema.
+	Problems []FieldProblem `json:"problems"`
 	// Body is the raw response body, capped at 64 KiB.
 	Body []byte `json:"-"`
+}
+
+// FieldProblem is one thing wrong with a field, such as "items.0.quantity" and "must be an integer".
+type FieldProblem struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
 }
 
 // Error implements error.

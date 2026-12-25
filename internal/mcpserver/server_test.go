@@ -158,7 +158,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{
 		"cancel_replay_batch", "cancel_workflow", "create_data_model_from_sql", "get_data_model", "get_package",
-		"get_replay_batch", "get_schema", "get_workflow", "get_workflow_trace", "list_awakeables",
+		"get_replay_batch", "get_schema", "get_workflow", "get_workflow_result", "get_workflow_trace", "list_awakeables",
 		"list_data_models", "list_data_tables", "list_packages", "list_schemas", "list_workflows",
 		"query_data_table", "replay_workflow", "replay_workflows", "resolve_awakeable", "retry_workflow",
 		"trigger_workflow", "upsert_data_model", "upsert_data_table", "upsert_schema", "validate_schema",
@@ -369,6 +369,30 @@ func TestNewHandler_ValidateSchemaPassesTheSchemaAsItIs(t *testing.T) {
 	assert.Equal(t, http.MethodPost, call.method)
 	assert.Equal(t, "/v1/schemas/s1/validate", call.path)
 	assert.Equal(t, schema, call.body)
+}
+
+func TestNewHandler_UpsertSchemaTakesTypedWorkflows(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+	schema := map[string]any{
+		"id": "s1", "name": "s1",
+		"nodes": []any{map[string]any{"id": "a", "function": "f"}, map[string]any{"id": "b", "function": "f"}},
+		"edges": []any{map[string]any{"id": "e", "from": "a", "to": "b"}},
+		"input": map[string]any{"schema": map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "integer"}}}},
+		"triggerConfig": map[string]any{"type": "webhook", "webhook": map[string]any{
+			"path": "/x", "reply": map[string]any{"wait": "10s"},
+			"request": map[string]any{"query": map[string]any{"schema": map[string]any{"type": "object"}}},
+		}},
+	}
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "upsert_schema", Arguments: map[string]any{"schemaId": "s1", "schema": schema},
+	})
+
+	require.NoError(t, err)
+	require.False(t, res.IsError, textOf(t, res))
+	call := api.lastCall(t)
+	assert.Equal(t, schema["input"], call.body["input"])
 }
 
 func TestNewHandler_RunToolsCallTheAPI(t *testing.T) {

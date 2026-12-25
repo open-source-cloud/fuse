@@ -190,11 +190,14 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 
 	m.Log().Info("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
 
-	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
-		mux.Handle(webWorker.Pattern, handlers.QueryAsPost(workerPool))
-		return nil
+	handler := handlers.NewLaterMiddleware(workerPool)
+	if webWorker.MaxBody > 0 {
+		handler = handlers.NewBodyLimitMiddleware(webWorker.MaxBody)(handler)
 	}
-	mux.Handle(webWorker.Pattern, workerPool)
+	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
+		handler = handlers.QueryAsPost(handler)
+	}
+	mux.Handle(webWorker.Pattern, handler)
 
 	return nil
 }

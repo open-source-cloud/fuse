@@ -104,12 +104,13 @@ func (w *Workflow) StartedByFailureNotice() bool {
 	if marked, _ := w.triggerInput[FailureNoticeInputKey].(bool); marked {
 		return true
 	}
-	// After a restart the trigger input is only in the journal, as the input of the first step.
-	for _, e := range w.journal.Entries() {
-		if e.Type == JournalStepStarted {
-			marked, _ := e.Input[FailureNoticeInputKey].(bool)
-			return marked
-		}
+	// After a restart the trigger input is only in the journal, with the acceptance of the workflow or
+	// as the input of the first step.
+	entries := w.journal.Entries()
+	input, accepted := AcceptedInput(entries)
+	if !accepted {
+		input, _ = TriggerInput(entries)
 	}
-	return false
+	marked, _ := input[FailureNoticeInputKey].(bool)
+	return marked
 }

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -71,6 +72,7 @@ type (
 		workflows repositories.WorkflowRepository
 		journals  repositories.JournalRepository
 		replays   repositories.ReplayRepository
+		contracts *contract.Checker
 	}
 )
 
@@ -80,8 +82,9 @@ func NewReplayService(
 	workflows repositories.WorkflowRepository,
 	journals repositories.JournalRepository,
 	replays repositories.ReplayRepository,
+	contracts *contract.Checker,
 ) ReplayService {
-	return &DefaultReplayService{graphs: graphs, workflows: workflows, journals: journals, replays: replays}
+	return &DefaultReplayService{graphs: graphs, workflows: workflows, journals: journals, replays: replays, contracts: contracts}
 }
 
 func replayInvalid(format string, args ...any) error {
@@ -120,7 +123,22 @@ func (s *DefaultReplayService) Prepare(sourceID, version string, opts workflow.R
 	if replay.Plan, err = workflow.PlanReplay(replay.graph, journal, opts); err != nil {
 		return nil, err
 	}
+	if err := s.checkInput(replay); err != nil {
+		return nil, err
+	}
 	return replay, nil
+}
+
+// checkInput refuses a replay whose trigger input does not fit the version of the workflow it runs
+// on, so the caller hears it instead of getting an execution that fails at once (ADR-0082).
+func (s *DefaultReplayService) checkInput(replay *Replay) error {
+	schema := replay.graph.Schema()
+	input, _ := workflow.AcceptedInput(replay.Plan.Entries)
+	err := s.contracts.Input(&schema, input)
+	if err == nil || errors.Is(err, contract.ErrUnavailable) {
+		return err
+	}
+	return replayInvalid("the input does not fit the workflow: %s", err)
 }
 
 // replayDataError tells an execution whose data is gone from a store that does not answer.

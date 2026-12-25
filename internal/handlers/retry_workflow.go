@@ -99,7 +99,13 @@ func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *inter
 		return h.SendInternalError(w, err)
 	}
 	input, started := internalworkflow.TriggerInput(entries)
-	if !started {
+	// The saved input comes first, because a replay can start at a later step, which has its own input.
+	// A workflow whose input was refused ended without a first step, and has only the saved one.
+	accepted, saved := internalworkflow.AcceptedInput(entries)
+	if saved {
+		input = accepted
+	}
+	if !started && (!saved || !wf.State().IsTerminal()) {
 		return h.SendBadRequest(w, errors.New("workflow has not started yet, so there is nothing to retry"), EmptyFields)
 	}
 

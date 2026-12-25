@@ -5,6 +5,7 @@ import (
 
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -16,6 +17,14 @@ import (
 // provideTelegramWebhookSync sets Telegram webhooks when schemas are saved (issue #158).
 func provideTelegramWebhookSync(cfg *config.Config, store secrets.SecretStore) services.TelegramWebhookSync {
 	return services.NewTelegramWebhookSync(telegram.NewWebhookClient(""), store, cfg.Server.PublicURL, cfg.Environment)
+}
+
+func provideGraphService(
+	repo repositories.GraphRepository,
+	registry packages.Registry,
+	contracts *contract.Checker,
+) services.GraphService {
+	return services.NewGraphService(repo, registry, services.WithContracts(contracts))
 }
 
 // provideFailureNotifier sends the notices about failed workflows (ADR-0057). Its stop hook runs after
@@ -48,7 +57,8 @@ func provideFailureNotifier(
 var ServicesModule = fx.Module(
 	"services",
 	fx.Provide(
-		services.NewGraphService,
+		contract.NewChecker,
+		provideGraphService,
 		services.NewPackageService,
 		services.NewOpenAPIImportService,
 		services.NewEnvironmentService,

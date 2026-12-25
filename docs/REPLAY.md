@@ -122,6 +122,9 @@ batch that ended is deleted after the same period.
 
 ## Limits
 
+- A workflow that declares its [input](WORKFLOW-APIS.md) checks the input of a replay too, also when the
+  replay starts at a later step. One that does not fit the version you replay on answers `400`, and in a
+  batch the execution is `skipped`.
 - `original` needs the version the execution ran on. Executions from before this feature do not have it:
   choose the version by number.
 - The memory driver does not record versions or times: `original`, `from` and `to` need a database.
