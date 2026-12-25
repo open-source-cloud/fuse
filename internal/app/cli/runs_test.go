@@ -51,7 +51,7 @@ func newRunsEngine(t *testing.T, traces ...string) *runsEngine {
 	reply("POST /v1/workflows/run-1/cancel", `{"workflowId":"run-1","status":"cancelled"}`)
 	reply("POST /v1/workflows/run-1/retry", `{"originalWorkflowId":"run-1","newWorkflowId":"run-2","status":"running"}`)
 	reply("POST /v1/workflows/run-1/replay", `{"sourceWorkflowId":"run-1","dryRun":true,"run":["second"],"reused":["first"]}`)
-	reply("GET /v1/schemas", `{"items":[{"schemaID":"orders","name":"Orders"}]}`)
+	reply("GET /v1/schemas", `{"items":[{"schemaID":"orders","name":"Orders"},{"schemaID":"old","name":"Old","enabled":false,"disabledAt":"2026-12-01T00:00:00Z"}]}`)
 	mux.HandleFunc("GET /v1/workflows/run-1/trace", func(w http.ResponseWriter, _ *http.Request) {
 		trace := e.traces[0]
 		if len(e.traces) > 1 {
@@ -153,7 +153,7 @@ func TestWorkflowList(t *testing.T) {
 	stdout, _, err := runCLI(t, nil, "workflow", "list")
 
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "Orders")
+	assert.Regexp(t, `orders\s+on\s+Orders\nold\s+off\s+Old`, stdout)
 }
 
 func TestReadInput(t *testing.T) {
