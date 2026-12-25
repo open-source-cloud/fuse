@@ -171,6 +171,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		archive.New(p.files),
 		data.New(p.dataModels, p.files),
 		data.NewStats(p.files),
+		data.NewAnalysis(p.files),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),
