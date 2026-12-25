@@ -88,3 +88,24 @@ func TestHandleNodeFailure_WaitsLongerBeforeEachTry(t *testing.T) {
 	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second}, delays)
 	assert.Nil(t, wf.HandleNodeFailure(step.ThreadID, step.FunctionExecID))
 }
+
+func TestResume_TriesAFailedStepAgain_WhenItWaitedForItsNextTry(t *testing.T) {
+	graph, err := NewGraph(&GraphSchema{ID: "retries", Name: "retries", Edges: []*EdgeSchema{{ID: "e", From: "call", To: "end"}}, Nodes: []*NodeSchema{{
+		ID: "call", Function: "fn/call", Retry: &RetryPolicy{MaxAttempts: 1, Backoff: BackoffConfig{Type: BackoffFixed, InitialInterval: FlexibleDuration(time.Hour)}},
+	}, {ID: "end", Function: "fn/end"}}})
+	require.NoError(t, err)
+	wf := New(workflow.NewID(), graph, "default")
+	step := wf.Trigger().(*workflowactions.RunFunctionAction)
+	failure := &workflow.FunctionResult{Output: workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": "away"})}
+	wf.SetResultFor(step.FunctionExecID, failure)
+	require.NotNil(t, wf.HandleNodeFailure(step.ThreadID, step.FunctionExecID))
+
+	after := New(wf.ID(), graph, "default")
+	after.Journal().LoadFrom(wf.Journal().Entries())
+	run, ok := after.Resume().(*workflowactions.RunFunctionAction)
+
+	require.True(t, ok, "the step was forgotten")
+	assert.Equal(t, step.FunctionExecID, run.FunctionExecID)
+	after.SetResultFor(step.FunctionExecID, failure)
+	assert.Nil(t, after.HandleNodeFailure(step.ThreadID, step.FunctionExecID), "the try before the restart counts")
+}

@@ -377,6 +377,40 @@ func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	assert.Empty(t, outputs(trace, "failed"), "the onError edge is only for failures")
 }
 
+func TestE2E_feature_subWorkflowThatFails_failsItsStep(t *testing.T) {
+	t.Parallel()
+	c := featureClient(t)
+	child := chain("failing-child", step{"total", fnSum, inputs{"values": []int{1, 2}}})
+	child.Output = &fuse.OutputContract{Value: "total.sum", DataContract: fuse.DataContract{Schema: json.RawMessage(`{"type":"string"}`)}}
+	_, err := c.UpsertSchema(t.Context(), child.ID, child)
+	require.NoError(t, err)
+
+	t.Run("without an error edge the workflow fails", func(t *testing.T) {
+		parent := chain("failing-child-parent", step{"child", "system/subworkflow", inputs{"schemaId": child.ID}}, step{"next", fnNil, nil})
+		_, err := c.UpsertSchema(t.Context(), parent.ID, parent)
+		require.NoError(t, err)
+
+		got, err := c.TriggerWorkflow(t.Context(), fuse.TriggerWorkflowRequest{SchemaID: parent.ID, Wait: "20s"})
+
+		require.NoError(t, err)
+		assert.Equal(t, "error", got.Status)
+		assert.Contains(t, got.Error, "ended in state error")
+	})
+
+	t.Run("the error edge reads how it ended", func(t *testing.T) {
+		parent := chain("failing-child-rescue", step{"child", "system/subworkflow", inputs{"schemaId": child.ID}}, step{"next", fnNil, nil})
+		parent.Nodes = append(parent.Nodes, fuse.Node{ID: "rescue", Function: "fuse/pkg/logic/if"})
+		onError := edge("child", "rescue", inputs{"expression": `status == "error" && error contains "ended in state"`, "status": from("child.status"), "error": from("child.error")})
+		onError.OnError = true
+		parent.Edges = append(parent.Edges, onError)
+
+		trace := run(t, parent)
+
+		assert.Empty(t, outputs(trace, "next"))
+		assert.Equal(t, true, output(t, trace, "rescue")["result"])
+	})
+}
+
 // The condition node returns true. Whatever branches match have to run and meet again at the join.
 func TestE2E_feature_branches_runAndJoin(t *testing.T) {
 	t.Parallel()

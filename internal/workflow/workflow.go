@@ -320,6 +320,8 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 			}
 		case JournalStepCompleted:
 			w.applyResult(workflow.ExecID(entry.ExecID), entry.Result)
+		case JournalStepRetrying:
+			w.retryTracker.Increment(entry.ExecID)
 		case JournalThreadDone:
 			if onIteration {
 				continue
@@ -451,6 +453,8 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 			}
 		case JournalStepCompleted, JournalStepFailed:
 			completed[entry.ExecID] = true
+		case JournalStepRetrying:
+			delete(completed, entry.ExecID) // it failed, and waited for its next try
 		}
 	}
 

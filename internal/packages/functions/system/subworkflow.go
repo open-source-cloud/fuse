@@ -36,6 +36,7 @@ func SubWorkflowFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "workflowId", Type: "string", Description: "ID of the spawned sub-workflow"},
 				{Name: "status", Type: "string", Description: "Final status of the sub-workflow"},
 				{Name: "output", Type: "map", Description: "Output data from the sub-workflow"},
+				{Name: "error", Type: "string", Description: "Why the step failed, when it did"},
 			},
 		},
 	}

@@ -175,5 +175,7 @@ several run, the first in the order of `nodes` is the one used. A body with a st
 - Whole numbers above 2^53 lose precision, as in any JSON number the engine reads. Send them as text.
 - With [A2A](API.md#publish-a-workflow-as-an-agent-a2a), `input` describes what the engine receives, which is the message
   (`message`, `data`, `messageId`, `contextId`), and the result is `a2a.output`, or `output.value` without it.
-- A sub-workflow that is refused or fails gives its state to its parent, which goes on as with any other failure
-  of a sub-workflow.
+- A sub-workflow that is refused, fails or is cancelled fails the step of its parent, as with any other step:
+  the step is tried again if it has `retry`, each time with a new sub-workflow, then the `onError` edge is followed,
+  and without one the parent ends in error. The step still has `workflowId`, `status` and `output`, and now `error`.
+  A step with `async` does not wait, so it does not fail.

@@ -35,7 +35,7 @@ func TestE2E_limits_requestsMadeToFillTheMemory_areRefused(t *testing.T) {
 	}
 }
 
-func TestE2E_limits_workflowThatStartsItself_ends(t *testing.T) {
+func TestE2E_limits_workflowThatStartsItself_endsInError(t *testing.T) {
 	hc, base := RequireE2E(t)
 	c := featureClient(t)
 	schema := chain("limits-itself", step{"again", "system/subworkflow", inputs{"schemaId": "e2e-feature-limits-itself"}})
@@ -46,8 +46,9 @@ func TestE2E_limits_workflowThatStartsItself_ends(t *testing.T) {
 	require.NoError(t, err)
 
 	// It waits for the run it started, and that one for the next, so it ends only when the row ends.
-	_, err = WaitForWorkflowTerminal(hc, base, started.WorkflowID, LongStatusTimeout)
+	final, err := WaitForWorkflowTerminal(hc, base, started.WorkflowID, LongStatusTimeout)
 	require.NoError(t, err)
+	assert.Equal(t, "error", final.Status)
 }
 
 func TestE2E_limits_expressionThatGrowsWithoutEnd_failsTheStep(t *testing.T) {
