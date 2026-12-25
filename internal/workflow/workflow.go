@@ -380,8 +380,8 @@ func appendRuns(runs []*workflowactions.RunFunctionAction, action workflowaction
 }
 
 // findHaltedThreads returns the threads whose current step has its result, while the journal has
-// neither the step after it nor the end of the thread. Nothing would move them again. The threads of a
-// loop are left out, because the loop starts again.
+// neither the step after it nor the end of the thread. Nothing would move them again. The iterations of a
+// loop are left out: the loop goes on with the items that did not finish.
 func (w *Workflow) findHaltedThreads(entries []JournalEntry) []uint16 {
 	if w.Undoing() || w.State().IsTerminal() {
 		return nil
