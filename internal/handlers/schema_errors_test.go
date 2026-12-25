@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +205,44 @@ func TestWorkflowSchemaHandler_HandlePut_NullItems(t *testing.T) {
 				assert.Len(t, graph.Schema().Nodes, 2, "the saved schema stays as it was")
 			})
 		}
+	}
+}
+
+func TestWorkflowSchemaHandler_HandlePut_Comment(t *testing.T) {
+	const schema = `{"name":"s1","nodes":[{"id":"a","function":"fuse/pkg/debug/nil"}],"edges":[{"id":"e","from":"a","to":"a"}]}`
+	tests := []struct {
+		name    string
+		comment string
+		want    int
+	}{
+		{name: "none", want: http.StatusOK},
+		{name: "longest", comment: strings.Repeat("ç", maxVersionComment), want: http.StatusOK},
+		{name: "too long", comment: strings.Repeat("a", maxVersionComment+1), want: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			service := newTestGraphService(t)
+			h := &WorkflowSchemaHandler{graphService: service}
+			h.Process = &recordingProcess{}
+			r := httptest.NewRequest(http.MethodPut, "/v1/schemas/s1?comment="+url.QueryEscape(tt.comment), strings.NewReader(schema))
+			r = mux.SetURLVars(r, map[string]string{"schemaID": "s1"})
+			w := httptest.NewRecorder()
+
+			// Act
+			err := h.HandlePut(gen.PID{}, w, r)
+
+			// Assert
+			require.NoError(t, err)
+			require.Equal(t, tt.want, w.Code)
+			versions, err := service.ListVersions("s1")
+			if tt.want != http.StatusOK {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, versions, 1)
+			assert.Equal(t, tt.comment, versions[0].Comment)
+		})
 	}
 }

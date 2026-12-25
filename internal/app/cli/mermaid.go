@@ -49,7 +49,7 @@ func mermaidHandler(graphService services.GraphService) {
 	var graph *workflow.Graph
 	specFileExt := path.Ext(mermaidSpecFile)
 	switch specFileExt {
-	case ".json":
+	case jsonExt:
 		schema, err := workflow.NewGraphSchemaFromJSON(spec)
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to parse workflow JSON spec file")

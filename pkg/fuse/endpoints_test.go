@@ -265,6 +265,20 @@ func TestClient_Endpoints(t *testing.T) {
 			wantBody: `{"id":"orders","name":"Orders","nodes":[],"edges":[]}`,
 		},
 		{
+			name: "UpsertSchemaJSONWithComment",
+			call: func(c *fuse.Client) error {
+				_, err := c.UpsertSchemaJSONWithComment(context.Background(), "orders", json.RawMessage(`{"id":"orders"}`), "commit 1 & 2")
+				return err
+			},
+			method: http.MethodPut, path: "/v1/schemas/orders", query: "comment=commit+1+%26+2",
+			wantBody: `{"id":"orders"}`,
+		},
+		{
+			name:   "GetSchemaJSON",
+			call:   func(c *fuse.Client) error { _, err := c.GetSchemaJSON(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders",
+		},
+		{
 			name: "ValidateSchema",
 			call: func(c *fuse.Client) error {
 				_, err := c.ValidateSchema(context.Background(), "orders", fuse.Schema{ID: "orders", Name: "Orders"})

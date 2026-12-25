@@ -1,0 +1,53 @@
+# Publishes the workflow files of the folder workflows/ to a running Fuse.
+# Copy it to .github/workflows/ of the repository that has the files. Setup: docs/WORKFLOWS-IN-GIT.md
+name: Fuse workflows
+
+on:
+  pull_request:
+    paths: ["workflows/**"]
+  push:
+    branches: [main]
+    paths: ["workflows/**"]
+
+permissions:
+  contents: read
+
+env:
+  # The version of your engine. fuse diff and fuse apply exist since 0.37.0.
+  FUSE_IMAGE: uranustechnologies/fuse:0.37.0
+  FUSE_URL: ${{ vars.FUSE_URL }}
+
+defaults:
+  run:
+    shell: bash # fails the step when fuse fails, also before a pipe
+
+jobs:
+  diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      FUSE_API_KEY: ${{ secrets.FUSE_READ_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Show what the merge would change
+        run: |
+          docker run --rm -e FUSE_API_KEY -v "$PWD:/repo:ro" -w /repo "$FUSE_IMAGE" \
+            /fuse diff workflows --server "$FUSE_URL" 2>&1 | tee "$RUNNER_TEMP/diff.txt"
+      - name: Add it to the summary of the run
+        if: always()
+        run: |
+          { echo '~~~diff'; cat "$RUNNER_TEMP/diff.txt"; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production # has FUSE_WRITE_KEY, and only the branch main can use it
+    concurrency: fuse-apply
+    env:
+      FUSE_API_KEY: ${{ secrets.FUSE_WRITE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish what changed
+        run: |
+          docker run --rm -e FUSE_API_KEY -v "$PWD:/repo:ro" -w /repo "$FUSE_IMAGE" \
+            /fuse apply workflows --server "$FUSE_URL" --comment "commit $GITHUB_SHA"

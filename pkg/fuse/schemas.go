@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -17,24 +18,34 @@ func (c *Client) UpsertSchema(ctx context.Context, schemaID string, schema Schem
 	if schema.ID == "" {
 		schema.ID = schemaID
 	}
-	return c.upsertSchema(ctx, schemaID, schema)
+	return c.upsertSchema(ctx, schemaID, schema, "")
 }
 
 // UpsertSchemaJSON creates or replaces a workflow schema from its raw JSON, for example a file
 // under examples/workflows.
 func (c *Client) UpsertSchemaJSON(ctx context.Context, schemaID string, schema json.RawMessage) (*UpsertSchemaResponse, error) {
+	return c.UpsertSchemaJSONWithComment(ctx, schemaID, schema, "")
+}
+
+// UpsertSchemaJSONWithComment is UpsertSchemaJSON with a comment on the new version, such as the
+// commit it comes from. ListSchemaVersions returns it. Engines before v0.37.0 ignore it.
+func (c *Client) UpsertSchemaJSONWithComment(ctx context.Context, schemaID string, schema json.RawMessage, comment string) (*UpsertSchemaResponse, error) {
 	if schemaID == "" {
 		return nil, errors.New("fuse: schemaID is required")
 	}
 	if !json.Valid(schema) {
 		return nil, errors.New("fuse: schema is not valid JSON")
 	}
-	return c.upsertSchema(ctx, schemaID, schema)
+	return c.upsertSchema(ctx, schemaID, schema, comment)
 }
 
-func (c *Client) upsertSchema(ctx context.Context, schemaID string, body any) (*UpsertSchemaResponse, error) {
+func (c *Client) upsertSchema(ctx context.Context, schemaID string, body any, comment string) (*UpsertSchemaResponse, error) {
+	var query url.Values
+	if comment != "" {
+		query = url.Values{"comment": {comment}}
+	}
 	var out UpsertSchemaResponse
-	if err := c.do(ctx, http.MethodPut, pathEscape("v1", "schemas", schemaID), nil, body, &out); err != nil {
+	if err := c.do(ctx, http.MethodPut, pathEscape("v1", "schemas", schemaID), query, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -73,6 +84,16 @@ func (c *Client) GetSchema(ctx context.Context, schemaID string) (*Schema, error
 		return nil, err
 	}
 	return &out, nil
+}
+
+// GetSchemaJSON is GetSchema with the raw JSON, which also has the fields that this version of the
+// SDK does not know.
+func (c *Client) GetSchemaJSON(ctx context.Context, schemaID string) (json.RawMessage, error) {
+	var out json.RawMessage
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "schemas", schemaID), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ListSchemas lists every schema (GET /v1/schemas).

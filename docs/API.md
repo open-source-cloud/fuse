@@ -473,6 +473,10 @@ Minimal example:
 
 Response (200): `{ "schemaId": "<schemaID>" }`.
 
+`?comment=` keeps a comment with the new version, up to 1024 characters, for example the commit it comes from.
+
+To publish a folder of files, see [Keep workflows in Git](WORKFLOWS-IN-GIT.md).
+
 #### Limit simultaneous runs
 
 `concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
@@ -540,7 +544,7 @@ triggers that never start. The [codes](../internal/workflow/schema_report.go) do
 text of the messages.
 
 It does not check secrets, credentials or environments, the payload of the trigger, or the values
-inside an input. Like the upsert, it needs a key with the `write` scope.
+inside an input. It needs a key with the `read` scope.
 
 The same check from the command line, for one file or many:
 
