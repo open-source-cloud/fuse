@@ -5,6 +5,14 @@ import (
 	"time"
 )
 
+// BuildLiveTrace is BuildTrace for an execution that has not ended. The journal may have an earlier end,
+// before a retry.
+func BuildLiveTrace(workflowID, schemaID string, state State, entries []JournalEntry) *ExecutionTrace {
+	trace := BuildTrace(workflowID, schemaID, entries)
+	trace.Status, trace.CompletedAt, trace.Duration, trace.Error = state, nil, nil, nil
+	return trace
+}
+
 // BuildTrace constructs an ExecutionTrace from journal entries.
 // This is a pure projection — no side effects.
 func BuildTrace(workflowID, schemaID string, entries []JournalEntry) *ExecutionTrace {

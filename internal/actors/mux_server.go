@@ -73,7 +73,7 @@ func (m *muxServer) Init(_ ...any) error {
 	if m.config.APIAuth.Enabled {
 		muxRouter.Use(handlers.NewAPIKeyMiddleware(m.apiKeys))
 		m.Log().Info("API key authentication enabled for /v1 routes")
-	} else {
+	} else if m.config.Server.Host != "127.0.0.1" {
 		m.Log().Warning("API key authentication is disabled (API_AUTH_ENABLED=false); do not expose this server publicly")
 	}
 

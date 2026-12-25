@@ -69,6 +69,8 @@ With `API_AUTH_ENABLED=false` (the default, meant for local development) no key 
 The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
 HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
 
+To connect Claude Code, Codex, Gemini or Cursor, use [`fuse mcp install`](CLI.md#fuse-mcp).
+
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `enable_schema`,
 `delete_schema`, `trigger_workflow`,
@@ -458,6 +460,9 @@ read `error` for about a second after the answer, until the step starts. A run t
 its steps answers 409 `WORKFLOW_UNDONE` to `from-failed`: [replay](REPLAY.md) it instead.
 
 ---
+
+**`GET /v1/workflows/{workflowID}/trace`** has each step with its input, its output and how long it took. While
+the run has not ended, it has the steps so far.
 
 ## Workflow schema
 

@@ -57,7 +57,7 @@ func newDiffCommand() *cobra.Command {
 		Short: "Show what fuse apply would change on a running engine",
 		Long: "Checks every .json workflow file of a folder and its subfolders with a running engine, and shows what differs " +
 			"from the active versions there. It changes nothing. Exits non-zero when a file has an error, or with --strict a " +
-			"warning, and not because of differences. The API key comes from " + apiKeyEnv + " and needs the read scope.",
+			"warning, and not because of differences. The API key needs the read scope.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := newPublisher(cmd, flags)
@@ -80,7 +80,7 @@ func newApplyCommand() *cobra.Command {
 		Short: "Publish the workflow files of a folder that differ from a running engine",
 		Long: "Does what fuse diff does, then saves the new and changed workflows as their next active version. When a file " +
 			"has an error, or with --strict a warning, it publishes nothing. Workflows of the engine that have no file are " +
-			"left as they are. The API key comes from " + apiKeyEnv + " and needs the write scope.",
+			"left as they are. The API key needs the write scope.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := newPublisher(cmd, flags)
@@ -100,18 +100,16 @@ func newApplyCommand() *cobra.Command {
 }
 
 func (f *publishFlags) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.server, "server", "", "Address of the running engine, for example https://fuse.example.com")
+	addServerFlag(cmd, &f.server)
 	cmd.Flags().BoolVar(&f.strict, "strict", false, "Fail on warnings too")
-	_ = cmd.MarkFlagRequired("server")
 }
 
 func newPublisher(cmd *cobra.Command, flags publishFlags) (*publisher, error) {
-	cmd.SilenceUsage = true
-	quietLog(cmd)
-	client, err := newEngineClient(flags.server, os.Getenv(apiKeyEnv))
+	t, client, err := connect(cmd, flags.server)
 	if err != nil {
 		return nil, err
 	}
+	showTarget(cmd, t)
 	return &publisher{client: client, out: cmd.OutOrStdout(), strict: flags.strict}, nil
 }
 

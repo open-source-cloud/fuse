@@ -9,6 +9,9 @@ fuse diff workflows --server https://fuse.example.com
 fuse apply workflows --server https://fuse.example.com --comment "commit 1a2b3c4"
 ```
 
+On your computer, [`fuse servers`](CLI.md#fuse-servers) saves the address and the key, and then
+`fuse diff workflows` is enough.
+
 `fuse diff` shows what a publish would change, and changes nothing:
 
 ```
