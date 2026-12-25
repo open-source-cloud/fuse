@@ -31,22 +31,24 @@ func newWorkflowValidateCommand() *cobra.Command {
 		Long: "Checks workflow graph JSON files and prints every problem with its place in the file. An error makes a save fail. " +
 			"A warning can be saved, but the workflow will not run as written. Exits non-zero when a file has an error, or " +
 			"with --strict a warning. By default it runs offline and knows only the built-in packages. With --server it asks a " +
-			"running engine, which also knows its other packages and saved workflows; the API key comes from " + apiKeyEnv + ".",
+			"running engine, which also knows its other packages and saved workflows.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, files []string) error {
-			cmd.SilenceUsage = true
 			quietLog(cmd)
 			validate := offlineValidator()
 			if server != "" {
-				var err error
-				if validate, err = serverValidator(server, os.Getenv(apiKeyEnv), validate); err != nil {
+				t, err := resolveTarget(server)
+				if err != nil {
+					return err
+				}
+				if validate, err = serverValidator(t.URL, t.Key, validate); err != nil {
 					return err
 				}
 			}
 			return validateWorkflowFiles(cmd, files, validate, strict)
 		},
 	}
-	cmd.Flags().StringVar(&server, "server", "", "Address of a running engine to check with, for example http://localhost:9090")
+	cmd.Flags().StringVar(&server, "server", "", "A saved server or an address to check with, for example http://localhost:9090")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Fail on warnings too")
 	return cmd
 }

@@ -108,6 +108,7 @@ copying [`template.md`](template.md).
 | 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
 | 0096 | [Publish workflows from files with diff and apply](0096-publish-workflows-from-files.md) | Accepted | 2026-12-25 |
+| 0101 | [Saved servers and their keys in the command line](0101-saved-servers-and-keys-in-the-command-line.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

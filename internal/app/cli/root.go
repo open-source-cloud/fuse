@@ -20,19 +20,18 @@ var nocolor bool
 
 // Run runs the CLI
 func Run() {
-	err := newRoot().Execute()
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to execute root command")
-		os.Exit(1)
+	if err := newRoot().Execute(); err != nil {
+		say(os.Stderr, "%s %s", red("Error:"), explain(err))
+		os.Exit(exitCode(err))
 	}
 }
 
 func newRoot() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           "fuse",
-		Short:         "FUSE Workflow Engine application server",
-		SilenceErrors: false,
-		SilenceUsage:  false,
+		Short:         "Fuse, the workflow engine: run it, and work with the engines you have",
+		SilenceErrors: true, // Run prints it
+		SilenceUsage:  true,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
 			setupGlobalConfig(cmd)
 		},
@@ -47,6 +46,9 @@ func newRoot() *cobra.Command {
 
 	setupRootFlags(rootCmd)
 
+	rootCmd.AddCommand(newDevCommand())
+	rootCmd.AddCommand(newServersCommand())
+	rootCmd.AddCommand(newDoctorCommand())
 	rootCmd.AddCommand(newServerCommand())
 	rootCmd.AddCommand(newMigrateCommand())
 	rootCmd.AddCommand(newSeedCommand())
@@ -58,6 +60,7 @@ func newRoot() *cobra.Command {
 	rootCmd.AddCommand(newApplyCommand())
 	rootCmd.AddCommand(newMermaidCommand())
 	rootCmd.AddCommand(newHealthCommand())
+	markUsageErrors(rootCmd)
 
 	return rootCmd
 }

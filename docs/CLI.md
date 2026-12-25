@@ -1,10 +1,15 @@
 # Command line
 
-`fuse` is one program. It runs the engine, and it has commands to check and run a workflow file, prepare
-the database and manage keys and secrets.
+`fuse` is one program. It runs the engine, works with engines that run elsewhere, checks and publishes
+workflow files, prepares the database and manages keys and secrets.
 
 | Command | What it does | Needs |
 | --- | --- | --- |
+| [`fuse dev`](#fuse-dev) | Starts an engine in memory, to try things | |
+| [`fuse servers`](#fuse-servers) | Saves the engines you use and picks the current one | |
+| [`fuse doctor`](#fuse-doctor) | Says why an engine does not answer and how to fix it | |
+| [`fuse diff`](#fuse-diff-and-fuse-apply) | Shows what a publish would change | A running engine |
+| [`fuse apply`](#fuse-diff-and-fuse-apply) | Publishes a folder of workflow files | A running engine |
 | [`fuse server`](#fuse-server) | Starts the engine | |
 | [`fuse health`](#fuse-health) | Asks a running engine on this machine if it is up | A running engine |
 | [`fuse workflow validate`](#fuse-workflow-validate) | Checks workflow files without saving them | |
@@ -55,8 +60,102 @@ docker exec my-fuse /fuse -l warn api-keys list
 An option wins over its variable. The other settings are only variables: see
 [Deployment](DEPLOYMENT.md).
 
-The commands also write log lines. Add `-l warn` to see only the result. A command that fails exits with
-a code other than 0.
+The commands that use the database also write log lines. Add `-l warn` to see only the result.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | It worked |
+| `1` | It failed |
+| `2` | A wrong option, argument or server name |
+| `3` | The engine does not answer, or it refuses the API key |
+
+## fuse dev
+
+Starts an engine to try things out. It keeps everything in memory and answers only on this computer,
+without an API key.
+
+```console
+$ fuse dev ./workflows
+saved daily-report
+Fuse is running on http://localhost:9090, in memory
+  API docs  http://localhost:9090/docs
+  MCP       http://localhost:9090/mcp
+Stop it with Ctrl+C. Everything in it is then gone.
+```
+
+- With a folder, it saves the `.json` workflow files in it and in its subfolders first.
+- It uses no database, bucket, cluster or secret manager, also when `DB_*` and similar variables are set.
+  `LLM_*` and `FUSE_SECRET_*` work as in the server.
+- The other commands reach it as the server `local`. On another port, `fuse dev -p 9191`, save it first:
+  `fuse servers add dev http://localhost:9191`.
+
+## fuse servers
+
+Saves the address and the API key of the engines you use, so you do not repeat them.
+
+```console
+$ fuse servers add production https://fuse.example.com
+API key (empty for none):
+Saved production (https://fuse.example.com). The key is in the system keychain.
+It is the current server.
+$ fuse servers
+   NAME        ADDRESS                   KEY
+*  production  https://fuse.example.com  in the keychain
+   local       http://localhost:9090     none
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse servers` | Lists them, with `--json` for scripts. It never shows a key |
+| `fuse servers add <name> <address>` | Saves an engine, or changes a saved one. It calls the engine first |
+| `fuse servers use <name>` | Makes one the current server |
+| `fuse servers remove <name>` | Forgets one and its key. The key works until you revoke it |
+
+| Option of `add` | What it does |
+| --- | --- |
+| `--key-stdin` | Reads the key from the standard input, for scripts |
+| `--no-key` | Saves without a key and does not ask |
+| `--key-in-file` | Keeps the key in the file, not in the system keychain |
+| `--no-check` | Saves without calling the engine |
+| `--use` | Makes it the current server |
+
+A command that calls an engine picks the first of these:
+
+1. The option `--server`, with a saved name or an address.
+2. The variable `FUSE_SERVER`, the same way.
+3. The current server.
+4. `local`, which is always `http://localhost:9090`.
+
+Its key is `FUSE_API_KEY` when it is set, and otherwise the one saved with that server. A CI job needs no
+saved server: set `FUSE_SERVER` and `FUSE_API_KEY`.
+
+The list is a JSON file, `~/.config/fuse/config.json`, or the path in `FUSE_CONFIG`. The keys go to the
+keychain of macOS, the credential manager of Windows or the secret service of a Linux desktop. Where there is
+none, the key goes to the file, which only your user can read.
+
+## fuse doctor
+
+Checks the saved servers, the engine, the API key and what it may do, and MCP. Each problem comes with what
+to do. It changes nothing.
+
+```console
+$ fuse doctor
+ok       Saved servers: 1 in /home/ana/.config/fuse/config.json
+ok       Server: production (https://fuse.example.com)
+ok       Engine: answered in 182ms
+warning  API key: accepted, from the keychain. It can only read
+         To run and publish workflows, use a key with the write scope
+ok       Readiness: the engine takes work
+ok       MCP: AI agents can connect at https://fuse.example.com/mcp
+```
+
+`--server` checks another server and `--json` prints the checks for a script. It fails when a check fails,
+and not because of a warning.
+
+## fuse diff and fuse apply
+
+`fuse diff <folder>` shows what differs between the workflow files of a folder and an engine, and
+`fuse apply <folder>` publishes it. The guide is [Keep workflows in Git](WORKFLOWS-IN-GIT.md).
 
 ## fuse server
 
@@ -100,11 +199,11 @@ Error: 1 of 2 workflow files failed
 | `--strict` | Fails on warnings too |
 | `--server` | Asks a running engine, which also knows its own packages and saved workflows |
 
-Without `--server` it works offline, with the built-in packages. With it, the API key comes from
-`FUSE_API_KEY`:
+Without `--server` it works offline, with the built-in packages. With it, give a
+[saved server](#fuse-servers) or an address:
 
 ```bash
-FUSE_API_KEY=fuse_... fuse workflow validate --server https://fuse.example.com order.json
+fuse workflow validate --server production order.json
 ```
 
 What it checks is in the [HTTP API](API.md).

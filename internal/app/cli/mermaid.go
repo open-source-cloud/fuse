@@ -19,7 +19,6 @@ func newMermaidCommand() *cobra.Command {
 			if file == "" {
 				return errors.New("a workflow file is required (-c <file.json>)")
 			}
-			cmd.SilenceUsage = true
 			spec, err := os.ReadFile(file) //nolint:gosec // CLI reads a user-provided path
 			if err != nil {
 				return fmt.Errorf("read workflow file: %w", err)
