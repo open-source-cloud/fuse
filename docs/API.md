@@ -68,6 +68,8 @@ With `API_AUTH_ENABLED=false` (the default, meant for local development) no key 
 The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp` (streamable
 HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
 
+To connect Claude Code, Codex, Gemini or Cursor, use [`fuse mcp install`](CLI.md#fuse-mcp).
+
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,

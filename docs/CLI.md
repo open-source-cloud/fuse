@@ -11,6 +11,7 @@ workflow files, prepares the database and manages keys and secrets.
 | [`fuse run`](#fuse-run) | Runs a saved workflow and follows it | A running engine |
 | [`fuse runs`](#fuse-runs) | Lists runs, and shows, cancels or repeats one | A running engine |
 | [`fuse workflow list`](#fuse-workflow-list) | Lists the saved workflows | A running engine |
+| [`fuse mcp`](#fuse-mcp) | Connects Claude Code and other AI agents to an engine | A running engine |
 | [`fuse diff`](#fuse-diff-and-fuse-apply) | Shows what a publish would change | A running engine |
 | [`fuse apply`](#fuse-diff-and-fuse-apply) | Publishes a folder of workflow files | A running engine |
 | [`fuse server`](#fuse-server) | Starts the engine | |
@@ -150,7 +151,7 @@ ok       Engine: answered in 182ms
 warning  API key: accepted, from the keychain. It can only read
          To run and publish workflows, use a key with the write scope
 ok       Readiness: the engine takes work
-ok       MCP: AI agents can connect at https://fuse.example.com/mcp
+ok       MCP: AI agents can connect at https://fuse.example.com/mcp. For Claude Code: fuse mcp install claude
 ```
 
 `--server` checks another server and `--json` prints the checks for a script. It fails when a check fails,
@@ -216,6 +217,42 @@ picks a version of the workflow.
 ## fuse workflow list
 
 Lists the workflows saved on an engine, with `--json` for scripts.
+
+## fuse mcp
+
+Gives an AI agent the [MCP tools](API.md#mcp-server) of an engine, and a guide that teaches it to write, check
+and debug workflows. Then you can ask the agent, for example, why the last run failed.
+
+```console
+$ fuse mcp install claude
+Server: production (https://fuse.example.com)
+This will:
+  - run: claude mcp add --scope user fuse -- /usr/local/bin/fuse mcp serve production
+  - save the guide in /home/ana/.claude/skills/fuse/SKILL.md (read it with: fuse mcp skill)
+Go on? [y/N]
+```
+
+| Command | What it does |
+| --- | --- |
+| `fuse mcp install <agent>` | Sets up `claude` (Claude Code), `codex`, `gemini` or `cursor`. It shows each change and asks first |
+| `fuse mcp config [server]` | Prints the JSON for another agent |
+| `fuse mcp skill` | Prints the guide |
+| `fuse mcp serve [server]` | What the agent starts. It passes the tools of the engine on |
+
+| Option of `install` | What it does |
+| --- | --- |
+| `--server` | A saved server. The default is the current one |
+| `--name` | The name in the agent, `fuse` by default. Give each engine its own |
+| `-y`, `--yes` | Does not ask. Without a terminal, `install` changes nothing without it |
+| `--no-skill` | Does not save the guide |
+
+- The key stays in your saved servers. The settings of the agent hold only the path of `fuse` and the name of the
+  server.
+- The agent stays with that server when you pick another one with `fuse servers use`. Run `install` again to
+  change it.
+- The agent can do what the key may do. To let it only look, save the server with a key that has the scope
+  `read`.
+- After an update that moves the program, or to get the new guide, run `install` again.
 
 ## fuse diff and fuse apply
 

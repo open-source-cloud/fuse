@@ -288,7 +288,7 @@ func checkMCP(ctx context.Context, t target) check {
 	_ = resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return check{name, checkOK, "AI agents can connect at " + t.URL + "/mcp", ""}
+		return check{name, checkOK, "AI agents can connect at " + t.URL + "/mcp. For Claude Code: fuse mcp install claude", ""}
 	case http.StatusNotFound:
 		return check{name, checkWarning, "off, so AI agents cannot connect", "Start the engine with MCP_ENABLED=true"}
 	default:

@@ -35,11 +35,16 @@ the address and the API key again. Where does the command line keep them?
 - Commands that publish name the server they use.
 - `fuse dev` is an engine that never reads the database, bucket or cluster of the environment, so trying
   something cannot change real data.
+- AI agents start `fuse mcp serve <server>`, which passes the MCP tools of the engine on and adds the key. So
+  the key is not copied to the settings of each agent.
+- `fuse mcp install` uses the own command of the agent when it has one. It shows each change and asks first.
 
 ### Consequences
 
 - Good: a second engine is one word in a command.
 - Good: a copy of the file, in a backup for example, has no keys on most computers.
+- Good: a new key is saved once, and every agent uses it.
+- Bad: the agent needs `fuse` on the computer. One that runs elsewhere connects to `/mcp` with a key.
 - Bad: two more dependencies, `go-keyring` and `golang.org/x/term`.
 - Bad: with a current server, a command without `--server` can reach production. It names the server for that
   reason.
