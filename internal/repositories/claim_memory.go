@@ -30,6 +30,11 @@ func (r *MemoryClaimRepository) Heartbeat(_ string, _ string, _ int) error {
 	return nil
 }
 
+// LiveNodes is a no-op in memory mode.
+func (r *MemoryClaimRepository) LiveNodes(_ time.Duration) ([]NodeAddress, error) {
+	return nil, nil
+}
+
 // FindStaleNodes is a no-op in memory mode.
 func (r *MemoryClaimRepository) FindStaleNodes(_ time.Duration) ([]string, error) {
 	return nil, nil

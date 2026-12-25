@@ -79,7 +79,7 @@ func liveEditGraphService(t *testing.T, repo repositories.GraphRepository) servi
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry, internalPackages)
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
 
-	return services.NewGraphService(repo, pkgRegistry, nil)
+	return services.NewGraphService(repo, pkgRegistry)
 }
 
 // contractTestGraphLiveSchemaEditIsolation is the shared body both drivers are held to: a run that

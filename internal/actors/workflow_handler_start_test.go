@@ -44,7 +44,7 @@ func TestWorkflowHandler_Start_StopsTheInstanceWhenTheSchemaIsMissing(t *testing
 	handler := &WorkflowHandler{
 		config:             &config.Config{},
 		workflowRepository: repositories.NewMemoryWorkflowRepository(),
-		graphService:       services.NewGraphService(repositories.NewMemoryGraphRepository(), nil, nil),
+		graphService:       services.NewGraphService(repositories.NewMemoryGraphRepository(), nil),
 		startSlots:         make(chan struct{}, 1),
 	}
 	handler.Process = process
@@ -63,7 +63,7 @@ func TestWorkflowHandler_Start_StopsTheInstanceWhenTheSchemaIsMissing(t *testing
 // Nothing else remembers a cron, event or sub-workflow trigger that could not be saved.
 func TestWorkflowHandler_Start_TriesToSaveAgain(t *testing.T) {
 	process := &retryProcess{subwfProcess: subwfProcess{log: &subwfLog{}}}
-	graphs := services.NewGraphService(repositories.NewMemoryGraphRepository(), packages.NewPackageRegistry(), nil)
+	graphs := services.NewGraphService(repositories.NewMemoryGraphRepository(), packages.NewPackageRegistry())
 	schema := mocks.SmallTestGraphSchema()
 	graph, err := internalworkflow.NewGraph(schema)
 	require.NoError(t, err)

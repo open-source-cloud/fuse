@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
+
+	"github.com/open-source-cloud/fuse/internal/cluster"
 
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
@@ -592,8 +593,8 @@ func (a *WorkflowHandler) refreshHeartbeat() {
 	if !a.config.HA.Enabled || !a.tracker.HeartbeatOlderThan(a.config.HA.LeaseTimeout/2) {
 		return
 	}
-	host, _ := os.Hostname()
-	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, 0); err != nil {
+	host, port := heartbeatAddress(a.config)
+	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, port); err != nil {
 		a.Log().Error("heartbeat before claim failed: %s", err)
 		return
 	}
@@ -1004,6 +1005,16 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+	if next, reused := a.workflow.CompleteReused(execAction.FunctionExecID); reused {
+		a.persistJournal()
+		if next == nil {
+			a.completeWithStepError(execAction.FunctionExecID)
+			return
+		}
+		a.advance(execAction.ThreadID, next)
+		return
+	}
+
 	if a.failOnInputError(execAction) {
 		return
 	}
@@ -1320,6 +1331,7 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 	sig, err := signals.NewSubWorkflowCompleted(subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
 	if err == nil {
 		_, err = a.signalStore.Enqueue(sig)
+		tellPeers(a, cluster.NoticeSignalStored)
 	}
 	if err != nil {
 		a.Log().Error("failed to store the result for parent workflow %s: %s", ref.ParentWorkflowID, err)

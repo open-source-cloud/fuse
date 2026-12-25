@@ -29,6 +29,14 @@ const (
 const (
 	ClusterDiscoveryModeStatic = "static"
 	ClusterDiscoveryModeEtcd   = "etcd"
+	// ClusterDiscoveryModeDatabase finds nodes by their HA heartbeats.
+	ClusterDiscoveryModeDatabase = "database"
+	// ClusterDiscoveryModeDNS finds nodes by a DNS name with one A record each.
+	ClusterDiscoveryModeDNS = "dns"
+	// ClusterDiscoveryModeRedis talks through Valkey or Redis, with no connection between nodes.
+	ClusterDiscoveryModeRedis = "redis"
+
+	defaultClusterCookie = "fuse-cluster-secret"
 )
 
 var config *Config
@@ -46,6 +54,7 @@ type (
 		HA          HAConfig
 		Idle        IdleConfig
 		Retention   RetentionConfig
+		Replay      ReplayConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -350,8 +359,15 @@ type (
 		AcceptorPort        uint16 `env:"CLUSTER_ACCEPTOR_PORT" envDefault:"15000"`
 		HeadlessServiceFQDN string `env:"CLUSTER_HEADLESS_SERVICE_FQDN"`
 		PeerNodesCSV        string `env:"CLUSTER_PEER_NODES"`
-		// DiscoveryMode is static (Helm-generated CLUSTER_PEER_NODES) or etcd (BYO registrar for dynamic peers / autoscale).
+		// DiscoveryMode is how nodes find each other: static (CLUSTER_PEER_NODES), etcd, database, dns or redis (ADR-0065).
 		DiscoveryMode string `env:"CLUSTER_DISCOVERY_MODE" envDefault:"static"`
+		// AdvertiseHost is the address other nodes reach this one at (database and dns modes). Found by itself when empty.
+		AdvertiseHost string `env:"CLUSTER_ADVERTISE_HOST,expand" envDefault:"${POD_IP}"`
+		// DNSName has one A record per node (dns mode).
+		DNSName string `env:"CLUSTER_DNS_NAME"`
+		// RedisURL falls back to REDIS_URL, which managed platforms inject (redis mode).
+		RedisURL     string `env:"CLUSTER_REDIS_URL,expand" envDefault:"${REDIS_URL}"`
+		RedisChannel string `env:"CLUSTER_REDIS_CHANNEL" envDefault:"fuse:notices"`
 		// EtcdEndpointsCSV is a comma-separated list of etcd client endpoints (e.g. http://etcd:2379).
 		EtcdEndpointsCSV string `env:"CLUSTER_ETCD_ENDPOINTS"`
 		EtcdCluster      string `env:"CLUSTER_ETCD_CLUSTER" envDefault:"default"`
@@ -439,6 +455,12 @@ type (
 		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
 	}
 
+	// ReplayConfig configures batches of replays (ADR-0080).
+	ReplayConfig struct {
+		// Concurrency is how many replays of one batch run at a time, on all nodes together.
+		Concurrency int `env:"REPLAY_CONCURRENCY" envDefault:"5"`
+	}
+
 	// HAConfig configuration for high availability mode
 	HAConfig struct {
 		Enabled            bool          `env:"HA_ENABLED" envDefault:"false"`
@@ -499,9 +521,9 @@ var processID = sync.OnceValue(uuid.NewString)
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.
 func (c *Config) Validate() error {
-	if c.Cluster.Enabled && c.Cluster.DiscoveryModeNormalized() == ClusterDiscoveryModeEtcd {
-		if len(c.Cluster.EtcdEndpointsList()) == 0 {
-			return fmt.Errorf("CLUSTER_ETCD_ENDPOINTS is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=etcd")
+	if c.Cluster.Enabled {
+		if err := c.validateCluster(); err != nil {
+			return err
 		}
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
@@ -514,6 +536,9 @@ func (c *Config) Validate() error {
 	case "", "5m", "1h":
 	default:
 		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
+	}
+	if c.Replay.Concurrency < 1 {
+		return errors.New("REPLAY_CONCURRENCY must be at least 1")
 	}
 	return c.Retention.validate()
 }
@@ -538,7 +563,51 @@ func (r RetentionConfig) validate() error {
 	return nil
 }
 
-// DiscoveryModeNormalized returns static or etcd (default static).
+func (c *Config) validateCluster() error {
+	mode := c.Cluster.DiscoveryModeNormalized()
+	missing := func(name string) error {
+		return fmt.Errorf("%s is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=%s", name, mode)
+	}
+	switch mode {
+	case ClusterDiscoveryModeStatic:
+	case ClusterDiscoveryModeEtcd:
+		if len(c.Cluster.EtcdEndpointsList()) == 0 {
+			return missing("CLUSTER_ETCD_ENDPOINTS")
+		}
+	case ClusterDiscoveryModeDatabase:
+		if !c.HA.Enabled {
+			return missing("HA_ENABLED=true")
+		}
+	case ClusterDiscoveryModeDNS:
+		if c.Cluster.DNSName == "" {
+			return missing("CLUSTER_DNS_NAME")
+		}
+	case ClusterDiscoveryModeRedis:
+		if c.Cluster.RedisURL == "" {
+			return missing("CLUSTER_REDIS_URL")
+		}
+	default:
+		return fmt.Errorf("CLUSTER_DISCOVERY_MODE must be static, etcd, database, dns or redis, not %q", mode)
+	}
+	// The default cookie is public. Static and etcd keep accepting it so an upgrade does not stop them.
+	if c.Cluster.FindsNodesByAddress() && c.Cluster.Cookie == defaultClusterCookie {
+		return missing("CLUSTER_COOKIE (a secret shared by the nodes)")
+	}
+	return nil
+}
+
+// ConnectsNodes reports whether nodes open connections to each other.
+func (c *ClusterConfig) ConnectsNodes() bool {
+	return c.Enabled && c.DiscoveryModeNormalized() != ClusterDiscoveryModeRedis
+}
+
+// FindsNodesByAddress reports whether a node is known by its address alone, not by a given name.
+func (c *ClusterConfig) FindsNodesByAddress() bool {
+	mode := c.DiscoveryModeNormalized()
+	return c.Enabled && (mode == ClusterDiscoveryModeDatabase || mode == ClusterDiscoveryModeDNS)
+}
+
+// DiscoveryModeNormalized returns the discovery mode in lower case (default static).
 func (c *ClusterConfig) DiscoveryModeNormalized() string {
 	s := strings.ToLower(strings.TrimSpace(c.DiscoveryMode))
 	if s == "" {
@@ -577,16 +646,4 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 		}
 	}
 	return out
-}
-
-// Shared reports whether every node reads and writes the same database.
-func (c DatabaseConfig) Shared() bool {
-	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
-}
-
-// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
-// With a shared database every node reads them from there. Subscribing to the events of another node
-// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
-func (c *Config) ReplicatesSchemas() bool {
-	return c.Cluster.Enabled && !c.Database.Shared()
 }

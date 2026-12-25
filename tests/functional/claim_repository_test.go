@@ -75,6 +75,24 @@ func contractTestClaimRepository(
 		}
 	})
 
+	t.Run("LiveNodes returns the recent nodes with a port", func(t *testing.T) {
+		reset()
+		_, err := pool.Exec(context.Background(), `DELETE FROM node_heartbeats`)
+		require.NoError(t, err)
+		repo := newClaimRepo()
+		require.NoError(t, repo.Heartbeat("node-a", "10.0.0.1", 65000))
+		require.NoError(t, repo.Heartbeat("node-b", "no-port", 0))
+
+		live, err := repo.LiveNodes(time.Hour)
+		require.NoError(t, err)
+		time.Sleep(5 * time.Millisecond)
+		late, err := repo.LiveNodes(time.Millisecond)
+		require.NoError(t, err)
+
+		assert.Equal(t, []repositories.NodeAddress{{Host: "10.0.0.1", Port: 65000}}, live)
+		assert.Empty(t, late)
+	})
+
 	t.Run("CanIdle needs a single node and no open workflow", func(t *testing.T) {
 		reset()
 		_, err := pool.Exec(context.Background(), `DELETE FROM node_heartbeats`)

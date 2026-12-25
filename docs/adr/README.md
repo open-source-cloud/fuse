@@ -90,7 +90,9 @@ copying [`template.md`](template.md).
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
 | 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
+| 0065 | [Node discovery is optional and only carries notices](0065-node-discovery-is-optional-and-only-carries-notices.md) | Accepted | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
+| 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
 | 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Proposed | 2026-12-24 |
 | 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |

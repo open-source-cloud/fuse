@@ -19,6 +19,7 @@ import (
 	"ergo.services/registrar/etcd"
 	"github.com/open-source-cloud/fuse/internal/actors"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/logging"
 	"github.com/rs/zerolog/log"
 )
@@ -35,13 +36,14 @@ func NewApp(
 	cfg *config.Config,
 	workflowSup *actors.WorkflowSupervisorFactory,
 	serverSup *actors.MuxServerSupFactory,
-	schemaReplicationSup *actors.SchemaReplicationActorFactory,
+	peerNotices *actors.PeerNoticesFactory,
 	claimActor *actors.WorkflowClaimActorFactory,
 	pgListenerActor *actors.PgListenerActorFactory,
 	signalDispatcher *actors.SignalDispatcherActorFactory,
 	executionCleaner *actors.ExecutionCleanerFactory,
 	concurrencyQueue *actors.ConcurrencyQueueFactory,
 	orphanCleaner *actors.OrphanCleanerFactory,
+	replayRunner *actors.ReplayRunnerFactory,
 	cronScheduler *actors.CronSchedulerFactory,
 	eventTrigger *actors.EventTriggerFactory,
 	queueTrigger *actors.QueueTriggerFactory,
@@ -61,24 +63,25 @@ func NewApp(
 
 	apps := make([]gen.ApplicationBehavior, 0, 2)
 	apps = append(apps, &Fuse{
-		config:               cfg,
-		workflowSup:          workflowSup,
-		serverSup:            serverSup,
-		schemaReplicationSup: schemaReplicationSup,
-		claimActor:           claimActor,
-		pgListenerActor:      pgListenerActor,
-		signalDispatcher:     signalDispatcher,
-		executionCleaner:     executionCleaner,
-		concurrencyQueue:     concurrencyQueue,
-		orphanCleaner:        orphanCleaner,
-		cronScheduler:        cronScheduler,
-		eventTrigger:         eventTrigger,
-		queueTrigger:         queueTrigger,
-		emailReceiver:        emailReceiver,
-		packageSync:          packageSync,
-		idempotencyCleaner:   idempotencyCleaner,
-		tracingProvider:      tracingProvider,
-		readinessFlag:        readinessFlag,
+		config:             cfg,
+		workflowSup:        workflowSup,
+		serverSup:          serverSup,
+		peerNotices:        peerNotices,
+		claimActor:         claimActor,
+		pgListenerActor:    pgListenerActor,
+		signalDispatcher:   signalDispatcher,
+		executionCleaner:   executionCleaner,
+		concurrencyQueue:   concurrencyQueue,
+		orphanCleaner:      orphanCleaner,
+		replayRunner:       replayRunner,
+		cronScheduler:      cronScheduler,
+		eventTrigger:       eventTrigger,
+		queueTrigger:       queueTrigger,
+		emailReceiver:      emailReceiver,
+		packageSync:        packageSync,
+		idempotencyCleaner: idempotencyCleaner,
+		tracingProvider:    tracingProvider,
+		readinessFlag:      readinessFlag,
 	})
 	if cfg.Params.ActorObserver {
 		apps = append(apps, observer.CreateApp(observer.Options{}))
@@ -96,30 +99,12 @@ func NewApp(
 	}
 	options.Log.Loggers = append(options.Log.Loggers, gen.Logger{Name: "zerolog", Logger: logger})
 
-	nodeName := buildNodeName(cfg)
-
-	// Configure networking for cluster mode
-	if cfg.Cluster.Enabled {
-		options.Network.Mode = gen.NetworkModeEnabled
-		options.Network.Cookie = cfg.Cluster.Cookie
-		options.Network.Acceptors = []gen.AcceptorOptions{
-			{
-				Host: "0.0.0.0",
-				Port: cfg.Cluster.AcceptorPort,
-			},
-		}
-		log.Info().Str("node", string(nodeName)).Uint16("port", cfg.Cluster.AcceptorPort).Msg("starting in cluster mode")
-		if cfg.Cluster.DiscoveryModeNormalized() == config.ClusterDiscoveryModeEtcd {
-			reg, err := newEtcdRegistrar(cfg)
-			if err != nil {
-				return nil, err
-			}
-			options.Network.Registrar = reg
-			log.Info().Str("cluster", cfg.Cluster.EtcdCluster).Msg("etcd registrar enabled for cluster discovery")
-		}
-	} else {
-		options.Network.Mode = gen.NetworkModeDisabled
-		log.Info().Str("node", string(nodeName)).Msg("starting in standalone mode")
+	nodeName, err := buildNodeName(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if options.Network, err = networkOptions(cfg, nodeName); err != nil {
+		return nil, err
 	}
 
 	node, err := ergo.StartNode(nodeName, options)
@@ -130,32 +115,56 @@ func NewApp(
 	return node, nil
 }
 
-func buildNodeName(cfg *config.Config) gen.Atom {
-	if cfg.Cluster.Enabled {
-		nodeName := cfg.Cluster.NodeName
-		if nodeName != "" && strings.Contains(nodeName, "@") {
-			return gen.Atom(nodeName)
-		}
-		podName := os.Getenv("POD_NAME")
-		if cfg.Cluster.HeadlessServiceFQDN != "" && podName != "" {
-			host := fmt.Sprintf("%s.%s", podName, cfg.Cluster.HeadlessServiceFQDN)
-			nodeName = fmt.Sprintf("fuse-%s@%s", podName, host)
-		} else {
-			podIP := os.Getenv("POD_IP")
-			if podName != "" && podIP != "" {
-				nodeName = fmt.Sprintf("fuse-%s@%s", podName, podIP)
-			} else {
-				hostname, err := os.Hostname()
-				if err != nil || hostname == "" {
-					log.Warn().Err(err).Msg("failed to get hostname, falling back to localhost for node name")
-					hostname = "localhost"
-				}
-				nodeName = fmt.Sprintf("fuse@%s", hostname)
-			}
-		}
-		return gen.Atom(nodeName)
+// networkOptions opens the ergo network when this node connects to others directly.
+func networkOptions(cfg *config.Config, nodeName gen.Atom) (gen.NetworkOptions, error) {
+	var network gen.NetworkOptions
+	if !cfg.Cluster.ConnectsNodes() {
+		network.Mode = gen.NetworkModeDisabled
+		log.Info().Str("node", string(nodeName)).Bool("cluster", cfg.Cluster.Enabled).Msg("starting without connections to other nodes")
+		return network, nil
 	}
-	return "fuse@localhost"
+	if err := cluster.RegisterTypes(); err != nil {
+		return network, fmt.Errorf("failed to register cluster messages: %w", err)
+	}
+	mode := cfg.Cluster.DiscoveryModeNormalized()
+	network.Mode = gen.NetworkModeEnabled
+	network.Cookie = cfg.Cluster.Cookie
+	network.Acceptors = []gen.AcceptorOptions{{Host: "0.0.0.0", Port: cfg.Cluster.AcceptorPort}}
+	if mode == config.ClusterDiscoveryModeEtcd {
+		reg, err := newEtcdRegistrar(cfg)
+		if err != nil {
+			return network, err
+		}
+		network.Registrar = reg
+	}
+	log.Info().Str("node", string(nodeName)).Uint16("port", cfg.Cluster.AcceptorPort).Str("discovery", mode).Msg("starting in cluster mode")
+	return network, nil
+}
+
+func buildNodeName(cfg *config.Config) (gen.Atom, error) {
+	if !cfg.Cluster.ConnectsNodes() {
+		return "fuse@localhost", nil
+	}
+	if cfg.Cluster.FindsNodesByAddress() {
+		host, err := cluster.AdvertiseHost(&cfg.Cluster)
+		return gen.Atom(cluster.NodeNameAt(host)), err
+	}
+	if strings.Contains(cfg.Cluster.NodeName, "@") {
+		return gen.Atom(cfg.Cluster.NodeName), nil
+	}
+	podName, podIP := os.Getenv("POD_NAME"), os.Getenv("POD_IP")
+	if podName != "" && cfg.Cluster.HeadlessServiceFQDN != "" {
+		return gen.Atom(fmt.Sprintf("fuse-%s@%s.%s", podName, podName, cfg.Cluster.HeadlessServiceFQDN)), nil
+	}
+	if podName != "" && podIP != "" {
+		return gen.Atom(fmt.Sprintf("fuse-%s@%s", podName, podIP)), nil
+	}
+	hostname, err := os.Hostname()
+	if err != nil || hostname == "" {
+		log.Warn().Err(err).Msg("failed to get hostname, falling back to localhost for node name")
+		hostname = "localhost"
+	}
+	return gen.Atom("fuse@" + hostname), nil
 }
 
 func newEtcdRegistrar(cfg *config.Config) (gen.Registrar, error) {
@@ -174,25 +183,26 @@ func newEtcdRegistrar(cfg *config.Config) (gen.Registrar, error) {
 
 // Fuse the FUSE application
 type Fuse struct {
-	config               *config.Config
-	workflowSup          *actors.WorkflowSupervisorFactory
-	serverSup            *actors.MuxServerSupFactory
-	schemaReplicationSup *actors.SchemaReplicationActorFactory
-	claimActor           *actors.WorkflowClaimActorFactory
-	pgListenerActor      *actors.PgListenerActorFactory
-	signalDispatcher     *actors.SignalDispatcherActorFactory
-	executionCleaner     *actors.ExecutionCleanerFactory
-	concurrencyQueue     *actors.ConcurrencyQueueFactory
-	orphanCleaner        *actors.OrphanCleanerFactory
-	cronScheduler        *actors.CronSchedulerFactory
-	eventTrigger         *actors.EventTriggerFactory
-	queueTrigger         *actors.QueueTriggerFactory
-	emailReceiver        *actors.EmailReceiverFactory
-	packageSync          *actors.PackageSyncFactory
-	idempotencyCleaner   *actors.IdempotencyCleanerFactory
-	tracingProvider      *tracing.Provider
-	readinessFlag        *readiness.Flag
-	node                 gen.Node
+	config             *config.Config
+	workflowSup        *actors.WorkflowSupervisorFactory
+	serverSup          *actors.MuxServerSupFactory
+	peerNotices        *actors.PeerNoticesFactory
+	claimActor         *actors.WorkflowClaimActorFactory
+	pgListenerActor    *actors.PgListenerActorFactory
+	signalDispatcher   *actors.SignalDispatcherActorFactory
+	executionCleaner   *actors.ExecutionCleanerFactory
+	concurrencyQueue   *actors.ConcurrencyQueueFactory
+	orphanCleaner      *actors.OrphanCleanerFactory
+	replayRunner       *actors.ReplayRunnerFactory
+	cronScheduler      *actors.CronSchedulerFactory
+	eventTrigger       *actors.EventTriggerFactory
+	queueTrigger       *actors.QueueTriggerFactory
+	emailReceiver      *actors.EmailReceiverFactory
+	packageSync        *actors.PackageSyncFactory
+	idempotencyCleaner *actors.IdempotencyCleanerFactory
+	tracingProvider    *tracing.Provider
+	readinessFlag      *readiness.Flag
+	node               gen.Node
 }
 
 // Load invoked on loading application using the method ApplicationLoad of gen.Node interface.
@@ -213,6 +223,11 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		{
 			Name:    actornames.MuxServerSupName,
 			Factory: app.serverSup.Factory,
+			Options: opts,
+		},
+		{
+			Name:    actornames.ReplayRunnerName,
+			Factory: app.replayRunner.Factory,
 			Options: opts,
 		},
 		{
@@ -241,13 +256,6 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 			Options: opts,
 		},
 	}
-	if app.config.ReplicatesSchemas() {
-		group = append(group, gen.ApplicationMemberSpec{
-			Name:    actornames.SchemaReplicationActorName,
-			Factory: app.schemaReplicationSup.Factory,
-			Options: opts,
-		})
-	}
 	if app.idempotencyCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.IdempotencyCleanerName,
@@ -259,6 +267,13 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.SignalDispatcherActorName,
 			Factory: app.signalDispatcher.Factory,
+			Options: opts,
+		})
+	}
+	if app.config.Cluster.Enabled {
+		group = append(group, gen.ApplicationMemberSpec{
+			Name:    actornames.PeerNoticesName,
+			Factory: app.peerNotices.Factory,
 			Options: opts,
 		})
 	}

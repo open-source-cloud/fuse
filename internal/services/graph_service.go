@@ -35,8 +35,6 @@ type (
 		SetActiveVersion(schemaID string, version int) error
 		// Rollback creates a new version with the content of an older version and activates it.
 		Rollback(schemaID string, toVersion int, comment string) (*workflow.SchemaVersion, error)
-		// ApplyReplicatedUpsert applies a schema from a peer cluster event (does not republish).
-		ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error
 		// EnsureNodeMetadata populates function metadata on graph nodes if not already present.
 		// This is needed when a graph is loaded from persistence without package registry access.
 		EnsureNodeMetadata(graph *workflow.Graph) error
@@ -45,7 +43,6 @@ type (
 	DefaultGraphService struct {
 		graphRepo       repositories.GraphRepository
 		packageRegistry packages.Registry
-		publisher       SchemaUpsertPublisher
 		contracts       ContractChecker
 	}
 
@@ -67,13 +64,11 @@ func WithContracts(contracts ContractChecker) GraphServiceOption {
 func NewGraphService(
 	graphRepo repositories.GraphRepository,
 	packageRegistry packages.Registry,
-	publisher SchemaUpsertPublisher,
 	options ...GraphServiceOption,
 ) GraphService {
 	gs := &DefaultGraphService{
 		graphRepo:       graphRepo,
 		packageRegistry: packageRegistry,
-		publisher:       publisher,
 	}
 	for _, option := range options {
 		option(gs)
@@ -135,10 +130,6 @@ func (gs *DefaultGraphService) Upsert(schemaID string, schema *workflow.GraphSch
 	g, err := gs.upsertGraph(schemaID, schema)
 	if err != nil {
 		return nil, err
-	}
-	if gs.publisher != nil {
-		pubSchema := g.Schema()
-		gs.publisher.PublishLocalUpsert(pubSchema.ID, &pubSchema)
 	}
 	return g, nil
 }
@@ -217,18 +208,8 @@ func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment 
 	return sv, nil
 }
 
-// ApplyReplicatedUpsert applies JSON from a peer without emitting another replication event.
-func (gs *DefaultGraphService) ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error {
-	schema, err := workflow.NewGraphSchemaFromJSON(schemaJSON)
-	if err != nil {
-		return err
-	}
-	_, err = gs.upsertGraph(schemaID, schema)
-	return err
-}
-
 func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error) {
-	// API / replication event key is canonical: must match trigger and GET /schemas/{id}.
+	// the API key is canonical: must match trigger and GET /schemas/{id}.
 	if schemaID != "" {
 		schema.ID = schemaID
 	}

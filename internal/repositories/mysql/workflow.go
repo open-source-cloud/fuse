@@ -50,10 +50,14 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 
 	var schemaID, state, environment string
 	var outputRef *string
+	var pinnedVersion int
+	// Only a replay is tied to the version it was made for (ADR-0080).
 	err := r.db.QueryRowContext(ctx, `
-		SELECT schema_id, state, output_ref, environment
-		FROM workflows WHERE workflow_id = ?
-	`, id).Scan(&schemaID, &state, &outputRef, &environment)
+		SELECT w.schema_id, w.state, w.output_ref, w.environment,
+		       CASE WHEN e.workflow_id IS NULL THEN 0 ELSE COALESCE(w.schema_version, 0) END
+		FROM workflows w LEFT JOIN execution_replays e ON e.workflow_id = w.workflow_id
+		WHERE w.workflow_id = ?
+	`, id).Scan(&schemaID, &state, &outputRef, &environment, &pinnedVersion)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("workflow %s: %w", id, repositories.ErrWorkflowNotFound)
@@ -61,7 +65,7 @@ func (r *WorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 		return nil, fmt.Errorf("mysql/workflow: get: %w", err)
 	}
 
-	graph, err := loadActiveGraph(ctx, r.db, r.definitions, schemaID)
+	graph, err := loadGraph(ctx, r.db, r.definitions, schemaID, pinnedVersion)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/workflow: load graph for %q: %w", schemaID, err)
 	}
@@ -165,9 +169,9 @@ func (r *WorkflowRepository) Create(wf *workflow.Workflow) error {
 	}
 	err = withTx(ctx, r.db, func(tx *sql.Tx) error {
 		if _, insertErr := tx.ExecContext(ctx, `
-			INSERT INTO workflows (workflow_id, schema_id, state, output_ref, environment, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, NOW(6), NOW(6))
-		`, wf.ID().String(), wf.Schema().ID, wf.State().String(), outputRef, wf.Environment()); insertErr != nil {
+			INSERT INTO workflows (workflow_id, schema_id, schema_version, state, output_ref, environment, created_at, updated_at)
+			VALUES (?, ?, (SELECT active_version FROM graph_schemas WHERE schema_id = ?), ?, ?, ?, NOW(6), NOW(6))
+		`, wf.ID().String(), wf.Schema().ID, wf.Schema().ID, wf.State().String(), outputRef, wf.Environment()); insertErr != nil {
 			return insertErr
 		}
 		return insertJournalEntries(ctx, tx, wf.ID().String(), entries, refs)

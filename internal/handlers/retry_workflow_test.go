@@ -45,6 +45,11 @@ func TestRetryWorkflowHandler_HandlePost_FromScratchKeepsInputAndEnvironment(t *
 		arrange func(*internalworkflow.Workflow)
 	}{
 		{name: "started", arrange: func(wf *internalworkflow.Workflow) { wf.Trigger() }},
+		{name: "started at a later step", arrange: func(wf *internalworkflow.Workflow) {
+			wf.Journal().Append(internalworkflow.JournalEntry{
+				Type: internalworkflow.JournalStepStarted, FunctionNodeID: "later", Input: map[string]any{"total": 5},
+			})
+		}},
 		{name: "its input was refused", arrange: func(wf *internalworkflow.Workflow) { wf.Fail("the input does not fit") }},
 	}
 	for _, tt := range tests {

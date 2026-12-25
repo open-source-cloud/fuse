@@ -27,6 +27,10 @@ func TestWorkflowHandler_Start_RefusesAnInputThatDoesNotFit(t *testing.T) {
 	}{
 		{name: "a trigger that nobody saved", args: wrong},
 		{name: "a saved workflow, by its id", arrange: func(wf *internalworkflow.Workflow) { wf.Accept(wrong) }},
+		{name: "a replay", arrange: func(wf *internalworkflow.Workflow) {
+			wf.Journal().Append(internalworkflow.JournalEntry{Type: internalworkflow.JournalReplayInput, Input: wrong})
+			wf.Journal().Append(internalworkflow.JournalEntry{Type: internalworkflow.JournalReplayStart, FunctionNodeID: "a"})
+		}},
 		{name: "a node that stopped before it saved the end", arrange: func(wf *internalworkflow.Workflow) {
 			wf.Accept(wrong)
 			wf.Journal().Append(internalworkflow.JournalEntry{
@@ -48,7 +52,7 @@ func TestWorkflowHandler_Start_RefusesAnInputThatDoesNotFit(t *testing.T) {
 			spy := &notifierSpy{repo: saves}
 			handler.failureNotifier = spy
 			handler.contracts = contract.NewChecker(nil)
-			handler.graphService = typedGraph{oneGraph{GraphService: services.NewGraphService(repositories.NewMemoryGraphRepository(), packages.NewPackageRegistry(), nil), graph: graph}}
+			handler.graphService = typedGraph{oneGraph{GraphService: services.NewGraphService(repositories.NewMemoryGraphRepository(), packages.NewPackageRegistry()), graph: graph}}
 			handler.claimRepo = repositories.NewMemoryClaimRepository()
 			handler.startSlots = make(chan struct{}, 1)
 			id := workflow.NewID()

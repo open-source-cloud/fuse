@@ -39,6 +39,10 @@ type workerHandlerRegistrationParams struct {
 	GetWorkflowSnapshotHandlerFactory   *handlers.GetWorkflowSnapshotHandlerFactory
 	RetryNodeHandlerFactory             *handlers.RetryNodeHandlerFactory
 	RetryWorkflowHandlerFactory         *handlers.RetryWorkflowHandlerFactory
+	ReplayWorkflowHandlerFactory        *handlers.ReplayWorkflowHandlerFactory
+	ReplayBatchesHandlerFactory         *handlers.ReplayBatchesHandlerFactory
+	ReplayBatchHandlerFactory           *handlers.ReplayBatchHandlerFactory
+	CancelReplayBatchHandlerFactory     *handlers.CancelReplayBatchHandlerFactory
 	ListExecutionsHandlerFactory        *handlers.ListExecutionsHandlerFactory
 	ListWorkflowsHandlerFactory         *handlers.ListWorkflowsHandlerFactory
 	WorkflowTraceHandlerFactory         *handlers.WorkflowTraceHandlerFactory
@@ -90,6 +94,10 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.GetWorkflowSnapshotHandlerName, p.GetWorkflowSnapshotHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryNodeHandlerName, p.RetryNodeHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryWorkflowHandlerName, p.RetryWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayWorkflowHandlerName, p.ReplayWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayBatchesHandlerName, p.ReplayBatchesHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayBatchHandlerName, p.ReplayBatchHandlerFactory.Factory)
+	w.AddFactory(handlers.CancelReplayBatchHandlerName, p.CancelReplayBatchHandlerFactory.Factory)
 	w.AddFactory(handlers.ListExecutionsHandlerName, p.ListExecutionsHandlerFactory.Factory)
 	w.AddFactory(handlers.ListWorkflowsHandlerName, p.ListWorkflowsHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowTraceHandlerName, p.WorkflowTraceHandlerFactory.Factory)
@@ -141,6 +149,10 @@ var WorkerModule = fx.Module(
 		handlers.NewGetWorkflowSnapshotHandlerFactory,
 		handlers.NewRetryNodeHandlerFactory,
 		handlers.NewRetryWorkflowHandlerFactory,
+		handlers.NewReplayWorkflowHandlerFactory,
+		handlers.NewReplayBatchesHandlerFactory,
+		handlers.NewReplayBatchHandlerFactory,
+		handlers.NewCancelReplayBatchHandlerFactory,
 		handlers.NewListExecutionsHandlerFactory,
 		handlers.NewListWorkflowsHandlerFactory,
 		handlers.NewWorkflowTraceHandlerFactory,
@@ -185,7 +197,7 @@ var ActorModule = fx.Module(
 		actors.NewWorkflowHandlerFactory,
 		actors.NewWorkflowFuncPoolFactory,
 		actors.NewWorkflowFuncFactory,
-		actors.NewSchemaReplicationActorFactory,
+		actors.NewPeerNoticesFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
 		actors.NewPackageSyncFactory,
@@ -198,6 +210,7 @@ var ActorModule = fx.Module(
 		actors.NewExecutionCleanerFactory,
 		actors.NewConcurrencyQueueFactory,
 		actors.NewOrphanCleanerFactory,
+		actors.NewReplayRunnerFactory,
 	),
 )
 
