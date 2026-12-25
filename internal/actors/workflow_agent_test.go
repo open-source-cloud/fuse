@@ -109,7 +109,7 @@ func (f *agentFlow) load(t *testing.T, wf *internalworkflow.Workflow) {
 	h, _ := subwfNewHandler(wf, f.workflows, f.journal)
 	f.process = &agentProcess{subwfProcess: subwfProcess{log: &subwfLog{}}}
 	h.Process = f.process
-	h.graphService = services.NewGraphService(f.graphs, nil, nil)
+	h.graphService = services.NewGraphService(f.graphs, nil)
 	h.approvalRepo, h.awakeableRepo, h.agentRepo = f.approvals, f.awakeables, f.agents
 	h.waits = make(map[string]string)
 	h.parkedAgents = make(map[workflow.ExecID]struct{})
