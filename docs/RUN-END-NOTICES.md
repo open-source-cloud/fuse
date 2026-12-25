@@ -105,6 +105,9 @@ Check the signature over the body as it arrived, before you parse it.
 - Notices can arrive out of order. A failed run that is retried ends again and sends a new notice with a
   new `webhook-id` and a later `timestamp`.
 - A sub-workflow is a run of its own and sends its own notice.
+- With a [debounce](API.md#join-repeated-events), each joined event is a run that ends as `cancelled`, so a burst
+  sends one notice for each event.
+- When steps are [undone](UNDO.md), the notice goes out after the last one.
 - A run started by a request with the header `X-Fuse-Failure-Notice` sends no notice. Every notice has this
   header, so one that starts a workflow through a webhook trigger cannot make a loop. A system that gets a
   notice and starts a run with `POST /v1/workflows/trigger` has to avoid the loop itself.
