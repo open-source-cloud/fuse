@@ -278,3 +278,13 @@ func TestRestart_invalidTimerInASavedRun_failsTheNodeAndNotTheEngine(t *testing.
 	assert.Len(t, outputs(trace, "failed"), 1)
 	require.NoError(t, WaitForHealth(NewHTTPClient(), "http://localhost:9092"))
 }
+
+// A window belongs to no replica: another one closes it.
+func TestRestart_nodeKilledWhileADebounceWaits_theExecutionStillRuns(t *testing.T) {
+	schema := chain("restart-debounce", step{"after", fnSum, inputs{"values": []any{3, 4}}})
+	schema.Debounce = &fuse.Debounce{Wait: "5s"}
+
+	trace := runAndKill(t, schema, time.Second)
+
+	assert.Len(t, outputs(trace, "after"), 1)
+}

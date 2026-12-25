@@ -351,7 +351,7 @@ Starts a new workflow instance for the given schema.
 
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
-waits for a concurrency slot. A `500` means that nothing was accepted, and the same request can be
+waits for a concurrency slot or for a [debounce](#join-repeated-events). A `500` means that nothing was accepted, and the same request can be
 sent again.
 
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
@@ -379,7 +379,8 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
 `202` while it goes on. `?wait=10s` waits for it.
 
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
-the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)). An execution whose event was
+joined into a later one has `joinedInto`.
 
 ---
 
@@ -476,7 +477,7 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 #### Limit simultaneous runs
 
 `concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
-replicas. The others wait their turn, oldest first for each key.
+replicas. The others wait their turn, oldest first for each key unless they have a `priority`.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -503,7 +504,46 @@ happens, with a warning in the log, when the expression fails.
 - A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
   start itself as a sub-workflow and wait for it: the parent can hold the last slot.
 
-How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
+`priority` is optional too. It is an expression that gives a number from -1000 to 1000, and decides
+which of those that wait for the same limit starts first:
+
+```json
+"concurrency": { "limit": 2, "priority": "input.plan == \"paid\" ? 10 : 0" }
+```
+
+Each point is worth one minute of waiting. An execution of priority 10 passes those of priority 0 that
+arrived up to 10 minutes before it, so the others still get their turn. A higher priority never stops
+an execution that already runs. When the expression fails or does not give a number, the priority is 0,
+with a warning in the log.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md) and
+[ADR-0094](adr/0094-queue-priority-and-debounce.md).
+
+#### Join repeated events
+
+`debounce` joins events that repeat into one execution, which runs once they stop arriving:
+
+```json
+"debounce": { "key": "input.orderId", "wait": "30s", "maxWait": "5m" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `wait` | How long nothing may arrive before the execution starts, from `1s` to `24h` |
+| `key` | Expression over the trigger input that says which events are the same, as in `concurrency`. Without it, all events of the workflow are |
+| `maxWait` | The longest the first event waits while others keep arriving, at most `168h`. Default: ten times `wait` |
+
+- The execution of the latest event runs, with the input of that event. The others get the status
+  `cancelled`, and `joinedInto` in `GET /v1/workflows/{workflowID}` tells which one runs in their
+  place. When yet another event follows, `joinedInto` changes to the newest.
+- While it waits, an execution has the status `untriggered`. Cancelling it drops the events that were
+  joined into it as well.
+- It works across replicas and survives a restart. It starts up to `CONCURRENCY_POLL_INTERVAL` late.
+  When a replica dies just as it receives an event, that event may run on its own, after the others.
+- With `concurrency`, the debounce comes first, and only the execution that is left asks for a slot.
+- A sub-workflow, a replay and a manual retry of a failed node start at once.
+- It is refused together with chat, A2A, a cron trigger or a webhook that replies with the result,
+  because each of their executions has to run.
 
 ### Validate schema
 

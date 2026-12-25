@@ -40,3 +40,33 @@ func TestConcurrencyKey(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrencyPriority(t *testing.T) {
+	input := map[string]any{"plan": "paid", "level": float64(7), "part": 2.9, "big": float64(1e12)}
+	tests := []struct {
+		name       string
+		expression string
+		want       int
+		wantErr    bool
+	}{
+		{name: "no expression"},
+		{name: "a constant", expression: "-5", want: -5},
+		{name: "a field", expression: "input.level", want: 7},
+		{name: "a condition", expression: `input.plan == "paid" ? 60 : 0`, want: 60},
+		{name: "a fraction", expression: "input.part", want: 2},
+		{name: "above the highest", expression: "input.big", want: MaxPriority},
+		{name: "below the lowest", expression: "-input.big", want: -MaxPriority},
+		{name: "a missing field", expression: "input.urgency"},
+		{name: "a text", expression: "input.plan", wantErr: true},
+		{name: "not a number", expression: "0.0 / 0.0", wantErr: true},
+		{name: "a missing parent", expression: "input.user.level", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ConcurrencyPriority(tt.expression, input)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantErr, err != nil, "error: %v", err)
+		})
+	}
+}

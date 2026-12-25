@@ -8,4 +8,9 @@ type ConcurrencyConfig struct {
 	// (e.g., "input.userId"). When set, the limit applies per unique key value, and executions
 	// without a value share one limit. Functions ignore it.
 	Key string `json:"key,omitempty"`
+	// Priority is an optional expression over the trigger input that gives a number (e.g.
+	// "input.urgent ? 60 : 0"). Of the executions that wait for the same limit, one with a higher
+	// number starts first. Each point is worth one minute of waiting, so a low one still gets its
+	// turn (ADR-0094). Functions ignore it.
+	Priority string `json:"priority,omitempty"`
 }

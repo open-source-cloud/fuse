@@ -45,7 +45,7 @@ func TestGetWorkflowHandler_HandleGet_FailureNotices(t *testing.T) {
 				}})
 				require.NoError(t, err)
 			}
-			h := NewGetWorkflowHandlerFactory(workflows, repositories.NewMemoryReplayRepository(workflows, nil), failures).Factory().(*GetWorkflowHandler)
+			h := NewGetWorkflowHandlerFactory(workflows, repositories.NewMemoryReplayRepository(workflows, nil), failures, repositories.NewMemoryDebounceRepository()).Factory().(*GetWorkflowHandler)
 			w := httptest.NewRecorder()
 			r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"workflowID": wf.ID().String()})
 
@@ -57,4 +57,24 @@ func TestGetWorkflowHandler_HandleGet_FailureNotices(t *testing.T) {
 			assert.JSONEq(t, `{"workflowId":"`+wf.ID().String()+`","status":"`+tt.state.String()+`"`+tt.want+`}`, w.Body.String())
 		})
 	}
+}
+
+func TestGetWorkflowHandler_HandleGet_JoinedInto(t *testing.T) {
+	graph, err := internalworkflow.NewGraph(mocks.SmallTestGraphSchema())
+	require.NoError(t, err)
+	workflows, debounces := repositories.NewMemoryWorkflowRepository(), repositories.NewMemoryDebounceRepository()
+	wf := internalworkflow.New(workflow.NewID(), graph, "default")
+	wf.SetState(internalworkflow.StateCancelled)
+	require.NoError(t, workflows.Save(wf))
+	for _, id := range []string{wf.ID().String(), "latest"} {
+		_, _, err := debounces.Join("node", repositories.DebounceRequest{WorkflowID: id, SchemaID: "s", Wait: time.Hour, MaxWait: time.Hour})
+		require.NoError(t, err)
+	}
+	h := &GetWorkflowHandler{workflowRepo: workflows, replayRepo: repositories.NewMemoryReplayRepository(workflows, nil), debounces: debounces}
+	w := httptest.NewRecorder()
+	r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{"workflowID": wf.ID().String()})
+
+	require.NoError(t, h.HandleGet(gen.PID{}, w, r))
+
+	assert.JSONEq(t, `{"workflowId":"`+wf.ID().String()+`","status":"cancelled","joinedInto":"latest"}`, w.Body.String())
 }

@@ -26,6 +26,7 @@ type GraphSchema struct {
 	Tags          map[string]string              `json:"tags,omitempty"`
 	Timeout       *GraphTimeoutConfig            `json:"timeout,omitempty"`
 	Concurrency   *pkgworkflow.ConcurrencyConfig `json:"concurrency,omitempty"`
+	Debounce      *DebounceConfig                `json:"debounce,omitempty"`
 	SpendLimit    *pkgworkflow.SpendLimitConfig  `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig                 `json:"triggerConfig,omitempty"`
 	OnFailure     *OnFailureConfig               `json:"onFailure,omitempty"`
@@ -94,6 +95,10 @@ func (f *GraphSchema) Clone() GraphSchema {
 	if f.Concurrency != nil {
 		cc := *f.Concurrency
 		clone.Concurrency = &cc
+	}
+	if f.Debounce != nil {
+		d := *f.Debounce
+		clone.Debounce = &d
 	}
 	if f.SpendLimit != nil {
 		sl := *f.SpendLimit

@@ -22,6 +22,7 @@ import (
 // The database is migrated and every table is emptied before each test.
 
 var allTables = []string{
+	"debounce_events", "debounce_windows",
 	"concurrency_slots", "concurrency_groups",
 	"test_run_score_labels", "test_run_scores", "test_run_results", "test_runs",
 	"test_set_examples", "test_set_checks", "test_sets",

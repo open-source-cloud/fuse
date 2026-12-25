@@ -107,6 +107,7 @@ copying [`template.md`](template.md).
 | 0088 | [Read data tables with GraphQL](0088-graphql-over-data-tables.md) | Accepted | 2026-12-24 |
 | 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
 | 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
+| 0094 | [Priority in the queue and debounce of repeated events](0094-queue-priority-and-debounce.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

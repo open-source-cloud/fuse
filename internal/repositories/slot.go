@@ -7,14 +7,17 @@ type SlotRequest struct {
 	// Key is the value of the concurrency key, or "" for a schema without one.
 	Key   string
 	Limit int
+	// Priority puts the workflow in the queue as if it had arrived that many minutes earlier, or
+	// later when it is negative (ADR-0094).
+	Priority int
 }
 
 // SlotRepository counts the workflows that run under a concurrency limit, and keeps those that
 // wait in order. A slot belongs to a workflow and not to a replica: when a replica dies, the
 // workflow keeps its slot until it ends on the replica that takes it over.
 type SlotRepository interface {
-	// Acquire gives the workflow a slot, or puts it at the end of the queue of its group and
-	// returns false. Asking again changes nothing and returns whether it has its slot by now. The
+	// Acquire gives the workflow a slot, or puts it in the queue of its group and returns
+	// false. Asking again changes nothing and returns whether it has its slot by now. The
 	// workflow must be saved.
 	Acquire(req SlotRequest) (bool, error)
 	// Take gives the workflow a slot without waiting, even above the limit. It is for a workflow
@@ -27,7 +30,7 @@ type SlotRepository interface {
 	Leave(nodeID, workflowID string) (bool, error)
 	// SchemasWaiting returns the schemas that have workflows in a queue.
 	SchemasWaiting() ([]string, error)
-	// Admit gives the free slots of a schema to the workflows that waited longest, claims them for
+	// Admit gives the free slots of a schema to the workflows whose turn it is, claims them for
 	// nodeID and returns their ids. A limit of 0 admits all of them. It returns a part of them when
 	// there are many, so call it until it returns none.
 	Admit(nodeID, schemaID string, limit int) ([]string, error)

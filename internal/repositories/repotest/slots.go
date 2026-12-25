@@ -24,6 +24,8 @@ type SlotStores struct {
 	Claims repositories.ClaimRepository
 	// AgeWorkflows makes all workflows look created and claimed an hour ago.
 	AgeWorkflows func(t *testing.T)
+	// AgeQueue makes the workflows in the queue look as if they had entered it that much earlier.
+	AgeQueue func(t *testing.T, by time.Duration)
 }
 
 type slotSuite struct{ SlotStores }
@@ -36,6 +38,8 @@ func Slots(t *testing.T, open func(t *testing.T) SlotStores) {
 	for name, test := range map[string]func(*slotSuite, *testing.T){
 		"each key has its own limit":                (*slotSuite).limitPerKey,
 		"the queue is first in, first out":          (*slotSuite).fifo,
+		"a higher priority goes first":              (*slotSuite).priority,
+		"a low priority gets its turn":              (*slotSuite).lowPriorityWaited,
 		"asking again changes nothing":              (*slotSuite).acquireAgain,
 		"take does not wait":                        (*slotSuite).take,
 		"leave only removes who waits":              (*slotSuite).leave,
@@ -97,7 +101,51 @@ func (s *slotSuite) fifo(t *testing.T) {
 	assert.Empty(t, schemas)
 }
 
-// acquire asks for a slot under a limit of 1.
+func (s *slotSuite) acquireWithPriority(t *testing.T, id string, priority int) bool {
+	t.Helper()
+	s.SaveWorkflow(t, id)
+	ok, err := s.Slots.Acquire(repositories.SlotRequest{WorkflowID: id, SchemaID: slotSchema, Limit: 1, Priority: priority})
+	require.NoError(t, err)
+	return ok
+}
+
+// admitInOrder ends the running workflow and admits the next one, until the queue is empty.
+func (s *slotSuite) admitInOrder(t *testing.T, running string) []string {
+	t.Helper()
+	var order []string
+	for {
+		require.NoError(t, s.Slots.Release(running))
+		ids := s.admit(t, 1)
+		if len(ids) == 0 {
+			return order
+		}
+		require.Len(t, ids, 1)
+		running = ids[0]
+		order = append(order, running)
+	}
+}
+
+func (s *slotSuite) priority(t *testing.T) {
+	require.True(t, s.acquireWithPriority(t, "running", -5), "a free slot needs no priority")
+	for _, wf := range []struct {
+		id       string
+		priority int
+	}{{"low", -10}, {"normal-1", 0}, {"high-1", 10}, {"normal-2", 0}, {"high-2", 10}} {
+		require.False(t, s.acquireWithPriority(t, wf.id, wf.priority))
+	}
+	assert.Equal(t, []string{"high-1", "high-2", "normal-1", "normal-2", "low"}, s.admitInOrder(t, "running"))
+}
+
+func (s *slotSuite) lowPriorityWaited(t *testing.T) {
+	require.True(t, s.acquireWithPriority(t, "running", 0))
+	require.False(t, s.acquireWithPriority(t, "low", -10))
+	s.AgeQueue(t, 31*time.Minute)
+	require.False(t, s.acquireWithPriority(t, "high", 20))
+	require.False(t, s.acquireWithPriority(t, "higher", 30))
+	assert.Equal(t, []string{"higher", "low", "high"}, s.admitInOrder(t, "running"),
+		"it waited 31 minutes, so it goes before a priority up to 21 points above its own")
+}
+
 func (s *slotSuite) acquireAgain(t *testing.T) {
 	require.True(t, s.acquire(t, "1", ""))
 	require.False(t, s.acquire(t, "2", ""))

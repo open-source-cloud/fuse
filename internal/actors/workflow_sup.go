@@ -28,6 +28,7 @@ func NewWorkflowSupervisorFactory(
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory,
 	graphService services.GraphService,
 	slots repositories.SlotRepository,
+	debounces repositories.DebounceRepository,
 	signalStore repositories.SignalRepository,
 ) *WorkflowSupervisorFactory {
 	return &WorkflowSupervisorFactory{
@@ -38,6 +39,7 @@ func NewWorkflowSupervisorFactory(
 				workflowInstanceSup: workflowInstanceSup,
 				graphService:        graphService,
 				slots:               slots,
+				debounces:           debounces,
 				signalStore:         signalStore,
 				workflowActors:      make(map[workflow.ID]gen.PID),
 				queuedTriggers:      make(map[workflow.ID]struct{}),
@@ -55,6 +57,7 @@ type WorkflowSupervisor struct {
 	workflowInstanceSup *WorkflowInstanceSupervisorFactory
 	graphService        services.GraphService
 	slots               repositories.SlotRepository
+	debounces           repositories.DebounceRepository
 	signalStore         repositories.SignalRepository // nil with the memory driver
 
 	workflowActors map[workflow.ID]gen.PID
@@ -77,10 +80,12 @@ type requeuedTrigger struct {
 	failedStarts int
 }
 
-// admittedWorkflow asks the supervisor to start a workflow that just left the concurrency queue.
+// admittedWorkflow asks the supervisor to start a workflow that just left the concurrency queue or its
+// debounce.
 type admittedWorkflow struct {
 	schemaID   string
 	workflowID workflow.ID
+	cancel     bool // end it instead: a later event took its place (ADR-0094)
 	attempt    int
 }
 
@@ -315,7 +320,7 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 	if _, stopping := a.workflowActors[msg.workflowID]; !stopping {
 		// The workflow is saved, so its environment and input come from there.
-		if err := a.spawnWorkflowActor(msg.schemaID, msg.workflowID, "", nil, false); err != nil {
+		if err := a.spawnWorkflowActor(msg.schemaID, msg.workflowID, "", nil, msg.cancel); err != nil {
 			a.Log().Error("failed to start workflow %s from the queue: %s", msg.workflowID, err)
 			a.retryStart(msg.workflowID, requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(msg.schemaID, msg.workflowID)})
 		}
@@ -352,11 +357,14 @@ func (a *WorkflowSupervisor) requeue(id workflow.ID, trigger requeuedTrigger) {
 }
 
 // cancelAbsent cancels a workflow without an instance here. One that waits for a concurrency slot
-// gets an instance that ends at once, so the end is saved and announced like any other. The cancel
+// or a debounce gets an instance that ends at once, so the end is saved and announced like any other. The cancel
 // of another one is left for the replica that runs it.
 func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 	id := msg.WorkflowID
 	waiting, err := a.slots.Leave(resolveNodeID(a.config), id.String())
+	if err == nil && !waiting {
+		waiting, err = a.debounces.Leave(resolveNodeID(a.config), id.String())
+	}
 	if err != nil {
 		a.Log().Error("failed to take workflow %s out of the queue: %s", id, err)
 		return

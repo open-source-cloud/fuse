@@ -52,6 +52,7 @@ func TestWorkflowSupervisor_CancelIsStoredForTheReplicaThatRunsTheWorkflow(t *te
 				workflowRepository: repo,
 				signalStore:        store,
 				slots:              repositories.NewMemorySlotRepository(),
+				debounces:          repositories.NewMemoryDebounceRepository(),
 			}
 			sup.Process = &elsewhereProcess{subwfProcess{log: &subwfLog{}}}
 

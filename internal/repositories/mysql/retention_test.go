@@ -27,6 +27,7 @@ func TestRetentionRepository(t *testing.T) {
 			Claims:     mysql.NewClaimRepository(db, time.Minute),
 			Schedules:  mysql.NewScheduleRepository(db),
 			Slots:      mysql.NewSlotRepository(db),
+			Debounces:  mysql.NewDebounceRepository(db),
 			SetAge: func(t *testing.T, workflowID string, age time.Duration) {
 				_, err := db.ExecContext(t.Context(),
 					`UPDATE workflows SET updated_at = NOW(6) - INTERVAL ? MICROSECOND WHERE workflow_id = ?`,

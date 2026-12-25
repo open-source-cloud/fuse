@@ -78,6 +78,8 @@ type WorkflowStatus struct {
 	Status     string `json:"status"`
 	// ReplayOf is the execution this one replays, if any.
 	ReplayOf string `json:"replayOf,omitempty"`
+	// JoinedInto is the execution that ran in the place of this one, which a debounce cancelled.
+	JoinedInto string `json:"joinedInto,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
 }

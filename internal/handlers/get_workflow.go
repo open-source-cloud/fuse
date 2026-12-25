@@ -17,6 +17,7 @@ type (
 		workflowRepo repositories.WorkflowRepository
 		replayRepo   repositories.ReplayRepository
 		failures     repositories.FailureRepository
+		debounces    repositories.DebounceRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
 	GetWorkflowHandlerFactory HandlerFactory[*GetWorkflowHandler]
@@ -34,6 +35,7 @@ func NewGetWorkflowHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	replayRepo repositories.ReplayRepository,
 	failures repositories.FailureRepository,
+	debounces repositories.DebounceRepository,
 ) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -41,6 +43,7 @@ func NewGetWorkflowHandlerFactory(
 				workflowRepo: workflowRepo,
 				replayRepo:   replayRepo,
 				failures:     failures,
+				debounces:    debounces,
 			}
 		},
 	}
@@ -81,6 +84,11 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 			return h.SendInternalError(w, findErr)
 		}
 		resp.FailureNotices = dtos.ToFailureNotices(f)
+	}
+	if wf.State() == internalworkflow.StateCancelled {
+		if resp.JoinedInto, err = h.debounces.JoinedInto(workflowID); err != nil {
+			return h.SendInternalError(w, err)
+		}
 	}
 	return h.SendJSON(w, http.StatusOK, resp)
 }
