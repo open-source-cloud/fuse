@@ -453,6 +453,9 @@ read `error` for about a second after the answer, until the step starts.
 
 ---
 
+**`GET /v1/workflows/{workflowID}/trace`** has each step with its input, its output and how long it took. While
+the run has not ended, it has the steps so far.
+
 ## Workflow schema
 
 ### Upsert schema

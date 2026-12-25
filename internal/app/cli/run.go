@@ -207,6 +207,8 @@ func watchTrace(ctx context.Context, client fuse.API, workflowID string, each fu
 			return nil, ctx.Err()
 		case fuse.IsNotFound(err) && !seen && time.Since(start) < notSavedYet:
 			// The engine answers a trigger before it saves the run.
+		case fuse.IsNotFound(err) && stillRuns(ctx, client, workflowID):
+			// An engine before v0.37 has no trace until the end.
 		default:
 			failures++
 			if status := fuse.StatusCode(err); failures >= followRetries || (status >= 400 && status < 500) {
@@ -223,6 +225,11 @@ func watchTrace(ctx context.Context, client fuse.API, workflowID string, each fu
 		case <-time.After(pause):
 		}
 	}
+}
+
+func stillRuns(ctx context.Context, client fuse.API, workflowID string) bool {
+	run, err := client.GetWorkflow(ctx, workflowID)
+	return err == nil && !fuse.IsTerminalState(run.Status)
 }
 
 // stepPrinter prints each step once when it ends, and once when it takes long enough to wonder.
