@@ -11,6 +11,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/telegram"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/testset"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -92,6 +93,7 @@ var ServicesModule = fx.Module(
 		services.NewEnvironmentService,
 		services.NewCredentialService,
 		services.NewAPIKeyService,
+		runwait.NewHub,
 		services.NewWorkerTaskService,
 		services.NewScheduleService,
 		services.NewSchemaSwitch,

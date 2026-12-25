@@ -231,7 +231,6 @@ var ActorModule = fx.Module(
 	fx.Provide(
 		activity.NewTracker,
 		provideA2AOptions,
-		runwait.NewHub,
 		provideWaiter,
 		provideChatOptions,
 		actors.NewMuxServerSupFactory,

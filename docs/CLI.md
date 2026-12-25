@@ -189,7 +189,8 @@ Store the key now: it cannot be shown again.
 
 | Option of `create` | Default | What it does |
 | --- | --- | --- |
-| `--scopes` | `read` | `read`, `write` and `admin`, with commas |
+| `--scopes` | `read` | `read`, `write`, `admin` and `worker`, with commas |
+| `--packages` | | The packages whose steps a key with the scope `worker` may take, with commas ([Workers](WORKERS.md)) |
 | `--expires-in` | `0`, never | How long the key works, in hours: `720h` is 30 days |
 
 ## fuse secrets

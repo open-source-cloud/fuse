@@ -42,6 +42,7 @@ Open routes: `/health`, `/healthz`, `/readyz`, `/metrics` (absent with `METRICS_
 | `read` | `GET` and `HEAD` requests |
 | `write` | Every other request (trigger, upsert, results, resolve). Implies `read` |
 | `admin` | Managing keys under `/v1/api-keys`. Implies `write` |
+| `worker` | Only taking and answering the steps of the packages in the `packages` of the key ([Workers](WORKERS.md)) |
 
 Create the first key with the CLI against the engine's database, or with the static
 `API_AUTH_ADMIN_KEY` (at least 32 characters):
@@ -310,6 +311,7 @@ the user is and which `threadId` they may use, and call Fuse from there.
 | `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
 | `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
+| `LEASE_LOST` | 409 | Another worker has the step, or its workflow ended |
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
 | `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
@@ -740,6 +742,19 @@ Set `PACKAGE_WORKERS_ALLOWED_HOSTS` in any deployment where API callers are not 
 the input and the token go to whatever endpoint a package names. The engine does not follow
 redirects from a worker. Package IDs under `fuse/` and `system` are reserved for the built-in
 packages: registering one returns `400`, and a registration never replaces a built-in function.
+
+### Workers that ask for their steps
+
+A worker that the engine cannot reach, such as a program behind a firewall, asks for its steps instead
+([ADR-0097](adr/0097-workers-that-take-their-steps.md)). Its functions have `"transport": "pull"` and the
+package needs no `endpoint`. [Workers](WORKERS.md) has the whole protocol, the Go SDK and the settings.
+
+| Request | Does |
+| --- | --- |
+| `POST /v1/worker/take` | Gives steps to the worker, or waits for one |
+| `POST /v1/worker/tasks/{taskId}/heartbeat` | Keeps a step for longer |
+| `POST /v1/worker/tasks/{taskId}/result` | Sends the result of a step |
+| `POST /v1/worker/tasks/{taskId}/release` | Gives a step back |
 
 ---
 
