@@ -190,16 +190,22 @@ var safeFunctions = map[string]bool{
 	"fuse/pkg/data/concat":         true,
 	"fuse/pkg/data/convert":        true,
 	"fuse/pkg/data/explode":        true,
+	"fuse/pkg/data/fill":           true,
 	"fuse/pkg/data/filter":         true,
 	"fuse/pkg/data/join":           true,
 	"fuse/pkg/data/map":            true,
 	"fuse/pkg/data/merge":          true,
 	"fuse/pkg/data/model":          true,
 	"fuse/pkg/data/pick":           true,
+	"fuse/pkg/data/pivot":          true,
+	"fuse/pkg/data/sample":         true,
+	"fuse/pkg/data/slice":          true,
 	"fuse/pkg/data/sort":           true,
 	"fuse/pkg/data/transform":      true,
 	"fuse/pkg/data/unique":         true,
+	"fuse/pkg/data/unpivot":        true,
 	"fuse/pkg/data/validate":       true,
+	"fuse/pkg/data/window":         true,
 	"fuse/pkg/debug/fail":          true,
 	nilFunction:                    true,
 	"fuse/pkg/debug/print":         true,
@@ -215,19 +221,29 @@ var safeFunctions = map[string]bool{
 	"fuse/pkg/sheet/csv-read":      true,
 	"fuse/pkg/sheet/xlsx-read":     true,
 	"fuse/pkg/sheet/xlsx-sheets":   true,
+	"fuse/pkg/stats/correlation":   true,
+	"fuse/pkg/stats/describe":      true,
+	"fuse/pkg/stats/histogram":     true,
+	"fuse/pkg/stats/matrix":        true,
+	"fuse/pkg/stats/optimize":      true,
+	"fuse/pkg/stats/outliers":      true,
+	"fuse/pkg/stats/predict":       true,
+	"fuse/pkg/stats/regression":    true,
+	"fuse/pkg/stats/t-test":        true,
 }
 
 func isSafe(functionID string) bool { return safeFunctions[functionID] }
 
-// fileInputs name the input that makes a safe function write a file instead of answering. The data steps
-// and csv-read are not here: they write with output "file" (see writesFile), and an agent never gets that input.
+// fileInputs name the input that makes a safe function write a file instead of answering. The data and
+// statistics steps and csv-read are not here: they write with output "file" (see writesFile), and an agent never gets that input.
 var fileInputs = map[string]string{
 	"fuse/pkg/pdf/to-markdown": "output",
 	"fuse/pkg/pdf/to-text":     "output",
 }
 
 func writesFile(functionID string, args map[string]any) bool {
-	if args["output"] == "file" && (strings.HasPrefix(functionID, "fuse/pkg/data/") || functionID == "fuse/pkg/sheet/csv-read") {
+	rowSteps := strings.HasPrefix(functionID, "fuse/pkg/data/") || strings.HasPrefix(functionID, "fuse/pkg/stats/")
+	if args["output"] == "file" && (rowSteps || functionID == "fuse/pkg/sheet/csv-read") {
 		return true
 	}
 	name, can := fileInputs[functionID]

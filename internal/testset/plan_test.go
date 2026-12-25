@@ -1,6 +1,7 @@
 package testset
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,11 @@ func TestSafeFunctionsExist(t *testing.T) {
 	}
 	for id := range safeFunctions {
 		assert.True(t, registered[id], id)
+	}
+	for id := range registered { // docs/AI-TESTS.md promises all of these
+		if strings.HasPrefix(id, "fuse/pkg/data/") || strings.HasPrefix(id, "fuse/pkg/stats/") {
+			assert.True(t, isSafe(id), id)
+		}
 	}
 	for id := range fileInputs {
 		assert.True(t, safeFunctions[id], id)

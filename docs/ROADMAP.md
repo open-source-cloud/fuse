@@ -18,8 +18,7 @@ the next one starts when it is met. To help, see
 
 - [x] Run the end-to-end tests on `main` even when the Docker cache cannot be saved
       ([#175](https://github.com/open-source-cloud/fuse/pull/175)).
-- [ ] Run the end-to-end tests on MySQL too. Today they run on PostgreSQL only, and MySQL is
-      covered by the repository tests.
+- [x] Run the end-to-end tests on MySQL too ([ADR-0062](adr/0062-e2e-on-mysql-and-cloud-emulators.md)).
 - [x] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
       hides it in the end-to-end tests
       ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
@@ -28,7 +27,7 @@ the next one starts when it is met. To help, see
 - [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [x] Delete finished executions after a configurable retention period ([ADR-0056](adr/0056-execution-retention.md)).
 - [x] Delete stored payloads that no execution points at ([ADR-0019](adr/0019-object-store-payload-externalization.md)).
-- [ ] Measure and publish how many workflows one and two replicas can run.
+- [x] Measure and publish how many workflows one and two replicas can run ([Capacity](CAPACITY.md)).
 
 Exit criterion: 14 days on staging without a stuck execution.
 
@@ -55,7 +54,8 @@ Exit criterion: 14 days on staging without a stuck execution.
       webhook.
 - [x] A spending limit for AI nodes
       ([ADR-0058](adr/0058-ai-spending-limits.md)).
-- [ ] Validate a workflow schema without saving it.
+- [x] Validate a workflow schema without saving it
+      ([ADR-0059](adr/0059-schema-validation-without-saving.md)).
 
 Exit criterion: 30 days in production without a lost execution.
 

@@ -1,6 +1,6 @@
 # 0090. Large sets of rows pass between nodes as files
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Deciders: FUSE maintainers
 
@@ -108,10 +108,10 @@ or replace files other nodes rely on, and it cannot read a file of rows.
 
 ### Acceptance test
 
-The first implementation is done when all of these pass on MySQL and PostgreSQL:
+The first implementation is done when all of these pass on MySQL and PostgreSQL. All of them passed by
+hand. CI repeats the first one with 1,000,000 rows (`make test-large-rows`).
 
-1. A CSV of 10,000,000 rows goes from file to table on a replica limited to 512 MiB of memory. CI
-   runs it with 1,000,000 rows. (All of these passed by hand. The run in CI does not exist yet.)
+1. A CSV of 10,000,000 rows goes from file to table on a replica limited to 512 MiB of memory.
 2. Peak memory with 1,000,000 rows is at most 10% above the peak with 200,000.
 3. 45,000 documents averaging 18 KB of text, with some much longer, load within the same memory.
 4. With two replicas, one is killed with `kill -9` during the load, also between the commit and the

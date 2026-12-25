@@ -1,6 +1,6 @@
 # 0082. Typed workflows, webhooks as APIs and synchronous results
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Deciders: Gustavo Bertoi
 

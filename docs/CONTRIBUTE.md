@@ -55,6 +55,7 @@ make build
 make test               # unit tests
 make test-functional    # repositories and migrations on a real PostgreSQL (needs DB_POSTGRES_DSN)
 make test-mysql         # repositories on MySQL (start it with make mysql-up)
+make test-large-rows    # a million rows from a CSV to a table on both databases, with limited memory (Linux)
 make test-benchmark     # benchmarks
 make e2e-local          # builds the image, starts 3 nodes with PostgreSQL, S3 and etcd, and tests them
 ```

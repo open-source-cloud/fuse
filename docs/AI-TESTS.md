@@ -61,7 +61,7 @@ starts with a step id, such as `sort.output.label`. A step that ran more than on
 
 ### Steps with effects
 
-A test only calls functions that are known to change nothing: `ai/*`, `data/*`, `logic/*`, and the ones
+A test only calls functions that are known to change nothing: `ai/*`, `data/*`, `stats/*`, `logic/*`, and the ones
 that read a PDF, a spreadsheet, a zip file or a fiscal note, as long as they do not write a file. A list in the code names them, so a function
 that is new, of an outside package, or not on the list is never called. That covers HTTP requests, SQL,
 messages, files, approvals, sub-workflows and waits.

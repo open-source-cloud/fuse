@@ -89,7 +89,7 @@ copying [`template.md`](template.md).
 | 0060 | [Data models as versioned JSON Schemas](0060-data-models.md) | Accepted | 2026-12-24 |
 | 0062 | [E2E tests on MySQL and cloud packages against emulators](0062-e2e-on-mysql-and-cloud-emulators.md) | Accepted | 2026-12-24 |
 | 0063 | [Agent2Agent: call outside agents, and publish workflows as agents](0063-agent2agent-protocol.md) | Accepted | 2026-12-24 |
-| 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Proposed | 2026-12-24 |
+| 0064 | [Inputs of the wrong type fail the node](0064-inputs-of-the-wrong-type-fail-the-node.md) | Accepted | 2026-12-24 |
 | 0065 | [Node discovery is optional and only carries notices](0065-node-discovery-is-optional-and-only-carries-notices.md) | Accepted | 2026-12-24 |
 | 0066 | [Fewer waits on the object store](0066-fewer-waits-on-the-object-store.md) | Accepted | 2026-12-24 |
 | 0070 | [Agent runs survive a restart](0070-agent-runs-survive-a-restart.md) | Accepted | 2026-12-24 |
@@ -99,14 +99,14 @@ copying [`template.md`](template.md).
 | 0074 | [Memory across conversations](0074-memory-across-conversations.md) | Accepted | 2026-12-24 |
 | 0080 | [A replay is a new execution that starts with saved results](0080-replay-past-executions.md) | Accepted | 2026-12-24 |
 | 0081 | [The state of a schedule lives in the database](0081-schedule-state-in-the-database.md) | Accepted | 2026-12-24 |
-| 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Proposed | 2026-12-24 |
-| 0083 | [Test sets for AI steps](0083-test-sets-for-ai-steps.md) | Proposed | 2026-12-24 |
+| 0082 | [Typed workflows, webhooks as APIs and synchronous results](0082-typed-workflows-and-synchronous-results.md) | Accepted | 2026-12-24 |
+| 0083 | [Test sets for AI steps](0083-test-sets-for-ai-steps.md) | Accepted | 2026-12-24 |
 | 0084 | [Concurrency limits of workflows across replicas](0084-concurrency-limits-across-replicas.md) | Accepted | 2026-12-24 |
 | 0086 | [Tables from data models, and rows saved by key](0086-tables-from-data-models.md) | Accepted | 2026-12-24 |
 | 0087 | [Query data tables with POST and the HTTP QUERY method](0087-query-data-tables.md) | Accepted | 2026-12-24 |
 | 0088 | [Read data tables with GraphQL](0088-graphql-over-data-tables.md) | Accepted | 2026-12-24 |
-| 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Proposed | 2026-12-24 |
-| 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Proposed | 2026-12-25 |
+| 0090 | [Large sets of rows pass between nodes as files](0090-rows-passed-between-nodes-as-files.md) | Accepted | 2026-12-24 |
+| 0091 | [Data frame steps and statistics over files of rows](0091-data-frames-and-statistics.md) | Accepted | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 

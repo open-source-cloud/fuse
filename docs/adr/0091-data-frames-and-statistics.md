@@ -1,6 +1,6 @@
 # 0091. Data frame steps and statistics over files of rows
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: FUSE maintainers
 

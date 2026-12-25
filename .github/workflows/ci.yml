@@ -140,6 +140,9 @@ jobs:
         # Root, because the test creates a database and a user.
         run: make test-mysql-sql
 
+      - name: Load 1,000,000 rows with limited memory
+        run: make test-large-rows
+
       - name: Run queue tests against RabbitMQ and NATS
         run: make brokers-up test-brokers
 

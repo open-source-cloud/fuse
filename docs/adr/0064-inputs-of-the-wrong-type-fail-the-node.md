@@ -1,6 +1,6 @@
 # 0064. Inputs of the wrong type fail the node
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Deciders: FUSE maintainers
 

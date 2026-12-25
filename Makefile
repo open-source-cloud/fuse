@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql load-test
+.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -38,6 +38,13 @@ test-mysql: install-gotestsum
 FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
 	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' DB_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
+
+# A CSV of LARGE_ROWS rows from a download to a table, on PostgreSQL and MySQL, with the memory of the
+# built server under 512 MiB (ADR-0090). Linux only.
+LARGE_ROWS ?= 1000000
+test-large-rows: build
+	LARGE_ROWS=$(LARGE_ROWS) DB_POSTGRES_DSN='$(or $(DB_POSTGRES_DSN),postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable)' \
+		DB_MYSQL_DSN='$(FUSE_TEST_MYSQL_DSN)' go test -tags=largerows ./tests/largerows -v -count=1 -timeout 25m
 
 # Queue triggers against local RabbitMQ and NATS servers (start them with `make brokers-up`). Kafka
 # runs on a fake server in `make test`; set FUSE_TEST_KAFKA=host:9092 to use a real one too.
