@@ -7,16 +7,24 @@ Each function answers one question about a business in one step.
 | `reconcile` | Which record matches which, even with another date or amount? | `left`, `right`, `amount`, `date`, `key`, `text` |
 | `anomalies` | What is out of the ordinary, and why? | `fields`, `groupBy`, `scale`, `since` |
 | `forecast` | How much comes next, and how wrong can that be? | `date`, `field`, `every`, `periods` |
+| `abc-curve` | Which few make almost all of the result? | `groupBy`, `field` |
+| `segments` | Which customers buy the most, and which are disappearing? | `customer`, `date`, `amount` |
+| `scenarios` | What happens if sales fall or a tax changes? | `values`, `scenarios`, `formulas` |
+| `schedule` | In which order, and on which machine, should the jobs run? | `start`, `machines`, `duration`, `due` |
+| `choose` | What is the best use of a budget? | `value`, `limits` |
+| `ab-test` | Did the change work, or was it luck? | `variant`, `result` |
 
 The same input always gives the same answer: no model is called. To explain a result in words, pass it to
 an AI node afterwards, and take the numbers from here.
 
 All read `rowsFile` (`leftFile` and `rightFile` in `reconcile`) for
-[large sets of rows](data.md#large-sets-of-rows). `reconcile` and `anomalies` can also write a file. Text
+[large sets of rows](data.md#large-sets-of-rows). `reconcile`, `anomalies`, `abc-curve` and `segments` can
+also write a file. Text
 has to become numbers and dates with [`data/convert`](data.md#convert) first. A date is read as it is
 written: a time zone does not move it to another day.
 
-[`analysis-example.json`](../../examples/workflows/analysis-example.json) uses the three.
+[`analysis-example.json`](../../examples/workflows/analysis-example.json) uses the first three, and
+[`decisions-example.json`](../../examples/workflows/decisions-example.json) the others.
 
 ## reconcile
 
@@ -120,6 +128,118 @@ It uses exponential smoothing: a level, with a fading trend and a season when th
 past of this one number. It does not know about holidays that move, prices or a new customer. A season of a
 year is not looked for in daily data, only the days of the week.
 
+## abc-curve
+
+```json
+{ "groupBy": "product", "field": "total" }
+```
+
+`items` has each product with `rank`, `total`, `sharePercent`, `cumulativePercent` and `class`, the largest
+first. Class A is the few that make 80% of the total (`a`), B goes on to 95% (`b`), and C is the rest. The
+one that crosses a limit still belongs to the class. A total of 0 or below is always C. `classes` sums them up.
+
+## segments
+
+```json
+{ "customer": "customerId", "date": "day", "amount": "total" }
+```
+
+Each customer gets two labels. `value` is A, B or C, as in the ABC curve. `activity` compares the time since
+the last purchase with how often this customer buys:
+
+| `activity` | When |
+| --- | --- |
+| `new` | One or two visits, the first one not long ago |
+| `active` | Within the usual time |
+| `slowing` | Over 2 times the usual time (`slowingAfter`) |
+| `lost` | Over 4 times the usual time (`lostAfter`) |
+| `unknown` | Nobody has bought twice, so there is no usual time |
+
+A customer who buys once a year is not late after three months. With few visits, the usual time leans on that
+of the other customers. The ones to call first have value A and are `slowing`. `segments` counts each group.
+
+Set `until` to today in a workflow that runs often. The default is the last date in the items.
+
+## scenarios
+
+```json
+{
+  "values": { "volume": 1, "taxRate": 0.18 },
+  "scenarios": [
+    { "name": "sales fall", "changePercent": { "volume": -20 } },
+    { "name": "new tax", "values": { "taxRate": 0.27 } }
+  ],
+  "formulas": [
+    { "as": "revenue", "expression": "item.units * item.price * values.volume" },
+    { "as": "tax", "expression": "result.revenue * values.taxRate" }
+  ],
+  "ratios": { "taxShare": "result.tax / result.revenue" }
+}
+```
+
+The formulas run for every item and are added up, once for today (`base`) and once per scenario. Each entry of
+`items` has `results`, `difference` and `differencePercent` from the base. `ratios` are computed from the sums,
+since a margin cannot be added up. Without `items`, the formulas read only `values`.
+
+The function computes what the formulas say. It does not know that customers buy less when a price rises: put
+that in the scenario.
+
+## schedule
+
+```json
+{
+  "start": "2026-12-28T08:00:00-03:00",
+  "machines": ["Printer 1", { "name": "Printer 2", "from": "2026-12-28T14:00:00" }],
+  "duration": "hours",
+  "due": "deliverBy",
+  "setupBy": "color",
+  "setup": 0.25
+}
+```
+
+Each job comes back with `plan`: `machine`, `position`, `start`, `end` and `lateHours`. The plan has the fewest
+late hours it can find, counted `priority` times, and then ends as early as it can. `inOrder` is the result of
+the order given, to compare.
+
+It tries many plans, and does not prove that the one it returns is the best. In a test with 60 small queues, 54
+plans were the best one, and all together had 1% more late hours than the best.
+
+Machines run day and night without a break, and a job is not split. Give a machine that stops at night its real
+free time with `from`, and plan one day at a time.
+
+## choose
+
+```json
+{ "value": "profit", "limits": { "cost": 10000, "hours": 40 } }
+```
+
+`items` has the ones to choose, whole, that are worth the most within every limit, and `rejected` the others.
+`exact` says whether no other choice is better. When the search is cut short, `bestPossible` is a number that no
+choice can pass. For amounts that can be split, use [`stats/optimize`](stats.md#optimize).
+
+## ab-test
+
+```json
+{ "variant": "page", "result": "bought" }
+```
+
+One item per person, with `result` true or false, or a number such as the amount spent. With totals, give one
+item per variant and set `visitors` and `conversions`.
+
+| `verdict` | Meaning |
+| --- | --- |
+| `better`, `worse` | A real difference, as sure as `level` (95%) |
+| `noRelevantDifference` | Any difference is smaller than `minChange` (10% of the control) |
+| `notEnough` | It could still be luck. `neededPerVariant` is about how many people it takes to see a change of `minChange` |
+
+- Decide the number of people before the test, and read the result once, at the end. Reading every day until it
+  says `better` finds winners that are not there.
+- With several variants, each comparison has to be surer, and the function does that.
+- `warnings` has `unevenSplit` when one variant got more people than chance explains. That usually means a
+  mistake in how they were assigned.
+
+It uses a z-test with Newcombe's interval for conversions, and Welch's test for numbers.
+
 ## Limits
 
 | Limit | Value |
@@ -128,5 +248,9 @@ year is not looked for in daily data, only the days of the week.
 | Possible pairs of `reconcile` | 5,000,000 |
 | Numbers held by `anomalies` | 10,000,000 |
 | Periods of history used by `forecast` | The last 1,000 |
+| Scenarios | 50 |
+| `schedule` | 500 jobs and 50 machines |
+| `choose` | 2,000 items and 20 limits |
+| Variants of `ab-test` | 20 |
 
 The [limits of the data package](data.md#limits) also apply.
