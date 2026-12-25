@@ -175,6 +175,11 @@ type startWorkflowMsg struct {
 	failedSaves int
 }
 
+// startIterationMsg runs the first step of a foreach iteration, when it is a step of the handler.
+type startIterationMsg struct {
+	action *workflowactions.RunFunctionAction
+}
+
 // A new workflow that cannot be saved, as when the database does not answer for a moment, is tried
 // again: nothing else remembers it.
 const (
@@ -432,6 +437,10 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 		return nil
 	case retryUndoMsg:
 		a.retryUndo(own)
+		return nil
+	}
+	if iterationMsg, ok := message.(startIterationMsg); ok {
+		a.handleStartIteration(iterationMsg)
 		return nil
 	}
 	msg, ok := message.(messaging.Message)
@@ -1162,6 +1171,16 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 	return true
 }
 
+// isHandlerFunction reports whether the handler runs a function itself instead of the pool.
+func isHandlerFunction(functionID string) bool {
+	switch functionID {
+	case system.SleepFullFunctionID, system.WaitFullFunctionID, system.SubWorkflowFullFunctionID, system.ForEachFullFunctionID:
+		return true
+	default:
+		return false
+	}
+}
+
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	if a.workflow.Undoing() {
 		return // a parallel step failed at once, before this one began
@@ -1771,14 +1790,22 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 	state.StartBatch(iterThreadID, batchIndex)
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
 
-	if a.failOnInputError(runAction) {
+	if !isHandlerFunction(runAction.FunctionID) {
+		a.handleWorkflowRunFunctionAction(runAction)
 		return
 	}
-	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-	execFnMsg := a.executeFunctionMessage(runAction)
-	if err := a.Send(workflowPool, execFnMsg); err != nil {
-		a.Log().Error("foreach: failed to dispatch iteration %d: %s", batchIndex, err)
+	// A step of the handler can end at once, and with it the iteration, the loop or the workflow, while
+	// the caller is still starting batches. So it runs in a message of its own.
+	if err := a.Send(a.PID(), startIterationMsg{action: runAction}); err != nil {
+		a.Log().Error("foreach: failed to start iteration %d: %s", batchIndex, err)
 	}
+}
+
+func (a *WorkflowHandler) handleStartIteration(msg startIterationMsg) {
+	if a.leaving || a.isTerminalState() {
+		return
+	}
+	a.handleWorkflowRunFunctionAction(msg.action)
 }
 
 // handleForEachIterationComplete is called when Next() returns Noop for a thread.

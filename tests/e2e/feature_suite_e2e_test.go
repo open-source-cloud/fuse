@@ -323,6 +323,43 @@ func TestE2E_feature_foreach_runsABodyWithTwoNodes(t *testing.T) {
 	assert.Len(t, outputs(trace, "done"), 1)
 }
 
+func TestE2E_feature_foreach_bodyStartsWithASystemNode(t *testing.T) {
+	t.Parallel()
+	run(t, chain("foreach-child", step{"sum", fnSum, inputs{"values": []any{1, 1}}}))
+	for name, first := range map[string]step{
+		"subworkflow":       {"first", "system/subworkflow", inputs{"schemaId": "e2e-feature-foreach-child"}},
+		"async-subworkflow": {"first", "system/subworkflow", inputs{"schemaId": "e2e-feature-foreach-child", "async": true}},
+		"sleep":             {"first", "system/sleep", inputs{"duration": "200ms"}},
+		"foreach":           {"first", "system/foreach", inputs{"items": []any{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			schema := fuse.Schema{
+				ID: "e2e-feature-foreach-first-" + name, Name: "e2e feature foreach first " + name,
+				Nodes: []fuse.Node{
+					{ID: "start", Function: fnNil}, {ID: "loop", Function: "system/foreach"},
+					{ID: first.id, Function: first.function}, {ID: "done", Function: fnNil},
+				},
+				Edges: []fuse.Edge{
+					edge("start", "loop", inputs{"items": []any{"a", "b", "c"}, "concurrency": 2}),
+					edge("loop", first.id, first.in), edge("loop", "done", nil),
+				},
+			}
+			schema.Edges[1].Conditional = &fuse.EdgeCondition{Name: "each", Value: "each"}
+			schema.Edges[2].Conditional = &fuse.EdgeCondition{Name: "done", Value: "done"}
+
+			trace := run(t, schema)
+
+			results := outputs(trace, first.id)
+			assert.Len(t, results, 3)
+			for _, out := range results {
+				assert.NotEmpty(t, out, "a step that is skipped has no output")
+			}
+			assert.Len(t, outputs(trace, "done"), 1)
+		})
+	}
+}
+
 func TestE2E_feature_edges_followOnlyWhatApplies(t *testing.T) {
 	t.Parallel()
 	schema := chain("edges",
