@@ -63,7 +63,7 @@ func Describe(ctx context.Context, req DescribeRequest) (*jsonschema.Schema, err
 }
 
 // Describe reads the columns of a table or query and returns the JSON Schema of one row. It only
-// reads, in a read-only transaction, under the rules of sql/query.
+// reads, under the rules of sql/query, and returns no data of the table.
 func (p *Pools) Describe(ctx context.Context, req DescribeRequest) (*jsonschema.Schema, error) {
 	req.Table, req.SQL = strings.TrimSpace(req.Table), strings.TrimSpace(req.SQL)
 	if (req.Table == "") == (req.SQL == "") {
@@ -78,24 +78,14 @@ func (p *Pools) Describe(ctx context.Context, req DescribeRequest) (*jsonschema.
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
 	defer cancel()
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	var columns []column
 	var comment string
-	mysqlDriver := isMySQL(req.Driver)
-	switch {
-	case req.SQL != "":
-		columns, err = queryColumns(ctx, cancel, tx, req)
-	case mysqlDriver:
-		columns, comment, err = mysqlTableColumns(ctx, tx, req.Table)
-	default:
-		columns, comment, err = postgresTableColumns(ctx, tx, req.Table)
+	if req.SQL != "" {
+		columns, err = queryColumns(ctx, db, req)
+	} else {
+		columns, comment, err = tableColumns(ctx, db, req)
 	}
 	if err != nil {
 		return nil, err
@@ -109,6 +99,18 @@ func (p *Pools) Describe(ctx context.Context, req DescribeRequest) (*jsonschema.
 	}
 	schema.Schema, schema.Title, schema.Description = "https://json-schema.org/draft/2020-12/schema", req.Table, comment
 	return schema, nil
+}
+
+func tableColumns(ctx context.Context, db *sql.DB, req DescribeRequest) ([]column, string, error) {
+	tx, err := beginRead(ctx, db, req.Driver, describeTimeout)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if isMySQL(req.Driver) {
+		return mysqlTableColumns(ctx, tx, req.Table)
+	}
+	return postgresTableColumns(ctx, tx, req.Table)
 }
 
 func isMySQL(driver string) bool {
@@ -222,35 +224,6 @@ func postgresTableColumns(ctx context.Context, tx *sql.Tx, table string) ([]colu
 		columns = append(columns, c)
 	}
 	return columns, tableComment, rows.Err()
-}
-
-// queryColumns runs the query and reads what the driver says about its columns, without reading
-// rows. Drivers say less than the catalog: no sizes, enum values or TINYINT(1).
-func queryColumns(ctx context.Context, stop context.CancelFunc, tx *sql.Tx, req DescribeRequest) ([]column, error) {
-	rows, err := tx.QueryContext(ctx, req.SQL, req.Args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		stop() // so that closing does not read the whole result
-		_ = rows.Close()
-	}()
-	types, err := rows.ColumnTypes()
-	if err != nil {
-		return nil, err
-	}
-	columns := make([]column, len(types))
-	for i, t := range types {
-		name := strings.ToLower(t.DatabaseTypeName())
-		c := column{name: t.Name(), nullable: true}
-		c.typ, c.unsigned = strings.CutPrefix(name, "unsigned ")
-		c.typ, c.array = strings.CutPrefix(c.typ, "_")
-		if nullable, known := t.Nullable(); known {
-			c.nullable = nullable
-		}
-		columns[i] = c
-	}
-	return columns, nil
 }
 
 // rowSchema describes a row. Every column is required, since a row always has them all, and a name

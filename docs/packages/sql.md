@@ -69,8 +69,12 @@ describes, and a row that does not fit fails the node.
 - `exec` is never offered to `ai/agent` as a tool. `query` is offered only when the agent node
   binds its `dsn` (see below), so a model never picks or sees the connection string.
 - Some connection string options are always turned off, whatever the DSN says: MySQL
-  `multiStatements` and `allowAllFiles`, and the Postgres simple protocol (queries always use
-  prepared statements). A query can never carry a second statement such as `; COMMIT`.
+  `multiStatements`, `allowAllFiles` and `interpolateParams`, and the Postgres simple protocol.
+- `query` and `exec` run exactly one statement. A text with a second one, such as `; COMMIT`, is
+  refused by the database, so use one node per statement.
+- The `timeout` also reaches the database, as `statement_timeout` on Postgres and
+  `max_execution_time` on MySQL, so a query does not go on running after its node gave up. MariaDB
+  has no such setting: there only the node stops waiting.
 
 ### A database on the engine's server
 
