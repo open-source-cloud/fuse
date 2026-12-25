@@ -56,6 +56,6 @@ func TestPayloadBatch_ReturnsAFailedWrite(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		assert.ErrorContains(t, batch.Store(t.Context()), `put "b": refused`)
+		assert.ErrorContains(t, batch.Store(t.Context()), `put "b": the storage did not take the write: refused`)
 	})
 }

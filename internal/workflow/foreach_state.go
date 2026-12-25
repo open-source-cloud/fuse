@@ -39,6 +39,8 @@ type ForEachState struct {
 
 	// iterationThreads maps a live iteration thread ID to its batch index.
 	iterationThreads map[uint16]int
+	// restored marks the batches that ended before a restart.
+	restored []bool
 }
 
 // NewForEachState creates a new ForEachState for the given items and configuration.
@@ -69,7 +71,48 @@ func NewForEachState(
 		Completed:        0,
 		Results:          make([]any, totalBatches),
 		iterationThreads: make(map[uint16]int),
+		restored:         make([]bool, totalBatches),
 	}
+}
+
+// Restore takes over the results of the batches that ended before a restart, so they do not run again.
+// It reports whether that was all of them.
+func (s *ForEachState) Restore(finished map[int]any) (allDone bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index, result := range finished {
+		if index >= 0 && index < s.TotalBatches && !s.restored[index] {
+			s.restored[index], s.Results[index] = true, result
+			s.Completed++
+		}
+	}
+	return s.Completed >= s.TotalBatches
+}
+
+// FirstBatches takes the batches that run at once when the loop begins.
+func (s *ForEachState) FirstBatches() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	batches := make([]int, 0, min(s.Concurrency, s.TotalBatches))
+	for len(batches) < s.Concurrency {
+		next := s.takeNext()
+		if next < 0 {
+			break
+		}
+		batches = append(batches, next)
+	}
+	return batches
+}
+
+// takeNext takes the next batch to start, -1 when there is none.
+func (s *ForEachState) takeNext() int {
+	for ; s.nextToStart < s.TotalBatches; s.nextToStart++ {
+		if !s.restored[s.nextToStart] {
+			s.nextToStart++
+			return s.nextToStart - 1
+		}
+	}
+	return -1
 }
 
 // GetBatch returns the slice of items belonging to the given batch index.
@@ -117,13 +160,7 @@ func (s *ForEachState) RecordCompletion(threadID uint16, result any) (nextBatch 
 		return -1, true
 	}
 
-	if s.nextToStart < s.TotalBatches {
-		nb := s.nextToStart
-		s.nextToStart++
-		return nb, false
-	}
-
-	return -1, false
+	return s.takeNext(), false
 }
 
 // IsIterationThread returns true if the given thread ID belongs to this
@@ -133,10 +170,4 @@ func (s *ForEachState) IsIterationThread(threadID uint16) bool {
 	defer s.mu.Unlock()
 	_, ok := s.iterationThreads[threadID]
 	return ok
-}
-
-// InitialBatchCount returns the number of batches that should be started
-// concurrently at the beginning of iteration.
-func (s *ForEachState) InitialBatchCount() int {
-	return min(s.Concurrency, s.TotalBatches)
 }

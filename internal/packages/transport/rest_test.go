@@ -286,3 +286,39 @@ func TestRESTFunctionTransport_ExecuteSync_FailureLeavesOutTheAddress(t *testing
 		})
 	}
 }
+
+func TestRESTFunctionTransport_ExecuteSync_SendsTheKeyOfTheStep(t *testing.T) {
+	declared := []workflow.HTTPParameter{{Input: "key", Name: "X-Idempotency-Key", In: "header"}}
+	tests := []struct {
+		name, method string
+		params       []workflow.HTTPParameter
+		input        map[string]any
+		want         map[string]string // {key} is the key of the step
+	}{
+		{name: "post", method: "POST", want: map[string]string{"Idempotency-Key": "{key}"}},
+		{name: "get", method: "GET", want: map[string]string{"Idempotency-Key": ""}},
+		{name: "the API declares another header", method: "POST", params: declared, want: map[string]string{"X-Idempotency-Key": "{key}", "Idempotency-Key": ""}},
+		{name: "the node gives the declared one", method: "POST", params: declared, input: map[string]any{"key": "mine"},
+			want: map[string]string{"X-Idempotency-Key": "mine", "Idempotency-Key": ""}},
+		{name: "the node gives the header", method: "POST", input: map[string]any{"headers": map[string]any{"idempotency-key": "mine"}},
+			want: map[string]string{"Idempotency-Key": "mine"}},
+		{name: "another name", method: "PATCH", input: map[string]any{"idempotencyHeader": "PayPal-Request-Id"},
+			want: map[string]string{"PayPal-Request-Id": "{key}", "Idempotency-Key": ""}},
+		{name: "turned off", method: "POST", input: map[string]any{"idempotencyHeader": "none"}, want: map[string]string{"Idempotency-Key": "", "none": ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, got := newCapturingServer(t, http.StatusOK, `{}`)
+			execInfo := restExecInfo(t, tt.input)
+			execInfo.StepKey = "step-key"
+
+			result, err := NewRESTFunctionTransport(&workflow.HTTPOperation{BaseURL: srv.URL, Method: tt.method, Path: "/pay", Parameters: tt.params}, nil).ExecuteSync(execInfo)
+
+			require.NoError(t, err)
+			require.Equal(t, workflow.FunctionSuccess, result.Output.Status)
+			for name, want := range tt.want {
+				assert.Equal(t, strings.ReplaceAll(want, "{key}", "step-key"), got.header.Get(name), name)
+			}
+		})
+	}
+}

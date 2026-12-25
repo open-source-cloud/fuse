@@ -66,6 +66,8 @@ type WorkflowSupervisor struct {
 	workflowsByPID map[gen.PID]workflow.ID // the same pairs, to find the workflow of a child that ended
 	// queuedTriggers are triggers waiting for another try, by workflow id
 	queuedTriggers map[workflow.ID]struct{}
+	// absent are the open workflows of this node that had no instance here at the last look.
+	absent map[workflow.ID]struct{}
 }
 
 // triggerRetryDelay is the pause before a trigger that could not start is tried again.
@@ -88,7 +90,8 @@ type requeuedTrigger struct {
 type admittedWorkflow struct {
 	schemaID   string
 	workflowID workflow.ID
-	cancel     bool // end it instead: a later event took its place (ADR-0094)
+	cancel     bool   // end it instead: a later event took its place (ADR-0094)
+	failure    string // end it in error instead, for this reason
 	attempt    int
 }
 
@@ -133,6 +136,10 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		a.startAdmitted(admitted)
 		return nil
 	}
+	if open, ok := message.(openRunsMsg); ok {
+		a.startAbsent(open.ids)
+		return nil
+	}
 	if rq, requeued := message.(requeuedTrigger); requeued {
 		a.handleTrigger(rq.message, &rq)
 		return nil
@@ -175,7 +182,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 				a.Log().Error("failed to get workflow %s for retry: %s", retryMsg.WorkflowID, getErr)
 				return nil
 			}
-			if spawnErr := a.spawnWorkflowActor(wf.Graph().ID(), retryMsg.WorkflowID, wf.Environment(), nil, false); spawnErr != nil {
+			if spawnErr := a.spawnWorkflowActor(startArgs{schemaID: wf.Graph().ID(), workflowID: retryMsg.WorkflowID, environment: wf.Environment()}); spawnErr != nil {
 				a.Log().Error("failed to respawn workflow %s for retry: %s", retryMsg.WorkflowID, spawnErr)
 				return nil
 			}
@@ -242,21 +249,50 @@ func (a *WorkflowSupervisor) recoverWorkflows() {
 		if _, running := a.workflowActors[workflow.ID(id)]; running {
 			continue // a schedule or a request started it before the recovery
 		}
-		wf, getErr := a.workflowRepository.Get(id)
-		if getErr != nil {
-			a.Log().Error("failed to get workflow %s for recovery: %s", id, getErr)
+		a.recoverWorkflow(id)
+	}
+}
+
+func (a *WorkflowSupervisor) recoverWorkflow(id string) {
+	wf, err := a.workflowRepository.Get(id)
+	if err != nil {
+		a.Log().Error("failed to get workflow %s for recovery: %s", id, err)
+		return
+	}
+	schemaID := wf.Schema().ID
+	switch {
+	case wf.State().IsTerminal():
+		return
+	case wf.State() == internalworkflow.StateUntriggered:
+		// It never started, so it starts as a new trigger does.
+		a.handleTrigger(messaging.NewTriggerWorkflowMessage(schemaID, wf.ID()), nil)
+		return
+	}
+	if err := a.spawnWorkflowActor(startArgs{schemaID: schemaID, workflowID: wf.ID(), environment: wf.Environment()}); err != nil {
+		a.Log().Error("failed to recover workflow %s: %s", id, err)
+		a.retryStart(wf.ID(), requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(schemaID, wf.ID())})
+	}
+}
+
+// startAbsent starts the open workflows of this node that have no instance here, as after the database
+// was away when one had to be loaded. Nothing else would go on with them before a restart. It waits for a
+// second look, because one can start or end while the first is made.
+func (a *WorkflowSupervisor) startAbsent(open []string) {
+	before := a.absent
+	a.absent = make(map[workflow.ID]struct{})
+	for _, id := range open {
+		wfID := workflow.ID(id)
+		_, running := a.workflowActors[wfID]
+		_, queued := a.queuedTriggers[wfID]
+		if running || queued || a.tracker.Unreadable(id) {
 			continue
 		}
-		schemaID := wf.Schema().ID
-		if wf.State() == internalworkflow.StateUntriggered {
-			// It never started, so it starts as a new trigger does.
-			a.handleTrigger(messaging.NewTriggerWorkflowMessage(schemaID, wf.ID()), nil)
+		if _, again := before[wfID]; !again {
+			a.absent[wfID] = struct{}{}
 			continue
 		}
-		if spawnErr := a.spawnWorkflowActor(schemaID, wf.ID(), wf.Environment(), nil, false); spawnErr != nil {
-			a.Log().Error("failed to recover workflow %s: %s", id, spawnErr)
-			a.retryStart(wf.ID(), requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(schemaID, wf.ID())})
-		}
+		a.Log().Warning("workflow %s is open and nothing runs it: starting it again", id)
+		a.recoverWorkflow(id)
 	}
 }
 
@@ -292,7 +328,7 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		return
 	}
 
-	if err := a.spawnWorkflowActor(triggerMsg.SchemaID, id, triggerMsg.Environment, triggerMsg.Input, false); err != nil {
+	if err := a.spawnWorkflowActor(startArgs{schemaID: triggerMsg.SchemaID, workflowID: id, environment: triggerMsg.Environment, input: triggerMsg.Input}); err != nil {
 		a.Log().Error("failed to spawn workflow actor for schema id %s : %s", triggerMsg.SchemaID, err)
 		a.retryStart(id, next)
 	}
@@ -303,7 +339,7 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 func (a *WorkflowSupervisor) startAdmitted(msg admittedWorkflow) {
 	if _, stopping := a.workflowActors[msg.workflowID]; !stopping {
 		// The workflow is saved, so its environment and input come from there.
-		if err := a.spawnWorkflowActor(msg.schemaID, msg.workflowID, "", nil, msg.cancel); err != nil {
+		if err := a.spawnWorkflowActor(startArgs{schemaID: msg.schemaID, workflowID: msg.workflowID, cancel: msg.cancel, failure: msg.failure}); err != nil {
 			a.Log().Error("failed to start workflow %s from the queue: %s", msg.workflowID, err)
 			a.retryStart(msg.workflowID, requeuedTrigger{message: messaging.NewTriggerWorkflowMessage(msg.schemaID, msg.workflowID)})
 		}
@@ -362,17 +398,21 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 		a.Log().Error("failed to get workflow %s to cancel it: %s", id, err)
 		return
 	}
-	if err := a.spawnWorkflowActor(wf.Graph().ID(), id, wf.Environment(), nil, true); err != nil {
+	if err := a.spawnWorkflowActor(startArgs{schemaID: wf.Graph().ID(), workflowID: id, environment: wf.Environment(), cancel: true}); err != nil {
 		a.Log().Error("failed to cancel workflow %s: %s", id, err)
 		cancelElsewhere(a, a.workflowRepository, a.signalStore, msg) // it left the queue, so it is cancelled when it starts
 	}
 }
 
-func (a *WorkflowSupervisor) spawnWorkflowActor(schemaID string, workflowID workflow.ID, environment string, input map[string]any, cancel bool) error {
+// startArgs says which workflow an instance is for and what it does with it.
+type startArgs = WorkflowHandlerInitArgs
+
+func (a *WorkflowSupervisor) spawnWorkflowActor(args startArgs) error {
+	schemaID, workflowID := args.schemaID, args.workflowID
 	// The instance tells its PID while StartChild waits for it. Listing the children to find the new one
 	// takes longer the more workflows are open.
 	started := make(chan gen.PID, 1)
-	err := a.StartChild(actornames.WorkflowInstanceSupervisor, workflowID, schemaID, environment, input, cancel, started)
+	err := a.StartChild(actornames.WorkflowInstanceSupervisor, args, started)
 	if err != nil {
 		a.Log().Error("failed to spawn child for schema id %s : %s", schemaID, err)
 		return err

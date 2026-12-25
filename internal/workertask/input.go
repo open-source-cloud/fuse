@@ -19,6 +19,8 @@ var ErrSecretWithoutSource = errors.New("a secret of this input cannot be sent t
 type Input struct {
 	Values  map[string]any `json:"values"`
 	Secrets []SecretInput  `json:"secrets,omitempty"`
+	// StepKey is the key of the step. Tasks stored by older versions do not have it.
+	StepKey string `json:"stepKey,omitempty"`
 }
 
 // SecretInput is one secret of an input.

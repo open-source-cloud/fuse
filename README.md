@@ -113,6 +113,7 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | Connect Claude or another AI agent | [Agents and MCP](https://docs.uranus.com.br/fuse/agents/) |
 | Put it in production | [AWS, Google Cloud, Azure or DigitalOcean](docs/deploy/README.md), [Kubernetes](docs/DEPLOYMENT.md), [Docker](https://docs.uranus.com.br/fuse/deploy/docker/) or [Laravel Cloud](deploy/laravel-cloud/README.md) |
 | Use the `fuse` command | [Command line](docs/CLI.md) |
+| Know what happens when a server or the database fails | [What Fuse guarantees](docs/GUARANTEES.md) |
 | See how many workflows a replica can run | [Capacity](docs/CAPACITY.md) |
 | Run it from source | [Local setup](docs/SETUP.md) |
 | Know what changes between versions, and what comes before 1.0 | [Versions](docs/VERSIONS.md) |

@@ -157,7 +157,7 @@ func (e *agentExecutor) addMemoryTool() {
 			"properties": map[string]any{"query": map[string]any{"type": "string", "description": "Words to look for"}},
 			"required":   []string{"query"},
 		},
-		call: func(ctx context.Context, args map[string]any) toolOutcome {
+		call: func(ctx context.Context, _ string, args map[string]any) toolOutcome {
 			query, _ := args["query"].(string)
 			entries, err := e.memory.search(ctx, query)
 			if err != nil {

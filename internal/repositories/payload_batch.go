@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"golang.org/x/sync/errgroup"
@@ -49,8 +50,12 @@ func (b *PayloadBatch) Store(ctx context.Context) error {
 	g.SetLimit(ObjectStoreParallelism)
 	for key, data := range b.payloads {
 		g.Go(func() error {
-			if err := b.store.Put(gctx, key, data); err != nil {
+			err := b.store.Put(gctx, key, data)
+			switch {
+			case errors.Is(err, objectstore.ErrHTMLRefused):
 				return fmt.Errorf("put %q: %w", key, err)
+			case err != nil:
+				return fmt.Errorf("put %q: %w: %w", key, ErrUnavailable, err)
 			}
 			return nil
 		})

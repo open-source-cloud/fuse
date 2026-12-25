@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
@@ -32,6 +33,7 @@ const (
 // agentRun is the saved side of one agent run.
 type agentRun struct {
 	store    agents.Store
+	stepKey  string // the key of the agent step (ADR-0106)
 	key      agents.RunKey
 	session  agents.SessionKey
 	sessions session.Service
@@ -64,6 +66,7 @@ func openRun(ctx context.Context, store agents.Store, execInfo *workflow.Executi
 	now := time.Now()
 	r := &agentRun{
 		store:     store,
+		stepKey:   execInfo.StepKey,
 		key:       agents.RunKey{WorkflowID: execInfo.WorkflowID, ExecID: execInfo.ExecID},
 		session:   agents.RunSessionKey(execInfo.ExecID),
 		sessions:  agents.NewSessionService(store),
@@ -161,7 +164,7 @@ func (r *agentRun) call(ctx context.Context, t *agentTool, callID string, args m
 		}
 	}
 
-	out := t.run(ctx, args)
+	out := t.run(ctx, r.keyOf(record), args)
 	status := agents.CallSucceeded
 	if out.err != "" {
 		status = agents.CallFailed
@@ -185,6 +188,11 @@ func (r *agentRun) finish(ctx context.Context, record agents.ToolCall, status ag
 		r.fail(fmt.Errorf("save tool result: %w", err))
 	}
 	return out
+}
+
+// keyOf returns the step key of a call. An agent may pay two bills in one step, so each call has its own.
+func (r *agentRun) keyOf(c agents.ToolCall) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, fmt.Appendf(nil, "%s/%d/%s", r.stepKey, c.Turn, c.CallID)).String()
 }
 
 // uniqueID tells apart the calls of one turn when the model gave them the same id.

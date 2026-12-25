@@ -1,6 +1,6 @@
 # 0094. Priority in the queue and debounce of repeated events
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

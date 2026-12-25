@@ -115,7 +115,7 @@ func messageFrom(execInfo *workflow.ExecutionInfo) (*sdk.Message, error) {
 		return nil, ErrMessageRequired
 	}
 	message := sdk.NewMessage(sdk.MessageRoleUser, parts...)
-	step := string(execInfo.WorkflowID) + "/" + execInfo.ExecID.String()
+	step := string(execInfo.WorkflowID) + "/" + execInfo.StepKey
 	message.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(step)).String()
 	message.ContextID = input.GetStr("contextId")
 	message.TaskID = sdk.TaskID(input.GetStr("taskId"))

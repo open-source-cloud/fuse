@@ -24,6 +24,7 @@ type WriteStores struct {
 	Workflows repositories.WorkflowRepository
 	Journal   repositories.JournalRepository
 	Traces    repositories.TraceRepository
+	Claims    repositories.ClaimRepository
 	Objects   objectstore.ObjectStore
 }
 
@@ -94,7 +95,30 @@ func Writes(t *testing.T, stores WriteStores, graph *workflow.Graph) {
 		found, err := stores.Journal.LoadAll(id)
 		require.NoError(t, err)
 		assert.Len(t, found, 3)
-		assert.Error(t, stores.Journal.Append(id, entry(3, "other")), "another entry is not taken for the stored one")
+		err = stores.Journal.Append(id, entry(3, "other"))
+		require.ErrorIs(t, err, repositories.ErrJournalConflict, "another entry is not taken for the stored one")
+		assert.False(t, repositories.Unavailable(err), "it is of no use to try again")
+	})
+
+	t.Run("a node finds its open workflows", func(t *testing.T) {
+		node := pkgwf.NewID().String()
+		var open []string
+		for _, state := range []workflow.State{workflow.StateUntriggered, workflow.StateRunning, workflow.StateSleeping, workflow.StateFinished, workflow.StateError} {
+			wf := workflow.New(pkgwf.NewID(), graph, "default")
+			wf.Accept(nil)
+			require.NoError(t, stores.Workflows.CreateClaimed(wf, node))
+			wf.SetState(state)
+			require.NoError(t, stores.Workflows.Save(wf))
+			if state == workflow.StateRunning || state == workflow.StateSleeping {
+				open = append(open, wf.ID().String())
+			}
+		}
+		create(t) // another node has it
+
+		found, err := stores.Claims.OpenWorkflows(node)
+
+		require.NoError(t, err)
+		assert.ElementsMatch(t, open, found)
 	})
 
 	t.Run("runs that write at the same time do not mix or fail each other", func(t *testing.T) {

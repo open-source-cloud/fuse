@@ -46,7 +46,9 @@ With the database as the limit (0.6 CPU for it, two replicas of 1 CPU, 3 steps):
   and 5 KB in PostgreSQL. With 6 KB in each input and result it took about 40 KB.
 - **Plan for half of these rates**, as below.
 
-Faults, with 60 workflows of three steps per second on two replicas. "Repeated" counts steps that ran twice,
+### Faults
+
+With 60 workflows of three steps per second on two replicas. "Repeated" counts steps that ran twice,
 because the replica was killed between doing the step and storing its result:
 
 | Fault | Database | Runs | Lost | Left open | Steps repeated |
@@ -60,8 +62,18 @@ because the replica was killed between doing the step and storing its result:
 | Database killed twice, v0.38.0 | MySQL | 2,400 | 0 | 0 | 0 of 7,200 |
 | Database killed twice, v0.38.0 | PostgreSQL | 1,200 | 0 | 0 | 0 of 3,600 |
 
-The last fault used a lease of 30 seconds on MySQL, the default, and 5 seconds everywhere else. With 5 seconds one
-of 1,200 runs on MySQL stayed open, because MySQL took longer to come back than Fuse waits (half of the lease).
+With the database killed for 45 seconds, longer than the lease of 30 seconds, and 40 workflows per second. "Too early"
+counts the runs that did more than the step in progress while the database was away. Every request carried the key of its step:
+
+| Fault | Database | Runs | Lost | Left open | Too early | Steps repeated |
+| --- | --- | --- | --- | --- | --- | --- |
+| Database away for 45 seconds | MySQL | 2,800 | 0 | 0 | 0 | 1 of 8,400 |
+| Database away for 45 seconds | PostgreSQL | 2,800 | 0 | 0 | 0 | 0 of 8,400 |
+| The same, and a replica killed in the middle of it | MySQL | 2,800 | 0 | 0 | 0 | 0 of 8,400 |
+| The same, and a replica killed in the middle of it | PostgreSQL | 2,800 | 0 | 0 | 0 | 1 of 8,400 |
+
+A replica that starts while the database is away stops again at once. The platform has to restart it until the
+database is back.
 
 These are one measurement of 10 to 12 seconds each, with 100 to 200 workflows open per replica. The rest of
 the method is the one below.

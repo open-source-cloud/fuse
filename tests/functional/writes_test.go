@@ -4,6 +4,7 @@ package functional_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +30,7 @@ func TestPostgresWrites(t *testing.T) {
 				Workflows: postgres.NewWorkflowRepository(db, store, options...),
 				Journal:   postgres.NewJournalRepository(db, store, options...),
 				Traces:    postgres.NewTraceRepository(db, store, options...),
+				Claims:    postgres.NewClaimRepository(db, time.Hour),
 				Objects:   store,
 			}, graph)
 		})

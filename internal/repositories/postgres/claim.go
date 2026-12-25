@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 )
@@ -104,6 +106,22 @@ func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error)
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// OpenWorkflows returns the running and sleeping workflows that the node claimed.
+func (r *ClaimRepository) OpenWorkflows(nodeID string) ([]string, error) {
+	rows, err := r.pool.Query(context.Background(), `
+		SELECT workflow_id FROM workflows
+		WHERE claimed_by = $1 AND state IN ('running', 'sleeping')
+	`, nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres/claim: open workflows: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("postgres/claim: open workflows: %w", err)
+	}
+	return ids, nil
 }
 
 // ReleaseWorkflows releases all workflows claimed by the given node. updated_at of an ended workflow

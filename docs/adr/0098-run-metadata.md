@@ -1,6 +1,6 @@
 # 0098. Run metadata to find runs by business values
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

@@ -116,7 +116,7 @@ func workerTaskDTO(task services.TakenTask) dtos.WorkerTaskDTO {
 	return dtos.WorkerTaskDTO{
 		TaskID: strconv.FormatInt(task.ID, 10), LeaseToken: task.Lease, LeaseExpiresAt: task.FreeAt,
 		PackageID: task.PackageID, FunctionID: task.FunctionID,
-		WorkflowID: task.WorkflowID.String(), ExecID: task.ExecID.String(), Environment: task.Environment,
+		WorkflowID: task.WorkflowID.String(), ExecID: task.ExecID.String(), StepKey: task.StepKey, Environment: task.Environment,
 		Input: task.Input, Retry: task.Retry, Delivery: task.Deliveries, AcceptsFiles: task.AcceptsFiles,
 	}
 }

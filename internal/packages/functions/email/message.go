@@ -42,6 +42,8 @@ type outgoing struct {
 	text, html  string
 	headers     map[string]string
 	attachments []attachment
+	// key is the same each time the step runs again.
+	key string
 }
 
 func (m *outgoing) recipients() []string {
@@ -184,7 +186,10 @@ func (m *outgoing) mimeMessage(now time.Time) ([]byte, string, error) {
 		h.SetAddressList("Reply-To", toGoMail(m.replyTo))
 	}
 	h.SetSubject(m.subject)
-	if err := h.GenerateMessageIDWithHostname(domainOf(m.from.Address)); err != nil {
+	// A repeated step sends the same Message-ID, by which some mailboxes hide the second copy.
+	if m.key != "" {
+		h.SetMessageID(m.key + "@" + domainOf(m.from.Address))
+	} else if err := h.GenerateMessageIDWithHostname(domainOf(m.from.Address)); err != nil {
 		return nil, "", err
 	}
 	for k, v := range m.headers {

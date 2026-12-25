@@ -13,6 +13,7 @@ import (
 // ForEach iteration and returns the RunFunctionAction that dispatches the first
 // node in the loop body.
 //
+// loopExecID is the execution of the foreach step and index the place of the iteration in it, from 0.
 // It finds the "each" output edge from the foreach node (identified by nodeID),
 // allocates a new thread ID that does not collide with any existing thread, and
 // wires up the audit log / journal entries required for tracing.
@@ -31,7 +32,7 @@ import (
 // Limitations (Phase 4.1):
 //   - One path is followed at a time: conditions and onError edges are fine, parallel forks inside
 //     the loop body are not supported.
-func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any) (*workflowactions.RunFunctionAction, uint16, error) {
+func (w *Workflow) StartForEachIteration(loopExecID workflow.ExecID, index int, nodeID string, iterInput map[string]any) (*workflowactions.RunFunctionAction, uint16, error) {
 	forEachNode, err := w.graph.FindNode(nodeID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("foreach node %q not found: %w", nodeID, err)
@@ -57,8 +58,10 @@ func (w *Workflow) StartForEachIteration(nodeID string, iterInput map[string]any
 		Type:     JournalForEachIterationStarted,
 		ThreadID: newThread.ID(),
 		ExecID:   execID.String(),
-		Data:     w.iterationData(nodeID, iterInput),
+		Data:     w.iterationData(loopExecID, index, nodeID, iterInput),
 	})
+	w.stepKeys.startIteration(newThread.ID(), loopExecID.String(), index)
+	w.stepKeys.startStep(newThread.ID(), iterNode.ID(), execID.String())
 	w.auditLog.NewEntry(newThread.ID(), iterNode.ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,

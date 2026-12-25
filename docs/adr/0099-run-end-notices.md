@@ -1,6 +1,6 @@
 # 0099. Signed notices when a run ends
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Deciders: Gustavo Bertoi
 

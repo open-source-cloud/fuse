@@ -200,16 +200,16 @@ func TestIsIterationThread_FinishedThread(t *testing.T) {
 	assert.False(t, s.IsIterationThread(5))
 }
 
-// --- InitialBatchCount ---
+// --- FirstBatches ---
 
-func TestInitialBatchCount_CappedByConcurrency(t *testing.T) {
+func TestFirstBatches_CappedByConcurrency(t *testing.T) {
 	s := newTestForEachState([]any{1, 2, 3, 4, 5}, 1, 2)
-	assert.Equal(t, 2, s.InitialBatchCount())
+	assert.Len(t, s.FirstBatches(), 2)
 }
 
-func TestInitialBatchCount_CappedByTotalBatches(t *testing.T) {
+func TestFirstBatches_CappedByTotalBatches(t *testing.T) {
 	s := newTestForEachState([]any{1, 2}, 1, 10)
-	assert.Equal(t, 2, s.InitialBatchCount()) // only 2 batches exist
+	assert.Len(t, s.FirstBatches(), 2) // only 2 batches exist
 }
 
 // --- edge cases ---
@@ -220,7 +220,7 @@ func TestForEachState_EmptyItems(t *testing.T) {
 	// but the state struct should still handle it gracefully.)
 	s := newTestForEachState([]any{}, 1, 1)
 	require.Equal(t, 0, s.TotalBatches)
-	assert.Equal(t, 0, s.InitialBatchCount())
+	assert.Len(t, s.FirstBatches(), 0)
 }
 
 func TestForEachState_LargeBatch(t *testing.T) {
@@ -231,7 +231,7 @@ func TestForEachState_LargeBatch(t *testing.T) {
 	s := newTestForEachState(items, 10, 5)
 
 	assert.Equal(t, 10, s.TotalBatches)
-	assert.Equal(t, 5, s.InitialBatchCount())
+	assert.Len(t, s.FirstBatches(), 5)
 
 	// First batch should be items 0-9
 	batch := s.GetBatch(0)

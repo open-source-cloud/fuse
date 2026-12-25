@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -263,6 +264,9 @@ func (d *document) convertOperation(method, path string, item, op map[string]any
 		Default:     nilIfEmpty(baseURL),
 	})
 	b.addReserved(inputHeaders, workflow.ParameterSchema{Type: "map", Description: "Extra request headers"})
+	if method == "post" || method == "patch" {
+		b.addReserved(transport.InputIdempotencyHeader, transport.IdempotencyHeaderParameter())
+	}
 	b.addReserved(inputTimeout, workflow.ParameterSchema{Type: "int", Description: "Request timeout in seconds", Default: 30})
 
 	id := operationID

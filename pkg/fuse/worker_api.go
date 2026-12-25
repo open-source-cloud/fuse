@@ -36,8 +36,11 @@ type (
 		PackageID      string    `json:"packageId"`
 		FunctionID     string    `json:"functionId"`
 		WorkflowID     string    `json:"workflowId"`
-		// ExecID is the same in every try of the step, so it can be the key against doing it twice.
-		ExecID      string `json:"execId"`
+		// ExecID is the same in every automatic try of the step.
+		ExecID string `json:"execId"`
+		// StepKey is the same each time the step runs again, also after a restart or a retry by hand, so
+		// it is the key against doing the work twice.
+		StepKey     string `json:"stepKey"`
 		Environment string `json:"environment"`
 		// Input has the values of secrets. Do not log it.
 		Input map[string]any `json:"input"`

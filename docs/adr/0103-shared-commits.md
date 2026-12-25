@@ -43,8 +43,8 @@ Chosen option: **join what waits, and answer after the commit**.
 - When the database refuses a commit, for example for a repeated ID, it stored nothing. Each write of
   the group then goes alone, and only the bad one fails.
 - When the connection is lost in a commit, nobody knows if it was stored. All callers get the error. The
-  journal, the trace and the state of a run are then written again until the database answers, for at
-  most half of `HA_LEASE_TIMEOUT` (after that another replica may own the run). Entries that are in the
+  journal, the trace and the state of a run are then written again until the database answers
+  ([ADR-0105](0105-no-step-before-the-commit.md)). Entries that are in the
   journal already are left as they are, so nothing is stored twice. Accepting a run is not repeated: the
   client gets the error.
 - It covers the writes that every run makes: accept, journal, trace header and state. Everything else

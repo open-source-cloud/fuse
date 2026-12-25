@@ -3,6 +3,8 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
@@ -78,6 +80,7 @@ func RequestFunctionMetadata() workflow.FunctionMetadata {
 					Description: "The timeout of the request",
 					Default:     10,
 				},
+				transport.IdempotencyHeaderParameter(),
 			},
 			Edges: workflow.InputEdgeMetadata{
 				Count:      0,
@@ -135,6 +138,7 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 	}
 
 	request.Context = execInfo.Context()
+	addStepKey(request, execInfo)
 
 	host := input.GetStr("host")
 	client := http.NewClient(host)
@@ -161,6 +165,27 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 		"headers": response.Headers,
 		"json":    jsonBody,
 	}), nil
+}
+
+// addStepKey sends the key of the step with a request that would do its work again when repeated.
+func addStepKey(request *http.Request, execInfo *workflow.ExecutionInfo) {
+	name, ok := transport.StepKeyHeader(execInfo, request.Method, func(name string) bool {
+		for header := range request.Headers {
+			if strings.EqualFold(header, name) {
+				return true
+			}
+		}
+		return false
+	})
+	if !ok {
+		return
+	}
+	headers := maps.Clone(request.Headers)
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	headers[name] = execInfo.StepKey
+	request.Headers = headers
 }
 
 // makeRequestSchema makes a request schema from the input

@@ -22,12 +22,19 @@ type Tracker struct {
 	lastHeartbeat time.Time
 	idle          bool
 
+	// silence is how long this node can go without a heartbeat before the others may take it for dead.
+	silence  time.Duration
+	silences int
+	stopping bool
+
 	unreadable map[string]struct{}
 }
 
 // NewTracker creates a Tracker for an engine that has just started.
 func NewTracker(cfg *config.Config) *Tracker {
-	return newTracker(cfg.Idle, time.Now)
+	t := newTracker(cfg.Idle, time.Now)
+	t.silence = cfg.HA.LeaseTimeout / 2
+	return t
 }
 
 func newTracker(cfg config.IdleConfig, now func() time.Time) *Tracker {
@@ -146,7 +153,33 @@ func (t *Tracker) DatabaseAwake(window time.Duration) bool {
 func (t *Tracker) HeartbeatSent() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.lastHeartbeat = t.now()
+	now := t.now()
+	if t.silence > 0 && now.Sub(t.lastHeartbeat) >= t.silence {
+		t.silences++
+	}
+	t.lastHeartbeat = now
+}
+
+// Silences counts the heartbeats that came so late that other nodes may have taken this one for dead,
+// and claimed its workflows. While the count stays the same, a claim still holds.
+func (t *Tracker) Silences() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.silences
+}
+
+// Stop records that the engine is about to stop, so nothing waits for the storage any longer.
+func (t *Tracker) Stop() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stopping = true
+}
+
+// Stopping reports whether Stop was called.
+func (t *Tracker) Stopping() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.stopping
 }
 
 // HeartbeatOlderThan reports whether the last heartbeat is at least that old, or was never sent.

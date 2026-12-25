@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"go.uber.org/fx"
@@ -14,8 +15,9 @@ import (
 // stopNodeOnStop ends the actors and hands this node's workflows over while the database pool is
 // still open. Hooks run in reverse order and the node is created after the pool. An actor's
 // Terminate callback is too late for this: ergo does not wait for it.
-func stopNodeOnStop(lc fx.Lifecycle, node gen.Node, cfg *config.Config, claims repositories.ClaimRepository) {
+func stopNodeOnStop(lc fx.Lifecycle, node gen.Node, cfg *config.Config, claims repositories.ClaimRepository, tracker *activity.Tracker) {
 	lc.Append(fx.Hook{OnStop: func(ctx context.Context) error {
+		tracker.Stop()
 		if err := stopNode(ctx, node); err != nil {
 			return err
 		}

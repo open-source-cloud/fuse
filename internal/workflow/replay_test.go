@@ -267,7 +267,7 @@ func TestReplay_ALoopIsReusedOrRunsWhole(t *testing.T) {
 	started := ok(1)
 	source.SetResultFor(loop.FunctionExecID, &started)
 	loop = source.Next(0).(*workflowactions.RunFunctionAction)
-	body, _, err := source.StartForEachIteration("loop", map[string]any{"item": 1})
+	body, _, err := source.StartForEachIteration("", 0, "loop", map[string]any{"item": 1})
 	require.NoError(t, err)
 	item := ok("last item")
 	source.SetResultFor(body.FunctionExecID, &item)

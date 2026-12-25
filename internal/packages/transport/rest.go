@@ -95,6 +95,7 @@ func (t *RESTFunctionTransport) ExecuteSync(execInfo *workflow.ExecutionInfo) (w
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
+	t.addStepKey(req, execInfo)
 	resp, err := t.client.Do(req)
 	if err != nil {
 		return workflow.NewFunctionResultError(fmt.Errorf("%s %s: %w", t.op.Method, t.op.Path, withoutURL(err)))
@@ -135,6 +136,23 @@ func withoutURL(err error) error {
 		return errInvalidURL // the parser quotes a part of the URL
 	}
 	return urlErr.Err
+}
+
+// addStepKey sends the key of the step in the header the API declares for it, or else in the usual one.
+func (t *RESTFunctionTransport) addStepKey(req *http.Request, execInfo *workflow.ExecutionInfo) {
+	name, ok := StepKeyHeader(execInfo, req.Method, func(name string) bool { return req.Header.Get(name) != "" })
+	if !ok {
+		return
+	}
+	for _, p := range t.op.Parameters {
+		if name == IdempotencyHeader && p.In == workflow.HTTPInHeader && strings.HasSuffix(strings.ToLower(p.Name), "idempotency-key") {
+			if req.Header.Get(p.Name) != "" {
+				return
+			}
+			name = p.Name
+		}
+	}
+	req.Header.Set(name, execInfo.StepKey)
 }
 
 func (t *RESTFunctionTransport) buildRequest(ctx context.Context, input *workflow.FunctionInput) (*http.Request, error) {

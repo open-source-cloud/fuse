@@ -121,6 +121,7 @@ func (e *emailPkg) send(execInfo *workflow.ExecutionInfo) (workflow.FunctionResu
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
+	m.key = execInfo.StepKey
 	res, err := e.deliver(ctx, input.GetStr("driver"), input, m)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)

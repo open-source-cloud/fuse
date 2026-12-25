@@ -80,7 +80,7 @@ func (e *agentExecutor) addPeerAgents() error {
 			},
 		})
 		t.id = system.AskAgentFullFunctionID + ":" + p.schemaID
-		t.call = func(context.Context, map[string]any) toolOutcome { return toolOutcome{err: toolCrashed} } // the engine runs it
+		t.call = func(context.Context, string, map[string]any) toolOutcome { return toolOutcome{err: toolCrashed} } // the engine runs it
 		t.slow.bound = map[string]any{"schemaId": p.schemaID}
 		t.slow.contextID = e.peerContext(p.schemaID)
 	}

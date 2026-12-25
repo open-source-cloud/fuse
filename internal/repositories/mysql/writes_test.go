@@ -2,6 +2,7 @@ package mysql_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -27,6 +28,7 @@ func TestWrites(t *testing.T) {
 				Workflows: mysql.NewWorkflowRepository(db, store, options...),
 				Journal:   mysql.NewJournalRepository(db, store, options...),
 				Traces:    mysql.NewTraceRepository(db, store, options...),
+				Claims:    mysql.NewClaimRepository(db, time.Hour),
 				Objects:   store,
 			}, graph)
 		})

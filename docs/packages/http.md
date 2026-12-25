@@ -7,6 +7,18 @@ Package id: `fuse/pkg/http`
 | `request` | Calls an API and returns the body inline |
 | `download` | Saves a URL to a file key, for files too large to pass between nodes, or returns a web page as text |
 
+## request
+
+Inputs: `host`, `path`, `method`, `body` (text), `headers`, `timeout` (seconds, default 10) and `idempotencyHeader`.
+Output: `status`, `headers`, `body` and `json`. Any answer of the server is a success, also `404` or `500`, so check
+`status` with a condition.
+
+A step can run twice, for example when a server stops in the middle of it. So that a payment is made once, requests with
+`POST` and `PATCH` carry the header `Idempotency-Key`. Its value is the same each time that step of that run is repeated.
+Stripe and many others know it. For a service that uses another name, set `idempotencyHeader`, such as
+`X-Idempotency-Key` for Mercado Pago. `none` sends no key. A header with that name in `headers` wins.
+[What Fuse guarantees](../GUARANTEES.md) says what to do when the service knows no such key.
+
 ## download
 
 Inputs: `url`, `file` (the key to save to, see [files](sheet.md#files)), `headers`, `timeout`

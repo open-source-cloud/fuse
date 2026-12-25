@@ -103,10 +103,12 @@ func currentHTTPOptions() HTTPOptions {
 
 // ExecuteRequest is the body the engine sends to POST {endpoint}/execute.
 type ExecuteRequest struct {
-	PackageID   string         `json:"packageId"`
-	FunctionID  string         `json:"functionId"`
-	WorkflowID  string         `json:"workflowId"`
-	ExecID      string         `json:"execId"`
+	PackageID  string `json:"packageId"`
+	FunctionID string `json:"functionId"`
+	WorkflowID string `json:"workflowId"`
+	ExecID     string `json:"execId"`
+	// StepKey is the same each time the step runs again, so a worker can tell that it did the work before.
+	StepKey     string         `json:"stepKey"`
 	Environment string         `json:"environment,omitempty"`
 	Input       map[string]any `json:"input"`
 	// AcceptsFiles tells the worker that the engine saves the files of its answer.
@@ -203,6 +205,7 @@ func (t *HTTPFunctionTransport) call(execInfo *workflow.ExecutionInfo, store *fi
 		FunctionID:  t.functionID,
 		WorkflowID:  string(execInfo.WorkflowID),
 		ExecID:      execInfo.ExecID.String(),
+		StepKey:     execInfo.StepKey,
 		Environment: execInfo.Environment,
 		Input:       revealInput(execInfo.Input),
 
