@@ -118,6 +118,8 @@ copying [`template.md`](template.md).
 | 0100 | [What AI nodes spent, always recorded and shown by the API](0100-ai-spend-report.md) | Proposed | 2026-12-25 |
 | 0101 | [Saved servers and their keys in the command line](0101-saved-servers-and-keys-in-the-command-line.md) | Proposed | 2026-12-25 |
 | 0102 | [Small payloads in the database row](0102-small-payloads-in-the-database.md) | Proposed | 2026-12-25 |
+| 0103 | [One commit for the writes of several runs](0103-shared-commits.md) | Proposed | 2026-12-25 |
+| 0104 | [More replicas until the database is full, then more databases](0104-how-throughput-grows.md) | Proposed | 2026-12-25 |
 
 ### Proposed backlog (not yet implemented)
 
