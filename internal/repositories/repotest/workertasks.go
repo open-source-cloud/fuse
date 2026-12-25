@@ -370,11 +370,11 @@ func (s *workerTaskSuite) overdue(t *testing.T) {
 	s.enqueue(t, "crashes")
 	var last *workertask.Task
 	for range maxTries {
-		// Long enough for the next call to come before it ends, also on a slow machine.
-		lease := 15 * shortLease
-		last = s.takeOne(t, lease)
+		last = s.takeOne(t, longLease)
 		assert.Empty(t, s.failOverdue(t, time.Hour), "a worker still has it")
-		time.Sleep(lease + shortLease)
+		_, err := s.Tasks.Renew(t.Context(), last.ID, last.Lease, shortLease)
+		require.NoError(t, err)
+		time.Sleep(3 * shortLease)
 	}
 	assert.Empty(t, s.take(t, 1, longLease), "it was handed out too many times")
 	s.enqueue(t, "waits")
