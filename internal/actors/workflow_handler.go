@@ -730,14 +730,35 @@ func resolveNodeID(cfg *config.Config) string {
 	return cfg.HA.EffectiveNodeID()
 }
 
+// The pauses between two tries of a write that the database did not answer.
+const (
+	firstStorePause   = 100 * time.Millisecond
+	longestStorePause = time.Second
+)
+
 // persistWorkflowState persists both the journal and the workflow state to the repository.
 // Call this after any state transition that should be visible to external queries (e.g. running → sleeping).
 func (a *WorkflowHandler) persistWorkflowState() {
 	a.persistJournal()
-	if err := a.workflowRepository.Save(a.workflow); err != nil {
+	if err := a.store(func() error { return a.workflowRepository.Save(a.workflow) }); err != nil {
 		a.Log().Error("failed to persist workflow state for %s: %s", a.workflow.ID(), err)
 	}
 	a.waiting.Changed(a.workflow.ID().String())
+}
+
+// store writes to the database, and writes again while it does not answer, as when it restarts. A
+// workflow that ended would stay open otherwise. It gives up after half of the lease: later, another
+// node can have taken the workflow.
+func (a *WorkflowHandler) store(write func() error) error {
+	limit := time.Now().Add(a.config.HA.LeaseTimeout / 2)
+	for pause := firstStorePause; ; pause = min(2*pause, longestStorePause) {
+		err := write()
+		if !errors.Is(err, repositories.ErrUnavailable) || time.Now().Add(pause).After(limit) {
+			return err
+		}
+		a.Log().Warning("workflow %s waits for the database: %s", a.workflow.ID(), err)
+		time.Sleep(pause)
+	}
 }
 
 func (a *WorkflowHandler) buildTrace() *internalworkflow.ExecutionTrace {
@@ -785,7 +806,7 @@ func (a *WorkflowHandler) persistJournal() {
 	if len(newEntries) == 0 {
 		return
 	}
-	if err := a.journalRepo.Append(a.workflow.ID().String(), newEntries...); err != nil {
+	if err := a.store(func() error { return a.journalRepo.Append(a.workflow.ID().String(), newEntries...) }); err != nil {
 		a.Log().Error("failed to persist journal: %s", err)
 		return
 	}
@@ -874,7 +895,7 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	a.persistJournal()
 	trace := a.buildTrace()
 	a.logEnd(trace)
-	if err := a.traceRepo.Save(trace); err != nil {
+	if err := a.store(func() error { return a.traceRepo.Save(trace) }); err != nil {
 		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
 	}
 	notifyFailure, notifyEnd := a.recordFailure(), a.recordEnd()

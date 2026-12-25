@@ -1,10 +1,15 @@
 package repositories
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"time"
 )
+
+// ErrUnavailable means that the database did not answer a write, which may have been stored or not. The
+// journal, the trace and the state of a workflow can be written again after it.
+var ErrUnavailable = errors.New("the database did not answer")
 
 // Insert is a statement that adds rows to one table: Head, then Row for each row, then Tail. A value of
 // a row is a "?" in Row.

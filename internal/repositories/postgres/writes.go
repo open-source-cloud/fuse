@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -71,10 +72,16 @@ func NewBatchWriter(pool *pgxpool.Pool, lanes int) *repositories.BatchWriter {
 
 // saveWrite commits a write, through the batch writer when there is one.
 func saveWrite(pool *pgxpool.Pool, opts repositories.StoreOptions, write repositories.Write) error {
+	var err error
 	if opts.Writer != nil {
-		return opts.Writer.Write(write)
+		err = opts.Writer.Write(write)
+	} else {
+		err = commitWrites(context.Background(), pool, write)
 	}
-	return commitWrites(context.Background(), pool, write)
+	if err != nil && !wasRolledBack(err) {
+		return fmt.Errorf("%w: %w", repositories.ErrUnavailable, err)
+	}
+	return err
 }
 
 // commitWrites stores all the writes or none.
