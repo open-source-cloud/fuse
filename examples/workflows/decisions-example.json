@@ -1,0 +1,532 @@
+{
+  "id": "decisions-example",
+  "name": "Rank products, group customers, compare scenarios, plan a queue and read an A/B test",
+  "nodes": [
+    {
+      "id": "trigger",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "curve",
+      "function": "fuse/pkg/analysis/abc-curve"
+    },
+    {
+      "id": "customers",
+      "function": "fuse/pkg/analysis/segments"
+    },
+    {
+      "id": "what-if",
+      "function": "fuse/pkg/analysis/scenarios"
+    },
+    {
+      "id": "pick-jobs",
+      "function": "fuse/pkg/analysis/choose"
+    },
+    {
+      "id": "queue",
+      "function": "fuse/pkg/analysis/schedule"
+    },
+    {
+      "id": "page-test",
+      "function": "fuse/pkg/analysis/ab-test"
+    }
+  ],
+  "edges": [
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000001",
+      "from": "trigger",
+      "to": "curve",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-09-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-10-01",
+              "units": 9,
+              "price": 90,
+              "total": 810
+            },
+            {
+              "customer": "Ana",
+              "product": "lamp",
+              "day": "2026-11-01",
+              "units": 2,
+              "price": 120,
+              "total": 240
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-12-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-06-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Bruno",
+              "product": "lamp",
+              "day": "2026-07-01",
+              "units": 3,
+              "price": 120,
+              "total": 360
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-08-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Carla",
+              "product": "hook",
+              "day": "2026-12-05",
+              "units": 4,
+              "price": 15,
+              "total": 60
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-02-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-03-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            }
+          ],
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "product"
+          ],
+          "mapTo": "groupBy"
+        },
+        {
+          "source": "schema",
+          "value": "total",
+          "mapTo": "field"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000002",
+      "from": "curve",
+      "to": "customers",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-09-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-10-01",
+              "units": 9,
+              "price": 90,
+              "total": 810
+            },
+            {
+              "customer": "Ana",
+              "product": "lamp",
+              "day": "2026-11-01",
+              "units": 2,
+              "price": 120,
+              "total": 240
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-12-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-06-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Bruno",
+              "product": "lamp",
+              "day": "2026-07-01",
+              "units": 3,
+              "price": 120,
+              "total": 360
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-08-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Carla",
+              "product": "hook",
+              "day": "2026-12-05",
+              "units": 4,
+              "price": 15,
+              "total": 60
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-02-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-03-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            }
+          ],
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": "customer",
+          "mapTo": "customer"
+        },
+        {
+          "source": "schema",
+          "value": "day",
+          "mapTo": "date"
+        },
+        {
+          "source": "schema",
+          "value": "total",
+          "mapTo": "amount"
+        },
+        {
+          "source": "schema",
+          "value": "2026-12-20",
+          "mapTo": "until"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000003",
+      "from": "customers",
+      "to": "what-if",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-09-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-10-01",
+              "units": 9,
+              "price": 90,
+              "total": 810
+            },
+            {
+              "customer": "Ana",
+              "product": "lamp",
+              "day": "2026-11-01",
+              "units": 2,
+              "price": 120,
+              "total": 240
+            },
+            {
+              "customer": "Ana",
+              "product": "vase",
+              "day": "2026-12-01",
+              "units": 10,
+              "price": 90,
+              "total": 900
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-06-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Bruno",
+              "product": "lamp",
+              "day": "2026-07-01",
+              "units": 3,
+              "price": 120,
+              "total": 360
+            },
+            {
+              "customer": "Bruno",
+              "product": "vase",
+              "day": "2026-08-01",
+              "units": 8,
+              "price": 90,
+              "total": 720
+            },
+            {
+              "customer": "Carla",
+              "product": "hook",
+              "day": "2026-12-05",
+              "units": 4,
+              "price": 15,
+              "total": 60
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-02-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            },
+            {
+              "customer": "Davi",
+              "product": "hook",
+              "day": "2026-03-01",
+              "units": 3,
+              "price": 15,
+              "total": 45
+            }
+          ],
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": {
+            "volume": 1,
+            "taxRate": 0.18
+          },
+          "mapTo": "values"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "name": "sales fall",
+              "changePercent": {
+                "volume": -20
+              }
+            },
+            {
+              "name": "new tax",
+              "values": {
+                "taxRate": 0.27
+              }
+            }
+          ],
+          "mapTo": "scenarios"
+        },
+        {
+          "source": "schema",
+          "value": [
+            {
+              "as": "revenue",
+              "expression": "item.total * values.volume"
+            },
+            {
+              "as": "tax",
+              "expression": "result.revenue * values.taxRate"
+            }
+          ],
+          "mapTo": "formulas"
+        },
+        {
+          "source": "schema",
+          "value": {
+            "net": "result.revenue - result.tax"
+          },
+          "mapTo": "ratios"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000004",
+      "from": "what-if",
+      "to": "pick-jobs",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            {
+              "job": 1,
+              "hours": 8,
+              "color": "red",
+              "profit": 300,
+              "grams": 900
+            },
+            {
+              "job": 2,
+              "hours": 2,
+              "color": "blue",
+              "due": "2026-12-28T10:00:00",
+              "profit": 120,
+              "grams": 150
+            },
+            {
+              "job": 3,
+              "hours": 3,
+              "color": "red",
+              "due": "2026-12-28",
+              "profit": 90,
+              "grams": 300
+            },
+            {
+              "job": 4,
+              "hours": 5,
+              "color": "blue",
+              "profit": 100,
+              "grams": 700
+            }
+          ],
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": "profit",
+          "mapTo": "value"
+        },
+        {
+          "source": "schema",
+          "value": {
+            "grams": 1500
+          },
+          "mapTo": "limits"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000005",
+      "from": "pick-jobs",
+      "to": "queue",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "pick-jobs.items",
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": "2026-12-28T08:00:00-03:00",
+          "mapTo": "start"
+        },
+        {
+          "source": "schema",
+          "value": [
+            "Printer 1",
+            "Printer 2"
+          ],
+          "mapTo": "machines"
+        },
+        {
+          "source": "schema",
+          "value": "hours",
+          "mapTo": "duration"
+        },
+        {
+          "source": "schema",
+          "value": "due",
+          "mapTo": "due"
+        },
+        {
+          "source": "schema",
+          "value": "color",
+          "mapTo": "setupBy"
+        },
+        {
+          "source": "schema",
+          "value": 0.25,
+          "mapTo": "setup"
+        }
+      ]
+    },
+    {
+      "id": "0196d0f0-6666-7000-a001-000000000006",
+      "from": "queue",
+      "to": "page-test",
+      "input": [
+        {
+          "source": "schema",
+          "value": [
+            {
+              "page": "old",
+              "visitors": 4000,
+              "sales": 200
+            },
+            {
+              "page": "new",
+              "visitors": 4000,
+              "sales": 260
+            }
+          ],
+          "mapTo": "items"
+        },
+        {
+          "source": "schema",
+          "value": "page",
+          "mapTo": "variant"
+        },
+        {
+          "source": "schema",
+          "value": "visitors",
+          "mapTo": "visitors"
+        },
+        {
+          "source": "schema",
+          "value": "sales",
+          "mapTo": "conversions"
+        }
+      ]
+    }
+  ]
+}

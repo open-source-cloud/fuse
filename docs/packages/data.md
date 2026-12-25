@@ -41,7 +41,8 @@ Functions that return a list put it in `items`, with its size in `count`. So the
 `system/foreach` or `sheet/csv-write`. `transform` and `merge` return `result`.
 
 Means, correlations, regressions and other mathematics are in the
-[statistics package](stats.md).
+[statistics package](stats.md). Matching payments, forecasts, schedules and other answers are in the
+[analysis package](analysis.md).
 
 A field can be nested: `address.city`, or `phones.0` for the first entry of a list. A field whose
 name really has a dot is found first.
