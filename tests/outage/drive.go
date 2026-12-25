@@ -457,7 +457,7 @@ func (d *driver) trigger(i int, name, big string, until time.Time) {
 	}
 	body, _ := json.Marshal(map[string]any{"schemaId": kind, "idempotencyKey": name + "-" + n, "input": in})
 	for time.Now().Before(until) {
-		status, _, err := d.call(http.MethodPost, "/v1/workflows/trigger", body)
+		status, answer, err := d.call(http.MethodPost, "/v1/workflows/trigger", body)
 		d.mu.Lock()
 		if err == nil && status < 300 {
 			d.runs[i].accepted, d.runs[i].at = true, int32(time.Since(d.start).Seconds())
@@ -466,6 +466,10 @@ func (d *driver) trigger(i int, name, big string, until time.Time) {
 		}
 		d.refused++
 		d.mu.Unlock()
+		if err == nil && status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusRequestTimeout {
+			d.stop(fmt.Sprintf("the engine refuses the load: %d %s", status, answer))
+			return
+		}
 		time.Sleep(2 * time.Second)
 	}
 }
