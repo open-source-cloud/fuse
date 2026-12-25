@@ -1,8 +1,8 @@
 # How many workflows a replica can run
 
-These numbers come from containers on one 4 CPU machine. Use them to compare one replica with two and
-to find what limits a deployment. They do not say what your server will do: run the test there, as
-described at the end.
+Most of these numbers come from containers on one 4 CPU machine. One section has the rates measured on a
+cloud with v0.35.0, with up to four replicas. Use them to compare one replica with more and to find what
+limits a deployment. They do not say what your server will do: run the test there, as described at the end.
 
 ## Result with v0.38.0
 
@@ -136,6 +136,56 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 | mysql, 0 ms | 1 | 1000 | 18 s | 105 MB | 200 MB | 0.00 |
 | mysql, 0 ms | 2 | 1000 | 7 s | 210 MB | 305 MB | 0.00 |
 
+## Result with v0.35.0 on a cloud, with 1, 2 and 4 replicas
+
+Measured on 2026-12-25 with the engine of commit `119a23d`, a release candidate of v0.35.0, on Laravel
+Cloud. The replicas, the MySQL database, the bucket and the load generator run apart, over the network. Each
+replica has 1 vCPU and 2 GB and up to 10 database connections, and no network to the other replicas.
+The workflow is the one with 3 steps in a row. v0.38.0 was not measured this way.
+
+| Replicas | Database | Highest rate without a growing queue | A queue grows at | First limit |
+| --- | --- | --- | --- | --- |
+| 1 | 2 GB | 40 per second | 50 per second | CPU of the replica |
+| 2 | 2 GB | 80 per second | 100 per second | Not isolated; database CPU at 76% |
+| 4 | 2 GB | 90 per second | 140 per second | Database CPU, at 99% |
+| 4 | 4 GB | 120 per second | 160 per second | Database CPU, at 96% |
+
+- **The second replica doubles the rate. After that the database is the limit.** With four replicas a larger
+  database raised the rate from 90 to 120 per second.
+- **More connections do not help a replica that has no CPU left.** One replica with 40 connections, on the
+  4 GB database, ended 36 workflows per second when 50 arrived, with its CPU at 100%.
+- **At these rates a run takes seconds, not milliseconds.** At half of the highest rate, or the nearest
+  rate measured, half of the runs ended within 1.4 s with one replica and 1.5 s with two.
+- **Past the limit nothing is lost, it waits.** All 134,193 runs ended with exactly 3 steps, and no trigger
+  was refused. At 220 per second on four replicas, half of the runs took more than 54 s.
+
+| Replicas, database | Started per second | Ended per second | Open at the end | Median time | p95 time |
+| --- | --- | --- | --- | --- | --- |
+| 1, 2 GB | 20 | 19.7 | 21 | 1.4 s | 1.8 s |
+| 1, 2 GB | 40 | 38.7 | 99 | 1.6 s | 2.6 s |
+| 1, 2 GB | 50 | 44.8 | 394 | 4.4 s | 8.4 s |
+| 1, 2 GB | 60 | 36.4 | 1,771 | 23.6 s | 36.2 s |
+| 2, 2 GB | 40 | 39.4 | 49 | 1.5 s | 3.6 s |
+| 2, 2 GB | 80 | 78.7 | 95 | 1.6 s | 6.1 s |
+| 2, 2 GB | 90 | 83.6 | 431 | 5.5 s | 12.0 s |
+| 2, 2 GB | 100 | 87.2 | 884 | 4.7 s | 14.6 s |
+| 2, 2 GB | 120 | 80.1 | 2,825 | 19.1 s | 32.6 s |
+| 4, 2 GB | 90 | 88.6 | 103 | 1.6 s | 2.2 s |
+| 4, 2 GB | 140 | 111.9 | 2,105 | 9.4 s | 20.9 s |
+| 4, 2 GB | 180 | 94.1 | 6,446 | 28.5 s | 45.6 s |
+| 4, 2 GB | 220 | 53.1 | 12,515 | 54.2 s | 63 s |
+| 4, 4 GB | 120 | 115.2 | 357 | 2.5 s | 5.3 s |
+| 4, 4 GB | 160 | 96.8 | 4,741 | 24.1 s | 40.1 s |
+
+"Ended per second" counts the runs that ended while their rate lasted. The times are those of about two
+runs per second, followed from the trigger to the stored end; runs still open after 60 s are left out,
+so the slowest rows show less than the real time.
+
+Each rate ran once, for 75 seconds. The CPU inside a replica was read only in the test with 40
+connections; for the first row it is a conclusion, from the same ceiling and a database with CPU to
+spare. In that version a run of 3 steps writes 12 objects to the bucket, so a bucket that charges per write adds to
+the cost of each run.
+
 ## Known limits of these numbers
 
 - **They move between runs.** The same engine ended 29 workflows per second in one session and 21 in
@@ -160,8 +210,7 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 - **Workflows:** they are in [`tests/load/workflows`](../tests/load/workflows). Their steps do no real
   work, so this is the cost of the engine. A step that calls an API or a model adds its own time.
 
-What it does not cover: API keys, more than
-two replicas, and runs longer than a few minutes.
+What the container test does not cover: API keys, more than two replicas, and runs longer than a few minutes.
 
 ## Run it yourself
 
@@ -185,4 +234,14 @@ without keys. It saves a workflow and starts thousands of runs, so never point i
 
 ```bash
 go run ./tests/load -urls http://replica-1:9090,http://replica-2:9090
+```
+
+To find the highest rate a deployment behind an address holds, use the
+[k6](https://grafana.com/docs/k6/) scenario. It needs only the API, takes a key, and keeps triggering at a
+fixed rate when the engine slows down, as real callers do. It starts thousands of runs too, so the same
+warning applies.
+
+```bash
+k6 run -e BASE_URL=https://fuse.example.com -e API_KEY=$FUSE_API_KEY -e RATES=20,40,80 \
+  tests/load/k6/throughput.js
 ```
