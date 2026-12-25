@@ -4,8 +4,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/open-source-cloud/fuse/internal/cluster"
-
 	"ergo.services/ergo/act"
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
@@ -13,7 +11,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
-	"github.com/open-source-cloud/fuse/internal/signals"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -186,27 +183,6 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 	return nil
 }
 
-// cancelElsewhere leaves a cancel for the replica that runs the workflow.
-func (a *WorkflowSupervisor) cancelElsewhere(msg messaging.CancelWorkflowMessage) {
-	if a.signalStore == nil {
-		a.Log().Warning("cancel requested for unknown/finished workflow %s", msg.WorkflowID)
-		return
-	}
-	wf, err := a.workflowRepository.Get(msg.WorkflowID.String())
-	if err != nil || wf == nil || wf.State().IsTerminal() {
-		a.Log().Warning("cancel requested for unknown/finished workflow %s: %v", msg.WorkflowID, err)
-		return
-	}
-	sig, err := signals.NewCancel(msg.WorkflowID, msg.Reason)
-	if err == nil {
-		_, err = a.signalStore.Enqueue(sig)
-		tellPeers(a, cluster.NoticeSignalStored)
-	}
-	if err != nil {
-		a.Log().Error("failed to pass on the cancel of workflow %s: %s", msg.WorkflowID, err)
-	}
-}
-
 // Terminate invoked on a termination process
 func (a *WorkflowSupervisor) Terminate(reason error) {
 	a.Log().Info("process terminated with reason: %s", reason)
@@ -304,7 +280,10 @@ func (a *WorkflowSupervisor) handleTrigger(msg messaging.Message, waiting *reque
 		a.Log().Info("dropping duplicate trigger for workflow %s: it is about to be tried again", id)
 		return
 	}
-	if _, gErr := a.graphService.FindByID(triggerMsg.SchemaID); errors.Is(gErr, repositories.ErrGraphNotFound) {
+	// A workflow that is saved already goes on, also when its schema was deleted since. Whoever sends a
+	// trigger for a new one checks that the schema is turned on.
+	if _, gErr := a.graphService.FindByID(triggerMsg.SchemaID); errors.Is(gErr, repositories.ErrGraphNotFound) &&
+		!a.workflowRepository.Exists(id.String()) {
 		a.Log().Error("dropping trigger for workflow %s: schema %s not found", id, triggerMsg.SchemaID)
 		return
 	}
@@ -370,7 +349,7 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 		return
 	}
 	if !waiting {
-		a.cancelElsewhere(msg)
+		cancelElsewhere(a, a.workflowRepository, a.signalStore, msg)
 		return
 	}
 	wf, err := a.workflowRepository.Get(id.String())
@@ -380,7 +359,7 @@ func (a *WorkflowSupervisor) cancelAbsent(msg messaging.CancelWorkflowMessage) {
 	}
 	if err := a.spawnWorkflowActor(wf.Graph().ID(), id, wf.Environment(), nil, true); err != nil {
 		a.Log().Error("failed to cancel waiting workflow %s: %s", id, err)
-		a.cancelElsewhere(msg) // it left the queue, so it is cancelled when it starts
+		cancelElsewhere(a, a.workflowRepository, a.signalStore, msg) // it left the queue, so it is cancelled when it starts
 	}
 }
 

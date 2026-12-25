@@ -77,6 +77,34 @@ jobs:
       - name: Helm template validation
         run: helm template fuse deploy/helm/fuse/ --values deploy/helm/fuse/values.yaml > /dev/null
 
+  # The release has a program for macOS, and the install script runs there with other tools.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Test the install script
+        run: go test -count=1 -v ./tests/install
+
+      - name: Build and start the program
+        run: |
+          make build
+          ./bin/fuse --version
+          ./bin/fuse server > fuse.log 2>&1 &
+          for _ in $(seq 30); do ./bin/fuse health && exit 0; sleep 1; done
+          cat fuse.log
+          exit 1
+
   # Stage 2: Functional tests (contract tests against real PostgreSQL and MySQL)
   functional:
     needs: build

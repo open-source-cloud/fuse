@@ -1,69 +1,41 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"path"
 
-	"github.com/open-source-cloud/fuse/internal/app/di"
-	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/workflow"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
-	"go.uber.org/fx"
 )
 
 func newMermaidCommand() *cobra.Command {
-	mermaidCmd := &cobra.Command{
+	var file string
+	cmd := &cobra.Command{
 		Use:   "mermaid",
-		Short: "Mermaid flowchart generator",
+		Short: "Print a workflow file as a Mermaid flowchart",
 		Args:  cobra.NoArgs,
-		Run: func(_ *cobra.Command, _ []string) {
-			di.Run(fx.Options(
-				di.AllModules,
-				fx.Invoke(mermaidHandler),
-			))
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if file == "" {
+				return errors.New("a workflow file is required (-c <file.json>)")
+			}
+			cmd.SilenceUsage = true
+			spec, err := os.ReadFile(file) //nolint:gosec // CLI reads a user-provided path
+			if err != nil {
+				return fmt.Errorf("read workflow file: %w", err)
+			}
+			schema, err := workflow.NewGraphSchemaFromJSON(spec)
+			if err != nil {
+				return fmt.Errorf("parse workflow file: %w", err)
+			}
+			graph, err := workflow.NewGraph(schema)
+			if err != nil {
+				return fmt.Errorf("read the graph of %s: %w", file, err)
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), graph.MermaidFlowchart())
+			return err
 		},
 	}
-	setupMermaidFlags(mermaidCmd)
-
-	return mermaidCmd
-}
-
-var mermaidSpecFile string
-
-// init initializes the workflow command flags
-func setupMermaidFlags(mermaidCmd *cobra.Command) {
-	mermaidCmd.Flags().StringVarP(&mermaidSpecFile, "config", "c", "", "Path to the workflow config file")
-}
-
-// mermaidHandler is the handler for the mermaid command that prints the mermaid flowchart to the console
-func mermaidHandler(graphService services.GraphService) {
-	// We are ok with reading the file here because we are in the CLI
-	spec, err := os.ReadFile(mermaidSpecFile) //nolint:gosec
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to read the workflow spec file")
-		return
-	}
-
-	var graph *workflow.Graph
-	specFileExt := path.Ext(mermaidSpecFile)
-	switch specFileExt {
-	case ".json":
-		schema, err := workflow.NewGraphSchemaFromJSON(spec)
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to parse workflow JSON spec file")
-			return
-		}
-		graph, err = graphService.Upsert(schema.ID, schema)
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to upsert workflow graph")
-			return
-		}
-	default:
-		log.Error().Msg("Unsupported workflow spec file type")
-		return
-	}
-
-	fmt.Println(graph.MermaidFlowchart())
+	cmd.Flags().StringVarP(&file, "config", "c", "", "Path to the workflow JSON file")
+	return cmd
 }

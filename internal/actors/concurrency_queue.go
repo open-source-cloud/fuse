@@ -136,7 +136,7 @@ func (a *ConcurrencyQueue) round() {
 }
 
 func (a *ConcurrencyQueue) admit(schemaID string) {
-	graph, err := a.graphs.FindByID(schemaID)
+	graph, err := repositories.FindGraphForExecution(a.graphs, schemaID)
 	if err != nil {
 		if !errors.Is(err, repositories.ErrGraphNotFound) {
 			a.Log().Error("failed to read the concurrency limit of schema %s: %s", schemaID, err)

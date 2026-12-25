@@ -18,8 +18,17 @@ func cronConfig(graph *workflow.Graph) *workflow.CronConfig {
 	return trigger.Cron
 }
 
-// LoadSchedules returns the cron triggers of the saved schemas. skipped names the schemas that
-// could not be read or have an invalid schedule, with the reason.
+// scheduleDefinition returns the schedule of a graph, or nil when it has no cron trigger.
+func scheduleDefinition(schemaID string, graph *workflow.Graph) (*schedule.Definition, error) {
+	cfg := cronConfig(graph)
+	if cfg == nil {
+		return nil, nil
+	}
+	return schedule.NewDefinition(schemaID, *cfg)
+}
+
+// LoadSchedules returns the cron triggers of the saved schemas. skipped names the schemas that are
+// turned off, could not be read or have an invalid schedule, with the reason.
 func LoadSchedules(graphs GraphService) (defs map[string]*schedule.Definition, skipped map[string]error, err error) {
 	items, err := graphs.ListSchemas()
 	if err != nil {
@@ -32,11 +41,13 @@ func LoadSchedules(graphs GraphService) (defs map[string]*schedule.Definition, s
 			skipped[item.SchemaID] = err
 			continue
 		}
-		cfg := cronConfig(graph)
-		if cfg == nil {
+		def, err := scheduleDefinition(item.SchemaID, graph)
+		if def == nil && err == nil {
 			continue
 		}
-		def, err := schedule.NewDefinition(item.SchemaID, *cfg)
+		if err == nil && graph.Disabled() != nil {
+			err = ErrSchemaDisabled
+		}
 		if err != nil {
 			skipped[item.SchemaID] = err
 			continue

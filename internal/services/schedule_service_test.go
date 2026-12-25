@@ -215,3 +215,28 @@ func TestScheduleService_CancelBackfill(t *testing.T) {
 	_, err = s.CancelBackfill("daily", "missing")
 	assert.ErrorIs(t, err, repositories.ErrBackfillNotFound)
 }
+
+func TestScheduleService_DisabledSchema(t *testing.T) {
+	s := newScheduleFixture(t, map[string]*workflow.TriggerConfig{"daily": cronTrigger("0 6 * * *", datedInput)})
+	require.NoError(t, s.graphs.(storedGraphs).repo.Disable("daily", workflow.Disabled{At: s.clock}))
+
+	info, err := s.Get("daily")
+	require.NoError(t, err)
+	assert.ErrorIs(t, info.Err, ErrSchemaDisabled)
+	assert.Empty(t, info.NextRuns)
+	list, err := s.List()
+	require.NoError(t, err)
+	assert.Len(t, list, 1, "it stays in the list")
+
+	_, _, err = s.Backfill("daily", BackfillRequest{From: "2026-12-01"})
+	require.ErrorIs(t, err, ErrSchemaDisabled)
+	_, err = s.Pause("daily", "")
+	require.NoError(t, err)
+	_, err = s.Resume("daily", false)
+	require.NoError(t, err)
+
+	defs, skipped, err := LoadSchedules(s.graphs)
+	require.NoError(t, err)
+	assert.Empty(t, defs)
+	assert.ErrorIs(t, skipped["daily"], ErrSchemaDisabled)
+}

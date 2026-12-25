@@ -17,8 +17,9 @@ import (
 // recovery and the claim sweep of the nodes that are left (ADR-0018).
 type WorkflowAcceptor interface {
 	// Accept saves the workflow. An empty environment means the default one. It returns
-	// repositories.ErrGraphNotFound without the schema and repositories.ErrWorkflowExists when the
-	// id is taken; after any other error nothing was accepted, and the caller may try again.
+	// repositories.ErrGraphNotFound without the schema, ErrSchemaDisabled when it is turned off and
+	// repositories.ErrWorkflowExists when the id is taken; after any other error nothing was accepted,
+	// and the caller may try again.
 	Accept(schemaID string, id workflow.ID, input map[string]any, environment string) error
 	// Accepted reports whether the workflow that holds an idempotency key was saved. It was not when
 	// its node stopped between the two, and then the next request with the key accepts it.
@@ -46,6 +47,9 @@ func (s *workflowAcceptor) Accept(schemaID string, id workflow.ID, input map[str
 	graph, err := s.graphs.FindByID(schemaID)
 	if err != nil {
 		return err
+	}
+	if graph.Disabled() != nil {
+		return fmt.Errorf("schema %s: %w", schemaID, ErrSchemaDisabled)
 	}
 	if environment == "" {
 		environment = s.environment

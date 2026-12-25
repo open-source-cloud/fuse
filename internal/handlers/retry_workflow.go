@@ -61,6 +61,7 @@ func NewRetryWorkflowHandlerFactory(
 // @Success 202 {object} dtos.RetryWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/retry [post]
@@ -111,7 +112,7 @@ func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *inter
 
 	newWfID := workflow.ID(uuid.New().String())
 	if err := h.acceptor.Accept(wf.Graph().ID(), newWfID, input, wf.Environment()); err != nil {
-		return h.SendInternalError(w, err)
+		return h.sendNotAccepted(w, wf.Graph().ID(), err)
 	}
 	h.startAccepted(wf.Graph().ID(), newWfID, input, wf.Environment())
 

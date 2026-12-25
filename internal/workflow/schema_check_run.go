@@ -478,6 +478,23 @@ func startedSchemas(function string, mapping InputMapping) []string {
 	return ids
 }
 
+// Starts reports whether a step of the schema names another workflow to start, as a sub-workflow or as
+// an agent to ask. A name that is only known when the step runs is not seen.
+func (f *GraphSchema) Starts(schemaID string) bool {
+	functions := make(map[string]string, len(f.Nodes))
+	for _, node := range f.Nodes {
+		functions[node.ID] = node.Function
+	}
+	for _, edge := range f.Edges {
+		for _, mapping := range edge.Input {
+			if slices.Contains(startedSchemas(functions[edge.To], mapping), schemaID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *schemaChecker) triggerID() string {
 	if len(c.schema.Nodes) == 0 || c.schema.Nodes[0] == nil {
 		return ""
