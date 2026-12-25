@@ -35,10 +35,10 @@ jobs:
     env:
       OLLAMA_MODEL: "llama3.1:8b" # small, stable tool-calling model (avoid qwen3/llama3.2-vision)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
