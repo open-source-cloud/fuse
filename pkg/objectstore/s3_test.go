@@ -1,6 +1,10 @@
 package objectstore
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,4 +71,33 @@ func TestNormalizeS3Endpoint(t *testing.T) {
 			assert.Equal(t, tt.wantSSL, secure)
 		})
 	}
+}
+
+// Another execution replaces the file at every request, so a read made of two requests would mix
+// two versions or fail.
+func TestS3ObjectStore_Get_readsAFileThatIsBeingReplaced(t *testing.T) {
+	t.Parallel()
+	var version atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			return // the bucket exists
+		}
+		etag := fmt.Sprintf(`"v%d"`, version.Add(1))
+		if want := r.Header.Get("If-Match"); want != "" && want != etag {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Last-Modified", "Thu, 24 Dec 2026 12:00:00 GMT")
+		_, _ = w.Write([]byte("content"))
+	}))
+	t.Cleanup(server.Close)
+	store, err := NewS3ObjectStore(t.Context(), S3Config{Endpoint: server.URL, Bucket: "files", Region: "auto"})
+	require.NoError(t, err)
+
+	data, err := store.Get(t.Context(), "files/report.pdf")
+
+	require.NoError(t, err)
+	assert.Equal(t, "content", string(data))
+	assert.EqualValues(t, 1, version.Load(), "one request reads the file")
 }

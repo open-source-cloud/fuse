@@ -115,25 +115,21 @@ func (s *S3ObjectStore) Put(ctx context.Context, key string, data []byte) error 
 
 // Get retrieves data from the S3 bucket by key.
 func (s *S3ObjectStore) Get(ctx context.Context, key string) ([]byte, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	// One request brings the size and the content. Client.GetObject asks for them apart, and fails when
+	// the object is replaced in between.
+	body, info, _, err := minio.Core{Client: s.client}.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == s3NoSuchKey {
+			return nil, ErrObjectNotFound
+		}
 		return nil, fmt.Errorf("objectstore/s3: get %q: %w", key, err)
 	}
-	defer func() { _ = obj.Close() }()
+	defer func() { _ = body.Close() }()
 
 	// Reading into a buffer of the object's size avoids the copies of a growing one.
 	var data bytes.Buffer
-	info, err := obj.Stat()
-	if err == nil {
-		data.Grow(int(info.Size) + bytes.MinRead)
-		_, err = data.ReadFrom(obj)
-	}
-	if err != nil {
-		// MinIO client returns an error when the object doesn't exist.
-		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == s3NoSuchKey {
-			return nil, ErrObjectNotFound
-		}
+	data.Grow(int(max(info.Size, 0)) + bytes.MinRead)
+	if _, err := data.ReadFrom(body); err != nil {
 		return nil, fmt.Errorf("objectstore/s3: read %q: %w", key, err)
 	}
 	return data.Bytes(), nil
