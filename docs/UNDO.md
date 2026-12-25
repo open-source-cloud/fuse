@@ -105,6 +105,9 @@ A sub-workflow that fails undoes its own steps. One that finished is not undone 
 `system/subworkflow` step of the parent an `undo`. When the parent fails while a sub-workflow runs, the
 sub-workflow is cancelled and undoes its steps first.
 
+An undo that starts a workflow which is [turned off](API.md#turn-a-workflow-off-and-on) or deleted fails, as
+a step does. The other steps are still undone, and the execution ends in error.
+
 ## Replay and retry
 
 - **Retry** of the failed step answers `409` once any undo started, because the steps before it are no

@@ -55,6 +55,14 @@ func startsChild(schema *workflow.GraphSchema) {
 	last.Input = []workflow.InputMapping{{Source: workflow.SourceSchema, Value: "child", MapTo: "schemaId"}}
 }
 
+// undoesWithChild makes the undo of the last step start the workflow "child".
+func undoesWithChild(schema *workflow.GraphSchema) {
+	schema.Nodes[len(schema.Nodes)-1].Undo = &workflow.UndoConfig{
+		Function: system.SubWorkflowFullFunctionID,
+		Input:    []workflow.InputMapping{{Source: workflow.SourceSchema, Value: "child", MapTo: "schemaId"}},
+	}
+}
+
 func TestSchemaSwitch_DisableAndEnable(t *testing.T) {
 	f := newSwitchFixture()
 	f.save(t, "child", nil)
@@ -97,10 +105,11 @@ func TestSchemaSwitch_DeleteWhileOthersStartIt(t *testing.T) {
 	f := newSwitchFixture()
 	f.save(t, "child", nil)
 	f.save(t, "parent", startsChild)
+	f.save(t, "undoer", undoesWithChild)
 
 	var inUse *services.SchemaInUseError
 	require.ErrorAs(t, f.Delete("child", false), &inUse)
-	assert.Equal(t, []string{"parent"}, inUse.UsedBy)
+	assert.ElementsMatch(t, []string{"parent", "undoer"}, inUse.UsedBy)
 	_, err := f.graphs.FindByID("child")
 	require.NoError(t, err)
 

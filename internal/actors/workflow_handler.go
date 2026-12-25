@@ -1691,7 +1691,7 @@ func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWork
 		cause = fmt.Errorf("sub-workflow %s not found", childID)
 	}
 	if a.workflow.Undoing() {
-		a.failUndo(action.ParentExecID, fmt.Sprintf("load sub-workflow: %s", cause))
+		a.failUndo(action.ParentExecID, fmt.Sprintf("start sub-workflow: %s", cause))
 		return
 	}
 	a.workflow.SetResultFor(action.ParentExecID, &workflow.FunctionResult{
