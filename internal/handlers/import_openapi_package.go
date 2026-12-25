@@ -8,6 +8,7 @@ import (
 
 	"ergo.services/ergo/gen"
 	"github.com/go-playground/validator/v10"
+	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/openapi"
@@ -103,6 +104,9 @@ func (h *ImportOpenAPIPackageHandler) HandlePost(from gen.PID, w http.ResponseWr
 		return h.SendInternalError(w, err)
 	}
 
+	if !req.DryRun {
+		tellPeers(h, cluster.NoticePackageSaved)
+	}
 	status, message := http.StatusCreated, "Package imported from OpenAPI"
 	if req.DryRun {
 		status, message = http.StatusOK, "Package converted from OpenAPI (dry run, not saved)"

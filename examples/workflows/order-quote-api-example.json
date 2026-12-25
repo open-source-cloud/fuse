@@ -1,0 +1,98 @@
+{
+  "id": "order-quote-api-example",
+  "name": "Order quote as an HTTP API",
+  "input": {
+    "schema": {
+      "type": "object",
+      "required": ["customer", "items"],
+      "properties": {
+        "customer": {
+          "type": "object",
+          "required": ["id", "tier"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "tier": { "type": "string", "enum": ["basic", "gold"] },
+            "company": { "type": ["string", "null"] }
+          }
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["sku", "quantity", "price"],
+            "properties": {
+              "sku": { "type": "string" },
+              "quantity": { "type": "integer", "minimum": 1 },
+              "price": { "type": "number", "minimum": 0 },
+              "gift": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "output": {
+    "schema": {
+      "type": "object",
+      "required": ["customer", "currency", "total"],
+      "properties": {
+        "customer": { "type": "string" },
+        "currency": { "type": "string", "enum": ["USD", "BRL"] },
+        "total": { "type": "number" }
+      }
+    }
+  },
+  "triggerConfig": {
+    "type": "webhook",
+    "webhook": {
+      "path": "/order-quotes",
+      "method": "POST",
+      "auth": { "type": "none" },
+      "request": {
+        "headers": { "names": ["X-Request-Id"] },
+        "query": {
+          "schema": {
+            "type": "object",
+            "required": ["currency"],
+            "properties": { "currency": { "type": "string", "enum": ["USD", "BRL"] } }
+          }
+        }
+      },
+      "reply": { "wait": "10s" }
+    }
+  },
+  "nodes": [
+    { "id": "trigger", "function": "fuse/pkg/debug/nil" },
+    { "id": "quote", "function": "fuse/pkg/data/transform" },
+    { "id": "reply", "function": "system/respond" }
+  ],
+  "edges": [
+    {
+      "id": "trigger-to-quote",
+      "from": "trigger",
+      "to": "quote",
+      "input": [
+        { "source": "flow", "variable": "trigger", "mapTo": "data" },
+        {
+          "source": "schema",
+          "value": {
+            "customer": "data.customer.id",
+            "currency": "data.httpRequest?.query?.currency ?? \"USD\"",
+            "total": "round(sum(map(data.items, #.price * #.quantity)) * (data.customer.tier == \"gold\" ? 0.9 : 1) * 100) / 100"
+          },
+          "mapTo": "fields"
+        }
+      ]
+    },
+    {
+      "id": "quote-to-reply",
+      "from": "quote",
+      "to": "reply",
+      "input": [
+        { "source": "schema", "value": 201, "mapTo": "status" },
+        { "source": "flow", "variable": "quote.result", "mapTo": "body" }
+      ]
+    }
+  ]
+}

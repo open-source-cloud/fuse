@@ -14,9 +14,39 @@ var ErrInputType = errors.New("wrong input type")
 // so a resumed workflow does not run the step without the value.
 const journalInputError = "inputError"
 
+// inputTypeError is an ErrInputType that knows its input.
+type inputTypeError struct {
+	param string
+	error
+}
+
+func (e *inputTypeError) Unwrap() error { return e.error }
+
 // newInputTypeError names the types and never the value, which can be private.
 func newInputTypeError(nodeID, param, expected string, value any) error {
-	return fmt.Errorf("%w: node %q: input %q expects %s, got %T", ErrInputType, nodeID, param, expected, value)
+	return &inputTypeError{
+		param: param,
+		error: fmt.Errorf("%w: node %q: input %q expects %s, got %T", ErrInputType, nodeID, param, expected, value),
+	}
+}
+
+// withoutInputs drops from err the errors about inputs that were given another value.
+func withoutInputs(err error, replaced map[string]any) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		all := joined.Unwrap()
+		left := make([]error, 0, len(all))
+		for _, e := range all {
+			left = append(left, withoutInputs(e, replaced))
+		}
+		return errors.Join(left...)
+	}
+	var typeErr *inputTypeError
+	if errors.As(err, &typeErr) {
+		if _, ok := replaced[typeErr.param]; ok {
+			return nil
+		}
+	}
+	return err
 }
 
 func journalDataFor(inputErr error) map[string]any {

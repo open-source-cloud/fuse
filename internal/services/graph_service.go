@@ -35,8 +35,6 @@ type (
 		SetActiveVersion(schemaID string, version int) error
 		// Rollback creates a new version with the content of an older version and activates it.
 		Rollback(schemaID string, toVersion int, comment string) (*workflow.SchemaVersion, error)
-		// ApplyReplicatedUpsert applies a schema from a peer cluster event (does not republish).
-		ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error
 		// EnsureNodeMetadata populates function metadata on graph nodes if not already present.
 		// This is needed when a graph is loaded from persistence without package registry access.
 		EnsureNodeMetadata(graph *workflow.Graph) error
@@ -45,21 +43,37 @@ type (
 	DefaultGraphService struct {
 		graphRepo       repositories.GraphRepository
 		packageRegistry packages.Registry
-		publisher       SchemaUpsertPublisher
+		contracts       ContractChecker
 	}
+
+	// ContractChecker refuses a schema whose input, output or webhook cannot be served.
+	ContractChecker interface {
+		CheckSchema(schema *workflow.GraphSchema) error
+	}
+
+	// GraphServiceOption configures a GraphService
+	GraphServiceOption func(*DefaultGraphService)
 )
+
+// WithContracts checks the contracts of a schema when it is saved.
+func WithContracts(contracts ContractChecker) GraphServiceOption {
+	return func(gs *DefaultGraphService) { gs.contracts = contracts }
+}
 
 // NewGraphService returns a new GraphService
 func NewGraphService(
 	graphRepo repositories.GraphRepository,
 	packageRegistry packages.Registry,
-	publisher SchemaUpsertPublisher,
+	options ...GraphServiceOption,
 ) GraphService {
-	return &DefaultGraphService{
+	gs := &DefaultGraphService{
 		graphRepo:       graphRepo,
 		packageRegistry: packageRegistry,
-		publisher:       publisher,
 	}
+	for _, option := range options {
+		option(gs)
+	}
+	return gs
 }
 
 // FindByID finds a workflow.GraphSchema by ID
@@ -117,16 +131,12 @@ func (gs *DefaultGraphService) Upsert(schemaID string, schema *workflow.GraphSch
 	if err != nil {
 		return nil, err
 	}
-	if gs.publisher != nil {
-		pubSchema := g.Schema()
-		gs.publisher.PublishLocalUpsert(pubSchema.ID, &pubSchema)
-	}
 	return g, nil
 }
 
 // ValidateSchema checks the JSON of a schema without saving it.
 func (gs *DefaultGraphService) ValidateSchema(schemaID string, schemaJSON []byte) ([]workflow.SchemaProblem, error) {
-	lookups := workflow.SchemaLookups{SchemaExists: gs.schemaExists}
+	lookups := workflow.SchemaLookups{SchemaExists: gs.schemaExists, Contracts: gs.checkContracts}
 	if gs.packageRegistry != nil {
 		lookups.Function = FunctionLookup(gs.packageRegistry)
 	}
@@ -198,18 +208,8 @@ func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment 
 	return sv, nil
 }
 
-// ApplyReplicatedUpsert applies JSON from a peer without emitting another replication event.
-func (gs *DefaultGraphService) ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error {
-	schema, err := workflow.NewGraphSchemaFromJSON(schemaJSON)
-	if err != nil {
-		return err
-	}
-	_, err = gs.upsertGraph(schemaID, schema)
-	return err
-}
-
 func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error) {
-	// API / replication event key is canonical: must match trigger and GET /schemas/{id}.
+	// the API key is canonical: must match trigger and GET /schemas/{id}.
 	if schemaID != "" {
 		schema.ID = schemaID
 	}
@@ -220,6 +220,9 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 		return nil, err
 	}
 	if err := schema.CheckA2A(); err != nil {
+		return nil, err
+	}
+	if err := gs.checkContracts(schema); err != nil {
 		return nil, err
 	}
 
@@ -243,6 +246,15 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	}
 
 	return gs.updateVersioned(graph, schema)
+}
+
+// checkContracts needs the data models to check the JSON Schemas. A service made without them, as
+// in a command that only reads a file, checks the rest.
+func (gs *DefaultGraphService) checkContracts(schema *workflow.GraphSchema) error {
+	if gs.contracts == nil {
+		return schema.CheckContract()
+	}
+	return gs.contracts.CheckSchema(schema)
 }
 
 // createVersioned creates a new graph and records it as version 1.

@@ -6,6 +6,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/handlers"
+	"github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 type (
@@ -23,10 +24,13 @@ type (
 	}
 	// WebWorker is a worker
 	WebWorker struct {
-		Name       gen.Atom
-		Pattern    string
-		Methods    []string
-		Timeout    time.Duration
+		Name    gen.Atom
+		Pattern string
+		Methods []string
+		Timeout time.Duration
+		// MaxBody, when set, makes the server read the body before a worker gets the request, up to
+		// this many bytes.
+		MaxBody    int64
 		PoolConfig WorkerPoolConfig
 	}
 )
@@ -362,6 +366,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.GetWorkflowResultHandlerName,
+				Pattern: "/v1/workflows/{workflowID}/result",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.GetWorkflowResultHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.CancelWorkflowHandlerName,
 				Pattern: "/v1/workflows/{workflowID}/cancel",
 				Methods: []string{"POST"},
@@ -398,6 +412,46 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.RetryWorkflowHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ReplayWorkflowHandlerName,
+				Pattern: "/v1/workflows/{workflowID}/replay",
+				Methods: []string{"POST"},
+				Timeout: 30 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayWorkflowHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ReplayBatchesHandlerName,
+				Pattern: "/v1/replays",
+				Methods: []string{"POST"},
+				Timeout: 30 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayBatchesHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ReplayBatchHandlerName,
+				Pattern: "/v1/replays/{batchID}",
+				Methods: []string{"GET"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ReplayBatchHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.CancelReplayBatchHandlerName,
+				Pattern: "/v1/replays/{batchID}/cancel",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.CancelReplayBatchHandlerPoolName,
 					PoolSize: 3,
 				},
 			},
@@ -444,8 +498,9 @@ func NewWorkers() *Workers {
 			{
 				Name:    handlers.WebhookHandlerName,
 				Pattern: "/v1/hooks/{path:.+}",
-				Methods: []string{"POST", "GET"},
+				Methods: []string{"POST", "GET", "PUT", "PATCH", "DELETE"},
 				Timeout: 30 * time.Second,
+				MaxBody: workflow.MaxWebhookBody,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.WebhookHandlerPoolName,
 					PoolSize: startWorkers,

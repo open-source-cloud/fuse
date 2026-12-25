@@ -23,7 +23,7 @@ func setupVersioningService(t *testing.T) services.GraphService {
 	internalPkgs := packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil)
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry, internalPkgs)
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(repo, pkgRegistry, nil)
+	return services.NewGraphService(repo, pkgRegistry)
 }
 
 // TestVersioning_FullLifecycle exercises create → update → rollback.
@@ -112,7 +112,7 @@ func TestVersioning_ExistingSchema_MigrationPath(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, repo.Save(graph))
 
-	svc := services.NewGraphService(repo, pkgRegistry, nil)
+	svc := services.NewGraphService(repo, pkgRegistry)
 
 	// GetVersionHistory on a schema with no versions returns zeroed state
 	h, err := svc.GetVersionHistory(schema.ID)

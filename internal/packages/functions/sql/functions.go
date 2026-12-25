@@ -95,6 +95,7 @@ func execMetadata() workflow.FunctionMetadata {
 
 // request is the parsed input shared by query and exec
 type request struct {
+	driver  string
 	db      *sql.DB
 	sql     string
 	args    []any
@@ -114,7 +115,7 @@ func (p *Pools) request(input *workflow.FunctionInput) (request, error) {
 		return r, ErrBadArgs
 	}
 	c, err := p.connection(input)
-	r.db, r.timeout = c.db, c.timeout
+	r.driver, r.db, r.timeout = c.driver, c.db, c.timeout
 	return r, err
 }
 
@@ -129,7 +130,8 @@ func (p *Pools) connection(input *workflow.FunctionInput) (request, error) {
 		return r, ErrBadTimeout
 	}
 	r.timeout = time.Duration(secs) * time.Second
-	db, err := p.get(input.GetStr("driver"), input.GetStr("dsn"))
+	r.driver = input.GetStr("driver")
+	db, err := p.get(r.driver, input.GetStr("dsn"))
 	r.db = db
 	return r, err
 }
@@ -205,9 +207,9 @@ func (p *functions) query(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 
 	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
-	tx, err := req.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := beginRead(ctx, req.db, req.driver, req.timeout)
 	if err != nil {
-		return workflow.NewFunctionResultError(fmt.Errorf("connect: %w", err))
+		return workflow.NewFunctionResultError(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -245,7 +247,7 @@ func (p *functions) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionRes
 
 	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
-	res, err := req.db.ExecContext(ctx, req.sql, req.args...)
+	res, err := execOne(ctx, req)
 	if err != nil {
 		return workflow.NewFunctionResultError(err)
 	}
@@ -255,6 +257,20 @@ func (p *functions) exec(execInfo *workflow.ExecutionInfo) (workflow.FunctionRes
 		output["lastInsertId"] = id
 	}
 	return workflow.NewFunctionResultSuccessWith(output), nil
+}
+
+// execOne runs exactly one statement. The Postgres driver sends a statement without args in a way
+// that accepts several, unless it was prepared; the MySQL one never accepts several.
+func execOne(ctx context.Context, req request) (sql.Result, error) {
+	if isMySQL(req.driver) {
+		return req.db.ExecContext(ctx, req.sql, req.args...)
+	}
+	stmt, err := req.db.PrepareContext(ctx, req.sql)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stmt.Close() }()
+	return stmt.ExecContext(ctx, req.args...)
 }
 
 // scanRows reads up to limit rows. With a model, each row becomes the object the model describes.

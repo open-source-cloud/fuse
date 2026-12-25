@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
+
+	"github.com/open-source-cloud/fuse/internal/cluster"
 
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/internal/tracing"
@@ -52,6 +55,8 @@ func NewWorkflowHandlerFactory(
 	claimRepo repositories.ClaimRepository,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
+	contracts *contract.Checker,
+	waiting *runwait.Hub,
 	slots repositories.SlotRepository,
 	signalStore repositories.SignalRepository,
 	failureNotifier services.FailureNotifier,
@@ -74,6 +79,8 @@ func NewWorkflowHandlerFactory(
 				claimRepo:          claimRepo,
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
+				contracts:          contracts,
+				waiting:            waiting,
 				startSlots:         startSlots,
 				slots:              slots,
 				signalStore:        signalStore,
@@ -104,6 +111,8 @@ type (
 		tracked            bool // counted by tracker as running
 		startSlots         chan struct{}
 		approvalRepo       repositories.ApprovalRepository
+		contracts          *contract.Checker
+		waiting            *runwait.Hub // told when what callers wait for may have changed
 		slots              repositories.SlotRepository
 		holdsSlot          bool                          // counts against the concurrency limit of its schema
 		waitsForSlot       bool                          // in the queue; this instance is about to stop
@@ -224,15 +233,19 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	}
 	a.startRootSpan()
 
+	if a.finishInterruptedEnd() {
+		return
+	}
 	if a.workflow.State() == internalworkflow.StateUntriggered {
+		if err := a.checkInput(); err != nil {
+			a.completeWithError("", err.Error())
+			return
+		}
 		action := a.workflow.Start()
 		a.persistJournal()
 		a.startWorkflowTimeout()
 		a.handleWorkflowAction(action)
 	} else {
-		if a.finishInterruptedEnd() {
-			return
-		}
 		unfinished := !a.isTerminalState() && a.workflow.Journal().LastSequence() > 0
 		action := a.workflow.Resume()
 		if unfinished && action.Type() == workflowactions.ActionNoop && a.workflow.AllThreadsFinished() {
@@ -248,6 +261,19 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	a.persistWorkflowState()
 }
 
+// checkInput checks the input of a workflow that is about to start, whatever triggered it. It comes
+// from the journal, because the message that starts a saved workflow may have only its id.
+func (a *WorkflowHandler) checkInput() error {
+	entries := a.workflow.Journal().Entries()
+	if _, started := internalworkflow.TriggerInput(entries); started {
+		return nil
+	}
+	input, _ := internalworkflow.AcceptedInput(entries)
+	return checkContract("the input", "the workflow", func() error {
+		return a.contracts.Input(a.workflow.Schema(), input)
+	})
+}
+
 // finishInterruptedEnd stores the end of a workflow whose node stopped after the journal had the end
 // and before the workflow itself had it. Nothing is left to run then, so it would stay open forever.
 // An ended workflow that is stored as such is here for a retry and is left alone.
@@ -256,8 +282,10 @@ func (a *WorkflowHandler) finishInterruptedEnd() bool {
 		return false
 	}
 	if a.workflow.State() == internalworkflow.StateError {
-		node, result := a.workflow.LastFailure()
-		a.failedNode, a.failReason = node, failureReason(result)
+		if a.failReason = a.workflow.FailReason(); a.failReason == "" {
+			node, result := a.workflow.LastFailure()
+			a.failedNode, a.failReason = node, failureReason(result)
+		}
 	}
 	a.sendWorkflowCompleted()
 	return true
@@ -437,6 +465,10 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 	}
 
 	a.cancelExecutionTimeout(fnResultMsg.ExecID)
+	isResponse := a.isFunction(fnResultMsg.ExecID, system.RespondFullFunctionID)
+	if isResponse {
+		a.checkResponse(&fnResultMsg.Result.Output)
+	}
 	a.workflow.SetResultFor(fnResultMsg.ExecID, &fnResultMsg.Result)
 
 	if fnResultMsg.Result.Async {
@@ -464,8 +496,32 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 
 	action := a.workflow.Next(fnResultMsg.ThreadID)
 	a.persistJournal()
+	if isResponse {
+		// Whoever waits for the reply gets it now, on any replica, while the workflow goes on.
+		a.persistWorkflowState()
+	}
 	a.advance(fnResultMsg.ThreadID, action)
 	return nil
+}
+
+// checkResponse makes a system/respond step fail when it answers with a body that does not fit the
+// output of the workflow. A reply that reports an error is not the result, so it is not checked, and
+// neither is one of a workflow whose result is another value.
+func (a *WorkflowHandler) checkResponse(output *workflow.FunctionOutput) {
+	schema := a.workflow.Schema()
+	if output.Status != workflow.FunctionSuccess || schema.Output == nil || schema.Output.Value != "" {
+		return
+	}
+	response := internalworkflow.ResponseFrom(output.Data)
+	if response.Failed() {
+		return
+	}
+	err := checkContract("the reply", "the output of the workflow", func() error {
+		return a.contracts.Output(schema, response.Body)
+	})
+	if err != nil {
+		*output = workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()})
+	}
 }
 
 func (a *WorkflowHandler) handleMsgAsyncFunctionResult(msg messaging.Message) error {
@@ -537,8 +593,8 @@ func (a *WorkflowHandler) refreshHeartbeat() {
 	if !a.config.HA.Enabled || !a.tracker.HeartbeatOlderThan(a.config.HA.LeaseTimeout/2) {
 		return
 	}
-	host, _ := os.Hostname()
-	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, 0); err != nil {
+	host, port := heartbeatAddress(a.config)
+	if err := a.claimRepo.Heartbeat(resolveNodeID(a.config), host, port); err != nil {
 		a.Log().Error("heartbeat before claim failed: %s", err)
 		return
 	}
@@ -557,6 +613,7 @@ func (a *WorkflowHandler) persistWorkflowState() {
 	if err := a.workflowRepository.Save(a.workflow); err != nil {
 		a.Log().Error("failed to persist workflow state for %s: %s", a.workflow.ID(), err)
 	}
+	a.waiting.Changed(a.workflow.ID().String())
 }
 
 func (a *WorkflowHandler) persistSnapshot() {
@@ -642,8 +699,22 @@ func (a *WorkflowHandler) checkWorkflowCompletion() {
 		a.Log().Debug("noop action but not all threads finished yet")
 		return
 	}
+	if err := a.checkResult(); err != nil {
+		a.completeWithError("", err.Error())
+		return
+	}
 	a.workflow.SetState(internalworkflow.StateFinished)
 	a.sendWorkflowCompleted()
+}
+
+func (a *WorkflowHandler) checkResult() error {
+	schema, outputs := a.workflow.Schema(), a.workflow.AggregatedOutputSnapshot()
+	if schema.AnsweredFailure(outputs) {
+		return nil
+	}
+	return checkContract("the result", "the output of the workflow", func() error {
+		return a.contracts.Output(schema, schema.Result(outputs))
+	})
 }
 
 // completeWithStepError ends the workflow because of a step that failed and has no error edge.
@@ -665,7 +736,12 @@ func failureReason(result *workflow.FunctionResult) string {
 // completeWithError ends the workflow in error. nodeID is empty when no single node failed.
 func (a *WorkflowHandler) completeWithError(nodeID, reason string) {
 	a.failedNode, a.failReason = nodeID, reason
-	a.workflow.SetState(internalworkflow.StateError)
+	if nodeID == "" {
+		a.Log().Warning("workflow %s failed: %s", a.workflow.ID(), reason)
+		a.workflow.Fail(reason)
+	} else {
+		a.workflow.SetState(internalworkflow.StateError)
+	}
 	a.persistJournal()
 	a.sendWorkflowCompleted()
 }
@@ -831,7 +907,6 @@ func (a *WorkflowHandler) cancelWorkflow() {
 }
 
 func (a *WorkflowHandler) handleMsgWorkflowTimeout() error {
-	a.Log().Warning("workflow timeout for %s", a.workflow.ID())
 	a.completeWithError("", "the workflow did not finish within its timeout")
 	return nil
 }
@@ -930,6 +1005,16 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 
 func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions.Action) {
 	execAction := action.(*workflowactions.RunFunctionAction)
+	if next, reused := a.workflow.CompleteReused(execAction.FunctionExecID); reused {
+		a.persistJournal()
+		if next == nil {
+			a.completeWithStepError(execAction.FunctionExecID)
+			return
+		}
+		a.advance(execAction.ThreadID, next)
+		return
+	}
+
 	if a.failOnInputError(execAction) {
 		return
 	}
@@ -1246,6 +1331,7 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 	sig, err := signals.NewSubWorkflowCompleted(subCompletedMsg.Args.(messaging.SubWorkflowCompletedMessage))
 	if err == nil {
 		_, err = a.signalStore.Enqueue(sig)
+		tellPeers(a, cluster.NoticeSignalStored)
 	}
 	if err != nil {
 		a.Log().Error("failed to store the result for parent workflow %s: %s", ref.ParentWorkflowID, err)

@@ -92,6 +92,7 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			graph_schema_tags,
 			package_functions,
 			package_tags,
+			replay_batches,
 			workflows,
 			graph_schemas,
 			packages,
@@ -224,7 +225,7 @@ func TestPostgresGraphService_Upsert_RepairsASchemaWithoutDefinition(t *testing.
 		internal := packages.NewInternal(llm.NewRegistry(nil, ""), registry, nil)
 		packageService := services.NewPackageService(repositories.NewMemoryPackageRepository(), registry, internal)
 		require.NoError(t, packageService.RegisterInternalPackages())
-		return services.NewGraphService(postgres.NewGraphRepository(pool, store), registry, nil)
+		return services.NewGraphService(postgres.NewGraphRepository(pool, store), registry)
 	}
 	schema := mocks.SmallTestGraphSchema()
 	_, err = serviceOn(objectstore.NewMemoryObjectStore()).Upsert(schema.ID, schema)

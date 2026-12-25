@@ -51,6 +51,21 @@ func (c *Client) GetWorkflow(ctx context.Context, workflowID string) (*WorkflowS
 	return &out, nil
 }
 
+// GetWorkflowResult returns the result of a workflow (GET /v1/workflows/{workflowID}/result). With a
+// positive wait the engine holds the reply until the workflow ends, up to its own limit. While
+// there is no result, the Status says how the workflow is and ResultURL is set.
+func (c *Client) GetWorkflowResult(ctx context.Context, workflowID string, wait time.Duration) (*WorkflowResult, error) {
+	query := url.Values{}
+	if wait > 0 {
+		query.Set("wait", wait.String())
+	}
+	var out WorkflowResult
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows", workflowID, "result"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // notFoundGrace is how long WaitForWorkflow keeps polling while the engine answers 404 for a
 // workflow it has never seen. A trigger returns before the engine stores the workflow, so a
 // short run of 404s is normal; a longer one means a wrong id.

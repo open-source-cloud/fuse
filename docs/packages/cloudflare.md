@@ -75,9 +75,12 @@ base64, so the model must accept that.
 - **workflows**: set `instanceId` in `start`, so that a node that runs again does not start a second
   instance.
 - **pipelines**, **k2**: `streamId` is the first part of the stream's endpoint. K2 is in beta.
+- **d1**: `sql` of `query` must be written in the workflow, and values go in `params`, so that data
+  never becomes part of the statement. In `batch`, give each statement its values in `params` too.
 - **basin-sql**: `response` is Cloudflare's answer as it comes, because its fields are not
   documented.
-- **analytics**: `sql` asks for JSON when the query has no `FORMAT`.
+- **analytics**: `sql` asks for JSON when the query has no `FORMAT`. This and `basin-sql` take no
+  parameters, so do not build their text from data you do not trust.
 
 ## Everything else
 

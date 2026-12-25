@@ -55,6 +55,7 @@ func postTrigger(t *testing.T, process gen.Process, store idempotency.Store, wor
 		idempotencyTTL:     time.Hour,
 		defaultEnvironment: "default",
 		environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
+		graphService:       graphService,
 		acceptor:           newTestAcceptor(graphService, workflows),
 	}
 	h.Process = process

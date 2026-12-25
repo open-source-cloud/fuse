@@ -70,9 +70,9 @@ HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`cancel_workflow`, `retry_workflow`, `resolve_awakeable`, `upsert_data_model`,
-`create_data_model_from_sql`, `upsert_data_table`) needs `write`, and errors come back with the same codes as
-the REST API.
+`cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
+`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`) needs `write`,
+and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -85,11 +85,16 @@ same machine, turn the keys on.
 | `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow_result` | `GET /v1/workflows/{workflowID}/result` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
 | `list_workflows` | `GET /v1/workflows` |
 | `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
 | `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
+| `replay_workflow` | `POST /v1/workflows/{workflowID}/replay` |
+| `replay_workflows` | `POST /v1/replays` |
+| `get_replay_batch` | `GET /v1/replays/{batchID}` |
+| `cancel_replay_batch` | `POST /v1/replays/{batchID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
@@ -103,8 +108,9 @@ same machine, turn the keys on.
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
 
 `list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
-that a page stays small in the context of an agent. `cancel_workflow` is marked as destructive, and
-clients that follow the MCP hints ask the person before they call it.
+that a page stays small in the context of an agent. `cancel_workflow` and
+`cancel_replay_batch` are marked as destructive, and clients that follow the MCP hints ask the person
+before they call them.
 
 ---
 
@@ -199,9 +205,14 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `INVALID_INPUT` | 400 | The request does not fit the types a workflow declares. `problems` has a message for each field |
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `METHOD_NOT_ALLOWED` | 405 | The webhook has another method |
+| `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
+| `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
@@ -243,6 +254,7 @@ Starts a new workflow instance for the given schema.
 | Idempotency key | string | no | `idempotencyKey` |
 | Environment | string | no | `environment` |
 | Input | object | no | `input` |
+| Wait | duration | no | `wait` |
 
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
@@ -259,13 +271,19 @@ when the trigger node is `start`. Webhook, event, cron and message triggers fill
 }
 ```
 
-**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`).
+**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`). With `wait`, for example `"10s"`, also
+the `status` and the `output` or `error` of a workflow that ended in time, and otherwise a `202` with a
+`resultUrl`. An input that does not fit the type the workflow declares gets a `400`. See
+[Workflows as APIs](WORKFLOW-APIS.md).
 
 ```bash
 curl -X POST http://localhost:9090/v1/workflows/trigger \
   -H "Content-Type: application/json" \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
+
+**`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
+`202` while it goes on. `?wait=10s` waits for it.
 
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
@@ -618,7 +636,10 @@ Routes are looked up on every request, so a schema saved on any replica is route
   `telegramWebhook` (`action` is `set`, `deleted` or `failed`, with `error`); the schema is saved
   either way. See [the Telegram package](packages/telegram.md).
 
-A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
+`auth`, `request` and `reply` turn a webhook into an API that takes checked JSON and answers with the
+result of the workflow: see [Workflows as APIs](WORKFLOW-APIS.md).
+
+A failed signature returns `400` (`401` with `auth`); a secret reference that cannot be resolved returns `500`.
 
 Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
 removed after startup apply without a restart. `cron.timezone` is honored.
@@ -648,6 +669,20 @@ curl -X POST "http://localhost:9090/v1/workflows/$WF_ID/execs/$EXEC_ID" \
 
 A step that waits for a person ([approvals](#approvals)) refuses this call with 409
 `APPROVAL_REQUIRED`: only the link sent to the person answers it.
+
+---
+
+## Replays
+
+Run an ended execution again from any step, or many of them. [REPLAY.md](REPLAY.md) explains which steps
+run and which effects are repeated.
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/workflows/{workflowID}/replay` | Replays one execution. `202` with the new `workflowId` |
+| `POST /v1/replays` | Replays many executions of a schema. `202` with a `batchId` |
+| `GET /v1/replays/{batchID}` | Progress of a batch, and its executions, 100 at a time |
+| `POST /v1/replays/{batchID}/cancel` | Stops the batch from starting more |
 
 ---
 
@@ -725,7 +760,7 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).

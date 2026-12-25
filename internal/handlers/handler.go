@@ -61,6 +61,10 @@ func (h *Handler) BindJSON(_ http.ResponseWriter, r *http.Request, v any) error 
 
 // SendJSON sends a JSON response to the client
 func (h *Handler) SendJSON(w http.ResponseWriter, status int, v interface{}) error {
+	return writeJSON(w, status, v)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) error {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, QUERY")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")

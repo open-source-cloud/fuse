@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-01
 - Deciders: FUSE maintainers
+- Changed by: [ADR-0065](0065-node-discovery-is-optional-and-only-carries-notices.md) (discovery modes; the schema replication is removed)
 
 > Backfill ADR: records a foundational decision already implemented.
 
@@ -65,7 +66,8 @@ infrastructure.** Three mechanisms:
    propagate via an ergo **Event** (`fuse_graph_schema_upsert`): the `SchemaReplicationActor`
    monitors peers (static list or etcd-discovered) and applies replicated upserts idempotently,
    so [ADR-0014](0014-schema-versioning-and-rollback.md) versions stay consistent across nodes.
-   *Since v0.35.0 this actor only runs with the memory driver.* With a shared database every node
+   *Since v0.35.0 this actor only runs with the memory driver, and
+   [ADR-0065](0065-node-discovery-is-optional-and-only-carries-notices.md) removed it.* With a shared database every node
    reads the schemas from it. Monitoring a peer made ergo hold a lock until the peer answered, up
    to 5 seconds, and two nodes that started together waited for each other: no workflow could start
    in that time.
@@ -109,7 +111,7 @@ infrastructure.** Three mechanisms:
 
 - Code: `internal/repositories/claim.go` (+ `postgres/claim.go`),
   `internal/actors/workflow_claim_actor.go`, `internal/actors/pg_listener_actor.go`,
-  `internal/repositories/postgres/listener.go`, `internal/actors/schema_replication_actor.go`,
+  `internal/repositories/postgres/listener.go`,
   `internal/app/fuse.go` (ergo cluster + etcd registrar). Config: `HAConfig`, `ClusterConfig`
   (`internal/app/config/config.go`).
 - Related: [ADR-0002](0002-ergo-actor-model-for-workflow-execution.md),

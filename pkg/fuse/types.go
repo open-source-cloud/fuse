@@ -41,6 +41,9 @@ type TriggerWorkflowRequest struct {
 	Environment string `json:"environment,omitempty"`
 	// Input is passed to the trigger node; edges read it with a flow mapping from that node.
 	Input map[string]any `json:"input,omitempty"`
+	// Wait is how long to wait for the result, for example "10s". The engine caps it. Without it
+	// the reply comes as soon as the workflow is triggered.
+	Wait string `json:"wait,omitempty"`
 }
 
 // TriggerWorkflowResponse is the result of a trigger (HTTP or webhook).
@@ -50,12 +53,31 @@ type TriggerWorkflowResponse struct {
 	Code         string `json:"code"`
 	Deduplicated bool   `json:"deduplicated,omitempty"`
 	Environment  string `json:"environment,omitempty"`
+	// Status and what follows are only set when the request has a Wait. ResultURL is set when the
+	// result did not come in time; read it later with GetWorkflowResult.
+	Status    string `json:"status,omitempty"`
+	Output    any    `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	ResultURL string `json:"resultUrl,omitempty"`
+}
+
+// WorkflowResult is the result of an execution, or its state while there is none.
+type WorkflowResult struct {
+	SchemaID   string `json:"schemaId"`
+	WorkflowID string `json:"workflowId"`
+	Status     string `json:"status"`
+	Output     any    `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	// ResultURL is only set while there is no result.
+	ResultURL string `json:"resultUrl,omitempty"`
 }
 
 // WorkflowStatus is the current state of one workflow execution.
 type WorkflowStatus struct {
 	WorkflowID string `json:"workflowId"`
 	Status     string `json:"status"`
+	// ReplayOf is the execution this one replays, if any.
+	ReplayOf string `json:"replayOf,omitempty"`
 	// FailureNotices are the notices about the failure of the workflow, when it has any.
 	FailureNotices []FailureNotice `json:"failureNotices,omitempty"`
 }

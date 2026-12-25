@@ -46,7 +46,7 @@ func newLiveEditGraphService(t *testing.T) services.GraphService {
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry, internalPackages)
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
 
-	return services.NewGraphService(memGraphRepo, pkgRegistry, nil)
+	return services.NewGraphService(memGraphRepo, pkgRegistry)
 }
 
 // Node ids inside mocks.SmallTestGraphSchema that this file manipulates.

@@ -9,6 +9,12 @@ type ClaimedWorkflow struct {
 	State      string
 }
 
+// NodeAddress is where other nodes reach a node.
+type NodeAddress struct {
+	Host string
+	Port uint16
+}
+
 // ClaimRepository manages HA workflow claiming and node heartbeats.
 type ClaimRepository interface {
 	// ClaimWorkflows atomically claims unclaimed workflows, and those of nodes that died, for the
@@ -29,6 +35,10 @@ type ClaimRepository interface {
 
 	// Heartbeat upserts the node's heartbeat record.
 	Heartbeat(nodeID string, host string, port int) error
+
+	// LiveNodes returns the nodes with a heartbeat within the given timeout that accept
+	// connections from other nodes, that is, whose heartbeat carries a port.
+	LiveNodes(timeout time.Duration) ([]NodeAddress, error)
 
 	// FindStaleNodes returns node IDs whose last heartbeat is older than the given timeout.
 	FindStaleNodes(timeout time.Duration) ([]string, error)

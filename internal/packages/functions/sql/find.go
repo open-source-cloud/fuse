@@ -111,7 +111,7 @@ func Find(ctx context.Context, from TableSource, q FindQuery) (*Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTableSetup, err)
 	}
-	t := &modelTable{request: request{db: db}, layout: l, model: from.Model}
+	t := &modelTable{request: request{driver: from.Driver, db: db}, layout: l, model: from.Model}
 	return t.find(ctx, q)
 }
 

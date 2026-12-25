@@ -15,6 +15,7 @@ type (
 	GetWorkflowHandler struct {
 		Handler
 		workflowRepo repositories.WorkflowRepository
+		replayRepo   repositories.ReplayRepository
 		failures     repositories.FailureRepository
 	}
 	// GetWorkflowHandlerFactory is a factory for creating GetWorkflowHandler actors
@@ -29,11 +30,16 @@ const (
 )
 
 // NewGetWorkflowHandlerFactory creates a new GetWorkflowHandlerFactory
-func NewGetWorkflowHandlerFactory(workflowRepo repositories.WorkflowRepository, failures repositories.FailureRepository) *GetWorkflowHandlerFactory {
+func NewGetWorkflowHandlerFactory(
+	workflowRepo repositories.WorkflowRepository,
+	replayRepo repositories.ReplayRepository,
+	failures repositories.FailureRepository,
+) *GetWorkflowHandlerFactory {
 	return &GetWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &GetWorkflowHandler{
 				workflowRepo: workflowRepo,
+				replayRepo:   replayRepo,
 				failures:     failures,
 			}
 		},
@@ -49,6 +55,7 @@ func NewGetWorkflowHandlerFactory(workflowRepo repositories.WorkflowRepository, 
 // @Success 200 {object} dtos.GetWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/{workflowID} [get]
 func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
@@ -62,7 +69,12 @@ func (h *GetWorkflowHandler) HandleGet(_ gen.PID, w http.ResponseWriter, r *http
 		return h.SendNotFound(w, "workflow not found", EmptyFields)
 	}
 
-	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String()}
+	replayOf, err := h.replayRepo.FindSource(workflowID)
+	if err != nil {
+		return h.SendInternalError(w, err)
+	}
+
+	resp := dtos.GetWorkflowResponse{WorkflowID: workflowID, Status: wf.State().String(), ReplayOf: replayOf}
 	if wf.State() == internalworkflow.StateError {
 		f, findErr := h.failures.FindByWorkflow(workflowID)
 		if findErr != nil && !errors.Is(findErr, repositories.ErrFailureNotFound) {

@@ -11,6 +11,9 @@ import (
 // sqlPackagePrefix is the function id prefix of the sql package (fuse/pkg/sql).
 const sqlPackagePrefix = "fuse/pkg/sql/"
 
+// d1QueryFunctionID runs SQL on a Cloudflare D1 database, with its values in params.
+const d1QueryFunctionID = "fuse/pkg/cloudflare/d1/query"
+
 // sftpPackagePrefix and sshPackagePrefix are the function id prefixes of the packages that open
 // SSH connections.
 const (
@@ -53,7 +56,7 @@ var ErrA2AAgentFromFlow = errors.New("the url input of a fuse/pkg/a2a node must 
 
 // ErrSQLTextNotStatic is returned when a schema builds the SQL text of a sql node from data
 // that is not written in the schema. Values must go in args, bound as parameters.
-var ErrSQLTextNotStatic = errors.New("the sql input of a fuse/pkg/sql node must be written in the schema; pass values in args, which are bound as parameters")
+var ErrSQLTextNotStatic = errors.New("the sql input of a node must be written in the schema; pass values in args (params on Cloudflare D1), which are bound as parameters")
 
 // ErrSQLTableNotStatic is returned when run-time data picks the table of a sql node.
 var ErrSQLTableNotStatic = errors.New("the table input of a fuse/pkg/sql node must be written in the schema, so that run-time data cannot pick another table")
@@ -74,7 +77,7 @@ func IsStaticInputError(err error) bool {
 
 // CheckStaticInputs refuses mappings that let run-time data reach inputs that must be fixed by
 // the schema author:
-//   - the sql input of a sql node must be a literal schema string: flow data, secrets,
+//   - the sql input of a sql or Cloudflare D1 node must be a literal schema string: flow data, secrets,
 //     credentials and {{...}} references would be pasted into the statement (SQL injection);
 //   - the table input of a sql node must be one too, so a caller cannot pick another table;
 //   - the command input of an ssh node must be a literal schema string, for the same reason;
@@ -106,7 +109,7 @@ func (f *GraphSchema) CheckStaticInputs() error {
 
 func checkStaticMapping(function string, m InputMapping) error {
 	switch {
-	case strings.HasPrefix(function, sqlPackagePrefix) && m.MapTo == "sql":
+	case (strings.HasPrefix(function, sqlPackagePrefix) || function == d1QueryFunctionID) && m.MapTo == "sql":
 		if !isPlainSchemaText(m) {
 			return ErrSQLTextNotStatic
 		}

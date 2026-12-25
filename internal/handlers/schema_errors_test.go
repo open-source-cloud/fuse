@@ -48,7 +48,7 @@ func newTestGraphService(t *testing.T) services.GraphService {
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
 		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry, nil)
+	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry)
 }
 
 func decodeError(t *testing.T, w *httptest.ResponseRecorder) dtos.ErrorResponse {
@@ -83,6 +83,7 @@ func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
 				idempotencyTTL:     time.Hour,
 				defaultEnvironment: "default",
 				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
+				graphService:       graphService,
 				acceptor:           newTestAcceptor(graphService, repositories.NewMemoryWorkflowRepository()),
 			}
 			h.Process = process
