@@ -568,6 +568,8 @@ happens, with a warning in the log, when the expression fails.
   count but do not wait, so the limit can be passed for a while.
 - A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
   start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+- At most 100 workflows can wait one for the other. The next one is refused, and its step fails. A
+  sub-workflow with `async` does not count, so a workflow can start its own next round that way.
 
 `priority` is optional too. It is an expression that gives a number from -1000 to 1000, and decides
 which of those that wait for the same limit starts first:

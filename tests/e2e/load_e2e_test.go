@@ -41,6 +41,10 @@ const (
 	loadDrain  = 3 * time.Minute
 	loadReport = 30 * time.Second
 	loadTable  = "load_runs"
+
+	restBudget     = 4 * time.Minute
+	restGoroutines = 50
+	restHeap       = 40e6
 )
 
 type loadKind struct {
@@ -64,12 +68,17 @@ type load struct {
 	hc    *http.Client
 	begun time.Time
 	nodes []*fuse.Client
+	idle  []idle
+	open  float64 // workflows of the tests before that still wait for something
 
 	mu       sync.Mutex
 	runs     []*loadRun
 	refused  int
 	restarts int
 }
+
+// idle is what a copy uses before the load.
+type idle struct{ goroutines, heap float64 }
 
 func loadSetting(t *testing.T, name string, fallback time.Duration) time.Duration {
 	t.Helper()
@@ -90,6 +99,8 @@ func newLoad(t *testing.T) *load {
 		c, err := fuse.NewClient(u, fuse.WithHTTPClient(l.hc))
 		require.NoError(t, err)
 		l.urls, l.nodes = append(l.urls, u), append(l.nodes, c)
+		l.open += l.gauge(u, "fuse_workflows_active")
+		l.idle = append(l.idle, idle{l.gauge(u, "go_goroutines"), l.gauge(u, "go_memstats_heap_inuse_bytes")})
 	}
 	return l
 }
@@ -323,8 +334,31 @@ func TestLoad_everyAcceptedWorkflowEndsAsItShould(t *testing.T) {
 	stopWatching()
 	background.Wait()
 	l.report()
+	l.atRest()
 
 	l.verify(kinds, dsn)
+}
+
+// atRest checks that a copy keeps nothing of the workflows that ended. Go gives memory back at its
+// next collection, which comes within two minutes on an idle engine.
+func (l *load) atRest() {
+	// A workflow that was open before can be on another copy now, because copies were killed.
+	assert.Eventually(l.t, func() bool {
+		var open float64
+		for _, u := range l.urls {
+			open += l.gauge(u, "fuse_workflows_active")
+		}
+		return open <= l.open
+	}, restBudget, 5*time.Second, "more than the %.0f workflows from before are active", l.open)
+	for i, u := range l.urls {
+		assert.Eventually(l.t, func() bool {
+			return l.gauge(u, "go_goroutines") > 0 &&
+				l.gauge(u, "go_goroutines") < l.idle[i].goroutines+restGoroutines &&
+				l.gauge(u, "go_memstats_heap_inuse_bytes") < l.idle[i].heap+restHeap
+		}, restBudget, 5*time.Second, "%s does not come to rest", u)
+		l.t.Logf("%s at rest: %.0f goroutines, %.0f before the load. Heap %.0f MB, %.0f before", u, l.gauge(u, "go_goroutines"),
+			l.idle[i].goroutines, l.gauge(u, "go_memstats_heap_inuse_bytes")/1e6, l.idle[i].heap/1e6)
+	}
 }
 
 func (l *load) verify(kinds []*loadKind, dsn string) {

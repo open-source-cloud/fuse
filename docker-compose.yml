@@ -7,6 +7,7 @@
 #   load    – 2 Fuse nodes with CPU and memory limits (pre-built image, `make load-test`)
 #   e2e-mysql – the same as e2e, on MySQL             (needs E2E_DB_DRIVER=mysql)
 #   rehearsal – 2 Fuse nodes that cannot reach each other, on MySQL and S3, set up as in production
+#   rehearsal-postgres – the same, on PostgreSQL      (needs E2E_DB_DRIVER=postgres)
 #   cloud   – AWS, GCP and Azure emulators            (for `make test-cloud`)
 #
 # Examples:
@@ -110,7 +111,8 @@ x-fuse-env-e2e: &fuse-env-e2e
 x-fuse-env-rehearsal: &fuse-env-rehearsal
   HOST: "0.0.0.0"
   LOG_LEVEL: "info"
-  DB_DRIVER: "mysql"
+  DB_DRIVER: "${E2E_DB_DRIVER:-mysql}"
+  DB_POSTGRES_DSN: "postgres://fuse:fuse@postgres:5432/fuse?sslmode=disable&search_path=fuse_e2e"
   DB_MYSQL_DSN: "fuse:fuse@tcp(mysql:3306)/fuse"
   OBJECT_STORE_DRIVER: "s3"
   OBJECT_STORE_S3_BUCKET: "fuse-rehearsal"
@@ -205,9 +207,12 @@ x-fuse-load-service: &fuse-load-service
     start_period: 30s
 
 x-fuse-rehearsal-service: &fuse-rehearsal-service
-  image: fuse-app:test
-  profiles: ["rehearsal"]
+  profiles: ["rehearsal", "rehearsal-postgres"]
   restart: "no"
+  # Longer than SHUTDOWN_TIMEOUT, so a replacement is as gentle as in production.
+  stop_grace_period: 40s
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   mem_limit: "${REHEARSAL_MEMORY:-2g}"
   depends_on:
     fuse-migrate:
@@ -223,7 +228,7 @@ services:
   postgres:
     image: postgres:17
     container_name: fuse-postgres
-    profiles: ["infra", "ha", "e2e", "load"]
+    profiles: ["infra", "ha", "e2e", "rehearsal-postgres", "load"]
     ports:
       - "${PG_PORT:-5432}:5432"
     environment:
@@ -234,6 +239,8 @@ services:
       - fuse-pg-data:/var/lib/postgresql/data
     networks:
       - fuse-network
+      - copy-1
+      - copy-2
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fuse"]
       interval: 5s
@@ -268,7 +275,7 @@ services:
   s3:
     image: rustfs/rustfs:latest
     container_name: fuse-s3
-    profiles: ["infra", "ha", "e2e", "e2e-mysql", "rehearsal", "load"]
+    profiles: ["infra", "ha", "e2e", "e2e-mysql", "rehearsal", "rehearsal-postgres", "load"]
     ports:
       - "${S3_PORT:-9000}:9000"
     environment:
@@ -315,7 +322,7 @@ services:
   mail:
     image: axllent/mailpit:v1.35.1
     container_name: fuse-mail
-    profiles: ["e2e", "e2e-mysql", "rehearsal"]
+    profiles: ["e2e", "e2e-mysql", "rehearsal", "rehearsal-postgres"]
     ports:
       - "${MAIL_PORT:-8025}:8025"
     networks:
@@ -416,7 +423,7 @@ services:
 
   fuse-pg-init:
     image: postgres:17
-    profiles: ["e2e"]
+    profiles: ["e2e", "rehearsal-postgres"]
     restart: "no"
     entrypoint:
       [
@@ -431,8 +438,8 @@ services:
         condition: service_healthy
 
   fuse-migrate:
-    image: fuse-app:test
-    profiles: ["e2e", "e2e-mysql", "rehearsal"]
+    image: "${FUSE_IMAGE_MIGRATE:-fuse-app:test}"
+    profiles: ["e2e", "e2e-mysql", "rehearsal", "rehearsal-postgres"]
     command: ["/fuse", "migrate"]
     restart: "no"
     environment:
@@ -601,6 +608,7 @@ services:
 
   fuse-rehearsal-1:
     <<: *fuse-rehearsal-service
+    image: "${FUSE_IMAGE_1:-fuse-app:test}"
     container_name: fuse-rehearsal-1
     hostname: fuse-rehearsal-1
     networks:
@@ -620,6 +628,7 @@ services:
 
   fuse-rehearsal-2:
     <<: *fuse-rehearsal-service
+    image: "${FUSE_IMAGE_2:-fuse-app:test}"
     container_name: fuse-rehearsal-2
     hostname: fuse-rehearsal-2
     networks:

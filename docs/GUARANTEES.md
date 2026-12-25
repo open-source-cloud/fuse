@@ -98,5 +98,6 @@ payment that nobody wrote down could then be made again without a trace.
 
 Two replicas run workflows of three steps while the test kills a replica, or the database, with `kill -9`. Then it
 counts the runs that were lost, stayed open or ended twice, and the steps that ran too early or twice. The results are
-in [Capacity](CAPACITY.md#faults). The reasons are in [ADR-0105](adr/0105-no-step-before-the-commit.md) and
+in [Capacity](CAPACITY.md#faults). CI also takes the database away for 5 and for 45 seconds, and replaces the replicas by
+a new version and back, on MySQL and PostgreSQL. [Every promise and its tests](../tests/behavior/catalog.go). The reasons are in [ADR-0105](adr/0105-no-step-before-the-commit.md) and
 [ADR-0106](adr/0106-step-keys.md).

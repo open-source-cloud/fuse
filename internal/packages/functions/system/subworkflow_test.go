@@ -36,10 +36,11 @@ func TestSubWorkflowFunctionMetadata_InputParameters(t *testing.T) {
 func TestSubWorkflowFunctionMetadata_OutputParameters(t *testing.T) {
 	meta := SubWorkflowFunctionMetadata()
 
-	assert.Len(t, meta.Output.Parameters, 3)
+	assert.Len(t, meta.Output.Parameters, 4)
 	assert.Equal(t, "workflowId", meta.Output.Parameters[0].Name)
 	assert.Equal(t, "status", meta.Output.Parameters[1].Name)
 	assert.Equal(t, "output", meta.Output.Parameters[2].Name)
+	assert.Equal(t, "error", meta.Output.Parameters[3].Name)
 }
 
 func TestSubWorkflowFunction_ReturnsSuccess(t *testing.T) {

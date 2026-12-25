@@ -1,4 +1,4 @@
-.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test e2e-measured test-reports test-race fuzz mutation coverage behavior cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -22,12 +22,41 @@ install-gotestsum:
 	go install gotest.tools/gotestsum@latest
 
 test: install-gotestsum docs/docs.go
-	$(GOTESTSUM) --junitfile test-report.xml --format testdox -- ./pkg/... ./internal/... ./tests/...
+	@mkdir -p reports
+	$(GOTESTSUM) --junitfile test-report.xml --jsonfile reports/test.json --format testdox -- ./pkg/... ./internal/... ./tests/...
+
+# Every test with the race detector. The CLI tests start the whole engine, and ergo itself has races
+# while it starts, so they are left out: e2e-measured looks for races in the built engine instead.
+# The race detector makes the code up to 20 times slower, so the tests that check how long a function takes
+# run only in `make test`.
+TIMED_TESTS = ^(TestReconcile_ManyEqualAmounts|TestForecast_Weeks|TestConvert_AdversarialDocuments_AreBounded)$$
+test-race: docs/docs.go
+	go test -race -skip '$(TIMED_TESTS)' $$(go list ./pkg/... ./internal/... | grep -v /internal/app/cli)
+
+# Random input for the parsers, the expressions and the restart of workflows: make fuzz FUZZ_TIME=5m
+FUZZ_TIME ?= 30s
+fuzz:
+	./scripts/fuzz.sh $(FUZZ_TIME)
+
+# Changes the code in many small ways and says which changes no test notices. For the lines that a
+# branch changed: make mutation MUTATION_DIFF=origin/main
+mutation: docs/docs.go
+	./scripts/mutation.sh $(MUTATION_DIFF)
+
+# What the tests run, by package: those of `make test`, those of the databases that are up, and the
+# engine of `make e2e-measured`.
+coverage: docs/docs.go
+	./scripts/coverage.sh
+
+# What Fuse promises and what the tests that ran say about it (tests/behavior).
+behavior:
+	@go run ./tests/behavior $(wildcard reports/*.json reports/*/*.json)
 
 # Functional tests against a real PostgreSQL instance (requires DB_POSTGRES_DSN).
 # Pipeline order: CI (lint+build+test) → Functional → E2E → Load Testing → Release
 test-functional: install-gotestsum docs/docs.go
-	$(GOTESTSUM) --junitfile functional-report.xml --format testdox -- -tags=functional -count=1 ./tests/functional/...
+	FUSE_TEST_POSTGRES_DSN='$(DB_POSTGRES_DSN)' $(GOTESTSUM) --junitfile functional-report.xml --format testdox -- \
+		-tags=functional -count=1 -p 1 ./tests/functional/... ./internal/repositories/postgres/...
 
 # MySQL repository integration tests (requires a MySQL 8 server, e.g. `make mysql-up`).
 FUSE_TEST_MYSQL_DSN ?= fuse:fuse@tcp(localhost:3306)/fuse
@@ -65,6 +94,11 @@ test-brokers: install-gotestsum docs/docs.go
 test-benchmark: docs/docs.go
 	go test -bench=. -benchmem ./...
 
+# The e2e targets show each test as it runs and keep the results in reports/ for `make behavior`.
+VERBOSE_TEST = $(GOTESTSUM) --format standard-verbose --jsonfile reports/$(or $(1),$@).json --
+test-reports: install-gotestsum
+	@mkdir -p reports
+
 # E2E on the 3-node compose stack, with PostgreSQL or with E2E_DB_DRIVER=mysql.
 E2E_DB_DRIVER ?= postgres
 E2E_PROFILE = $(if $(filter mysql,$(E2E_DB_DRIVER)),e2e-mysql,e2e)
@@ -79,11 +113,11 @@ e2e-down:
 # The suite against a running stack, with the AWS emulator and the mail server that come with it.
 # The sql package is tested on MySQL, where the stack has a second database.
 E2E_SQL_DSN = $(if $(filter mysql,$(E2E_DB_DRIVER)),shop:shop-password@tcp(mysql:3306)/shop)
-e2e-test:
+e2e-test: test-reports
 	E2E_API_URL=http://localhost:9091 E2E_AWS_ENDPOINT=http://localhost:4566 E2E_A2A_SELF_URL=http://localhost:9091 \
 		E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 E2E_SQL_DSN='$(E2E_SQL_DSN)' \
 		E2E_REJECT_HTML=1 E2E_TESSERACT=1 E2E_BROKERS=1 E2E_HOST=host.docker.internal E2E_MODEL_ADDR=:18080 \
-		go test -tags=e2e ./tests/e2e -v -count=1 -timeout 10m
+		$(VERBOSE_TEST) -tags=e2e ./tests/e2e -count=1 -timeout 10m
 
 # The sweep of payloads without an execution, on the bucket server and the database of the running
 # e2e stack. It needs the executions that e2e-test leaves there.
@@ -100,12 +134,26 @@ e2e-local:
 		rc=$$?; $(MAKE) e2e-down; exit $$rc
 
 # Multi-node signal delivery E2E against the running e2e stack (nodes on :9091-9093).
-e2e-multinode:
-	go test -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -v -count=1 -timeout 5m
+e2e-multinode: test-reports
+	$(VERBOSE_TEST) -tags="e2e e2e_multinode" ./tests/e2e -run TestMultiNode -count=1 -timeout 5m
 
 # Kills a node of the running e2e stack in the middle of a workflow and starts it again.
-e2e-restart:
-	E2E_MAIL_URL=http://localhost:8025 E2E_SQL_DSN='$(E2E_SQL_DSN)' go test -tags="e2e e2e_restart" ./tests/e2e -run TestRestart -v -count=1 -timeout 12m
+e2e-restart: test-reports
+	E2E_MAIL_URL=http://localhost:8025 E2E_SQL_DSN='$(E2E_SQL_DSN)' $(VERBOSE_TEST) -tags="e2e e2e_restart" ./tests/e2e -run TestRestart -count=1 -timeout 12m
+
+# The e2e suite on an engine that counts the lines it runs and looks for data races. It leaves the lines
+# in coverage/e2e for `make coverage`, and fails on a race in the code of Fuse.
+MEASURED_COMPOSE = docker compose -f docker-compose.yml -f deploy/e2e/measured.yml --profile $(E2E_PROFILE)
+MEASURED_NODES = fuse-e2e-1 fuse-e2e-2 fuse-e2e-3
+e2e-measured: docs/docs.go
+	docker build -t fuse-app:measured -f deploy/e2e/measured.Dockerfile .
+	mkdir -p coverage/e2e reports
+	$(MEASURED_COMPOSE) up -d --wait --wait-timeout 240
+	$(MAKE) e2e-test && $(MAKE) e2e-multinode; rc=$$?; \
+		$(MEASURED_COMPOSE) stop $(MEASURED_NODES); \
+		$(MEASURED_COMPOSE) logs --no-log-prefix $(MEASURED_NODES) > reports/measured.log; \
+		$(MEASURED_COMPOSE) down -v; \
+		./scripts/check-races.sh reports/measured.log && exit $$rc
 
 # Rehearsal of a production deployment from the fuse-app:test image: two copies on MySQL and S3 that
 # cannot reach each other. rehearsal-test runs the suite there and then load, killing a copy on the way:
@@ -113,21 +161,47 @@ e2e-restart:
 REHEARSAL_DURATION ?= 5m
 REHEARSAL_RATE ?= 5
 REHEARSAL_KILL_EVERY ?= 2m
+# mysql or postgres. The suite and the load of rehearsal-test need the shop database, which is on MySQL.
+REHEARSAL_DB ?= mysql
+REHEARSAL_PROFILE = $(if $(filter postgres,$(REHEARSAL_DB)),rehearsal-postgres,rehearsal)
+REHEARSAL_COMPOSE = E2E_DB_DRIVER=$(REHEARSAL_DB) docker compose --profile $(REHEARSAL_PROFILE)
 REHEARSAL_ENV = E2E_API_KEY=rehearsal-key-for-local-tests-only E2E_API_URL=http://localhost:9091 \
 	E2E_NODE_URLS=http://localhost:9091,http://localhost:9092 E2E_NODE_CONTAINERS=fuse-rehearsal-1,fuse-rehearsal-2 \
 	E2E_A2A_SELF_URL=http://localhost:9091 E2E_MAIL_URL=http://localhost:8025 E2E_SMTP_ADDR=localhost:2525 \
 	E2E_SQL_DSN='shop:shop-password@tcp(mysql:3306)/shop' E2E_REJECT_HTML=1 E2E_TESSERACT=1
 
 rehearsal-up:
-	E2E_DB_DRIVER=mysql docker compose --profile rehearsal up -d --wait --wait-timeout 120
+	$(REHEARSAL_COMPOSE) up -d --wait --wait-timeout 120
 
 rehearsal-down:
-	docker compose --profile rehearsal down -v
+	$(REHEARSAL_COMPOSE) down -v
 
-rehearsal-test:
-	$(REHEARSAL_ENV) go test -tags="e2e e2e_slow e2e_multinode" ./tests/e2e -v -count=1 -timeout 15m
+rehearsal-test: test-reports
+	$(REHEARSAL_ENV) $(VERBOSE_TEST) -tags="e2e e2e_slow e2e_multinode" ./tests/e2e -count=1 -timeout 15m
 	$(REHEARSAL_ENV) E2E_LOAD_DURATION=$(REHEARSAL_DURATION) E2E_LOAD_RATE=$(REHEARSAL_RATE) \
-		E2E_LOAD_KILL_EVERY=$(REHEARSAL_KILL_EVERY) go test -tags="e2e e2e_load" ./tests/e2e -run TestLoad -v -count=1 -timeout 0
+		E2E_LOAD_KILL_EVERY=$(REHEARSAL_KILL_EVERY) $(call VERBOSE_TEST,$@-load) -tags="e2e e2e_load" ./tests/e2e -run TestLoad -count=1 -timeout 0
+
+# What is promised to whoever starts a workflow, while something breaks or changes. The steps call a
+# server of the test, so the engine must reach the machine that runs it.
+FAULTS_TEST = $(REHEARSAL_ENV) E2E_HOST=host.docker.internal E2E_DB_DRIVER=$(REHEARSAL_DB) \
+	E2E_COMPOSE_PROFILE=$(REHEARSAL_PROFILE) $(VERBOSE_TEST) -tags="e2e e2e_faults" ./tests/e2e -count=1 -timeout 25m
+
+# The database is killed under load on a running rehearsal stack, for a few seconds and for longer
+# than a lease: make rehearsal-up faults-test REHEARSAL_DB=postgres
+faults-test: test-reports
+	E2E_DB_CONTAINER=fuse-$(REHEARSAL_DB) $(FAULTS_TEST) -run TestFault
+
+# From the image of the release before to fuse-app:test and back, with workflows running. It starts
+# its own rehearsal stack: make upgrade-image upgrade-test
+UPGRADE_FROM ?= $(shell ./scripts/release-before.sh)
+UPGRADE_IMAGE ?= fuse-app:before
+upgrade-image:
+	git worktree add --force --detach .upgrade-from $(UPGRADE_FROM)
+	docker build -t $(UPGRADE_IMAGE) .upgrade-from; rc=$$?; git worktree remove --force .upgrade-from; exit $$rc
+
+upgrade-test: test-reports
+	FUSE_IMAGE_1=$(UPGRADE_IMAGE) FUSE_IMAGE_2=$(UPGRADE_IMAGE) FUSE_IMAGE_MIGRATE=$(UPGRADE_IMAGE) $(MAKE) rehearsal-up
+	E2E_UPGRADE_FROM=$(UPGRADE_IMAGE) $(FAULTS_TEST) -run TestUpgrade
 
 # The cloud packages and queue triggers against emulators of AWS, GCP and Azure (ADR-0062).
 cloud-up:
@@ -141,8 +215,8 @@ test-cloud:
 
 # E2E against a Kubernetes cluster with PG (requires: Kind/k3d cluster, kubectl, helm).
 # Pipeline order: CI → Functional → E2E → Load Testing → Release
-e2e-k8s:
-	E2E_API_URL=http://localhost:9091 go test -tags=e2e ./tests/e2e -v -count=1 -timeout 5m
+e2e-k8s: test-reports
+	E2E_API_URL=http://localhost:9091 $(VERBOSE_TEST) -tags=e2e ./tests/e2e -count=1 -timeout 5m
 
 # How many workflows one and two replicas can run (docs/CAPACITY.md). Takes about an hour and a quarter; the
 # LOAD_* variables in scripts/load-test.sh pick fewer cases.
