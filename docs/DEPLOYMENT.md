@@ -2,6 +2,9 @@
 
 FUSE ships a Helm chart under [`deploy/helm/fuse/`](../deploy/helm/fuse/). It targets any CNCF-compatible cluster (EKS, GKE, AKS, on-prem, etc.); wire your own Ingress or cloud load balancer in front of the Service.
 
+For a cloud without Kubernetes, there are step by step tutorials for
+[AWS, Google Cloud, Azure and DigitalOcean](deploy/README.md).
+
 ## Prerequisites
 
 - Kubernetes 1.24+ (typical; align with your platform)
