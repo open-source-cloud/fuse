@@ -83,6 +83,10 @@ type (
 	workflowRef struct {
 		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
 	}
+	workflowResultInput struct {
+		WorkflowID string `json:"workflowId" jsonschema:"the workflow instance id returned by trigger_workflow"`
+		Wait       string `json:"wait,omitempty" jsonschema:"how long to wait for the workflow to end, for example 10s; the engine has its own limit"`
+	}
 	listWorkflowsInput struct {
 		SchemaID string `json:"schemaId,omitempty" jsonschema:"only runs of this workflow schema; every schema when left out"`
 		Status   string `json:"status,omitempty" jsonschema:"only runs in this state; error means the run failed"`
@@ -135,8 +139,9 @@ type tools struct {
 	api http.Handler
 }
 
-// upsertSchemaInputSchema is the inferred input schema with durations written the way the API
-// documents them. Inference sees FlexibleDuration as an integer and would refuse "30s".
+// upsertSchemaInputSchema is the inferred input schema with durations and JSON Schemas written the
+// way the API documents them. Inference sees FlexibleDuration as an integer and would refuse "30s",
+// and it sees raw JSON as a list of bytes.
 func upsertSchemaInputSchema() *jsonschema.Schema {
 	schema, err := jsonschema.For[upsertSchemaInput](&jsonschema.ForOptions{
 		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
@@ -144,6 +149,7 @@ func upsertSchemaInputSchema() *jsonschema.Schema {
 				Types:       []string{"string", "integer"},
 				Description: `a duration such as "500ms", "30s" or "5m", or a number of nanoseconds`,
 			},
+			reflect.TypeFor[json.RawMessage](): {Type: "object", Description: "a JSON Schema"},
 		},
 	})
 	if err != nil {
@@ -236,11 +242,25 @@ func (t *tools) register(s *mcp.Server) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "trigger_workflow",
-		Description: "Start a workflow from a schema. Returns the workflow id. Pass idempotencyKey to make retries safe.",
+		Name: "trigger_workflow",
+		Description: "Start a workflow from a schema. Returns the workflow id. Pass idempotencyKey to make retries safe. " +
+			"Pass wait, for example 10s, to get the result too: a workflow that takes longer goes on, and " +
+			"get_workflow_result reads its result later.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in dtos.TriggerWorkflowRequest) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/workflows/trigger", in)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_workflow_result",
+		Description: "Get the output of a workflow that finished, or the error of one that failed. Pass wait to wait for it.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowResultInput) (*mcp.CallToolResult, any, error) {
+		path := "/v1/workflows/" + url.PathEscape(in.WorkflowID) + "/result"
+		if in.Wait != "" {
+			path += "?wait=" + url.QueryEscape(in.Wait)
+		}
+		return t.call(ctx, req, http.MethodGet, path, nil)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

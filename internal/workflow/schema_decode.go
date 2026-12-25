@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-var flexibleDurationType = reflect.TypeFor[FlexibleDuration]()
+var (
+	flexibleDurationType = reflect.TypeFor[FlexibleDuration]()
+	rawJSONType          = reflect.TypeFor[json.RawMessage]()
+)
 
 // decode reads the JSON of a schema. encoding/json stops at the first value of the wrong type and
 // ignores unknown fields; this reports all of them, and decodes the rest so it can be checked too.
@@ -67,8 +70,11 @@ func (c *schemaChecker) checkShape(path string, t reflect.Type, value any) (any,
 	if value == nil {
 		return nil, true
 	}
-	if t == flexibleDurationType {
+	switch t {
+	case flexibleDurationType:
 		return value, c.checkDuration(path, value)
+	case rawJSONType:
+		return value, true
 	}
 	switch t.Kind() {
 	case reflect.Pointer:
@@ -152,7 +158,7 @@ func (c *schemaChecker) checkScalar(path string, t reflect.Type, value any) bool
 		if _, ok := value.(bool); !ok {
 			return c.wrongType(path, "true or false", value)
 		}
-	case reflect.Int:
+	case reflect.Int, reflect.Int64:
 		number, ok := value.(json.Number)
 		if !ok {
 			return c.wrongType(path, "a whole number", value)
@@ -215,7 +221,11 @@ func jsonKind(value any) string {
 func jsonFields(t reflect.Type) []reflect.StructField {
 	fields := make([]reflect.StructField, 0, t.NumField())
 	for i := range t.NumField() {
-		if f := t.Field(i); f.IsExported() {
+		f := t.Field(i)
+		switch {
+		case f.Anonymous && f.Type.Kind() == reflect.Struct:
+			fields = append(fields, jsonFields(f.Type)...)
+		case f.IsExported():
 			fields = append(fields, f)
 		}
 	}

@@ -19,14 +19,13 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 )
 
 const (
 	// startWait bounds the wait for a triggered workflow to be saved, and for a cancelled one to end.
 	startWait     = 5 * time.Second
-	firstPoll     = 50 * time.Millisecond
-	slowestPoll   = time.Second
 	cancelReason  = "canceled by the A2A caller"
 	idempotencyNS = "a2a:"
 )
@@ -145,22 +144,15 @@ func (h *agentHandler) CancelTask(ctx context.Context, req *a2a.CancelTaskReques
 
 // await reads the task until done accepts it or the wait is over, and returns the last one read.
 func (h *agentHandler) await(ctx context.Context, id string, wait time.Duration, done func(*a2a.Task) bool) (*a2a.Task, error) {
-	deadline := time.Now().Add(wait)
-	for pause := firstPoll; ; pause = min(pause*3/2, slowestPoll) {
+	return runwait.Poll(ctx, h.Waiting, id, wait, func() (*a2a.Task, bool, error) {
 		exec, err := h.load(id)
-		if err == nil {
-			if task := h.task(exec); done(task) || !time.Now().Before(deadline) {
-				return task, nil
-			}
-		} else if !errors.Is(err, a2a.ErrTaskNotFound) || !time.Now().Before(deadline) {
-			return nil, err
+		if err != nil {
+			// The workflow is stored a moment after it is triggered.
+			return nil, !errors.Is(err, a2a.ErrTaskNotFound), err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(min(pause, max(time.Until(deadline), time.Millisecond))):
-		}
-	}
+		task := h.task(exec)
+		return task, done(task), nil
+	})
 }
 
 // call makes a POST to the engine's own API as the caller.
@@ -193,9 +185,21 @@ func (h *agentHandler) call(ctx context.Context, path string, body, into any) er
 		return fmt.Errorf("the API key needs the write scope: %w", a2a.ErrUnauthorized)
 	case rec.Code == http.StatusUnauthorized:
 		return a2a.ErrUnauthenticated
+	case rec.Code == http.StatusBadRequest && refusedInput(rec.Body.Bytes()) != "":
+		return fmt.Errorf("%s: %w", refusedInput(rec.Body.Bytes()), a2a.ErrInvalidParams)
 	default:
 		return internalError(fmt.Errorf("%s answered %d: %s", path, rec.Code, rec.Body.String()))
 	}
+}
+
+// refusedInput returns why the engine refused the input of a workflow, or nothing when the reply is
+// about something else, which is not the caller's fault.
+func refusedInput(body []byte) string {
+	var refused dtos.ErrorResponse
+	if json.Unmarshal(body, &refused) != nil || len(refused.Problems) == 0 {
+		return ""
+	}
+	return refused.Message
 }
 
 // inputFrom turns a message into the input of the workflow: message is its text, and data its

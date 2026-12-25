@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/auth"
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -75,6 +76,13 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.FailureNotify{}, engine.FailureNotify{}},
 		{fuse.A2AConfig{}, engine.A2AConfig{}},
 		{fuse.A2AQuestion{}, engine.A2AQuestion{}},
+		{fuse.DataContract{}, engine.DataContract{}},
+		{fuse.OutputContract{}, engine.OutputContract{}},
+		{fuse.WebhookAuth{}, engine.WebhookAuth{}},
+		{fuse.WebhookRequest{}, engine.WebhookRequest{}},
+		{fuse.WebhookHeaders{}, engine.WebhookHeaders{}},
+		{fuse.WebhookReply{}, engine.WebhookReply{}},
+		{fuse.FieldProblem{}, datamodel.Problem{}},
 		{fuse.CronTrigger{}, engine.CronConfig{}},
 		{fuse.WebhookTrigger{}, engine.WebhookConfig{}},
 		{fuse.WebhookVerify{}, engine.WebhookVerify{}},
@@ -100,6 +108,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		// Workflows
 		{fuse.TriggerWorkflowRequest{}, dtos.TriggerWorkflowRequest{}},
 		{fuse.TriggerWorkflowResponse{}, dtos.TriggerWorkflowResponse{}},
+		{fuse.WorkflowResult{}, dtos.WorkflowResultResponse{}},
 		{fuse.WorkflowStatus{}, dtos.GetWorkflowResponse{}},
 		{fuse.FailureNotice{}, dtos.FailureNoticeDTO{}},
 		{fuse.CancelWorkflowResponse{}, dtos.CancelWorkflowResponse{}},
@@ -190,6 +199,7 @@ func TestContract_ErrorCodesMatchEngine(t *testing.T) {
 	assert.Equal(t, handlers.InternalServerError, fuse.CodeInternalError)
 	assert.Equal(t, handlers.Unauthorized, fuse.CodeUnauthorized)
 	assert.Equal(t, handlers.Forbidden, fuse.CodeForbidden)
+	assert.Equal(t, handlers.InvalidInput, fuse.CodeInvalidInput)
 }
 
 // TestContract_ExampleSchemasRoundTrip decodes every example workflow with the engine, then

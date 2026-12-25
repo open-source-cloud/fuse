@@ -47,7 +47,7 @@ func newReplayAPI(t *testing.T) *replayAPI {
 	replays := repositories.NewMemoryReplayRepository(workflows, journals)
 	return &replayAPI{
 		workflows: workflows, replays: replays, process: &recordingProcess{}, source: wf.ID().String(),
-		service: services.NewReplayService(graphs, workflows, journals, replays),
+		service: services.NewReplayService(graphs, workflows, journals, replays, nil),
 		store:   idempotency.NewMemoryStore(t.Context()),
 	}
 }

@@ -7,10 +7,12 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
+	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"go.uber.org/fx"
 )
@@ -30,6 +32,7 @@ type workerHandlerRegistrationParams struct {
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
 	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
+	GetWorkflowResultHandlerFactory     *handlers.GetWorkflowResultHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
 	ListAwakeablesHandlerFactory        *handlers.ListAwakeablesHandlerFactory
 	ResolveAwakeableHandlerFactory      *handlers.ResolveAwakeableHandlerFactory
@@ -84,6 +87,7 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.GetWorkflowResultHandlerName, p.GetWorkflowResultHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListAwakeablesHandlerName, p.ListAwakeablesHandlerFactory.Factory)
 	w.AddFactory(handlers.ResolveAwakeableHandlerName, p.ResolveAwakeableHandlerFactory.Factory)
@@ -138,6 +142,7 @@ var WorkerModule = fx.Module(
 		handlers.NewRegisterPackageHandler,
 		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
+		handlers.NewGetWorkflowResultHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
 		handlers.NewListAwakeablesHandlerFactory,
 		handlers.NewResolveAwakeableHandlerFactory,
@@ -183,6 +188,8 @@ var ActorModule = fx.Module(
 	fx.Provide(
 		activity.NewTracker,
 		provideA2AOptions,
+		runwait.NewHub,
+		provideWaiter,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -213,8 +220,18 @@ func provideA2AOptions(
 	workflows repositories.WorkflowRepository,
 	journals repositories.JournalRepository,
 	awakeables repositories.AwakeableRepository,
+	waiting *runwait.Hub,
 ) a2aserver.Options {
-	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables}
+	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables, Waiting: waiting}
+}
+
+func provideWaiter(
+	cfg *config.Config,
+	hub *runwait.Hub,
+	workflows repositories.WorkflowRepository,
+	journals repositories.JournalRepository,
+) *runwait.Waiter {
+	return runwait.NewWaiter(hub, workflows, journals, cfg.Sync.MaxWait)
 }
 
 type pgListenerFactoryParams struct {

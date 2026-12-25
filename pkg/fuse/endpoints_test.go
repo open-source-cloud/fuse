@@ -49,6 +49,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/workflows/wf-1",
 		},
 		{
+			name: "GetWorkflowResult",
+			call: func(c *fuse.Client) error {
+				_, err := c.GetWorkflowResult(context.Background(), "wf-1", 0)
+				return err
+			},
+			method: http.MethodGet, path: "/v1/workflows/wf-1/result",
+		},
+		{
 			name: "CancelWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.CancelWorkflow(context.Background(), "wf-1", "user asked")

@@ -11,10 +11,13 @@ import (
 
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/contract"
+	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/idempotency"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 )
 
@@ -26,6 +29,10 @@ type (
 		idempotencyTTL     time.Duration
 		defaultEnvironment string
 		environmentService services.EnvironmentService
+		graphService       services.GraphService
+		config             *config.Config
+		contracts          *contract.Checker
+		waiter             *runwait.Waiter
 		acceptor           services.WorkflowAcceptor
 	}
 	// TriggerWorkflowHandlerFactory is a factory for creating TriggerWorkflowHandler actors
@@ -42,7 +49,7 @@ const (
 )
 
 // NewTriggerWorkflowHandlerFactory creates a new TriggerWorkflowHandlerFactory
-func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService, acceptor services.WorkflowAcceptor) *TriggerWorkflowHandlerFactory {
+func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Config, environmentService services.EnvironmentService, graphService services.GraphService, contracts *contract.Checker, waiter *runwait.Waiter, acceptor services.WorkflowAcceptor) *TriggerWorkflowHandlerFactory {
 	return &TriggerWorkflowHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &TriggerWorkflowHandler{
@@ -50,6 +57,10 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 				idempotencyTTL:     cfg.Idempotency.TTL,
 				defaultEnvironment: cfg.Environment,
 				environmentService: environmentService,
+				graphService:       graphService,
+				config:             cfg,
+				contracts:          contracts,
+				waiter:             waiter,
 				acceptor:           acceptor,
 			}
 		},
@@ -58,12 +69,15 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 
 // HandlePost handles the http TriggerWorkflow endpoint (POST /v1/workflows/trigger)
 // @Summary Trigger workflow execution
-// @Description Triggers a new workflow instance from a schema
+// @Description Triggers a new workflow instance from a schema. An input that does not fit the input the
+// @Description schema declares is refused before anything starts. With wait, the reply has the result
+// @Description when the workflow ends in time, and is a 202 with the address of the result otherwise.
 // @Tags workflows
 // @Accept json
 // @Produce json
 // @Param request body dtos.TriggerWorkflowRequest true "Trigger Request"
 // @Success 200 {object} dtos.TriggerWorkflowResponse
+// @Success 202 {object} dtos.TriggerWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 500 {object} dtos.InternalServerErrorResponse
@@ -81,10 +95,15 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		return h.SendBadRequest(w, fmt.Errorf("schemaID is required"), []string{"schemaID"})
 	}
 
+	wait, err := parseWait(req.Wait)
+	if err != nil {
+		return h.SendBadRequest(w, err, []string{"wait"})
+	}
+
 	// Check idempotency key
 	if req.IdempotencyKey != "" {
 		if existingID, exists := h.idempotencyStore.Check(req.IdempotencyKey); exists {
-			return h.sendDeduplicated(w, req.SchemaID, existingID)
+			return h.sendDeduplicated(w, r, req.SchemaID, existingID, wait)
 		}
 	}
 
@@ -96,30 +115,25 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 		return h.SendBadRequest(w, fmt.Errorf("unknown environment %q", environment), []string{"environment"})
 	}
 
+	if refused, err := h.refuseInput(w, req); refused {
+		return err
+	}
+
 	workflowID := workflow.NewID()
 	// Claim the key before the trigger is sent, so of two equal requests that arrive together only
 	// one starts a workflow.
 	if req.IdempotencyKey != "" {
 		if existingID, existed := h.idempotencyStore.CheckAndSet(req.IdempotencyKey, workflowID.String(), h.idempotencyTTL); existed {
-			return h.sendDeduplicated(w, req.SchemaID, existingID)
+			return h.sendDeduplicated(w, r, req.SchemaID, existingID, wait)
 		}
 	}
 
-	if err := h.acceptor.Accept(req.SchemaID, workflowID, req.Input, environment); err != nil {
-		// Nothing was saved, so a new attempt must be able to use the key.
-		if req.IdempotencyKey != "" {
-			if delErr := h.idempotencyStore.Delete(req.IdempotencyKey); delErr != nil {
-				h.Log().Warning("failed to release idempotency key: %s", delErr)
-			}
-		}
-		if errors.Is(err, repositories.ErrGraphNotFound) {
-			return h.SendNotFound(w, fmt.Sprintf("schema %s not found", req.SchemaID), []string{"schemaID"})
-		}
+	if err := h.accept(req, workflowID, environment); err != nil {
 		return h.SendInternalError(w, err)
 	}
 	h.startAccepted(req.SchemaID, workflowID, req.Input, environment)
 
-	return h.SendJSON(w, http.StatusOK, dtos.TriggerWorkflowResponse{
+	return h.reply(w, r, wait, dtos.TriggerWorkflowResponse{
 		SchemaID:    req.SchemaID,
 		WorkflowID:  workflowID.String(),
 		Code:        "OK",
@@ -127,9 +141,71 @@ func (h *TriggerWorkflowHandler) HandlePost(from gen.PID, w http.ResponseWriter,
 	})
 }
 
+// refuseInput answers a request for a schema that does not exist, or whose input does not fit the
+// one the schema declares, and reports whether it did. The workflow starts after this
+// response, so both are caught here for the caller to know.
+func (h *TriggerWorkflowHandler) refuseInput(w http.ResponseWriter, req dtos.TriggerWorkflowRequest) (bool, error) {
+	graph, err := h.graphService.FindByID(req.SchemaID)
+	if errors.Is(err, repositories.ErrGraphNotFound) {
+		return true, h.SendNotFound(w, fmt.Sprintf("schema %s not found", req.SchemaID), []string{"schemaID"})
+	}
+	if err != nil {
+		return true, h.SendInternalError(w, err)
+	}
+	schema := graph.Schema()
+	err = h.contracts.Input(&schema, req.Input)
+	var problems datamodel.Problems
+	if errors.As(err, &problems) {
+		return true, h.SendJSON(w, http.StatusBadRequest, invalidInput(problems))
+	}
+	if err != nil {
+		return true, h.SendInternalError(w, err)
+	}
+	return false, nil
+}
+
+// accept saves the workflow. When it cannot, nothing was accepted, so the idempotency key is released
+// for a new attempt.
+func (h *TriggerWorkflowHandler) accept(req dtos.TriggerWorkflowRequest, id workflow.ID, environment string) error {
+	err := h.acceptor.Accept(req.SchemaID, id, req.Input, environment)
+	if err != nil && req.IdempotencyKey != "" {
+		if delErr := h.idempotencyStore.Delete(req.IdempotencyKey); delErr != nil {
+			h.Log().Warning("failed to release idempotency key: %s", delErr)
+		}
+	}
+	return err
+}
+
+// reply answers now, or with the result of the workflow when the caller waits for it.
+func (h *TriggerWorkflowHandler) reply(w http.ResponseWriter, r *http.Request, wait time.Duration, response dtos.TriggerWorkflowResponse) error {
+	if wait == 0 {
+		return h.SendJSON(w, http.StatusOK, response)
+	}
+	address := resultAddress(h.config, response.WorkflowID)
+	replyLater(w, r, func(w http.ResponseWriter, r *http.Request) {
+		run, err := h.waiter.Wait(r.Context(), response.WorkflowID, wait)
+		if errors.Is(err, repositories.ErrWorkflowNotFound) {
+			run, err = notStarted(response.SchemaID, response.WorkflowID), nil
+		}
+		if err != nil {
+			writeWaitError(w, r, err)
+			return
+		}
+		result := runResult(run, address)
+		response.Status, response.Output, response.Error, response.ResultURL = result.Status, result.Output, result.Error, result.ResultURL
+		status := http.StatusOK
+		if !run.Answered() {
+			status = http.StatusAccepted
+			w.Header().Set("Location", address)
+		}
+		_ = writeJSON(w, status, response)
+	})
+	return nil
+}
+
 // sendDeduplicated answers a request whose idempotency key already started a workflow.
-func (h *TriggerWorkflowHandler) sendDeduplicated(w http.ResponseWriter, schemaID, workflowID string) error {
-	return h.SendJSON(w, http.StatusOK, dtos.TriggerWorkflowResponse{
+func (h *TriggerWorkflowHandler) sendDeduplicated(w http.ResponseWriter, r *http.Request, schemaID, workflowID string, wait time.Duration) error {
+	return h.reply(w, r, wait, dtos.TriggerWorkflowResponse{
 		SchemaID:     schemaID,
 		WorkflowID:   workflowID,
 		Code:         "OK",

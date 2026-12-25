@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/packages"
@@ -51,7 +52,7 @@ func newReplayFixture(t *testing.T) *replayFixture {
 		journals:  &failingJournals{JournalRepository: repositories.NewMemoryJournalRepository()},
 	}
 	f.repo = repositories.NewMemoryReplayRepository(f.workflows, f.journals)
-	f.ReplayService = services.NewReplayService(f.graphs, f.workflows, f.journals, f.repo)
+	f.ReplayService = services.NewReplayService(f.graphs, f.workflows, f.journals, f.repo, contract.NewChecker(nil))
 	f.saveSchema(t, "test")
 	return f
 }
@@ -116,6 +117,28 @@ func TestReplayService_Prepare(t *testing.T) {
 	entries, err := f.journals.LoadAll(id.String())
 	require.NoError(t, err)
 	assert.Equal(t, replay.Plan.Entries, entries)
+}
+
+// The execution ran before the workflow declared its input.
+func TestReplayService_Prepare_ChecksTheTriggerInput(t *testing.T) {
+	const required = `{"type":"object","required":["day"],"properties":{"day":{"type":"string"}}}`
+	f := newReplayFixture(t)
+	source := f.execution(t, "test", workflow.StateFinished)
+	typed := mocks.SmallTestGraphSchema()
+	typed.ID = "test"
+	typed.Input = &workflow.DataContract{Schema: []byte(required)}
+	_, err := f.graphs.Upsert("test", typed)
+	require.NoError(t, err)
+
+	_, err = f.Prepare(source, "", workflow.ReplayOptions{})
+	require.NoError(t, err, "its own input fits")
+
+	_, err = f.Prepare(source, "", workflow.ReplayOptions{Input: map[string]any{"day": 1}})
+	require.ErrorIs(t, err, workflow.ErrReplayInvalid)
+	require.ErrorContains(t, err, "the input does not fit the workflow: day: ")
+
+	_, err = f.Prepare(source, "1", workflow.ReplayOptions{Input: map[string]any{"day": 1}})
+	require.NoError(t, err, "the version it ran on declares nothing")
 }
 
 func TestReplayService_Prepare_Refuses(t *testing.T) {

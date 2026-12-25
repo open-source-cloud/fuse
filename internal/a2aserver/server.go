@@ -21,6 +21,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/gorilla/mux"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/rs/zerolog/log"
@@ -45,6 +46,8 @@ type Options struct {
 	Workflows  repositories.WorkflowRepository
 	Journals   repositories.JournalRepository
 	Awakeables repositories.AwakeableRepository
+	// Waiting tells when an execution of this replica changed. It may be nil.
+	Waiting *runwait.Hub
 	// BaseURL returns the public address of the engine for a request, without a trailing slash.
 	BaseURL func(*http.Request) string
 	// KeysRequired tells that calls need an API key, which the agent card then says.
