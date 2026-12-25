@@ -6,6 +6,8 @@ This directory contains auto-generated Swagger/OpenAPI documentation for the FUS
 
 **Command line:** [CLI.md](CLI.md).
 
+**Versions, beta and the way to 1.0:** [VERSIONS.md](VERSIONS.md).
+
 **What Fuse guarantees when a server or the database fails:** [GUARANTEES.md](GUARANTEES.md).
 
 **Architecture Decision Records:** [adr/](adr/README.md) — significant architectural decisions and their rationale.

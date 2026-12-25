@@ -28,6 +28,9 @@ and out of each one. With a database, it picks up where it stopped after a resta
 
 People, other systems and AI agents all drive it through the same HTTP API.
 
+Fuse is in beta until version 1.0. You can test it and run it today, and
+[Versions](docs/VERSIONS.md) says what can still change.
+
 ## Quick start
 
 Install Fuse on macOS or Linux and start the engine:
@@ -113,6 +116,7 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | Know what happens when a server or the database fails | [What Fuse guarantees](docs/GUARANTEES.md) |
 | See how many workflows a replica can run | [Capacity](docs/CAPACITY.md) |
 | Run it from source | [Local setup](docs/SETUP.md) |
+| Know what changes between versions, and what comes before 1.0 | [Versions](docs/VERSIONS.md) |
 
 ## Contributing
 

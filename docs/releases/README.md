@@ -1,5 +1,7 @@
 # Release notes
 
+[Versions](../VERSIONS.md) explains the numbers and how a release is made.
+
 One file per minor release, named after its tag: `v0.35.0.md`. The CD workflow publishes it on the
 [releases page](https://github.com/open-source-cloud/fuse/releases), above the list of commits that it
 generates. A release without a file, such as a patch, gets only that list.

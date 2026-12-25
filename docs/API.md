@@ -1086,7 +1086,9 @@ Real examples: [`examples/workflows/`](../examples/workflows/).
 
 ## API versioning
 
-All endpoints use the `/v1/` prefix. Breaking changes will introduce a new version prefix.
+All endpoints use the `/v1/` prefix. It is the version of the API, not of Fuse. Until Fuse 1.0 a field or an
+answer can still change under `/v1/`, and the release notes say so. From 1.0 on, breaking changes will
+introduce a new version prefix. See [Versions](VERSIONS.md).
 
 ## Support
 
