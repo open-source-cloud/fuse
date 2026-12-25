@@ -21,7 +21,7 @@ func newValidationService(t *testing.T) (GraphService, repositories.GraphReposit
 		registry.Register(pkg)
 	}
 	repo := repositories.NewMemoryGraphRepository()
-	return NewGraphService(repo, registry, nil), repo
+	return NewGraphService(repo, registry), repo
 }
 
 // A schema is valid exactly when a save accepts it, for the examples and for broken copies of one.

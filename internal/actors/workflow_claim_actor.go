@@ -2,7 +2,6 @@ package actors
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"ergo.services/ergo/act"
@@ -168,8 +167,8 @@ func (a *WorkflowClaimActor) sweep() {
 
 func (a *WorkflowClaimActor) heartbeat() {
 	nodeID := a.nodeID()
-	host, _ := os.Hostname()
-	if err := a.claimRepo.Heartbeat(nodeID, host, 0); err != nil {
+	host, port := heartbeatAddress(a.config)
+	if err := a.claimRepo.Heartbeat(nodeID, host, port); err != nil {
 		a.Log().Error("heartbeat failed: %s", err)
 		return
 	}

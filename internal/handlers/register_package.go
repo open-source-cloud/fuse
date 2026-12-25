@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/open-source-cloud/fuse/internal/cluster"
+
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/packages"
@@ -91,6 +93,8 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 		}
 		return h.SendInternalError(w, err)
 	}
+
+	tellPeers(h, cluster.NoticePackageSaved)
 
 	return h.SendJSON(w, http.StatusOK, dtos.RegisterPackageResponse{
 		Message:   "Package registered successfully",

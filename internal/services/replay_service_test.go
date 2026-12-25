@@ -46,7 +46,7 @@ func newReplayFixture(t *testing.T) *replayFixture {
 	internal := packages.NewInternal(llm.NewRegistry(nil, ""), registry, nil)
 	require.NoError(t, services.NewPackageService(repositories.NewMemoryPackageRepository(), registry, internal).RegisterInternalPackages())
 	f := &replayFixture{
-		graphs:    services.NewGraphService(repositories.NewMemoryGraphRepository(), registry, nil),
+		graphs:    services.NewGraphService(repositories.NewMemoryGraphRepository(), registry),
 		workflows: repositories.NewMemoryWorkflowRepository(),
 		journals:  &failingJournals{JournalRepository: repositories.NewMemoryJournalRepository()},
 	}

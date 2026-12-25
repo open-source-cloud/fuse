@@ -48,7 +48,7 @@ func newTestGraphService(t *testing.T) services.GraphService {
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
 		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry, nil)
+	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry)
 }
 
 func decodeError(t *testing.T, w *httptest.ResponseRecorder) dtos.ErrorResponse {

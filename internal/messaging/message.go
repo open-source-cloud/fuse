@@ -31,8 +31,6 @@ const (
 	AwakeableResolvedMsg MessageType = "workflow:awakeable:resolved"
 	// SubWorkflowCompleted message type - a sub-workflow has completed
 	SubWorkflowCompleted MessageType = "workflow:subworkflow:completed"
-	// PublishGraphSchemaUpsert message type - local schema saved; replication actor should SendEvent
-	PublishGraphSchemaUpsert MessageType = "schema:publish-upsert"
 	// RetryNode message type - manually retry a specific failed node
 	RetryNode MessageType = "workflow:retry-node"
 	// RunReplays tells the replay runner that there may be a new batch of replays

@@ -19,7 +19,7 @@ func newVersioningGraphService(t *testing.T) services.GraphService {
 	internalPackages := packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil)
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry, internalPackages)
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(memGraphRepo, pkgRegistry, nil)
+	return services.NewGraphService(memGraphRepo, pkgRegistry)
 }
 
 // TestGraphService_Upsert_CreatesVersionOne verifies the first Upsert creates version 1.
