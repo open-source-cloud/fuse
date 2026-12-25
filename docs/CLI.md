@@ -1,7 +1,8 @@
 # Command line
 
 `fuse` is one program. It runs the engine, and it has commands to check and run a workflow file, prepare
-the database and manage keys and secrets.
+the database and manage keys and secrets. [Install it](INSTALL.md) with one command, or use the Docker
+image.
 
 | Command | What it does | Needs |
 | --- | --- | --- |
@@ -18,6 +19,7 @@ the database and manage keys and secrets.
 | [`fuse completion`](#fuse-completion) | Prints the completion script of your shell | |
 
 `fuse --help` lists the commands, and `fuse <command> --help` the options of one.
+`fuse --version` says which version you have.
 
 ## Run it with Docker
 

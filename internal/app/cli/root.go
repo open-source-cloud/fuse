@@ -12,6 +12,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set at build time by scripts/build-release.sh and the Dockerfile.
+var version = "dev"
+
 var loglevel string
 var logformat string
 var observer bool
@@ -31,6 +34,7 @@ func newRoot() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           "fuse",
 		Short:         "FUSE Workflow Engine application server",
+		Version:       version,
 		SilenceErrors: false,
 		SilenceUsage:  false,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {

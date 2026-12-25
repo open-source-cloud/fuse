@@ -30,7 +30,14 @@ People, other systems and AI agents all drive it through the same HTTP API.
 
 ## Quick start
 
-You need Docker. Start the engine:
+Install Fuse on macOS or Linux and start the engine:
+
+```bash
+curl -fsSL https://docs.uranus.com.br/install.sh | sh
+fuse server
+```
+
+Run the first line again to update. [Install](docs/INSTALL.md) has the options, or use Docker instead:
 
 ```bash
 docker run --rm -p 9090:9090 uranustechnologies/fuse
@@ -74,7 +81,7 @@ The answer has a `workflowId`. Use it to see what each step received and returne
 curl http://localhost:9090/v1/workflows/<workflowId>/trace
 ```
 
-This setup keeps everything in memory, so it is gone when you stop the container. To keep your data,
+This setup keeps everything in memory, so it is gone when you stop the engine. To keep your data,
 connect a database: see [Docker](https://docs.uranus.com.br/fuse/deploy/docker/).
 
 ## What you can build with it
