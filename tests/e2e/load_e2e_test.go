@@ -26,10 +26,11 @@ import (
 // The load test keeps starting workflows on every copy of the engine for a while, kills a copy now
 // and then, and checks at the end that each accepted workflow ended as it should. Each workflow
 // writes a row in a customer database, so work that was lost or done twice shows there and not only
-// in what the engine says about itself. It needs E2E_SQL_DSN and E2E_MAIL_URL, and:
+// in what the engine says about itself. It needs E2E_SQL_DSN, and:
 //
 //	E2E_NODE_URLS        the copies, comma separated
 //	E2E_NODE_CONTAINERS  their containers, in the same order
+//	E2E_MAIL_URL         the test mailbox. Without it, the workflows that fail tell no one
 //	E2E_LOAD_DURATION    how long to start workflows, 1m by default
 //	E2E_LOAD_RATE        workflows per second, 5 by default
 //	E2E_LOAD_KILL_EVERY  time between kills, with the copies taking turns. Empty kills none
@@ -61,6 +62,7 @@ type load struct {
 	t     *testing.T
 	urls  []string
 	hc    *http.Client
+	begun time.Time
 	nodes []*fuse.Client
 
 	mu       sync.Mutex
@@ -82,7 +84,7 @@ func loadSetting(t *testing.T, name string, fallback time.Duration) time.Duratio
 
 func newLoad(t *testing.T) *load {
 	t.Helper()
-	l := &load{t: t, hc: NewHTTPClient()}
+	l := &load{t: t, hc: NewHTTPClient(), begun: time.Now()}
 	for _, u := range strings.Split(requireEnv(t, "E2E_NODE_URLS"), ",") {
 		require.NoError(t, WaitForHealth(l.hc, u))
 		c, err := fuse.NewClient(u, fuse.WithHTTPClient(l.hc))
@@ -127,7 +129,9 @@ func loadKinds(dsn string, mail mailbox) []*loadKind {
 	pause := chain("load-pause", step{"sleep", "system/sleep", inputs{"duration": "5s"}}, record(dsn))
 
 	broken := chain("load-broken", record(dsn), step{"fail", fnFail, inputs{"failCount": 1, "message": "on purpose"}})
-	broken.OnFailure = &fuse.OnFailure{Notify: []fuse.FailureNotify{{Channel: "email", Input: mail.smtp(inputs{"to": "load@example.com"})}}}
+	if mail.url != "" {
+		broken.OnFailure = &fuse.OnFailure{Notify: []fuse.FailureNotify{{Channel: "email", Input: mail.smtp(inputs{"to": "load@example.com"})}}}
+	}
 
 	return []*loadKind{
 		{"short", 12, finished, short},
@@ -141,7 +145,7 @@ func loadKinds(dsn string, mail mailbox) []*loadKind {
 // start triggers one workflow on a copy, and on the next one when that copy is down, with the same
 // idempotency key, as a careful caller does.
 func (l *load) start(kind *loadKind, n int) {
-	key := fmt.Sprintf("load-%d-%d", os.Getpid(), n)
+	key := fmt.Sprintf("load-%d-%d", l.begun.UnixNano(), n)
 	req := fuse.TriggerWorkflowRequest{SchemaID: kind.schema.ID, IdempotencyKey: key, Input: map[string]any{"args": []any{key}}}
 	for attempt := range len(l.nodes) * 3 {
 		begun := time.Now()
@@ -276,7 +280,10 @@ func (l *load) sql(dsn, id, statement string) []any {
 }
 
 func TestLoad_everyAcceptedWorkflowEndsAsItShould(t *testing.T) {
-	dsn, mail := requireEnv(t, "E2E_SQL_DSN"), requireMail(t)
+	dsn, mail := requireEnv(t, "E2E_SQL_DSN"), mailbox{}
+	if os.Getenv("E2E_MAIL_URL") != "" {
+		mail = requireMail(t)
+	}
 	duration := loadSetting(t, "E2E_LOAD_DURATION", time.Minute)
 	killEvery := loadSetting(t, "E2E_LOAD_KILL_EVERY", 0)
 	rate, err := strconv.Atoi(os.Getenv("E2E_LOAD_RATE"))
