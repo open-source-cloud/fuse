@@ -53,7 +53,7 @@ func (h *ValidateSchemaHandler) HandlePost(from gen.PID, w http.ResponseWriter, 
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"schemaID"})
 	}
-	h.Log().Info("validating workflow schema", "from", from, "schemaID", schemaID)
+	h.Log().Debug("validating workflow schema: from %v, schemaID %v", from, schemaID)
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {

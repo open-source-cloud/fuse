@@ -14,7 +14,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check that a release has its notes
         # See docs/releases/README.md. The CD workflow publishes the file.
@@ -24,7 +24,7 @@ jobs:
         run: test -s "docs/releases/${HEAD_REF#release/}.md" || { echo "::error::docs/releases/${HEAD_REF#release/}.md is missing"; exit 1; }
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -57,6 +57,9 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Build as Laravel Cloud does
+        run: OUTPUT=/tmp/app bash scripts/laravel-cloud-build.sh
+
       - name: Install Tesseract
         # The ocr package has a test that reads a scan with the real program.
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
@@ -68,14 +71,42 @@ jobs:
         run: make test-benchmark
 
       - name: Install Helm
-        # Pinned to v4.3.1 (same commit as the @v4 major tag).
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
+        # Pinned to a commit of v5. Dependabot moves it.
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
 
       - name: Helm lint
         run: helm lint deploy/helm/fuse/
 
       - name: Helm template validation
         run: helm template fuse deploy/helm/fuse/ --values deploy/helm/fuse/values.yaml > /dev/null
+
+  # The release has a program for macOS, and the install script runs there with other tools.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            **/go.mod
+
+      - name: Test the install script
+        run: go test -count=1 -v ./tests/install
+
+      - name: Build and start the program
+        run: |
+          make build
+          ./bin/fuse --version
+          ./bin/fuse server > fuse.log 2>&1 &
+          for _ in $(seq 30); do ./bin/fuse health && exit 0; sleep 1; done
+          cat fuse.log
+          exit 1
 
   # Stage 2: Functional tests (contract tests against real PostgreSQL and MySQL)
   functional:
@@ -113,10 +144,10 @@ jobs:
     env:
       DB_POSTGRES_DSN: postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -140,6 +171,9 @@ jobs:
         # Root, because the test creates a database and a user.
         run: make test-mysql-sql
 
+      - name: Load 1,000,000 rows with limited memory
+        run: make test-large-rows
+
       - name: Run queue tests against RabbitMQ and NATS
         run: make brokers-up test-brokers
 
@@ -149,10 +183,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -180,10 +214,10 @@ jobs:
     env:
       E2E_DB_DRIVER: mysql
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -193,10 +227,10 @@ jobs:
             **/go.mod
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -238,19 +272,19 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Log in to DockerHub
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build and push PR image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true

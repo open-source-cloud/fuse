@@ -1,10 +1,12 @@
 package objectstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"iter"
 	"os"
@@ -46,7 +48,12 @@ func (f *FilesystemObjectStore) open(key string) (*os.Root, string, error) {
 }
 
 // Put stores data as a file on disk using atomic write (temp file + rename).
-func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) error {
+func (f *FilesystemObjectStore) Put(ctx context.Context, key string, data []byte) error {
+	return f.PutStream(ctx, key, bytes.NewReader(data))
+}
+
+// PutStream writes what r returns to a temporary file and renames it when r is done.
+func (f *FilesystemObjectStore) PutStream(_ context.Context, key string, r io.Reader) error {
 	root, target, err := f.open(key)
 	if err != nil {
 		return err
@@ -60,7 +67,7 @@ func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) 
 
 	// Atomic write: temp file + rename
 	tmpName := filepath.Join(dir, ".fuse-obj-"+rand.Text())
-	if err := writeNew(root, tmpName, data); err != nil {
+	if err := writeNew(root, tmpName, r); err != nil {
 		_ = root.Remove(tmpName)
 		return fmt.Errorf("objectstore/filesystem: write temp file: %w", err)
 	}
@@ -71,16 +78,37 @@ func (f *FilesystemObjectStore) Put(_ context.Context, key string, data []byte) 
 	return nil
 }
 
-func writeNew(root *os.Root, name string, data []byte) error {
+func writeNew(root *os.Root, name string, r io.Reader) error {
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := file.Write(data); err != nil {
+	if _, err := io.Copy(file, r); err != nil {
 		_ = file.Close()
 		return err
 	}
 	return file.Close()
+}
+
+// Open reads a file from the byte at offset on.
+func (f *FilesystemObjectStore) Open(_ context.Context, key string, offset int64) (io.ReadCloser, error) {
+	root, target, err := f.open(key)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	file, err := root.Open(target)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrObjectNotFound
+		}
+		return nil, fmt.Errorf("objectstore/filesystem: open %q: %w", key, err)
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("objectstore/filesystem: seek %q: %w", key, err)
+	}
+	return file, nil
 }
 
 // Get reads a file from disk by key.

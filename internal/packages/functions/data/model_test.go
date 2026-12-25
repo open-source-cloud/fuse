@@ -21,7 +21,7 @@ func runModel(t *testing.T, fn, input string) workflow.FunctionOutput {
 	require.NoError(t, repo.Add(&datamodel.Model{ID: "order", Schema: json.RawMessage(orderSchema)}))
 	var in obj
 	require.NoError(t, json.Unmarshal([]byte(input), &in))
-	return runPackage(t, data.New(datamodel.NewRegistry(repo)), fn, in)
+	return runPackage(t, data.New(datamodel.NewRegistry(repo), nil), fn, in)
 }
 
 func TestValidate(t *testing.T) {

@@ -3,6 +3,7 @@ package packages
 import (
 	"context"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -21,7 +22,7 @@ func (agentMCPClient) ListTools(ctx context.Context, conn ai.MCPServerConnection
 	}
 	out := make([]ai.MCPTool, 0, len(tools))
 	for _, t := range tools {
-		out = append(out, ai.MCPTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		out = append(out, ai.MCPTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Repeatable: t.Repeatable})
 	}
 	return out, nil
 }
@@ -54,9 +55,9 @@ func (r storeRefResolver) ResolveRefs(ctx context.Context, environment, s string
 }
 
 // agentOptions builds the ai package options from the engine services.
-func agentOptions(store secrets.SecretStore) ai.Options {
+func agentOptions(store secrets.SecretStore, runs agents.Store, live *agents.Live) ai.Options {
 	if store == nil {
-		return ai.Options{}
+		return ai.Options{Agents: runs, Live: live}
 	}
-	return ai.Options{Refs: storeRefResolver{store: store}, MCP: agentMCPClient{}}
+	return ai.Options{Agents: runs, Live: live, Refs: storeRefResolver{store: store}, MCP: agentMCPClient{}}
 }

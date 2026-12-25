@@ -2,7 +2,6 @@ package actors
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -67,9 +66,7 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 		a.Log().Error("message from %s is not a messaging.Message", from)
 		return nil
 	}
-	a.Log().Info("got message from %s - %s", from, msg.Type)
-	jsonArgs, _ := json.Marshal(msg.Args)
-	a.Log().Debug("args: %s", string(jsonArgs))
+	a.Log().Debug("got message from %s - %s", from, msg.Type)
 
 	if msg.Type != messaging.ExecuteFunction {
 		a.Log().Error("message from %s is not a messaging.ExecuteFunction; got %s", from, msg.Type)
@@ -77,7 +74,7 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 	}
 	msgPayload, err := msg.ExecuteFunctionMessage()
 	if err != nil {
-		a.Log().Error("failed to get execute function message from message: %s", msg)
+		a.Log().Error("failed to get execute function message: %s", err)
 		return nil
 	}
 	pkg, err := a.packageRegistry.Get(msgPayload.PackageID)
@@ -138,15 +135,13 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 		return nil
 	}
 
-	result, err := pkg.ExecuteFunction(
-		a,
-		msgPayload.FunctionID,
-		workflow.NewExecutionInfo(msgPayload.WorkflowID, msgPayload.ExecID, msgPayload.Environment, input).
-			WithContext(nodeCtx),
-	)
+	execInfo := workflow.NewExecutionInfo(msgPayload.WorkflowID, msgPayload.ExecID, msgPayload.Environment, input).WithContext(nodeCtx)
+	execInfo.SchemaID = msgPayload.SchemaID
+	result, err := pkg.ExecuteFunction(a, msgPayload.FunctionID, execInfo)
 	if err != nil {
 		if result.Output.Status != workflow.FunctionError {
-			a.Log().Error("failed to execute function %s: %s", msgPayload.FunctionID, err)
+			// The text of the error can quote the input. It goes to the result, which the execution trace has.
+			a.Log().Error("function %s failed for workflow %s, exec %s", functionID, msgPayload.WorkflowID, msgPayload.ExecID)
 			result = workflow.FunctionResult{
 				Output: workflow.FunctionOutput{
 					Status: workflow.FunctionError,
@@ -154,7 +149,7 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 				},
 			}
 		} else {
-			a.Log().Warning("function %s returned non-nil error with FunctionError result; delivering result to workflow", msgPayload.FunctionID, err)
+			a.Log().Warning("function %s returned non-nil error with FunctionError result; delivering result to workflow", functionID)
 		}
 	}
 
@@ -171,9 +166,6 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 	}
 	nodeSpan.End()
 	a.recordNodeDuration(msgPayload.FunctionID, status, startTime)
-
-	jsonResult, _ := json.Marshal(result)
-	a.Log().Debug("execute function %s result: %s", msgPayload.FunctionID, string(jsonResult))
 
 	resultMsg := messaging.NewFunctionResultMessage(msgPayload.WorkflowID, msgPayload.ThreadID, msgPayload.ExecID, result)
 	err = a.Send(actornames.WorkflowHandlerName(msgPayload.WorkflowID), resultMsg)

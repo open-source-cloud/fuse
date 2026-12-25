@@ -10,6 +10,9 @@ import (
 // ErrWorkflowNotFound is returned when a workflow does not exist.
 var ErrWorkflowNotFound = errors.New("workflow not found")
 
+// ErrSubWorkflowRefNotFound is returned for a workflow that no other workflow started.
+var ErrSubWorkflowRefNotFound = errors.New("sub-workflow ref not found")
+
 // ErrWorkflowExists is returned by Create when a workflow with the same id is already saved.
 var ErrWorkflowExists = errors.New("workflow already exists")
 
@@ -24,7 +27,7 @@ type ExecutionListItem struct {
 
 // ExecutionListFilter defines the query parameters for listing executions.
 type ExecutionListFilter struct {
-	SchemaID string
+	SchemaID string    // optional: empty lists the executions of every schema
 	Status   string    // optional filter by state
 	From     time.Time // optional: created_at >= from
 	To       time.Time // optional: created_at <= to

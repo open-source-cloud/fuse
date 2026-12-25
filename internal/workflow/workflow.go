@@ -31,6 +31,15 @@ func (s State) String() string {
 	return string(s)
 }
 
+// IsValid reports whether this is one of the states a workflow can be in.
+func (s State) IsValid() bool {
+	switch s {
+	case StateUntriggered, StateRunning, StateSleeping, StateFinished, StateError, StateCancelled:
+		return true
+	}
+	return false
+}
+
 // IsTerminal reports whether a workflow in this state has ended.
 func (s State) IsTerminal() bool {
 	return s == StateFinished || s == StateError || s == StateCancelled
@@ -92,10 +101,10 @@ func (w *Workflow) SetSecretResolver(r secrets.Resolver) {
 	w.secretResolver = r
 }
 
-// resolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
+// ResolveSchemaValue resolves any {{secret:NAME}} and {{credential:ID.FIELD}} references embedded
 // in a schema string value, wrapping the whole result as a SecretValue so it is redacted in every
 // sink. Non-string or reference-free values pass through unchanged.
-func (w *Workflow) resolveSchemaValue(value any) (any, error) {
+func (w *Workflow) ResolveSchemaValue(value any) (any, error) {
 	s, ok := value.(string)
 	if !ok || (!secrets.HasSecretRef(s) && !secrets.HasCredentialRef(s)) {
 		return value, nil
@@ -165,6 +174,7 @@ type (
 		// non-serializable runtime dependency injected by the actor at Init (set on
 		// both the new and replay paths); nil when no secret store is wired.
 		secretResolver secrets.Resolver
+		replay         *replayState
 	}
 
 	// RunningState defines the Workflow running state
@@ -181,12 +191,18 @@ func (w *Workflow) Accept(input map[string]any) {
 	w.journal.Append(JournalEntry{Type: JournalStateChanged, State: StateUntriggered, Input: input})
 }
 
-// Start starts a saved workflow from its journal. When the node that started it stopped before it
+// Start starts a saved workflow from its journal, which has the input it was accepted with or, for
+// a replay, what it takes from another execution (ADR-0080). When the node that started it stopped before it
 // saved the new state, the journal already has the first step, and the workflow resumes from it.
 func (w *Workflow) Start() workflowactions.Action {
 	entries := w.journal.Entries()
 	if _, started := TriggerInput(entries); started {
 		return w.Resume()
+	}
+	for _, entry := range entries {
+		if entry.Type.isReplay() {
+			w.loadReplayEntry(entry)
+		}
 	}
 	if input, accepted := AcceptedInput(entries); accepted {
 		w.triggerInput = input
@@ -198,6 +214,7 @@ func (w *Workflow) Start() workflowactions.Action {
 func (w *Workflow) Trigger() workflowactions.Action {
 	execID := workflow.NewExecID(0)
 	triggerNode := w.graph.Trigger()
+	_, _ = w.replay.startStep(triggerNode.ID(), nil, nil)
 
 	triggerThread := w.threads.New(triggerNode.thread, execID)
 	args := make(map[string]any, len(w.triggerInput))
@@ -280,11 +297,14 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 	for _, entry := range entries {
 		onIteration := loops.track(entry)
 		switch entry.Type {
+		case JournalReplayInput, JournalReplayStart, JournalReplayResult:
+			w.loadReplayEntry(entry)
 		case JournalThreadCreated:
 			execID := workflow.ExecID(entry.ExecID)
 			w.threads.New(entry.ThreadID, execID)
 		case JournalStepStarted:
 			w.auditLog.NewEntry(entry.ThreadID, entry.FunctionNodeID, entry.ExecID, entry.Input)
+			_, _ = w.replay.startStep(entry.FunctionNodeID, nil, nil)
 			if message, ok := entry.Data[journalInputError].(string); ok {
 				w.setInputError(workflow.ExecID(entry.ExecID), message)
 			}
@@ -409,7 +429,7 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 
 // isCutOff reports whether a step told the engine that its result would come later, the result
 // never came, and it was being produced inside the process that stopped. Nobody else will deliver
-// it, so the step runs again with the same execution id (ADR-0010). A step that waits for somebody
+// it, so the step runs again with the same execution id (ADR-0070). A step that waits for somebody
 // outside, such as an external worker or an approval, is left waiting.
 func (w *Workflow) isCutOff(pt pendingThread) bool {
 	execID := workflow.ExecID(pt.execID)
@@ -814,6 +834,31 @@ func (w *Workflow) SetState(state State) {
 	})
 }
 
+// Fail ends the workflow in error for a reason that is not the failure of a step. The reason shows in
+// its trace.
+func (w *Workflow) Fail(reason string) {
+	w.state.mu.Lock()
+	w.state.currentState = StateError
+	w.state.mu.Unlock()
+	w.journal.Append(JournalEntry{
+		Type:  JournalStateChanged,
+		State: StateError,
+		Data:  map[string]any{"error": reason},
+	})
+}
+
+// FailReason returns the reason given to Fail, or "" when a step is what failed.
+func (w *Workflow) FailReason() string {
+	entries := w.journal.Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Type == JournalStateChanged {
+			reason, _ := entries[i].Data["error"].(string)
+			return reason
+		}
+	}
+	return ""
+}
+
 // AllThreadsFinished returns true if all threads in this workflow have reached the finished state
 func (w *Workflow) AllThreadsFinished() bool {
 	return w.threads.AllFinished()
@@ -878,6 +923,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 		currentThread.SetCurrentExecID(execID)
 		args, inputErr = w.inputMappingFrom(w.outputsFor(currentThread), edge, edge.Input())
 	}
+	args, inputErr = w.replay.startStep(node.ID(), args, inputErr)
 
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
@@ -946,9 +992,6 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 	args := store.New()
 	var inputErrs []error
 
-	log.Debug().Msgf("mappings: %+v", mappings)
-	log.Debug().Msgf("edge: %+v, from: %+v, to: %+v", edge, edge.From(), edge.To())
-
 	for _, mapping := range mappings {
 		nodeTo := edge.To()
 		if nodeTo == nil {
@@ -978,14 +1021,14 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 				log.Error().
 					Str("edge", edge.ID()).
 					Str("param", mapping.MapTo).
-					Any("value", mapping.Value).
+					Str("type", fmt.Sprintf("%T", mapping.Value)).
 					Msg(logMsgFailedParamValidation)
 				if mapping.Value != nil {
 					inputErrs = append(inputErrs, newInputTypeError(nodeTo.ID(), mapping.MapTo, inputParamSchema.Type, mapping.Value))
 				}
 				continue
 			}
-			value, err := w.resolveSchemaValue(mapping.Value)
+			value, err := w.ResolveSchemaValue(mapping.Value)
 			if err != nil {
 				log.Error().Err(err).Str("edge", edge.ID()).Str("param", mapping.MapTo).
 					Msg("failed to resolve secret reference")
@@ -1012,8 +1055,6 @@ func (w *Workflow) inputMappingFrom(outputs *store.KV, edge *Edge, mappings []In
 			inputErrs = append(inputErrs, w.applyFlowMapping(args, outputs, edge, mapping, inputParamSchema, allowCustomInputParameters))
 		}
 	}
-
-	log.Debug().Msgf("Args: %+v", args.Raw())
 
 	return args.Raw(), errors.Join(inputErrs...)
 }
@@ -1051,6 +1092,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 
 	outputParamSchema, exists := nodeFromMetadata.Output.Parameters[outputParamName]
 	// The trigger payload is not described by the trigger function's metadata.
+	// The logs below name the type of a value and never the value, which can be personal data.
 	fromTrigger := w.isTriggerNode(nodeFrom.ID())
 	if !allowCustomInputParameters && !exists && !fromTrigger {
 		log.Error().Str("edge", edge.ID()).Str("param", outputParamName).
@@ -1082,10 +1124,9 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			parsedScalar, err = typeschema.ParseValue(outputParamSchema.Type, rawValue)
 			if err != nil {
 				log.Error().
-					Err(err).
 					Str("edge", edge.ID()).
 					Str("param", mapping.MapTo).
-					Any("value", rawValue).
+					Str("type", fmt.Sprintf("%T", rawValue)).
 					Msg(logMsgErrorParsingValue)
 				return typeError()
 			}
@@ -1094,17 +1135,16 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			log.Error().
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", parsedScalar).
+				Str("type", fmt.Sprintf("%T", parsedScalar)).
 				Msg(logMsgFailedParamValidation)
 			return typeError()
 		}
 		value, err = typeschema.ParseValue(inputParamSchema.Type, parsedScalar)
 		if err != nil {
 			log.Error().
-				Err(err).
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", parsedScalar).
+				Str("type", fmt.Sprintf("%T", parsedScalar)).
 				Msg(logMsgErrorParsingValue)
 			return typeError()
 		}
@@ -1113,10 +1153,9 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 		value, err = typeschema.ParseValue(inputParamSchema.Type, rawValue)
 		if err != nil {
 			log.Error().
-				Err(err).
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", mapping.Value).
+				Str("type", fmt.Sprintf("%T", rawValue)).
 				Msg(logMsgErrorParsingValue)
 			return typeError()
 		}
@@ -1124,7 +1163,7 @@ func (w *Workflow) applyFlowMapping(args, outputs *store.KV, edge *Edge, mapping
 			log.Error().
 				Str("edge", edge.ID()).
 				Str("param", mapping.MapTo).
-				Any("value", value).
+				Str("type", fmt.Sprintf("%T", value)).
 				Msg(logMsgFailedParamValidation)
 			return typeError()
 		}
@@ -1200,22 +1239,25 @@ func (w *Workflow) HandleNodeFailure(threadID uint16, execID workflow.ExecID) wo
 
 	// Retries exhausted — check for error edges
 	w.retryTracker.Clear(execID.String())
-	errorEdges := w.findErrorEdges(node)
-	if len(errorEdges) > 0 {
-		currentThread := w.threads.Get(threadID)
-		// Mark source thread finished when error edge crosses to a different thread
-		if !currentThread.isIteration() && currentThread.ID() != errorEdges[0].To().thread {
-			currentThread.SetState(StateFinished)
-			w.journal.Append(JournalEntry{
-				Type:     JournalThreadDone,
-				ThreadID: currentThread.ID(),
-			})
-		}
-		return w.newRunFunctionAction(currentThread, errorEdges[0])
-	}
+	return w.followErrorEdge(w.threads.Get(threadID), node)
+}
 
-	// No error edges — caller sets StateError
-	return nil
+// followErrorEdge moves on from a failed step to the step its onError edge leads to. It returns nil
+// when there is no such edge: the caller sets StateError.
+func (w *Workflow) followErrorEdge(currentThread *thread, node *Node) workflowactions.Action {
+	errorEdges := w.findErrorEdges(node)
+	if len(errorEdges) == 0 {
+		return nil
+	}
+	// Mark source thread finished when error edge crosses to a different thread
+	if !currentThread.isIteration() && currentThread.ID() != errorEdges[0].To().thread {
+		currentThread.SetState(StateFinished)
+		w.journal.Append(JournalEntry{
+			Type:     JournalThreadDone,
+			ThreadID: currentThread.ID(),
+		})
+	}
+	return w.newRunFunctionAction(currentThread, errorEdges[0])
 }
 
 func (w *Workflow) getRetryPolicy(node *Node) *RetryPolicy {

@@ -31,10 +31,14 @@ const (
 	AwakeableResolvedMsg MessageType = "workflow:awakeable:resolved"
 	// SubWorkflowCompleted message type - a sub-workflow has completed
 	SubWorkflowCompleted MessageType = "workflow:subworkflow:completed"
-	// PublishGraphSchemaUpsert message type - local schema saved; replication actor should SendEvent
-	PublishGraphSchemaUpsert MessageType = "schema:publish-upsert"
 	// RetryNode message type - manually retry a specific failed node
 	RetryNode MessageType = "workflow:retry-node"
+	// RunReplays tells the replay runner that there may be a new batch of replays
+	RunReplays MessageType = "replays:run"
+	// ScheduleChanged message type - a schedule was paused, resumed or got a backfill
+	ScheduleChanged MessageType = "schedule:changed"
+	// AgentWaitDue message type - a slow tool call of an agent may have an outcome
+	AgentWaitDue MessageType = "workflow:agent:wait-due"
 )
 
 // Message defines the basic Message

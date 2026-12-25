@@ -158,11 +158,42 @@ func TestDownload_LimitIsTheOneOfTheStore(t *testing.T) {
 		"too large": {limit: 15, want: workflow.FunctionError},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out := download(t, newStore().WithMaxSize(tt.limit), map[string]any{"url": srv.URL, "file": "a", "maxBytes": 1 << 30})
+			out := download(t, newStore().WithMaxStreamSize(tt.limit), map[string]any{"url": srv.URL, "file": "a", "maxBytes": 1 << 30})
 
 			assert.Equal(t, tt.want, out.Status, "%v", out.Data)
 		})
 	}
+}
+
+func TestDownload_LargerThanTheNodesThatHoldAFileNeedsMaxBytes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 16)))
+	}))
+	defer srv.Close()
+	store := newStore().WithMaxSize(8)
+
+	byDefault := download(t, store, map[string]any{"url": srv.URL, "file": "a"})
+	asked := download(t, store, map[string]any{"url": srv.URL, "file": "a", "maxBytes": 16})
+
+	assert.Contains(t, byDefault.Data["error"], files.ErrTooLarge.Error())
+	assert.Equal(t, workflow.FunctionSuccess, asked.Status, "%v", asked.Data)
+	assert.Equal(t, 16, asked.Data["size"])
+}
+
+func TestDownload_BodyCutShortLeavesNoFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("only this"))
+	}))
+	defer srv.Close()
+	store := newStore()
+
+	out := download(t, store, map[string]any{"url": srv.URL, "file": "a"})
+
+	assert.Equal(t, workflow.FunctionError, out.Status)
+	exists, err := store.Exists(context.Background(), "a")
+	require.NoError(t, err)
+	assert.False(t, exists)
 }
 
 type countingStore struct {

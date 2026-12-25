@@ -89,6 +89,7 @@ func (l *subwfLog) Info(_ string, _ ...any)    {}
 func (l *subwfLog) Warning(_ string, _ ...any) {}
 func (l *subwfLog) Error(_ string, _ ...any)   {}
 func (l *subwfLog) Panic(_ string, _ ...any)   {}
+func (*subwfLog) AddFields(...gen.LogField)    {}
 
 // subwfProcess is a stub gen.Process that records outbound sends instead of delivering them.
 type subwfProcess struct {
@@ -175,6 +176,7 @@ func subwfNewHandler(
 		config:              &config.Config{},
 		workflowRepository:  workflowRepo,
 		journalRepo:         journalRepo,
+		graphService:        newAnyGraphs(),
 		workflow:            wf,
 		forEachStates:       make(map[string]*internalworkflow.ForEachState),
 		iterThreadToForEach: make(map[uint16]string),

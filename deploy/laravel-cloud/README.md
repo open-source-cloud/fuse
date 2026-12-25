@@ -53,6 +53,8 @@ image. The PDF functions work, and `ocr/datalab` covers scans
 | `HA_ENABLED` | `true` | Workflow claims, heartbeats and failover through Postgres ([ADR-0018](../../docs/adr/0018-high-availability-and-clustering.md)) |
 | `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0051](../../docs/adr/0051-idle-engine-stops-polling-the-database.md)) |
 | `EXECUTION_RETENTION` | for example `720h` | Deletes ended executions, with their history and payloads, after that time. Without it they are kept forever ([ADR-0056](../../docs/adr/0056-execution-retention.md)) |
+| `CONVERSATION_RETENTION` | for example `2160h` | Deletes conversations with agents that nobody used for that long. Without it they are kept forever ([ADR-0072](../../docs/adr/0072-chat-with-agents.md)) |
+| `AGENT_MEMORY_RETENTION` | for example `8760h` | Deletes what agents remember about a person when it is that old. Without it they remember forever ([ADR-0074](../../docs/adr/0074-memory-across-conversations.md)) |
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |
 | `OBJECT_STORE_S3_REJECT_HTML` | `true` | Laravel Cloud buckets [do not accept `.html` or `.htm` files](https://cloud.laravel.com/docs/resources/object-storage#restricted-file-types) and delete them. A step that tries to save a web page fails with a clear error instead of uploading it |
 | `LOG_FORMAT` | `json` | Structured logs in the platform log viewer |

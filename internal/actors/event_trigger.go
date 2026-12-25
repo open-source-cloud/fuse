@@ -66,6 +66,7 @@ func (a *EventTrigger) Init(_ ...any) error {
 	for _, item := range schemas {
 		graph, gErr := a.graphService.FindByID(item.SchemaID)
 		if gErr != nil {
+			a.Log().Warning("event trigger: schema %s is left out: %s", item.SchemaID, gErr)
 			continue
 		}
 		tc := graph.Schema().TriggerConfig
@@ -91,6 +92,11 @@ func (a *EventTrigger) subscribeEventTrigger(schemaID string, cfg *internalworkf
 			if !matches {
 				return nil
 			}
+		}
+
+		if refusal := newExecutionRefusal(a.graphService, schemaID); refusal != nil {
+			a.Log().Debug("event %s starts nothing: %s", event.Type, refusal)
+			return nil
 		}
 
 		// Build deterministic idempotency key from event source + type + data hash

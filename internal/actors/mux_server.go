@@ -3,6 +3,7 @@ package actors
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/chatserver"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/mcpserver"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -38,10 +40,11 @@ type muxServer struct {
 	apiKeys       services.APIKeyService
 	tracker       *activity.Tracker
 	agents        a2aserver.Options
+	chats         chatserver.Options
 }
 
 // NewMuxServerFactory creates a new MuxServerFactory
-func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker, agents a2aserver.Options) *MuxServerFactory {
+func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *metrics.FuseMetrics, apiKeys services.APIKeyService, tracker *activity.Tracker, agents a2aserver.Options, chats chatserver.Options) *MuxServerFactory {
 	return &MuxServerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &muxServer{
@@ -51,6 +54,7 @@ func NewMuxServerFactory(workers *Workers, config *config.Config, fuseMetrics *m
 				apiKeys:     apiKeys,
 				tracker:     tracker,
 				agents:      agents,
+				chats:       chats,
 			}
 		},
 	}
@@ -106,6 +110,11 @@ func (m *muxServer) Init(_ ...any) error {
 		a2aserver.Register(muxRouter, handlers.A2APath, m.agents)
 		m.Log().Info("workflows published as agents are available under %s", handlers.A2APath)
 	}
+
+	// /v1/chat/{schemaID}: people and apps talk to the agents of a workflow (ADR-0072).
+	m.chats.API = muxRouter
+	m.chats.DefaultEnvironment = m.config.Environment
+	chatserver.Register(muxRouter, handlers.ChatPath, m.chats)
 
 	// When FUSE is hosted under a reverse-proxy path prefix (e.g. /fuse), the /docs redirect and
 	// the Swagger UI spec URL must carry that prefix or the browser drops it. The prefix comes from
@@ -168,15 +177,15 @@ func (m *muxServer) Init(_ ...any) error {
 
 	httpProtocol := "http"
 	m.Log().Info("started web server %s: use %s://%s:%d/", webServerID, httpProtocol, serverOptions.Host, serverOptions.Port)
-	m.Log().Info("you may check it with command below:")
-	m.Log().Info("$ curl -k %s://%s:%d/health", httpProtocol, serverOptions.Host, serverOptions.Port)
+	m.Log().Debug("you may check it with command below:")
+	m.Log().Debug("$ curl -k %s://%s:%d/health", httpProtocol, serverOptions.Host, serverOptions.Port)
 
 	return nil
 }
 
 // createWorkerPool creates a worker pool for a given route
 func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error {
-	workerPool := meta.CreateWebHandler(meta.WebHandlerOptions{
+	workerPool := handlers.NewPoolHandler(meta.WebHandlerOptions{
 		Worker:         webWorker.PoolConfig.Name,
 		RequestTimeout: webWorker.Timeout,
 	})
@@ -187,9 +196,16 @@ func (m *muxServer) createWorkerPool(webWorker WebWorker, mux *mux.Router) error
 		return err
 	}
 
-	m.Log().Info("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
+	m.Log().Debug("started worker pool %s to serve %s (meta-process: %s)", webWorker.PoolConfig.Name, webWorker.Pattern, workerPoolID)
 
-	mux.Handle(webWorker.Pattern, workerPool)
+	handler := handlers.NewLaterMiddleware(workerPool)
+	if webWorker.MaxBody > 0 {
+		handler = handlers.NewBodyLimitMiddleware(webWorker.MaxBody)(handler)
+	}
+	if slices.Contains(webWorker.Methods, handlers.MethodQuery) {
+		handler = handlers.QueryAsPost(handler)
+	}
+	mux.Handle(webWorker.Pattern, handler)
 
 	return nil
 }

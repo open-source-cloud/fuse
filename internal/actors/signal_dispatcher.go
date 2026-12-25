@@ -36,6 +36,9 @@ func NewSignalDispatcherActorFactory(cfg *config.Config, store repositories.Sign
 
 type signalPollMsg struct{}
 
+// signalPollNowMsg asks for a poll before the next one is due.
+type signalPollNowMsg struct{}
+
 // SignalDispatcherActor delivers stored signals (async results, resolved awakeables) to the
 // workflows that run on this replica (#103). A signal whose workflow actor is not here is
 // released for the replica that runs it.
@@ -59,13 +62,18 @@ func (a *SignalDispatcherActor) Init(_ ...any) error {
 
 // HandleMessage delivers pending signals and schedules the next poll.
 func (a *SignalDispatcherActor) HandleMessage(_ gen.PID, message any) error {
-	if _, ok := message.(signalPollMsg); !ok {
+	switch message.(type) {
+	case signalPollMsg, signalPollNowMsg:
+	default:
 		a.Log().Warning("unknown message type: %T", message)
 		return nil
 	}
 	// Signals are only delivered to workflows that run here.
 	if a.tracker.Running() > 0 {
 		a.poll()
+	}
+	if _, now := message.(signalPollNowMsg); now {
+		return nil
 	}
 	if _, err := a.SendAfter(a.PID(), signalPollMsg{}, a.pollInterval()); err != nil {
 		a.Log().Error("failed to reschedule signal poll: %s", err)

@@ -30,12 +30,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27"
 
@@ -55,6 +55,36 @@ jobs:
           VERSION: ${{ steps.semantic.outputs.version }}
         run: ./scripts/publish-release-notes.sh "$VERSION"
 
+  # The programs that scripts/install.sh downloads.
+  binaries:
+    runs-on: ubuntu-latest
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.release.outputs.version }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+
+      - name: Build
+        run: make release-binaries VERSION=${{ needs.release.outputs.version }}
+
+      - name: Add the programs to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # checksums.txt goes last: the installer takes it as the sign that the rest is there.
+        run: |
+          gh release upload "v${{ needs.release.outputs.version }}" dist/*.tar.gz --clobber
+          gh release upload "v${{ needs.release.outputs.version }}" dist/checksums.txt --clobber
+
   deploy:
     runs-on: ubuntu-latest
     needs: release
@@ -66,17 +96,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Log in to DockerHub
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
@@ -85,19 +115,20 @@ jobs:
             type=raw,value=${{ needs.release.outputs.version_tag }}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ needs.release.outputs.version }}
           cache-from: type=gha
           # A cached runtime stage would keep old system packages and miss their security fixes.
           no-cache-filters: runnable
@@ -114,7 +145,7 @@ jobs:
           severity: "CRITICAL,HIGH"
 
       - name: Upload Trivy scan results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: "trivy-results.sarif"
@@ -129,13 +160,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Bump chart version locally
         run: ./scripts/bump-version.sh ${{ needs.release.outputs.version }}
 
       - name: Install Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
 
       - name: Log in to OCI registry
         run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | helm registry login docker.io -u ${{ secrets.DOCKERHUB_USERNAME }} --password-stdin

@@ -30,6 +30,8 @@ const (
 	ProblemUnknownFunction   = "unknown_function"
 	ProblemInputNotAllowed   = "input_not_allowed"
 	ProblemInvalidA2A        = "invalid_a2a"
+	ProblemInvalidContract   = "invalid_contract"
+	ProblemInvalidChat       = "invalid_chat"
 	ProblemInvalidGraph      = "invalid_graph"
 	ProblemUnreachableNode   = "unreachable_node"
 	ProblemInvalidMapping    = "invalid_mapping"
@@ -69,6 +71,9 @@ type (
 		Function func(functionID string) (*packages.FunctionMetadata, error)
 		// SchemaExists reports whether a workflow schema is saved.
 		SchemaExists func(schemaID string) (bool, error)
+		// Contracts is the check a save makes of the input, the output and the webhook of a schema.
+		// Without it only what needs no data model is checked.
+		Contracts func(schema *GraphSchema) error
 	}
 )
 
@@ -96,6 +101,11 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkFunctions()
 	c.checkStaticInputs()
 	c.checkA2A()
+	if err := c.checkContracts(); err != nil {
+		return nil, err
+	}
+	c.checkScheduleInput()
+	c.checkChat()
 	if !HasSchemaErrors(c.problems) {
 		// The same call a save makes, so a rule added there is never missed here.
 		if _, err := NewGraph(c.schema); err != nil {

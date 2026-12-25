@@ -29,16 +29,25 @@ func TestGraphSchema_CheckStaticInputs(t *testing.T) {
 		{"sql from a secret", InputMapping{Source: SourceSecret, Variable: "q", MapTo: "sql"}, false},
 		{"sql from a credential", InputMapping{Source: SourceCredential, Variable: "x.q", MapTo: "sql"}, false},
 		{"reference inside the text", InputMapping{Source: SourceSchema, Value: "SELECT * FROM {{secret:TABLE}}", MapTo: "sql"}, false},
+		{"table in the schema", InputMapping{Source: SourceSchema, Value: "orders", MapTo: "table"}, true},
+		{"table from the flow", InputMapping{Source: SourceFlow, Variable: "trigger.table", MapTo: "table"}, false},
 		{"not a string", InputMapping{Source: SourceSchema, Value: []any{"SELECT 1"}, MapTo: "sql"}, false},
 	}
 	for _, tt := range tests {
 		for _, function := range []string{"fuse/pkg/sql/query", "fuse/pkg/sql/exec", "fuse/pkg/cloudflare/d1/query"} {
+			want := ErrSQLTextNotStatic
+			if tt.m.MapTo == "table" {
+				if function == d1QueryFunctionID {
+					continue // it has no table input
+				}
+				want = ErrSQLTableNotStatic
+			}
 			t.Run(tt.name+" in "+function, func(t *testing.T) {
 				err := sqlSchema(function, tt.m).CheckStaticInputs()
 				if tt.ok {
 					assert.NoError(t, err)
 				} else {
-					assert.ErrorIs(t, err, ErrSQLTextNotStatic)
+					assert.ErrorIs(t, err, want)
 				}
 			})
 		}

@@ -1,4 +1,4 @@
-.PHONY: run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -8,7 +8,7 @@ SWAG := $(shell go env GOPATH)/bin/swag
 SWAG_VERSION ?= v2.0.0
 
 # Parse API packages explicitly. With multiple -d entries, -g is relative to the first dir (cmd/fuse).
-SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow
+SWAG_DIRS := ./cmd/fuse,./internal/handlers,./internal/chatserver,./internal/dtos,./internal/datamodel,./internal/testset,./internal/workflow,./pkg/workflow
 
 # A bare `make` builds and returns. CodeQL runs it to build the code it scans.
 .DEFAULT_GOAL := build
@@ -37,7 +37,14 @@ test-mysql: install-gotestsum
 # The sql package against a real server. Needs a user that can create databases and users.
 FUSE_TEST_MYSQL_ROOT_DSN ?= root:fuse@tcp(127.0.0.1:3306)/fuse?parseTime=true
 test-mysql-sql: install-gotestsum
-	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
+	FUSE_TEST_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' DB_MYSQL_DSN='$(FUSE_TEST_MYSQL_ROOT_DSN)' $(GOTESTSUM) --format testdox -- -count=1 ./internal/packages/functions/sql/...
+
+# A CSV of LARGE_ROWS rows from a download to a table, on PostgreSQL and MySQL, with the memory of the
+# built server under 512 MiB (ADR-0090). Linux only.
+LARGE_ROWS ?= 1000000
+test-large-rows: build
+	LARGE_ROWS=$(LARGE_ROWS) DB_POSTGRES_DSN='$(or $(DB_POSTGRES_DSN),postgres://fuse:fuse@localhost:5432/fuse?sslmode=disable)' \
+		DB_MYSQL_DSN='$(FUSE_TEST_MYSQL_DSN)' go test -tags=largerows ./tests/largerows -v -count=1 -timeout 25m
 
 # Queue triggers against local RabbitMQ and NATS servers (start them with `make brokers-up`). Kafka
 # runs on a fake server in `make test`; set FUSE_TEST_KAFKA=host:9092 to use a real one too.
@@ -145,6 +152,11 @@ load-test:
 
 build: docs/docs.go
 	go build -o bin/fuse cmd/fuse/main.go
+
+# The programs of a release, in dist/. Usage: make release-binaries VERSION=0.36.0
+release-binaries: docs/docs.go
+	@test -n "$(VERSION)" || (echo "Usage: make release-binaries VERSION=x.y.z" >&2; exit 1)
+	./scripts/build-release.sh $(VERSION)
 
 build-browser:
 	go build -o bin/fuse-browser ./cmd/fuse-browser

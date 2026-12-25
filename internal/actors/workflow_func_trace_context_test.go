@@ -102,6 +102,7 @@ func (l *tracectxLog) Info(_ string, _ ...any)    {}
 func (l *tracectxLog) Warning(_ string, _ ...any) {}
 func (l *tracectxLog) Error(_ string, _ ...any)   {}
 func (l *tracectxLog) Panic(_ string, _ ...any)   {}
+func (*tracectxLog) AddFields(...gen.LogField)    {}
 
 // tracectxSent records one outbound send made by the actor under test.
 type tracectxSent struct {

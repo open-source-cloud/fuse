@@ -36,16 +36,21 @@ func NewGraphRepository(db *sql.DB, store objectstore.ObjectStore) repositories.
 	return &GraphRepository{db: db, store: store, definitions: repositories.NewDefinitionCache(store)}
 }
 
-// loadActiveGraph loads and builds the graph of a schema's active definition.
-// It returns sql.ErrNoRows when there is no such schema.
-func loadActiveGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string) (*workflow.Graph, error) {
+// loadGraph loads a version of a schema, or the active one when version is 0.
+func loadGraph(ctx context.Context, db queryer, definitions *repositories.DefinitionCache, schemaID string, version int) (*workflow.Graph, error) {
+	query, args := `SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = ?`, []any{schemaID}
+	if version > 0 {
+		query, args = `SELECT definition_ref, created_at FROM graph_schema_versions WHERE schema_id = ? AND version = ?`, []any{schemaID, version}
+	}
 	var defRef string
 	var updatedAt time.Time
-	if err := db.QueryRowContext(ctx,
-		`SELECT definition_ref, updated_at FROM graph_schemas WHERE schema_id = ?`, schemaID,
-	).Scan(&defRef, &updatedAt); err != nil {
+	if err := db.QueryRowContext(ctx, query, args...).Scan(&defRef, &updatedAt); err != nil {
 		return nil, err
 	}
+	return buildGraph(ctx, definitions, defRef, updatedAt)
+}
+
+func buildGraph(ctx context.Context, definitions *repositories.DefinitionCache, defRef string, updatedAt time.Time) (*workflow.Graph, error) {
 	data, err := definitions.Get(ctx, defRef, updatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get object %q: %w", defRef, err)
@@ -79,20 +84,76 @@ func loadSchemaObject(ctx context.Context, store objectstore.ObjectStore, defRef
 
 // FindByID retrieves a graph by its schema business ID.
 func (r *GraphRepository) FindByID(id string) (*workflow.Graph, error) {
-	graph, err := loadActiveGraph(context.Background(), r.db, r.definitions, id)
+	ctx := context.Background()
+	var (
+		defRef     string
+		updatedAt  time.Time
+		disabledAt *time.Time
+		reason     string
+	)
+	err := r.db.QueryRowContext(ctx, `
+		SELECT definition_ref, updated_at, disabled_at, disabled_reason
+		FROM graph_schemas WHERE schema_id = ? AND deleted_at IS NULL
+	`, id).Scan(&defRef, &updatedAt, &disabledAt, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, repositories.ErrGraphNotFound
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, repositories.ErrGraphNotFound
-		}
 		return nil, fmt.Errorf("mysql/graph: find by id: %w", err)
 	}
+	graph, err := buildGraph(ctx, r.definitions, defRef, updatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/graph: find by id: %w", err)
+	}
+	graph.SetDisabled(disabledState(disabledAt, reason))
 	return graph, nil
+}
+
+// Disable turns a schema off.
+func (r *GraphRepository) Disable(id string, disabled workflow.Disabled) error {
+	if _, err := r.db.ExecContext(context.Background(), `
+		UPDATE graph_schemas SET disabled_at = ?, disabled_reason = ?
+		WHERE schema_id = ? AND disabled_at IS NULL AND deleted_at IS NULL
+	`, disabled.At.UTC(), disabled.Reason, id); err != nil {
+		return fmt.Errorf("mysql/graph: disable: %w", err)
+	}
+	return nil
+}
+
+// Enable turns a schema on.
+func (r *GraphRepository) Enable(id string) error {
+	if _, err := r.db.ExecContext(context.Background(),
+		`UPDATE graph_schemas SET disabled_at = NULL, disabled_reason = '' WHERE schema_id = ?`, id); err != nil {
+		return fmt.Errorf("mysql/graph: enable: %w", err)
+	}
+	return nil
+}
+
+// Delete marks a schema as deleted. Its row and versions stay for past executions.
+func (r *GraphRepository) Delete(id string, at time.Time) error {
+	if _, err := r.db.ExecContext(context.Background(), `
+		UPDATE graph_schemas SET deleted_at = ?, disabled_at = NULL, disabled_reason = ''
+		WHERE schema_id = ? AND deleted_at IS NULL
+	`, at.UTC(), id); err != nil {
+		return fmt.Errorf("mysql/graph: delete: %w", err)
+	}
+	return nil
+}
+
+func disabledState(at *time.Time, reason string) *workflow.Disabled {
+	if at == nil {
+		return nil
+	}
+	return &workflow.Disabled{At: at.UTC(), Reason: reason}
 }
 
 // List returns schema_id and name for all rows in graph_schemas, ordered by schema_id.
 func (r *GraphRepository) List() ([]repositories.GraphSchemaListItem, error) {
 	ctx := context.Background()
-	rows, err := r.db.QueryContext(ctx, `SELECT schema_id, name FROM graph_schemas ORDER BY schema_id`)
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT schema_id, name, disabled_at, disabled_reason
+		FROM graph_schemas WHERE deleted_at IS NULL ORDER BY schema_id
+	`)
 	if err != nil {
 		return nil, fmt.Errorf("mysql/graph: list: %w", err)
 	}
@@ -100,11 +161,12 @@ func (r *GraphRepository) List() ([]repositories.GraphSchemaListItem, error) {
 
 	out := make([]repositories.GraphSchemaListItem, 0)
 	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var id, name, reason string
+		var disabledAt *time.Time
+		if err := rows.Scan(&id, &name, &disabledAt, &reason); err != nil {
 			return nil, fmt.Errorf("mysql/graph: list scan: %w", err)
 		}
-		out = append(out, repositories.GraphSchemaListItem{SchemaID: id, Name: name})
+		out = append(out, repositories.GraphSchemaListItem{SchemaID: id, Name: name, Disabled: disabledState(disabledAt, reason)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql/graph: list rows: %w", err)
@@ -143,6 +205,7 @@ func (r *GraphRepository) Save(graph *workflow.Graph) error {
 				name = new.name,
 				timeout_total_ns = new.timeout_total_ns,
 				definition_ref = new.definition_ref,
+				deleted_at = NULL,
 				updated_at = NOW(6)
 		`, schema.ID, schema.Name, timeoutNs, objKey)
 		if err != nil {

@@ -28,6 +28,7 @@ type silentLog struct{ gen.Log }
 func (silentLog) Info(string, ...any)    {}
 func (silentLog) Warning(string, ...any) {}
 func (silentLog) Error(string, ...any)   {}
+func (silentLog) Debug(string, ...any)   {}
 
 // recordingProcess stands in for the actor process and keeps the messages a handler sends.
 type recordingProcess struct {
@@ -44,11 +45,16 @@ func (p *recordingProcess) Send(_ any, message any) error {
 
 func newTestGraphService(t *testing.T) services.GraphService {
 	t.Helper()
+	return newTestGraphServiceOn(t, repositories.NewMemoryGraphRepository())
+}
+
+func newTestGraphServiceOn(t *testing.T, repo repositories.GraphRepository) services.GraphService {
+	t.Helper()
 	pkgRegistry := packages.NewPackageRegistry()
 	pkgSvc := services.NewPackageService(repositories.NewMemoryPackageRepository(), pkgRegistry,
 		packages.NewInternal(llm.NewRegistry(nil, ""), pkgRegistry, nil))
 	require.NoError(t, pkgSvc.RegisterInternalPackages())
-	return services.NewGraphService(repositories.NewMemoryGraphRepository(), pkgRegistry, nil)
+	return services.NewGraphService(repo, pkgRegistry)
 }
 
 func decodeError(t *testing.T, w *httptest.ResponseRecorder) dtos.ErrorResponse {
@@ -83,6 +89,7 @@ func TestTriggerWorkflowHandler_HandlePost_SchemaLookup(t *testing.T) {
 				idempotencyTTL:     time.Hour,
 				defaultEnvironment: "default",
 				environmentService: services.NewEnvironmentService(repositories.NewMemoryEnvironmentRepository()),
+				graphService:       graphService,
 				acceptor:           newTestAcceptor(graphService, repositories.NewMemoryWorkflowRepository()),
 			}
 			h.Process = process

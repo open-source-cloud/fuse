@@ -14,5 +14,5 @@ func New() *workflow.Package {
 		workflow.NewFunction(RandFunctionID, RandFunctionMetadata(), RandFunction),
 		workflow.NewFunction(TimerFunctionID, TimerFunctionMetadata(), TimerFunction),
 		workflow.NewFunction(SumFunctionID, SumFunctionMetadata(), SumFunction),
-	)
+	).Repeatable()
 }

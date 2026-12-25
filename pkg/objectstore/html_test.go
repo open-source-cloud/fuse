@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -38,6 +39,26 @@ func TestIsHTML(t *testing.T) {
 			assert.Equal(t, tt.want, isHTML(tt.key, []byte(tt.data)))
 		})
 	}
+}
+
+func TestS3ObjectStorePutStream_HTML(t *testing.T) {
+	var uploads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			uploads.Add(1)
+			w.Header().Set("ETag", `"1"`)
+		}
+	}))
+	t.Cleanup(server.Close)
+	store, err := NewS3ObjectStore(t.Context(), S3Config{
+		Endpoint: server.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "key", SecretKey: "secret", RejectHTML: true,
+	})
+	require.NoError(t, err)
+
+	pageErr := store.PutStream(t.Context(), "files/report", strings.NewReader(strings.Repeat(" ", 2000)+"<html></html>"))
+
+	require.ErrorIs(t, pageErr, ErrHTMLRefused)
+	assert.Zero(t, uploads.Load(), "the page must never reach the bucket")
 }
 
 func TestS3ObjectStorePut_HTML(t *testing.T) {

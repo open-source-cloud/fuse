@@ -4,7 +4,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/condition"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
-	"github.com/rs/zerolog/log"
 )
 
 // IfFunctionID if function ID
@@ -54,9 +53,6 @@ func IfFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, erro
 
 	exprStr := input.GetStr("expression")
 	rawInput := input.Raw()
-
-	log.Debug().Msgf("expression: %s", exprStr)
-	log.Debug().Msgf("rawInput: %+v", rawInput)
 
 	result, err := condition.Eval(exprStr, rawInput)
 	if err != nil {

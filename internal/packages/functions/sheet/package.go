@@ -29,7 +29,7 @@ func New(store *files.Store) *workflow.Package {
 		workflow.NewFunction(XLSXSheetsFunctionID, xlsxSheetsMetadata(), s.xlsxSheets),
 		workflow.NewFunction(XLSXReadFunctionID, xlsxReadMetadata(), s.xlsxRead),
 		workflow.NewFunction(XLSXWriteFunctionID, xlsxWriteMetadata(), s.xlsxWrite),
-	)
+	).Repeatable()
 }
 
 type sheets struct {

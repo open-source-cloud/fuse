@@ -1,5 +1,7 @@
 package fuse
 
+import "encoding/json"
+
 // Schema is a workflow graph schema, the body of PUT /v1/schemas/{schemaID}. It mirrors the
 // engine's JSON format; durations are strings such as "30s" or "5m".
 type Schema struct {
@@ -14,8 +16,13 @@ type Schema struct {
 	SpendLimit    *SpendLimit       `json:"spendLimit,omitempty"`
 	TriggerConfig *TriggerConfig    `json:"triggerConfig,omitempty"`
 	// OnFailure says who is told when the workflow ends in error. Nil uses the engine default.
-	OnFailure *OnFailure `json:"onFailure,omitempty"`
-	A2A       *A2AConfig `json:"a2a,omitempty"`
+	OnFailure *OnFailure  `json:"onFailure,omitempty"`
+	A2A       *A2AConfig  `json:"a2a,omitempty"`
+	Chat      *ChatConfig `json:"chat,omitempty"`
+	// Input describes the trigger input, whatever starts the workflow.
+	Input *DataContract `json:"input,omitempty"`
+	// Output says what the result of the workflow is and what it must look like.
+	Output *OutputContract `json:"output,omitempty"`
 }
 
 // OnFailure says who is told when a workflow ends in error. An empty Notify turns the notices off.
@@ -27,6 +34,24 @@ type OnFailure struct {
 type FailureNotify struct {
 	Channel string         `json:"channel"` // email, telegram, whatsapp or webhook
 	Input   map[string]any `json:"input"`
+}
+
+// DataContract describes data with a saved data model or a JSON Schema written in place.
+type DataContract struct {
+	// Model is a saved data model, "id" or "id@version".
+	Model string `json:"model,omitempty"`
+	// Schema is a JSON Schema, used instead of Model.
+	Schema json.RawMessage `json:"schema,omitempty"`
+	// Strict refuses fields the schema does not list. It is on unless set to false.
+	Strict *bool `json:"strict,omitempty"`
+}
+
+// OutputContract says what the result of a workflow is and what it must look like.
+type OutputContract struct {
+	DataContract
+	// Value is where the result is, "node" or "node.field". Empty means the body of a
+	// system/respond node, or the output of the nodes with nothing after them.
+	Value string `json:"value,omitempty"`
 }
 
 // A2AConfig publishes a workflow as an agent that other agents call over the Agent2Agent
@@ -46,6 +71,14 @@ type A2AConfig struct {
 type A2AQuestion struct {
 	Node   string `json:"node"`
 	Prompt string `json:"prompt"`
+}
+
+// ChatConfig lets people and apps talk to the agents of a workflow, at /v1/chat/{schemaID}.
+type ChatConfig struct {
+	Enabled     bool   `json:"enabled"`
+	Environment string `json:"environment,omitempty"`
+	// ShowTools also gives the caller the tool calls of the agent, with their arguments and results.
+	ShowTools bool `json:"showTools,omitempty"`
 }
 
 // Node is one step of a schema: it runs a function from a registered package.
@@ -158,12 +191,33 @@ type TriggerConfig struct {
 	Email   *EmailTrigger   `json:"email,omitempty"`
 }
 
-// CronTrigger runs a schema on a cron expression.
+// CronTrigger runs a schema on a cron expression. {{schedule.date}} and {{schedule.time}} in Input
+// become the time the run stands for. Overlap is one of the Overlap* constants and CatchUp one of
+// the CatchUp* constants.
 type CronTrigger struct {
-	Expression string         `json:"expression"`
-	Timezone   string         `json:"timezone,omitempty"`
-	Input      map[string]any `json:"input,omitempty"`
+	Expression    string         `json:"expression"`
+	Timezone      string         `json:"timezone,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Environment   string         `json:"environment,omitempty"`
+	Overlap       string         `json:"overlap,omitempty"`
+	CatchUp       string         `json:"catchUp,omitempty"`
+	CatchUpWindow string         `json:"catchUpWindow,omitempty"`
 }
+
+// What a cron trigger does when the previous run is still going.
+const (
+	OverlapAllow  = "allow"  // start another one (default)
+	OverlapSkip   = "skip"   // drop the new run
+	OverlapWait   = "wait"   // start it after the previous one
+	OverlapCancel = "cancel" // cancel the previous run
+)
+
+// What a cron trigger runs after the engine was down.
+const (
+	CatchUpNone = "none" // nothing (default)
+	CatchUpLast = "last" // the latest missed run
+	CatchUpAll  = "all"  // every missed run, oldest first
+)
 
 // WebhookTrigger runs a schema when a request reaches /v1/hooks/{Path}. Secret can hold a
 // {{secret:NAME}} or {{credential:ID.FIELD}} reference, resolved in Environment.
@@ -177,6 +231,47 @@ type WebhookTrigger struct {
 	Challenge   *WebhookChallenge `json:"challenge,omitempty"`
 	Response    *WebhookResponse  `json:"response,omitempty"`
 	Telegram    *WebhookTelegram  `json:"telegram,omitempty"`
+	// Auth, Request and Reply make the webhook an API: only its method, only JSON.
+	Auth    *WebhookAuth    `json:"auth,omitempty"`
+	Request *WebhookRequest `json:"request,omitempty"`
+	Reply   *WebhookReply   `json:"reply,omitempty"`
+}
+
+// Webhook auth types for WebhookAuth.Type.
+const (
+	WebhookAuthNone      = "none"
+	WebhookAuthAPIKey    = "apiKey"
+	WebhookAuthBearer    = "bearer"
+	WebhookAuthSignature = "signature"
+)
+
+// WebhookAuth says who may call a webhook.
+type WebhookAuth struct {
+	Type string `json:"type"`
+	// Token is what a bearer caller must send, as a secret or credential reference.
+	Token string `json:"token,omitempty"`
+}
+
+// WebhookRequest passes headers and query parameters to the workflow, as httpRequest.headers and
+// httpRequest.query of the trigger input.
+type WebhookRequest struct {
+	Headers      *WebhookHeaders `json:"headers,omitempty"`
+	Query        *DataContract   `json:"query,omitempty"`
+	MaxBodyBytes int64           `json:"maxBodyBytes,omitempty"`
+}
+
+// WebhookHeaders chooses the headers a workflow gets.
+type WebhookHeaders struct {
+	Names []string `json:"names"`
+	DataContract
+}
+
+// WebhookReply makes a webhook answer with the result of the workflow. Wait is a duration such as
+// "10s".
+type WebhookReply struct {
+	Wait    string            `json:"wait,omitempty"`
+	Status  int               `json:"status,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // WebhookTelegram makes the engine point a Telegram bot at the webhook route when the schema is

@@ -45,6 +45,7 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 			Enabled:       true,
 			DiscoveryMode: config.ClusterDiscoveryModeEtcd,
 		},
+		Replay: config.ReplayConfig{Concurrency: 5},
 	}
 	assert.Error(t, c.Validate())
 
@@ -53,7 +54,7 @@ func TestConfig_Validate_EtcdRequiresEndpoints(t *testing.T) {
 }
 
 func TestConfigValidate_APIAuthAdminKeyLength(t *testing.T) {
-	c := &config.Config{}
+	c := &config.Config{Replay: config.ReplayConfig{Concurrency: 5}}
 	c.APIAuth.AdminKey = "short"
 	assert.Error(t, c.Validate())
 
@@ -151,6 +152,8 @@ func TestConfigValidate_Retention(t *testing.T) {
 	tests := []struct {
 		name     string
 		period   time.Duration
+		chats    time.Duration
+		memories time.Duration
 		interval time.Duration
 		wantErr  string
 	}{
@@ -158,11 +161,19 @@ func TestConfigValidate_Retention(t *testing.T) {
 		{name: "a month", period: 720 * time.Hour, interval: time.Hour},
 		{name: "too short", period: time.Minute, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
 		{name: "negative", period: -time.Hour, interval: time.Hour, wantErr: "EXECUTION_RETENTION"},
+		{name: "only conversations", chats: 720 * time.Hour, interval: time.Hour},
+		{name: "conversations too short", chats: time.Minute, interval: time.Hour, wantErr: "CONVERSATION_RETENTION"},
+		{name: "conversations without an interval", chats: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
+		{name: "only memories", memories: 720 * time.Hour, interval: time.Hour},
+		{name: "memories too short", memories: time.Minute, interval: time.Hour, wantErr: "AGENT_MEMORY_RETENTION"},
 		{name: "no interval", period: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := config.Config{Retention: config.RetentionConfig{Period: tt.period, CleanupInterval: tt.interval}}
+			cfg := config.Config{
+				Retention: config.RetentionConfig{Period: tt.period, Conversations: tt.chats, Memories: tt.memories, CleanupInterval: tt.interval},
+				Replay:    config.ReplayConfig{Concurrency: 5},
+			}
 
 			err := cfg.Validate()
 
@@ -179,7 +190,7 @@ func TestConfigValidate_OrphanAge(t *testing.T) {
 	for age, valid := range map[time.Duration]bool{
 		0: true, config.MinOrphanAge: true, time.Hour: false, -time.Hour: false,
 	} {
-		cfg := config.Config{ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, ObjectStore: config.ObjectStoreConfig{OrphanAge: age}}
 		if valid {
 			assert.NoError(t, cfg.Validate(), age)
 		} else {
@@ -190,11 +201,16 @@ func TestConfigValidate_OrphanAge(t *testing.T) {
 
 func TestConfigValidate_AnthropicPromptCache(t *testing.T) {
 	for ttl, valid := range map[string]bool{"": true, "5m": true, "1h": true, "10m": false} {
-		cfg := config.Config{LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
+		cfg := config.Config{Replay: config.ReplayConfig{Concurrency: 5}, LLM: config.LLMConfig{AnthropicPromptCache: ttl}}
 		if valid {
 			assert.NoError(t, cfg.Validate(), ttl)
 		} else {
 			assert.ErrorContains(t, cfg.Validate(), "LLM_ANTHROPIC_PROMPT_CACHE", ttl)
 		}
 	}
+}
+
+func TestConfigValidate_ReplayConcurrency(t *testing.T) {
+	assert.NoError(t, (&config.Config{Replay: config.ReplayConfig{Concurrency: 1}}).Validate())
+	assert.ErrorContains(t, (&config.Config{}).Validate(), "REPLAY_CONCURRENCY")
 }

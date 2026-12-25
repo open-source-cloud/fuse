@@ -35,8 +35,6 @@ type (
 		SetActiveVersion(schemaID string, version int) error
 		// Rollback creates a new version with the content of an older version and activates it.
 		Rollback(schemaID string, toVersion int, comment string) (*workflow.SchemaVersion, error)
-		// ApplyReplicatedUpsert applies a schema from a peer cluster event (does not republish).
-		ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error
 		// EnsureNodeMetadata populates function metadata on graph nodes if not already present.
 		// This is needed when a graph is loaded from persistence without package registry access.
 		EnsureNodeMetadata(graph *workflow.Graph) error
@@ -45,21 +43,37 @@ type (
 	DefaultGraphService struct {
 		graphRepo       repositories.GraphRepository
 		packageRegistry packages.Registry
-		publisher       SchemaUpsertPublisher
+		contracts       ContractChecker
 	}
+
+	// ContractChecker refuses a schema whose input, output or webhook cannot be served.
+	ContractChecker interface {
+		CheckSchema(schema *workflow.GraphSchema) error
+	}
+
+	// GraphServiceOption configures a GraphService
+	GraphServiceOption func(*DefaultGraphService)
 )
+
+// WithContracts checks the contracts of a schema when it is saved.
+func WithContracts(contracts ContractChecker) GraphServiceOption {
+	return func(gs *DefaultGraphService) { gs.contracts = contracts }
+}
 
 // NewGraphService returns a new GraphService
 func NewGraphService(
 	graphRepo repositories.GraphRepository,
 	packageRegistry packages.Registry,
-	publisher SchemaUpsertPublisher,
+	options ...GraphServiceOption,
 ) GraphService {
-	return &DefaultGraphService{
+	gs := &DefaultGraphService{
 		graphRepo:       graphRepo,
 		packageRegistry: packageRegistry,
-		publisher:       publisher,
 	}
+	for _, option := range options {
+		option(gs)
+	}
+	return gs
 }
 
 // FindByID finds a workflow.GraphSchema by ID
@@ -71,7 +85,6 @@ func (gs *DefaultGraphService) FindByID(schemaID string) (*workflow.Graph, error
 
 	// populate the metadata of the graph's nodes if the nodes are not set
 	if !graph.IsNodesMetadataPopulated() {
-		log.Warn().Msgf("graph's %s nodes metadata is not populated, populating...", graph.ID())
 		if err := gs.populateNodeMetadata(graph, nil); err != nil {
 			return nil, err
 		}
@@ -117,16 +130,12 @@ func (gs *DefaultGraphService) Upsert(schemaID string, schema *workflow.GraphSch
 	if err != nil {
 		return nil, err
 	}
-	if gs.publisher != nil {
-		pubSchema := g.Schema()
-		gs.publisher.PublishLocalUpsert(pubSchema.ID, &pubSchema)
-	}
 	return g, nil
 }
 
 // ValidateSchema checks the JSON of a schema without saving it.
 func (gs *DefaultGraphService) ValidateSchema(schemaID string, schemaJSON []byte) ([]workflow.SchemaProblem, error) {
-	lookups := workflow.SchemaLookups{SchemaExists: gs.schemaExists}
+	lookups := workflow.SchemaLookups{SchemaExists: gs.schemaExists, Contracts: gs.checkContracts}
 	if gs.packageRegistry != nil {
 		lookups.Function = FunctionLookup(gs.packageRegistry)
 	}
@@ -143,6 +152,9 @@ func (gs *DefaultGraphService) schemaExists(schemaID string) (bool, error) {
 
 // SetActiveVersion activates a specific existing version of a schema.
 func (gs *DefaultGraphService) SetActiveVersion(schemaID string, version int) error {
+	if err := gs.refuseDeleted(schemaID); err != nil {
+		return err
+	}
 	_, err := gs.graphRepo.FindByIDAndVersion(schemaID, version)
 	if err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
@@ -153,8 +165,20 @@ func (gs *DefaultGraphService) SetActiveVersion(schemaID string, version int) er
 	return gs.graphRepo.SetActiveVersion(schemaID, version)
 }
 
+// refuseDeleted returns ErrGraphNotFound for a schema that does not exist or was deleted, whose
+// versions can still be read. Another failure is left for the caller, who may be about to repair it.
+func (gs *DefaultGraphService) refuseDeleted(schemaID string) error {
+	if _, err := gs.graphRepo.FindByID(schemaID); errors.Is(err, repositories.ErrGraphNotFound) {
+		return err
+	}
+	return nil
+}
+
 // Rollback creates a new version with the content of an older version and activates it.
 func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment string) (*workflow.SchemaVersion, error) {
+	if err := gs.refuseDeleted(schemaID); err != nil {
+		return nil, err
+	}
 	oldGraph, err := gs.graphRepo.FindByIDAndVersion(schemaID, toVersion)
 	if err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
@@ -198,18 +222,8 @@ func (gs *DefaultGraphService) Rollback(schemaID string, toVersion int, comment 
 	return sv, nil
 }
 
-// ApplyReplicatedUpsert applies JSON from a peer without emitting another replication event.
-func (gs *DefaultGraphService) ApplyReplicatedUpsert(schemaID string, schemaJSON []byte) error {
-	schema, err := workflow.NewGraphSchemaFromJSON(schemaJSON)
-	if err != nil {
-		return err
-	}
-	_, err = gs.upsertGraph(schemaID, schema)
-	return err
-}
-
 func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.GraphSchema) (*workflow.Graph, error) {
-	// API / replication event key is canonical: must match trigger and GET /schemas/{id}.
+	// the API key is canonical: must match trigger and GET /schemas/{id}.
 	if schemaID != "" {
 		schema.ID = schemaID
 	}
@@ -220,6 +234,15 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 		return nil, err
 	}
 	if err := schema.CheckA2A(); err != nil {
+		return nil, err
+	}
+	if err := gs.checkContracts(schema); err != nil {
+		return nil, err
+	}
+	if err := schema.TriggerConfig.CheckScheduleInput(); err != nil {
+		return nil, err
+	}
+	if err := schema.CheckChat(); err != nil {
 		return nil, err
 	}
 
@@ -245,7 +268,17 @@ func (gs *DefaultGraphService) upsertGraph(schemaID string, schema *workflow.Gra
 	return gs.updateVersioned(graph, schema)
 }
 
-// createVersioned creates a new graph and records it as version 1.
+// checkContracts needs the data models to check the JSON Schemas. A service made without them, as
+// in a command that only reads a file, checks the rest.
+func (gs *DefaultGraphService) checkContracts(schema *workflow.GraphSchema) error {
+	if gs.contracts == nil {
+		return schema.CheckContract()
+	}
+	return gs.contracts.CheckSchema(schema)
+}
+
+// createVersioned creates a new graph and records it as version 1, or as the next version of a schema
+// that was deleted before.
 func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*workflow.Graph, error) {
 	graph, err := workflow.NewGraph(schema)
 	if err != nil {
@@ -256,13 +289,17 @@ func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*w
 		return nil, err
 	}
 
+	version, err := gs.nextVersion(schema.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := gs.graphRepo.Save(graph); err != nil {
 		return nil, err
 	}
 
 	sv := &workflow.SchemaVersion{
 		SchemaID:  schema.ID,
-		Version:   1,
+		Version:   version,
 		Schema:    schema.Clone(),
 		CreatedAt: time.Now().UTC(),
 		IsActive:  true,
@@ -274,6 +311,17 @@ func (gs *DefaultGraphService) createVersioned(schema *workflow.GraphSchema) (*w
 	return graph, nil
 }
 
+func (gs *DefaultGraphService) nextVersion(schemaID string) (int, error) {
+	history, err := gs.graphRepo.GetVersionHistory(schemaID)
+	if errors.Is(err, repositories.ErrGraphNotFound) {
+		return 1, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return history.LatestVersion + 1, nil
+}
+
 // updateVersioned updates an existing graph and records it as the next version.
 func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *workflow.GraphSchema) (*workflow.Graph, error) {
 	if err := schema.Validate(); err != nil {
@@ -281,14 +329,9 @@ func (gs *DefaultGraphService) updateVersioned(graph *workflow.Graph, schema *wo
 	}
 
 	// Determine next version number before mutating the graph
-	history, err := gs.graphRepo.GetVersionHistory(schema.ID)
-	if err != nil && !errors.Is(err, repositories.ErrGraphNotFound) {
+	newVersionNum, err := gs.nextVersion(schema.ID)
+	if err != nil {
 		return nil, err
-	}
-
-	newVersionNum := 1
-	if history != nil && history.LatestVersion > 0 {
-		newVersionNum = history.LatestVersion + 1
 	}
 
 	if err := graph.UpdateSchema(schema); err != nil {
@@ -327,7 +370,7 @@ func (gs *DefaultGraphService) EnsureNodeMetadata(graph *workflow.Graph) error {
 
 // populateNodeMetadata populates the metadata of the graph's nodes
 func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes []*workflow.NodeSchema) error {
-	log.Info().Msgf("populating node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
+	log.Debug().Msgf("populating node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	// if the package registry is not set, return nil
 	// in the mermaid flowchart; the nodes are not populated with the metadata
@@ -344,22 +387,16 @@ func (gs *DefaultGraphService) populateNodeMetadata(graph *workflow.Graph, nodes
 
 	functionMetadata := FunctionLookup(gs.packageRegistry)
 	for _, node := range nodes {
-		log.Info().Msgf("populating node metadata for node %s", node.ID)
-
 		pkgFnMetadata, err := functionMetadata(node.Function)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to get function %s metadata for node %s", node.Function, node.ID)
 			return nodeFunctionError(node, err)
 		}
-		log.Debug().Msgf("updating node %s metadata", node.ID)
 		if err := graph.UpdateNodeMetadata(node.ID, pkgFnMetadata); err != nil {
 			log.Error().Err(err).Msgf("failed to update node %s metadata", node.ID)
 			return err
 		}
-		log.Debug().Msgf("updated node %s metadata", node.ID)
 	}
-
-	log.Info().Msgf("populated node metadata for graph %s with %d nodes", graph.ID(), len(nodes))
 
 	return nil
 }

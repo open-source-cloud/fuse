@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	pdfengine "github.com/open-source-cloud/fuse/internal/pdf"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -86,17 +87,17 @@ func New(opts Options) *workflow.Package {
 	}
 	o := &ocrPkg{Options: opts, slots: make(chan struct{}, opts.MaxConcurrent)}
 	return workflow.NewPackage(PackageID,
-		workflow.NewFunction(TesseractFunctionID, tesseractMetadata(), o.async(o.tesseract)).Resumable(),
-		workflow.NewFunction(DatalabFunctionID, datalabMetadata(), o.async(o.datalab)).Resumable(),
-		workflow.NewFunction(DatalabExtractFunctionID, datalabExtractMetadata(), o.async(o.datalabExtract)).Resumable(),
-	)
+		workflow.NewFunction(TesseractFunctionID, tesseractMetadata(), o.async(o.tesseract)),
+		workflow.NewFunction(DatalabFunctionID, datalabMetadata(), o.async(o.datalab)),
+		workflow.NewFunction(DatalabExtractFunctionID, datalabExtractMetadata(), o.async(o.datalabExtract)),
+	).Resumable()
 }
 
 // async runs fn outside the workflow's worker, since OCR of a long file takes minutes, and
 // delivers the result through Finish.
 func (o *ocrPkg) async(fn func(context.Context, *workflow.ExecutionInfo) (map[string]any, error)) workflow.Function {
 	return func(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
-		go func() {
+		transport.Go(execInfo, func() {
 			ctx, cancel := context.WithTimeout(execInfo.Context(), o.Timeout)
 			defer cancel()
 			out, err := guarded(ctx, execInfo, fn)
@@ -108,7 +109,7 @@ func (o *ocrPkg) async(fn func(context.Context, *workflow.ExecutionInfo) (map[st
 				return
 			}
 			execInfo.Finish(workflow.NewFunctionSuccessOutput(out))
-		}()
+		})
 		return workflow.NewFunctionResultAsync(), nil
 	}
 }

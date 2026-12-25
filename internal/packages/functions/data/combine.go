@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/open-source-cloud/fuse/internal/packages/rowfile"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -22,13 +23,16 @@ const (
 
 func joinMetadata() workflow.FunctionMetadata {
 	return metadata([]workflow.ParameterSchema{
-		required("left", typeList, "First list of objects"),
-		required("right", typeList, "Second list of objects"),
+		param("left", typeList, "First list of objects. Required without leftFile", nil),
+		param("right", typeList, "Second list of objects. Required without rightFile", nil),
+		param("leftFile", typeObject, "Instead of left: the rowsFile output of an earlier node, of any size", nil),
+		param("rightFile", typeObject, "Instead of right: the rowsFile output of an earlier node. This side is held in memory, so give the smaller one", nil),
 		required("on", typeList, "Fields that match the two lists: a field name, or {left, right} when the names differ. The text \"1\" and the number 1 do not match: use convert first"),
 		param("type", typeString, "Which items to return: inner (default, matches only), left (every left item), right (every right item), full (every item) or anti (left items without a match)", joinInner),
 		param("rightPrefix", typeString, "Added to the name of right fields that also exist on the left", defaultRightPrefix),
+		largeOutput[0], largeOutput[1],
 	}, []workflow.ParameterSchema{
-		itemsOutput, countOutput,
+		itemsOutput, countOutput, rowsFileOutput,
 		param("matched", typeInt, "Left items with at least one match", nil),
 		param("leftOnly", typeInt, "Left items without a match", nil),
 		param("rightOnly", typeInt, "Right items without a match", nil),
@@ -73,17 +77,21 @@ func (r *run) joinOn() (joinOn, error) {
 type joiner struct {
 	run   *run
 	names map[string]string // right field to the name it is written as
-	out   []any
+	add   func(any) error
 }
 
 func joinItems(r *run) (map[string]any, error) {
-	left, err := r.objects("left")
+	left, err := r.source("left", "leftFile")
 	if err != nil {
 		return nil, err
 	}
-	right, err := r.objects("right")
+	rightSource, err := r.source("right", "rightFile")
 	if err != nil {
 		return nil, err
+	}
+	right, err := r.held(rightSource)
+	if err != nil {
+		return nil, fmt.Errorf("right: %w", err)
 	}
 	on, err := r.joinOn()
 	if err != nil {
@@ -108,52 +116,75 @@ func joinItems(r *run) (map[string]any, error) {
 			index[key] = append(index[key], i)
 		}
 	}
-	j := &joiner{run: r, names: names, out: []any{}}
 	used := make([]bool, len(right))
-	matched := 0
-	for _, item := range left {
+	matched, leftOnly, rightOnly := 0, 0, 0
+	joinLeftItem := func(j *joiner, item map[string]any) error {
 		var matches []int
 		if key, complete := fieldsKey(item, on.left); complete {
 			matches = index[key]
 		}
-		if len(matches) > 0 {
-			matched++
-		} else if kind == joinLeft || kind == joinFull || kind == joinAnti {
-			if err := j.add(item, nil); err != nil {
-				return nil, err
+		if len(matches) == 0 {
+			leftOnly++
+			if kind == joinLeft || kind == joinFull || kind == joinAnti {
+				return j.row(item, nil)
 			}
+			return nil
 		}
+		matched++
 		for _, m := range matches {
 			used[m] = true
 			if kind == joinAnti {
 				continue
 			}
-			if err := j.add(item, right[m]); err != nil {
-				return nil, err
+			if err := j.row(item, right[m]); err != nil {
+				return err
 			}
 		}
+		return nil
 	}
-	rightOnly := 0
-	for i, item := range right {
-		if used[i] {
-			continue
+	out, err := r.emit(func(add func(any) error) error {
+		j := &joiner{run: r, names: names, add: add}
+		if err := left.eachObject(func(_ int, item map[string]any) error { return joinLeftItem(j, item) }); err != nil {
+			return err
 		}
-		rightOnly++
-		if kind == joinRight || kind == joinFull {
-			if err := j.add(nil, item); err != nil {
-				return nil, err
+		for i, item := range right {
+			if used[i] {
+				continue
+			}
+			rightOnly++
+			if kind != joinRight && kind != joinFull {
+				continue
+			}
+			if err := j.row(nil, item); err != nil {
+				return err
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{
-		"items": j.out, "count": len(j.out),
-		"matched": matched, "leftOnly": len(left) - matched, "rightOnly": rightOnly,
-	}, nil
+	out["matched"], out["leftOnly"], out["rightOnly"] = matched, leftOnly, rightOnly
+	return out, nil
+}
+
+// held reads a whole source of objects into memory.
+func (r *run) held(s *source) ([]map[string]any, error) {
+	out := make([]map[string]any, 0, len(s.items))
+	err := s.eachObject(func(_ int, item map[string]any) error {
+		cost := sizeOf(item)
+		if err := r.hold(cost.values, cost.text); err != nil {
+			return err
+		}
+		out = append(out, item)
+		return nil
+	})
+	return out, err
 }
 
 // rightNames decides once, for the whole list, how each right field is written, so every row
 // has the same shape even when some items lack a field.
-func (r *run) rightNames(left, right []map[string]any, on joinOn) (map[string]string, error) {
+func (r *run) rightNames(left *source, right []map[string]any, on joinOn) (map[string]string, error) {
 	prefix, err := r.text("rightPrefix")
 	if err != nil {
 		return nil, err
@@ -161,7 +192,16 @@ func (r *run) rightNames(left, right []map[string]any, on joinOn) (map[string]st
 	if prefix == "" {
 		prefix = defaultRightPrefix
 	}
-	leftFields, rightFields := fieldSet(left), fieldSet(right)
+	leftFields, rightFields := map[string]struct{}{}, map[string]struct{}{}
+	if err := left.eachObject(func(_ int, item map[string]any) error {
+		addFields(leftFields, item)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for _, item := range right {
+		addFields(rightFields, item)
+	}
 	names := make(map[string]string, len(rightFields))
 	for f := range rightFields {
 		names[f] = f
@@ -190,19 +230,15 @@ func sameKey(on joinOn, f string) bool {
 	return false
 }
 
-func fieldSet(items []map[string]any) map[string]struct{} {
-	set := map[string]struct{}{}
-	for _, item := range items {
-		for f := range item {
-			set[f] = struct{}{}
-		}
+func addFields(set map[string]struct{}, item map[string]any) {
+	for f := range item {
+		set[f] = struct{}{}
 	}
-	return set
 }
 
-// add writes one row. It spends from the budget first: keys that repeat on both sides multiply
+// row writes one row. It spends from the budget first: keys that repeat on both sides multiply
 // rows, so two small lists can give a very large one.
-func (j *joiner) add(left, right map[string]any) error {
+func (j *joiner) row(left, right map[string]any) error {
 	if err := j.run.step(); err != nil {
 		return err
 	}
@@ -217,8 +253,7 @@ func (j *joiner) add(left, right map[string]any) error {
 	for f, v := range right {
 		row[j.names[f]] = v
 	}
-	j.out = append(j.out, row)
-	return nil
+	return j.add(row)
 }
 
 func compareMetadata() workflow.FunctionMetadata {
@@ -341,15 +376,20 @@ func concatMetadata() workflow.FunctionMetadata {
 		param("first", typeList, "First list", nil),
 		param("second", typeList, "Second list, added after the first", nil),
 		param("lists", typeList, "Instead of first and second: a list of lists, e.g. the results of system/foreach", nil),
-	}, []workflow.ParameterSchema{itemsOutput, countOutput})
+		param("rowsFiles", typeList, "Instead of lists: a list of rowsFile outputs, to put large sets of rows one after the other", nil),
+		largeOutput[0], largeOutput[1],
+	}, []workflow.ParameterSchema{itemsOutput, countOutput, rowsFileOutput})
 }
 
 func concatItems(r *run) (map[string]any, error) {
+	if given := r.input.Get("rowsFiles"); given != nil {
+		return r.concatFiles(given)
+	}
 	inputs, err := r.pair("first", "second", "lists")
 	if err != nil {
 		return nil, err
 	}
-	out := []any{}
+	all := &source{run: r, name: "lists"}
 	for i, v := range inputs {
 		if v == nil { // a branch that returned nothing
 			continue
@@ -358,9 +398,31 @@ func concatItems(r *run) (map[string]any, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: entry %d must be a list, got %s", ErrInput, i, typeName(v))
 		}
-		out = append(out, l...)
+		all.items = append(all.items, l...)
 	}
-	return map[string]any{"items": out, "count": len(out)}, nil
+	return r.copied(all)
+}
+
+func (r *run) concatFiles(given any) (map[string]any, error) {
+	list, ok := given.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: rowsFiles must be a list", ErrInput)
+	}
+	all := &source{run: r, name: "lists"}
+	for i, v := range list {
+		ref, err := rowfile.ParseRef(v)
+		if err != nil {
+			return nil, fmt.Errorf("rowsFiles[%d]: %w", i, err)
+		}
+		all.refs = append(all.refs, ref)
+	}
+	return r.copied(all)
+}
+
+func (r *run) copied(s *source) (map[string]any, error) {
+	return r.emit(func(add func(any) error) error {
+		return s.each(func(_ int, item any) error { return add(item) })
+	})
 }
 
 func mergeMetadata() workflow.FunctionMetadata {

@@ -49,7 +49,7 @@ func New(store *files.Store, providers llm.Registry, usage ai.UsageRecorder) *wo
 		PackageID,
 		workflow.NewFunction(ReadXMLFunctionID, readXMLMetadata(), f.readXML),
 		workflow.NewFunction(ReadAnyXMLFunctionID, readAnyXMLMetadata(), f.readAnyXML).Resumable(),
-	)
+	).Repeatable()
 }
 
 func fileParameters() []workflow.ParameterSchema {

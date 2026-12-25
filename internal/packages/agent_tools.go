@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
@@ -15,6 +16,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/whatsapp"
@@ -24,7 +26,7 @@ import (
 )
 
 // interceptedOrAsyncFunctionIDs lists full function ids that must never be
-// exposed to an agent as tools in Phase B (ADR-0007). These either complete
+// offered to an agent as ordinary tools (ADR-0007). These either complete
 // asynchronously or are intercepted by the WorkflowHandler, so their result is
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
@@ -40,9 +42,13 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	mcp.PackageID + "/" + mcp.CallFunctionID:      {},
 	mcp.PackageID + "/" + mcp.ListToolsFunctionID: {},
 	// writes a file key from a URL: a model could replace files other nodes rely on
-	http.PackageID + "/" + http.DownloadFunctionID:  {},
-	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:  {}, // writes to a customer database: never offered to a model
-	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
+	http.PackageID + "/" + http.DownloadFunctionID:        {},
+	sqlpkg.PackageID + "/" + sqlpkg.ExecFunctionID:        {}, // writes to a customer database: never offered to a model
+	sqlpkg.PackageID + "/" + sqlpkg.CreateTableFunctionID: {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.SaveRowsFunctionID:    {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.LoadRowsFunctionID:    {}, // as sql/exec
+	sqlpkg.PackageID + "/" + sqlpkg.FindRowsFunctionID:    {}, // the dsn would come from the model
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID:       {}, // the dsn would come from the model: a tool only with dsn bound (bindableTools)
 }
 
 // bindableTools lists functions that are not agent tools on their own because some inputs carry
@@ -50,6 +56,28 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 // wrote (issue #159). The value lists the inputs that must be bound.
 var bindableTools = map[string][]string{
 	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {"dsn"},
+}
+
+// authorInputs lists inputs that an agent tool does not have. With them a model could fill the object
+// store or replace files other nodes rely on, and it cannot read a file of rows anyway.
+var authorInputs = map[string][]string{
+	sqlpkg.PackageID + "/" + sqlpkg.QueryFunctionID: {"output", "file"},
+	sheet.PackageID + "/" + sheet.CSVReadFunctionID: {"output", "rowsKey"},
+}
+
+// fileInputs are the author inputs of every function of the data and statistics packages. Without them
+// these functions also always answer at once, as a tool must.
+var fileInputs = []string{"output", "file", "rowsFile", "rowsFiles", "leftFile", "rightFile"}
+
+func hiddenInputs(functionID string) []string {
+	if isDataTool(functionID) {
+		return fileInputs
+	}
+	return authorInputs[functionID]
+}
+
+func isDataTool(functionID string) bool {
+	return strings.HasPrefix(functionID, data.PackageID+"/") || strings.HasPrefix(functionID, data.StatsPackageID+"/")
 }
 
 // ErrNotBindable is returned by BoundTool for a function that cannot be offered with bindings.
@@ -72,8 +100,8 @@ func NewAgentToolRegistry(registry Registry) *AgentToolRegistry {
 	return &AgentToolRegistry{registry: registry}
 }
 
-// ListTools returns the synchronous, declared-parameter functions eligible to be
-// exposed to the model as tools.
+// ListTools returns the functions eligible to be exposed to the model as tools: synchronous ones
+// with declared parameters, and the slow ones that need no bound input.
 func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 	pkgs, err := a.registry.List()
 	if err != nil {
@@ -83,15 +111,21 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 	tools := make([]ai.ToolDescriptor, 0)
 	for _, pkg := range pkgs {
 		if pkg.ID == ai.PackageID {
-			continue // every ai/* function (chat, agent) is async — never a tool in Phase B
+			continue // every ai/* function (chat, agent) is async, so never a tool
 		}
 		for fullID, fn := range pkg.Functions {
+			if slow, ok := slowTools[fullID]; ok && len(slow.bind) == 0 && fn != nil && isExposableIgnoringDenylist(fn) {
+				tools = append(tools, slow.describe(fullID, fn, nil))
+				continue
+			}
 			if !isExposableTool(fullID, fn) {
 				continue
 			}
 			params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
-			for _, p := range fn.Metadata.Input.Parameters {
-				params = append(params, p)
+			for name, p := range fn.Metadata.Input.Parameters {
+				if !slices.Contains(hiddenInputs(fullID), name) {
+					params = append(params, p)
+				}
 			}
 			tools = append(tools, ai.ToolDescriptor{
 				FunctionID:  fullID,
@@ -99,6 +133,7 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
 				OptIn:       isOptInTool(fullID, fn),
+				Repeatable:  fn.Metadata.Repeatable,
 			})
 		}
 	}
@@ -106,10 +141,10 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 }
 
 // isOptInTool reports whether an agent gets the tool only when its node names it. Imported
-// packages can add many functions, and the data package is 15 tools that every agent without an
-// allowlist would otherwise pay for in each prompt.
+// packages can add many functions, and the data and statistics packages are 30 tools that every
+// agent without an allowlist would otherwise pay for in each prompt.
 func isOptInTool(fullID string, fn *LoadedFunction) bool {
-	return fn.Metadata.Transport == pkgtransport.REST || strings.HasPrefix(fullID, data.PackageID+"/")
+	return fn.Metadata.Transport == pkgtransport.REST || isDataTool(fullID)
 }
 
 // InvokeTool runs the function with the given full id synchronously in-process and
@@ -124,6 +159,9 @@ func (a *AgentToolRegistry) InvokeTool(functionID string, execInfo *workflow.Exe
 	for _, pkg := range pkgs {
 		if fn, ok := pkg.Functions[functionID]; ok {
 			if fn != nil && fn.Metadata != nil {
+				for _, name := range hiddenInputs(functionID) {
+					execInfo.Input.Set(name, nil)
+				}
 				parseTextArguments(fn.Metadata.Input.Parameters, execInfo.Input)
 			}
 			return pkg.ExecuteFunctionSync(functionID, execInfo)
@@ -165,6 +203,10 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		return ai.ToolDescriptor{}, err
 	}
 	required, bindable := bindableTools[functionID]
+	slow, isSlow := slowTools[functionID]
+	if isSlow {
+		required, bindable = slow.bind, true
+	}
 	eligible := isExposableTool(functionID, fn)
 	if bindable {
 		eligible = isExposableIgnoringDenylist(fn)
@@ -181,12 +223,15 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 	}
 	for _, name := range required {
 		if _, ok := boundSet[name]; !ok {
-			return ai.ToolDescriptor{}, fmt.Errorf("%w: %s needs %q bound on the node (it carries a credential)", ErrNotBindable, functionID, name)
+			return ai.ToolDescriptor{}, fmt.Errorf("%w: %s needs %q bound on the node: a model must not choose it", ErrNotBindable, functionID, name)
 		}
+	}
+	if isSlow {
+		return slow.describe(functionID, fn, boundSet), nil
 	}
 	params := make([]workflow.ParameterSchema, 0, len(fn.Metadata.Input.Parameters))
 	for name, p := range fn.Metadata.Input.Parameters {
-		if _, isBound := boundSet[name]; !isBound {
+		if _, isBound := boundSet[name]; !isBound && !slices.Contains(hiddenInputs(functionID), name) {
 			params = append(params, p)
 		}
 	}
@@ -195,6 +240,7 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 		MangledName: ai.MangleToolName(functionID),
 		Description: fmt.Sprintf("FUSE function %s", functionID),
 		Parameters:  ai.ParameterSchemaToJSONSchema(params),
+		Repeatable:  fn.Metadata.Repeatable,
 	}, nil
 }
 

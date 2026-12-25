@@ -1,12 +1,13 @@
 // Package data shapes the records a workflow moves between nodes: map, filter, sort, join,
 // aggregate, convert and so on. Every function is deterministic and runs in process, with no AI
-// model, network or file access; validate and model only read the data models saved in the engine
-// (ADR-0060). Expressions use expr-lang, as edge conditions do (ADR-0015),
+// model or network; validate and model read the data models saved in the engine (ADR-0060), and
+// large sets of rows come from and go to files in the object store (ADR-0090). Expressions use expr-lang, as edge conditions do (ADR-0015),
 // under the limits in expression.go.
 package data
 
 import (
 	"github.com/open-source-cloud/fuse/internal/datamodel"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -26,6 +27,12 @@ const (
 	AggregateFunctionID = "aggregate"
 	ExplodeFunctionID   = "explode"
 	JoinFunctionID      = "join"
+	PivotFunctionID     = "pivot"
+	UnpivotFunctionID   = "unpivot"
+	WindowFunctionID    = "window"
+	FillFunctionID      = "fill"
+	SampleFunctionID    = "sample"
+	SliceFunctionID     = "slice"
 	CompareFunctionID   = "compare"
 	ConcatFunctionID    = "concat"
 	MergeFunctionID     = "merge"
@@ -33,27 +40,34 @@ const (
 	ModelFunctionID     = "model"
 )
 
-// New creates the data package. validate and model find data models in registry, which may be nil.
-func New(registry *datamodel.Registry) *workflow.Package {
+// New creates the data package. validate and model find data models in registry, which may be nil. Files of
+// rows are read from and written to store. Without it only values work.
+func New(registry *datamodel.Registry, store *files.Store) *workflow.Package {
 	saved := models{registry: registry}
 	return workflow.NewPackage(
 		PackageID,
-		workflow.NewFunction(MapFunctionID, mapMetadata(), handler(mapItems)),
-		workflow.NewFunction(FilterFunctionID, filterMetadata(), handler(filterItems)),
+		workflow.NewFunction(MapFunctionID, mapMetadata(), large(store, mapItems, "rowsFile")),
+		workflow.NewFunction(FilterFunctionID, filterMetadata(), large(store, filterItems, "rowsFile")),
 		workflow.NewFunction(TransformFunctionID, transformMetadata(), handler(transformData)),
-		workflow.NewFunction(PickFunctionID, pickMetadata(), handler(pickFields)),
-		workflow.NewFunction(ConvertFunctionID, convertMetadata(), handler(convertItems)),
-		workflow.NewFunction(SortFunctionID, sortMetadata(), handler(sortItems)),
-		workflow.NewFunction(UniqueFunctionID, uniqueMetadata(), handler(uniqueItems)),
-		workflow.NewFunction(AggregateFunctionID, aggregateMetadata(), handler(aggregateItems)),
-		workflow.NewFunction(ExplodeFunctionID, explodeMetadata(), handler(explodeItems)),
-		workflow.NewFunction(JoinFunctionID, joinMetadata(), handler(joinItems)),
+		workflow.NewFunction(PickFunctionID, pickMetadata(), large(store, pickFields, "rowsFile")),
+		workflow.NewFunction(ConvertFunctionID, convertMetadata(), large(store, convertItems, "rowsFile")),
+		workflow.NewFunction(SortFunctionID, sortMetadata(), large(store, sortItems, "rowsFile")),
+		workflow.NewFunction(UniqueFunctionID, uniqueMetadata(), large(store, uniqueItems, "rowsFile")),
+		workflow.NewFunction(AggregateFunctionID, aggregateMetadata(), large(store, aggregateItems, "rowsFile")),
+		workflow.NewFunction(ExplodeFunctionID, explodeMetadata(), large(store, explodeItems, "rowsFile")),
+		workflow.NewFunction(JoinFunctionID, joinMetadata(), large(store, joinItems, "leftFile", "rightFile")),
+		workflow.NewFunction(PivotFunctionID, pivotMetadata(), large(store, pivotItems, "rowsFile")),
+		workflow.NewFunction(UnpivotFunctionID, unpivotMetadata(), large(store, unpivotItems, "rowsFile")),
+		workflow.NewFunction(WindowFunctionID, windowMetadata(), large(store, windowItems, "rowsFile")),
+		workflow.NewFunction(FillFunctionID, fillMetadata(), large(store, fillItems, "rowsFile")),
+		workflow.NewFunction(SampleFunctionID, sampleMetadata(), large(store, sampleItems, "rowsFile")),
+		workflow.NewFunction(SliceFunctionID, sliceMetadata(), large(store, sliceItems, "rowsFile")),
 		workflow.NewFunction(CompareFunctionID, compareMetadata(), handler(compareItems)),
-		workflow.NewFunction(ConcatFunctionID, concatMetadata(), handler(concatItems)),
+		workflow.NewFunction(ConcatFunctionID, concatMetadata(), large(store, concatItems, "rowsFiles")),
 		workflow.NewFunction(MergeFunctionID, mergeMetadata(), handler(mergeObjects)),
 		workflow.NewFunction(ValidateFunctionID, validateMetadata(), handler(saved.validate)),
 		workflow.NewFunction(ModelFunctionID, modelMetadata(), handler(saved.describe)),
-	)
+	).Repeatable().Resumable() // with files a function works in its own goroutine
 }
 
 func metadata(input, output []workflow.ParameterSchema) workflow.FunctionMetadata {
@@ -85,7 +99,6 @@ const (
 )
 
 var (
-	itemsParam   = required("items", typeList, "The list to work on")
 	valuesParam  = param("values", typeObject, "Extra values the expressions can read as values.NAME", nil)
 	onErrorParam = param("onError", typeString, "What to do with an item that fails: fail (default) stops the node, skip leaves the item out and lists it in errors", onErrorFail)
 	itemsOutput  = param("items", typeList, "The resulting list", nil)

@@ -1,6 +1,6 @@
 # Running FUSE from source
 
-To only try the engine, the Docker image in the [README](../README.md#quick-start) is faster. This
+To only try the engine, [install it](INSTALL.md) or use the Docker image, which is faster. This
 page is for working on the code. For a cluster, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 You need Go 1.27 or later and Make. Docker is needed only for the databases and the cluster below.
@@ -48,6 +48,9 @@ export OBJECT_STORE_S3_SECRET_KEY=rustfsadmin
 export OBJECT_STORE_S3_USE_SSL=false
 make run
 ```
+
+On a bucket of your own, add a lifecycle rule that aborts incomplete multipart uploads after a day or
+two. Large files are uploaded in parts, and a server that stops half way leaves those parts behind.
 
 The migrations run when the engine starts. `make infra-down` stops the services and deletes their
 data. For MySQL 8.4 use `make mysql-up`, with `DB_DRIVER=mysql` and `DB_MYSQL_DSN`.

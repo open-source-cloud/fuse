@@ -1,0 +1,209 @@
+# AI agents
+
+`fuse/pkg/ai/agent` gives a model a task and a set of tools, and lets it work until it has an answer.
+Tools are functions of the engine, functions with some inputs fixed by the node
+([ADR-0042](adr/0042-agent-tool-credentials-bound-on-the-node.md)) and tools of MCP servers
+([mcp.md](packages/mcp.md)).
+
+```json
+{
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "research", "function": "fuse/pkg/ai/agent" }
+  ],
+  "edges": [
+    {
+      "id": "e1", "from": "start", "to": "research",
+      "input": [
+        { "source": "schema", "mapTo": "input", "value": "Find the three slowest suppliers and write to each of them" },
+        { "source": "schema", "mapTo": "allowedTools", "value": ["fuse/pkg/http/request", "fuse/pkg/logic/sum"] },
+        { "source": "schema", "mapTo": "maxIterations", "value": 40 },
+        { "source": "schema", "mapTo": "timeout", "value": "2h" }
+      ]
+    }
+  ]
+}
+```
+
+## Limits
+
+| Input | Default | Maximum | What it counts |
+| --- | --- | --- | --- |
+| `maxIterations` | 10 | 100 | Model answers. |
+| `timeout` | `5m` | `720h` | Working time. The time the engine was down, or the agent waited for a slow tool, does not count. |
+
+Both cover the whole run, including what happened before a restart. The node's own execution timeout,
+if it has one, applies too.
+
+## Slow tools
+
+An agent can use tools that take minutes, or weeks. It stops, the engine runs the call, and the agent
+goes on when the outcome is there. Nothing runs in between, and a restart changes nothing.
+
+| Function | What the model fills in | What the node must bind |
+| --- | --- | --- |
+| `system/sleep` | `duration`, `reason` | |
+| `system/wait` | `timeout` | |
+| `system/subworkflow` | `input` | `schemaId` |
+| `fuse/pkg/approval/request` | `title`, `message`, `expiresIn` | `approvers`, and the e-mail or WhatsApp account |
+| `fuse/pkg/ocr/tesseract` | `file`, `pages`, `languages`, `layout` | |
+| `fuse/pkg/ocr/datalab`, `datalab-extract` | `file`, `pages`, `mode`, `schema` | `apiKey` |
+| `fuse/pkg/fiscal/read-any-xml` | `file` | |
+
+They are offered only when the node names them. The ones without a bound input go in `allowedTools`,
+the others in `toolBindings`:
+
+```json
+{
+  "source": "schema", "mapTo": "toolBindings",
+  "value": [
+    {
+      "function": "system/subworkflow",
+      "name": "issue_invoice",
+      "description": "Issue an invoice. input: customer (string), amount in cents (integer)",
+      "bind": { "schemaId": "issue-invoice" }
+    },
+    {
+      "function": "fuse/pkg/approval/request",
+      "name": "ask_finance",
+      "description": "Ask the finance team. Always do this before issuing an invoice above 1000.00",
+      "bind": {
+        "approvers": ["finance@example.com"],
+        "emailFrom": "fuse@example.com",
+        "emailHost": "smtp.example.com",
+        "emailUsername": "{{credential:smtp.username}}",
+        "emailPassword": "{{credential:smtp.password}}"
+      }
+    }
+  ]
+}
+```
+
+- `name` and `description` are what the model reads. With a name, the same function can be offered
+  several times.
+- The calls of one turn run in order. Calls after a slow one wait for it. Sub-workflows asked for in
+  one turn run side by side.
+- An approval that is rejected or expires is an answer the agent reads, not a failure, unless the node
+  binds `onReject` to `fail`. The prompt is not a safeguard: when an action must never happen without
+  approval, put the approval in the graph, or inside the sub-workflow that acts.
+- What `system/wait` waits for is listed at `GET /v1/workflows/{workflowID}/awakeables` and answered at
+  `POST /v1/awakeables/{awakeableID}/resolve`.
+- A sub-workflow that fails is an error the agent reads. Workflows can start other workflows at most 8
+  levels deep.
+
+The reasons are in [ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md).
+
+## Conversations
+
+By default an agent knows nothing of earlier executions. With the `conversation` input it does: runs that
+give the same id share what was said and done before.
+
+```json
+{ "source": "flow", "variable": "start.contextId", "mapTo": "conversation" }
+```
+
+- An id has up to 128 characters. It belongs to one workflow and one environment, so the same id in
+  another workflow is another conversation.
+- **Whoever can choose the id can read the conversation through the agent.** Take it from a source you
+  trust, not from the text of a message.
+- Each message is its own execution, with its own limits. When it ends well, its messages and tool
+  results join the conversation. A message that failed or was cancelled is left out.
+- The agent reads the latest turns that fit in `maxContextTokens` (32000 without it). Older ones stay
+  stored, and are not read.
+- A second message can come while the first one still waits, for example for an approval. It is answered
+  at once, and the agent is told what is still open.
+- Conversations are kept until they are deleted, also after `EXECUTION_RETENTION` deleted the
+  executions. `CONVERSATION_RETENTION` deletes the ones that nobody used for that long.
+
+To talk to an agent over HTTP, see [the chat API](API.md#chat-with-an-agent). A workflow published over
+[A2A](API.md#publish-a-workflow-as-an-agent-a2a) gets the same `contextId`, so the mapping above also gives
+other agents a conversation. The reasons are in [ADR-0072](adr/0072-chat-with-agents.md).
+
+## Memory across conversations
+
+A conversation has an end. With the `memory` input an agent also remembers a person, or anything else with an
+id, in every conversation:
+
+```json
+{ "source": "flow", "variable": "start.data.customerId", "mapTo": "memory" }
+```
+
+Over [the chat API](API.md#chat-with-an-agent), `data` has what your app sent in `forwardedProps`.
+
+- When a run ends well, its question and its answer are remembered, as text of up to 4000 characters each.
+  Tool calls and their results are not.
+- The next runs with the same id get up to ten earlier messages that share the most words with the new one.
+  The agent can look for more with the tool `load_memory`, among the latest 1000 messages.
+- The search is by word, not by meaning.
+- It also helps in one long conversation: what no longer fits in `maxContextTokens` can still be found.
+- An id has up to 128 characters. It belongs to one workflow and one environment.
+- **Whoever can choose the id can read the memory through the agent.** Let your server set it, never the
+  person or the text of a message.
+- The memory is personal data. It stays when conversations and executions are deleted:
+
+| Request or setting | What it does |
+| --- | --- |
+| `GET /v1/schemas/{schemaID}/memories/{memoryID}` | Shows the latest 1000 messages, newest first |
+| `DELETE /v1/schemas/{schemaID}/memories/{memoryID}` | Deletes all of them |
+| `AGENT_MEMORY_RETENTION` | Deletes each message at that age, for example `8760h`. Without it they are kept |
+
+Both requests take `?environment=`, and use the engine's default without it. The reasons are in
+[ADR-0074](adr/0074-memory-across-conversations.md).
+
+## Agents that ask other agents
+
+An agent can ask agents of other workflows, as a person asks a colleague:
+
+```json
+{
+  "source": "schema", "mapTo": "agents",
+  "value": [
+    { "schemaId": "billing", "name": "billing", "description": "Knows invoices and payments of a customer" },
+    { "schemaId": "legal", "description": "Knows our contracts and the law" }
+  ]
+}
+```
+
+- Each one is a workflow with an agent of its own, such as [one that serves chats](API.md#chat-with-an-agent):
+  it maps `message` and `contextId` of its trigger. It does not have to be open to the outside. The trigger
+  input also has `askedBy`, the workflow id of the agent that asks.
+- `description` is required, and `name` is `schemaId` without it. The model reads both, and writes only a
+  message. It cannot ask an agent the node does not name.
+- The answer is the `a2a.output` of the other workflow, or the output of its last nodes. Of an agent node
+  that is only its answer.
+- The two agents have a conversation of their own. It lasts as long as the conversation of the agent that
+  asks, or one run without one.
+- The other agent has its own model, tools, limits and trace. Its spending counts for its own workflow.
+- Asking is a slow tool. The other agent may take a week, and a restart changes nothing. Agents asked in one
+  turn work side by side.
+- An agent cannot ask one that is waiting for its answer. It is told to answer with what it knows, or with its
+  question. Together with the limit of 8 levels, this ends every chain.
+- Cancelling a workflow cancels the agents it asked.
+
+To let an agent choose the next step of a process, offer each step as a workflow with `system/subworkflow` in
+`toolBindings`. To ask an agent outside this engine, see [a2a](packages/a2a.md). The reasons are in
+[ADR-0073](adr/0073-agents-ask-other-agents.md).
+
+## When the engine restarts
+
+With MySQL or PostgreSQL, a run is saved as it goes. After a crash or a deploy, any replica continues
+it from the last saved turn. Finished tool calls are not run again.
+
+A tool that was running at that moment is the hard case, because nobody knows if it took effect:
+
+- A tool that is safe to repeat runs again. These are functions that only compute or read, imported
+  API functions that use `GET` or `HEAD`, and MCP tools marked as read only or idempotent.
+- Any other tool is **not** run again. The agent reads that the call is not confirmed, can check with
+  another tool, and is asked to say so in its answer. The same call with the same arguments is refused
+  for the rest of the run.
+
+If a repeat would cost money, also send an idempotency key to the service you call. A model that
+changes the arguments a little makes a different call.
+
+The `steps` output lists every tool call of the run with its result or error, the unconfirmed ones
+included.
+
+A function of your own package can say that it is safe to repeat with `"repeatable": true` in its
+metadata. Leave it out if you are not sure.
+
+The reasons behind this are in [ADR-0070](adr/0070-agent-runs-survive-a-restart.md).

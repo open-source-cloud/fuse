@@ -1,6 +1,6 @@
 # 0026. Agent-as-orchestrator mode
 
-- Status: Proposed
+- Status: Accepted (Option B, without a new node: see More Information)
 - Date: 2026-06-02
 - Deciders: FUSE maintainers
 
@@ -70,6 +70,12 @@ informs the routing contract.
 - Bad: hard to make replayable/fault-tolerant; large departure from the engine model.
 
 ## More Information
+
+- **How Option B shipped**: the bounded orchestrator is `ai/agent` itself. The node names the workflows it
+  may run, as tools ([ADR-0071](0071-the-engine-runs-the-slow-tools-of-an-agent.md)), and the agents it may
+  ask ([ADR-0073](0073-agents-ask-other-agents.md)). The model chooses which one is next. Its decisions are
+  saved in the agent's session ([ADR-0070](0070-agent-runs-survive-a-restart.md)) instead of the journal, so
+  a restart does not ask the model again. Option C stays out of scope.
 
 - Related: [ADR-0005](0005-ai-agents-as-workflow-nodes-phased-roadmap.md) (deferred this mode),
   [ADR-0007](0007-agent-reasoning-loop-and-tools-from-functions.md) (the tool loop it builds on),

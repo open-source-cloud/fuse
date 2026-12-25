@@ -17,7 +17,8 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	migratemysql "github.com/golang-migrate/migrate/v4/database/mysql"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/rs/zerolog/log"
+
+	"github.com/open-source-cloud/fuse/internal/repositories"
 )
 
 //go:embed migrations/*.sql
@@ -186,12 +187,9 @@ func RunMigrations(dsn string) error {
 		return fmt.Errorf("mysql: create migrator: %w", err)
 	}
 
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return fmt.Errorf("mysql: run migrations: %w", err)
+	if err := repositories.Migrate(m, source); err != nil {
+		return fmt.Errorf("mysql: %w", err)
 	}
-
-	version, dirty, _ := m.Version()
-	log.Info().Uint("version", version).Bool("dirty", dirty).Msg("database migrations applied")
 	return nil
 }
 

@@ -51,6 +51,21 @@ func (c *Client) GetWorkflow(ctx context.Context, workflowID string) (*WorkflowS
 	return &out, nil
 }
 
+// GetWorkflowResult returns the result of a workflow (GET /v1/workflows/{workflowID}/result). With a
+// positive wait the engine holds the reply until the workflow ends, up to its own limit. While
+// there is no result, the Status says how the workflow is and ResultURL is set.
+func (c *Client) GetWorkflowResult(ctx context.Context, workflowID string, wait time.Duration) (*WorkflowResult, error) {
+	query := url.Values{}
+	if wait > 0 {
+		query.Set("wait", wait.String())
+	}
+	var out WorkflowResult
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows", workflowID, "result"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // notFoundGrace is how long WaitForWorkflow keeps polling while the engine answers 404 for a
 // workflow it has never seen. A trigger returns before the engine stores the workflow, so a
 // short run of 404s is normal; a longer one means a wrong id.
@@ -196,20 +211,36 @@ func (c *Client) GetWorkflowSnapshot(ctx context.Context, workflowID string) (*E
 	return &out, nil
 }
 
+// ListWorkflows lists the workflow executions of every schema, newest first (GET /v1/workflows).
+func (c *Client) ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (*ExecutionList, error) {
+	q := executionsQuery(opts.ListExecutionsOptions)
+	setString(q, "schemaId", opts.SchemaID)
+	var out ExecutionList
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows"), q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListExecutions lists the workflow executions of a schema
 // (GET /v1/schemas/{schemaID}/executions).
 func (c *Client) ListExecutions(ctx context.Context, schemaID string, opts ListExecutionsOptions) (*ExecutionList, error) {
+	var out ExecutionList
+	path := pathEscape("v1", "schemas", schemaID, "executions")
+	if err := c.do(ctx, http.MethodGet, path, executionsQuery(opts), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func executionsQuery(opts ListExecutionsOptions) url.Values {
 	q := url.Values{}
 	setInt(q, "page", opts.Page)
 	setInt(q, "size", opts.Size)
 	setString(q, "status", opts.Status)
 	setTime(q, "from", opts.From)
 	setTime(q, "to", opts.To)
-	var out ExecutionList
-	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "schemas", schemaID, "executions"), q, nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return q
 }
 
 // ListSchemaTraces lists execution traces of a schema (GET /v1/schemas/{schemaID}/traces).

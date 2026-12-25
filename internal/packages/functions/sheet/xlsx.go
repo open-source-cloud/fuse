@@ -166,7 +166,7 @@ func (s *sheets) xlsxRead(execInfo *workflow.ExecutionInfo) (workflow.FunctionRe
 	}
 	defer func() { _ = rows.Close() }()
 
-	collector := &rowCollector{header: boolInput(input, "header", true), limit: limitInput(input)}
+	collector := &rowCollector{header: boolInput(input, "header", true), limit: limitInput(input), maxCells: maxCells}
 	for rowNum := 1; rows.Next(); rowNum++ {
 		if rng.fromRow > 0 && rowNum < rng.fromRow {
 			continue

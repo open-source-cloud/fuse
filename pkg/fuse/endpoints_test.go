@@ -49,6 +49,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/workflows/wf-1",
 		},
 		{
+			name: "GetWorkflowResult",
+			call: func(c *fuse.Client) error {
+				_, err := c.GetWorkflowResult(context.Background(), "wf-1", 0)
+				return err
+			},
+			method: http.MethodGet, path: "/v1/workflows/wf-1/result",
+		},
+		{
 			name: "CancelWorkflow",
 			call: func(c *fuse.Client) error {
 				_, err := c.CancelWorkflow(context.Background(), "wf-1", "user asked")
@@ -72,6 +80,40 @@ func TestClient_Endpoints(t *testing.T) {
 				return err
 			},
 			method: http.MethodPost, path: "/v1/workflows/wf-1/retry-node", wantBody: `{"execId":"exec-9"}`,
+		},
+		{
+			name: "ReplayWorkflow",
+			call: func(c *fuse.Client) error {
+				_, err := c.ReplayWorkflow(context.Background(), "wf-1", fuse.ReplayWorkflowRequest{
+					ReplayOptions: fuse.ReplayOptions{FromNode: "tax", Input: map[string]any{"rate": 2}, KeepResults: []string{"email"}, Version: fuse.ReplayVersionOriginal},
+				})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/workflows/wf-1/replay",
+			wantBody: `{"fromNode":"tax","input":{"rate":2},"keepResults":["email"],"version":"original"}`,
+			status:   http.StatusAccepted,
+		},
+		{
+			name: "CreateReplayBatch",
+			call: func(c *fuse.Client) error {
+				_, err := c.CreateReplayBatch(context.Background(), fuse.ReplayBatchRequest{
+					ReplayOptions: fuse.ReplayOptions{FromFailed: true}, SchemaID: "orders", Status: fuse.StateError, From: from,
+				})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/replays",
+			wantBody: `{"fromFailed":true,"schemaId":"orders","status":"error","from":"2026-12-01T00:00:00Z"}`,
+			status:   http.StatusAccepted,
+		},
+		{
+			name:   "GetReplayBatch",
+			call:   func(c *fuse.Client) error { _, err := c.GetReplayBatch(context.Background(), "b-1", 100); return err },
+			method: http.MethodGet, path: "/v1/replays/b-1", query: "after=100",
+		},
+		{
+			name:   "CancelReplayBatch",
+			call:   func(c *fuse.Client) error { _, err := c.CancelReplayBatch(context.Background(), "b-1"); return err },
+			method: http.MethodPost, path: "/v1/replays/b-1/cancel",
 		},
 		{
 			name: "SendAsyncResult",
@@ -111,6 +153,18 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/workflows/wf-1/snapshot",
 		},
 		{
+			name: "ListWorkflows",
+			call: func(c *fuse.Client) error {
+				_, err := c.ListWorkflows(context.Background(), fuse.ListWorkflowsOptions{
+					SchemaID:              "orders",
+					ListExecutionsOptions: fuse.ListExecutionsOptions{Page: 2, Status: fuse.StateError, From: from},
+				})
+				return err
+			},
+			method: http.MethodGet, path: "/v1/workflows",
+			query: "from=2026-12-01T00%3A00%3A00Z&page=2&schemaId=orders&status=error",
+		},
+		{
 			name: "ListExecutions with filters",
 			call: func(c *fuse.Client) error {
 				_, err := c.ListExecutions(context.Background(), "orders", fuse.ListExecutionsOptions{Page: 2, Size: 50, Status: fuse.StateError, From: from})
@@ -135,6 +189,62 @@ func TestClient_Endpoints(t *testing.T) {
 			},
 			method: http.MethodGet, path: "/v1/schemas/orders/traces",
 			query: "limit=10&offset=20&since=2026-12-01T00%3A00%3A00Z",
+		},
+		{
+			name:   "ListSchedules",
+			call:   func(c *fuse.Client) error { _, err := c.ListSchedules(context.Background()); return err },
+			method: http.MethodGet, path: "/v1/schedules",
+		},
+		{
+			name:   "GetSchedule",
+			call:   func(c *fuse.Client) error { _, err := c.GetSchedule(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule",
+		},
+		{
+			name: "PauseSchedule",
+			call: func(c *fuse.Client) error {
+				_, err := c.PauseSchedule(context.Background(), "orders", "holiday")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/pause", wantBody: `{"reason":"holiday"}`,
+		},
+		{
+			name: "ResumeSchedule",
+			call: func(c *fuse.Client) error {
+				_, err := c.ResumeSchedule(context.Background(), "orders", true)
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/resume", wantBody: `{"runMissed":true}`,
+		},
+		{
+			name: "ListScheduleRuns",
+			call: func(c *fuse.Client) error {
+				_, err := c.ListScheduleRuns(context.Background(), "orders", fuse.ListScheduleRunsOptions{Page: 2, Size: 50})
+				return err
+			},
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule/runs", query: "page=2&size=50",
+		},
+		{
+			name: "CreateBackfill",
+			call: func(c *fuse.Client) error {
+				_, err := c.CreateBackfill(context.Background(), "orders", fuse.CreateBackfillRequest{From: "2026-12-01", To: "2026-12-23", Concurrency: 2})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/backfills",
+			wantBody: `{"from":"2026-12-01","to":"2026-12-23","concurrency":2}`, status: http.StatusAccepted,
+		},
+		{
+			name:   "ListBackfills",
+			call:   func(c *fuse.Client) error { _, err := c.ListBackfills(context.Background(), "orders"); return err },
+			method: http.MethodGet, path: "/v1/schemas/orders/schedule/backfills",
+		},
+		{
+			name: "CancelBackfill",
+			call: func(c *fuse.Client) error {
+				_, err := c.CancelBackfill(context.Background(), "orders", "b-1")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/schedule/backfills/b-1/cancel",
 		},
 		{
 			name: "UpsertSchema fills the ID",
@@ -175,6 +285,35 @@ func TestClient_Endpoints(t *testing.T) {
 			name:   "GetSchema",
 			call:   func(c *fuse.Client) error { _, err := c.GetSchema(context.Background(), "orders"); return err },
 			method: http.MethodGet, path: "/v1/schemas/orders",
+		},
+		{
+			name: "DisableSchema",
+			call: func(c *fuse.Client) error {
+				_, err := c.DisableSchema(context.Background(), "orders", "holiday")
+				return err
+			},
+			method: http.MethodPost, path: "/v1/schemas/orders/disable", wantBody: `{"reason":"holiday"}`,
+		},
+		{
+			name:   "EnableSchema",
+			call:   func(c *fuse.Client) error { _, err := c.EnableSchema(context.Background(), "orders"); return err },
+			method: http.MethodPost, path: "/v1/schemas/orders/enable",
+		},
+		{
+			name: "DeleteSchema",
+			call: func(c *fuse.Client) error {
+				_, err := c.DeleteSchema(context.Background(), "orders", false)
+				return err
+			},
+			method: http.MethodDelete, path: "/v1/schemas/orders",
+		},
+		{
+			name: "DeleteSchema with force",
+			call: func(c *fuse.Client) error {
+				_, err := c.DeleteSchema(context.Background(), "orders", true)
+				return err
+			},
+			method: http.MethodDelete, path: "/v1/schemas/orders", query: "force=true",
 		},
 		{
 			name:   "ListSchemas",

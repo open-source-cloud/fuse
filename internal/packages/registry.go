@@ -83,7 +83,7 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 		}
 	}
 
-	log.Info().Str("packageID", pkg.ID).Msg("Package registered")
+	log.Debug().Str("packageID", pkg.ID).Msg("Package registered")
 	r.packages[pkg.ID] = incoming
 }
 

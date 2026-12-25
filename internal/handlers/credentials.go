@@ -46,7 +46,7 @@ func NewCredentialsHandler(credentialService services.CredentialService) *Creden
 // @Security BearerAuth
 // @Router /v1/credentials [get]
 func (h *CredentialsHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list credentials request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list credentials request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	creds, err := h.credentialService.FindAll()
 	if err != nil {

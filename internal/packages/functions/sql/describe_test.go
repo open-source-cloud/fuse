@@ -47,7 +47,7 @@ var fixtures = map[string]fixture{
 			"id": {"type": "integer", "minimum": 0, "description": "Number of the order"},
 			"name": {"type": "string", "maxLength": 80},
 			"active": {"type": "boolean"}, "bits": {"type": "boolean"}, "small": {"type": "integer"},
-			"price": {"type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+			"price": {"type": "string", "pattern": "^-?[0-9]{1,16}(\\.[0-9]{1,4})?$"},
 			"ratio": {"type": ["number", "null"]},
 			"born": {"type": ["string", "null"], "format": "date"},
 			"seen": {"type": "string", "format": "date-time"},
@@ -78,7 +78,7 @@ var fixtures = map[string]fixture{
 			"code": {"type": "string", "maxLength": 5},
 			"name": {"type": "string", "maxLength": 80},
 			"active": {"type": "boolean"},
-			"price": {"type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?$"},
+			"price": {"type": "string", "pattern": "^-?[0-9]{1,16}(\\.[0-9]{1,4})?$"},
 			"ratio": {"type": ["number", "null"]},
 			"born": {"type": ["string", "null"], "format": "date"},
 			"seen": {"type": "string", "format": "date-time"},
@@ -102,7 +102,7 @@ func newTable(t *testing.T, driver, dsn string, models saved) (table string, poo
 	t.Helper()
 	pools = sqlpkg.NewPools()
 	t.Cleanup(func() { _ = pools.Close() })
-	pkg := sqlpkg.NewWithPools(pools, datamodel.NewRegistry(models))
+	pkg := sqlpkg.NewWithPools(pools, datamodel.NewRegistry(models), nil)
 	call = func(fn, sql string, extra map[string]any) workflow.FunctionOutput {
 		in := map[string]any{"driver": driver, "dsn": dsn, "sql": sql}
 		for k, v := range extra {

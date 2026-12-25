@@ -1,7 +1,10 @@
 package objectstore
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"iter"
 	"strings"
 	"sync"
@@ -34,6 +37,27 @@ func (m *MemoryObjectStore) Put(_ context.Context, key string, data []byte) erro
 	m.objects[key] = cp
 	m.written[key] = time.Now()
 	return nil
+}
+
+// PutStream stores what r returns under the given key in memory.
+func (m *MemoryObjectStore) PutStream(ctx context.Context, key string, r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return fmt.Errorf("objectstore/memory: put %q: %w", key, err)
+	}
+	return m.Put(ctx, key, data)
+}
+
+// Open reads the object from the byte at offset on.
+func (m *MemoryObjectStore) Open(_ context.Context, key string, offset int64) (io.ReadCloser, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	data, ok := m.objects[key]
+	if !ok {
+		return nil, ErrObjectNotFound
+	}
+	// Put replaces the slice of a key and never changes it, so reading without the lock is safe.
+	return io.NopCloser(bytes.NewReader(data[min(offset, int64(len(data))):])), nil
 }
 
 // Size returns the object's size in bytes.

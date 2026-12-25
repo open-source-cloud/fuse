@@ -8,6 +8,9 @@ const (
 	FunctionSuccess FunctionOutputStatus = "success"
 	// FunctionError Error Status
 	FunctionError FunctionOutputStatus = "error"
+	// FunctionWaiting is the status of an agent that stopped until its slow tools have an outcome.
+	// It ends no step: the engine starts the agent again (ADR-0071).
+	FunctionWaiting FunctionOutputStatus = "waiting"
 )
 
 // FunctionOutputStatus node output Status type

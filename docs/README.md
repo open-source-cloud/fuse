@@ -4,6 +4,8 @@ This directory contains auto-generated Swagger/OpenAPI documentation for the FUS
 
 **Human-readable REST overview:** [API.md](API.md).
 
+**Command line:** [CLI.md](CLI.md).
+
 **Architecture Decision Records:** [adr/](adr/README.md) — significant architectural decisions and their rationale.
 
 ## Generated Files
@@ -27,7 +29,7 @@ make swagger
 Or run directly after `make install-swag` (see `SWAG_DIRS` in the root `Makefile`):
 
 ```bash
-$(go env GOPATH)/bin/swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow
+$(go env GOPATH)/bin/swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/chatserver,./internal/dtos,./internal/datamodel,./internal/testset,./internal/workflow,./pkg/workflow
 ```
 
 ## Viewing Documentation

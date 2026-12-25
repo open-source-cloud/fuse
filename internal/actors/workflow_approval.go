@@ -17,7 +17,7 @@ const approvalExpiryRetry = 30 * time.Second
 // waitForApproval parks the workflow when execID is an approval request that was just sent
 // (ADR-0046). The answer arrives as an async function result.
 func (a *WorkflowHandler) waitForApproval(execID workflow.ExecID) {
-	if a.approvalRepo == nil || !a.isApprovalRequest(execID) {
+	if a.approvalRepo == nil || !a.isFunction(execID, approval.RequestFullFunctionID) {
 		return
 	}
 	ap, err := a.approvalRepo.FindByExec(a.workflow.ID().String(), execID.String())
@@ -31,13 +31,14 @@ func (a *WorkflowHandler) waitForApproval(execID workflow.ExecID) {
 	a.scheduleApprovalExpiry(execID, time.Until(ap.ExpiresAt))
 }
 
-func (a *WorkflowHandler) isApprovalRequest(execID workflow.ExecID) bool {
+// isFunction reports whether execID is a step that runs the function.
+func (a *WorkflowHandler) isFunction(execID workflow.ExecID, functionID string) bool {
 	entry, exists := a.workflow.AuditLog().Get(execID.String())
 	if !exists {
 		return false
 	}
 	node, err := a.workflow.Graph().FindNode(entry.FunctionNodeID)
-	return err == nil && node.FunctionID() == approval.RequestFullFunctionID
+	return err == nil && node.FunctionID() == functionID
 }
 
 // resumeApprovals continues, after a restart, the approvals the workflow was waiting on: one
@@ -76,7 +77,11 @@ func (a *WorkflowHandler) scheduleApprovalExpiry(execID workflow.ExecID, after t
 // but never reached the workflow is delivered instead.
 func (a *WorkflowHandler) handleMsgApprovalExpired(msg messaging.Message) error {
 	expired, ok := msg.Args.(messaging.ApprovalExpiredMessage)
-	if !ok || a.isTerminalState() || !a.workflow.IsCurrentExec(expired.ExecID) {
+	if !ok || a.isTerminalState() {
+		return nil
+	}
+	w, handled := a.takeAgentWait(expired.ExecID, msg)
+	if handled || (w == nil && !a.workflow.IsCurrentExec(expired.ExecID)) {
 		return nil
 	}
 	ap, err := a.closeExpiredApproval(expired.ExecID)

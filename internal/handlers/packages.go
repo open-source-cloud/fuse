@@ -48,17 +48,17 @@ func NewPackagesHandler(packageService services.PackageService) *PackagesHandler
 // @Security BearerAuth
 // @Router /v1/packages [get]
 func (h *PackagesHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received list packages request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received list packages request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	packages, err := h.packageService.FindAll(services.PackageOptions{
 		Load: true,
 	})
 	if err != nil {
-		h.Log().Error("failed to list packages", "error", err, "from", from, "remoteAddr", r.RemoteAddr)
+		h.Log().Error("failed to list packages: %v, from %v, remoteAddr %v", err, from, r.RemoteAddr)
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("packages listed", "from", from, "remoteAddr", r.RemoteAddr, "packages", len(packages))
+	h.Log().Debug("packages listed: from %v, remoteAddr %v, packages %v", from, r.RemoteAddr, len(packages))
 
 	// Convert packages to DTOs
 	items := make([]dtos.PackageDTO, len(packages))

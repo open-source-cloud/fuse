@@ -61,6 +61,7 @@ func NewRetryWorkflowHandlerFactory(
 // @Success 202 {object} dtos.RetryWorkflowResponse
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/{workflowID}/retry [post]
@@ -99,13 +100,19 @@ func (h *RetryWorkflowHandler) retryFromScratch(w http.ResponseWriter, wf *inter
 		return h.SendInternalError(w, err)
 	}
 	input, started := internalworkflow.TriggerInput(entries)
-	if !started {
+	// The saved input comes first, because a replay can start at a later step, which has its own input.
+	// A workflow whose input was refused ended without a first step, and has only the saved one.
+	accepted, saved := internalworkflow.AcceptedInput(entries)
+	if saved {
+		input = accepted
+	}
+	if !started && (!saved || !wf.State().IsTerminal()) {
 		return h.SendBadRequest(w, errors.New("workflow has not started yet, so there is nothing to retry"), EmptyFields)
 	}
 
 	newWfID := workflow.ID(uuid.New().String())
 	if err := h.acceptor.Accept(wf.Graph().ID(), newWfID, input, wf.Environment()); err != nil {
-		return h.SendInternalError(w, err)
+		return h.sendNotAccepted(w, wf.Graph().ID(), err)
 	}
 	h.startAccepted(wf.Graph().ID(), newWfID, input, wf.Environment())
 

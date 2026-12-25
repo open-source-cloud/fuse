@@ -143,6 +143,8 @@ type queueManager struct {
 	createTimeout time.Duration
 	pollEvery     time.Duration
 	backoff       time.Duration
+	schemas       triggerSchemas // used by sync only, like lastRoutes
+	lastRoutes    []queueRoute
 
 	mu      sync.Mutex
 	running map[string]*runningConsumer
@@ -157,28 +159,32 @@ func newQueueManager(deps queueManagerDeps) *queueManager {
 		pollEvery:        50 * time.Millisecond,
 		backoff:          queueRestartBackoff,
 		running:          make(map[string]*runningConsumer),
+		schemas:          triggerSchemas{graphs: deps.graphService},
 	}
 	m.listRoutes = m.routes
 	return m
 }
 
+// routes returns the queue triggers of the saved schemas. A schema that cannot be read now keeps its
+// last route, so one failed read does not stop its consumer.
 func (m *queueManager) routes() ([]queueRoute, error) {
-	schemas, err := m.graphService.ListSchemas()
+	routes := make([]queueRoute, 0, len(m.lastRoutes))
+	err := m.schemas.each(m.logf, func(graph *internalworkflow.Graph) {
+		tc := graph.Schema().TriggerConfig
+		if tc != nil && tc.Type == internalworkflow.TriggerQueue && tc.Queue != nil {
+			routes = append(routes, queueRoute{schemaID: graph.Schema().ID, cfg: *tc.Queue})
+		}
+	}, func(schemaID string) {
+		for _, route := range m.lastRoutes {
+			if route.schemaID == schemaID {
+				routes = append(routes, route)
+			}
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	routes := make([]queueRoute, 0)
-	for _, item := range schemas {
-		graph, gErr := m.graphService.FindByID(item.SchemaID)
-		if gErr != nil {
-			continue
-		}
-		tc := graph.Schema().TriggerConfig
-		if tc == nil || tc.Type != internalworkflow.TriggerQueue || tc.Queue == nil {
-			continue
-		}
-		routes = append(routes, queueRoute{schemaID: graph.Schema().ID, cfg: *tc.Queue})
-	}
+	m.lastRoutes = routes
 	return routes, nil
 }
 
@@ -308,11 +314,26 @@ func (m *queueManager) handler(r queueRoute, env string) queue.Handler {
 		if m.workflows.Exists(workflowID.String()) {
 			return nil
 		}
+		if refusal := newExecutionRefusal(m.graphService, r.schemaID); refusal != nil {
+			m.stop(r)
+			return fmt.Errorf("the message stays in the queue: %w", refusal)
+		}
 		trigger := messaging.NewTriggerWorkflowWithInputAndEnvMessage(r.schemaID, workflowID, queue.Input(r.cfg.Driver, msg), env)
 		if err := m.send(trigger); err != nil {
 			return fmt.Errorf("start workflow: %w", err)
 		}
 		return queue.WaitSaved(ctx, m.workflows.Exists, workflowID, m.createTimeout, m.pollEvery)
+	}
+}
+
+// stop ends the consumer of a schema that was turned off or deleted, maybe on another replica, before
+// the next sync does. A message that keeps coming back would end in the dead letter queue.
+func (m *queueManager) stop(r queueRoute) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rc := m.running[r.schemaID]; rc != nil && rc.signature == r.signature() {
+		delete(m.running, r.schemaID)
+		rc.cancel()
 	}
 }
 

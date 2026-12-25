@@ -38,8 +38,9 @@ const DefaultMaxSize int64 = 100 << 20
 // Store reads and writes user files. A nil *Store or one without an object store only supports
 // inline content.
 type Store struct {
-	objects objectstore.ObjectStore
-	maxSize int64
+	objects       objectstore.ObjectStore
+	maxSize       int64
+	maxStreamSize int64
 }
 
 // New returns a Store over the object store. objects may be nil.

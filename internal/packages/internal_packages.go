@@ -3,6 +3,7 @@ package packages
 import (
 	"slices"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/datamodel"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/metrics"
@@ -75,6 +76,9 @@ type InternalOptions struct {
 	ObjectStore objectstore.ObjectStore
 	// MaxFileSize caps the files functions read, in bytes. 0 means files.DefaultMaxSize.
 	MaxFileSize int64
+	// MaxStreamSize caps the files functions read or write in parts, in bytes. 0 means
+	// files.DefaultMaxStreamSize.
+	MaxStreamSize int64
 	// Cloud configures the aws, gcp, azure and cloudflare packages
 	Cloud cloud.Options
 	// SSH configures the sftp and ssh packages (ADR-0043, ADR-0044)
@@ -89,6 +93,10 @@ type InternalOptions struct {
 	OCR ocr.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
+	// Agents keeps ai/agent runs so they survive a restart (ADR-0070)
+	Agents agents.Store
+	// Live shows the answers of conversations while they are written (ADR-0072)
+	Live *agents.Live
 	// DataModels finds the saved data models (ADR-0060)
 	DataModels *datamodel.Registry
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
@@ -104,7 +112,7 @@ func NewInternalWithOptions(
 	fuseMetrics *metrics.FuseMetrics,
 	opts InternalOptions,
 ) InternalPackages {
-	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize), pdf.New(opts.PDF)
+	store, engine := files.New(opts.ObjectStore).WithMaxSize(opts.MaxFileSize).WithMaxStreamSize(opts.MaxStreamSize), pdf.New(opts.PDF)
 	if r, ok := registry.(FileUser); ok {
 		r.UseFiles(store)
 	}
@@ -119,7 +127,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets),
+		agent:       agentOptions(opts.Secrets, opts.Agents, opts.Live),
 		approvals:   opts.Approvals,
 		dataModels:  opts.DataModels,
 		a2a:         opts.A2A,
@@ -156,12 +164,13 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		system.New(),
 		ai.New(p.providers, p.tools, p.usage, p.agent),
 		mcp.New(),
-		sqlpkg.New(p.dataModels),
+		sqlpkg.New(p.dataModels, p.files),
 		a2a.New(p.a2a),
 		brasilapi.New(),
 		sheet.New(p.files),
 		archive.New(p.files),
-		data.New(p.dataModels),
+		data.New(p.dataModels, p.files),
+		data.NewStats(p.files),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
 		fiscal.New(p.files, p.providers, p.usage),

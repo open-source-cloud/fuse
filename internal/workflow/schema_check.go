@@ -132,9 +132,37 @@ func (c *schemaChecker) checkStaticInputs() {
 	}
 }
 
+// checkChat reports the chat block that CheckChat refuses.
+func (c *schemaChecker) checkChat() {
+	if err := c.schema.CheckChat(); err != nil {
+		c.fail(ProblemInvalidChat, "chat", "%s", err)
+	}
+}
+
 // checkA2A reports the a2a block that CheckA2A refuses.
 func (c *schemaChecker) checkA2A() {
 	if err := c.schema.CheckA2A(); err != nil {
 		c.fail(ProblemInvalidA2A, "a2a", "%s", err)
+	}
+}
+
+// checkContracts reports the input, output or webhook that a save refuses.
+func (c *schemaChecker) checkContracts() error {
+	check := c.lookups.Contracts
+	if check == nil {
+		check = (*GraphSchema).CheckContract
+	}
+	err := check(c.schema)
+	if errors.Is(err, ErrInvalidContract) {
+		c.fail(ProblemInvalidContract, "", "%s", err)
+		return nil
+	}
+	return err
+}
+
+// checkScheduleInput reports the cron input that CheckScheduleInput refuses.
+func (c *schemaChecker) checkScheduleInput() {
+	if err := c.schema.TriggerConfig.CheckScheduleInput(); err != nil {
+		c.fail(ProblemInvalidTrigger, "triggerConfig.cron.input", "%s", err)
 	}
 }

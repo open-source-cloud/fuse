@@ -3,6 +3,7 @@ package handlers
 import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
+	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/signals"
 )
@@ -23,6 +24,11 @@ const (
 	// signalDuplicate means a signal with the same key was already accepted.
 	signalDuplicate
 )
+
+// tellPeers asks for a notice to the other nodes. Without a cluster there is no actor to take it.
+func tellPeers(sender signalSender, kind string) {
+	_ = sender.Send(gen.Atom(actornames.PeerNoticesName), cluster.Publish{Kind: kind})
+}
 
 // deliverSignal hands a signal to the workflow it is for (#103). Without a signal store
 // (single replica, memory driver) it sends to the local workflow actor only. With a store,
@@ -58,6 +64,7 @@ func deliverSignal(sender signalSender, store repositories.SignalRepository, sig
 		if releaseErr := store.Release(sig.ID); releaseErr != nil {
 			return 0, releaseErr
 		}
+		tellPeers(sender, cluster.NoticeSignalStored)
 		return signalQueued, nil
 	}
 	return signalDelivered, nil

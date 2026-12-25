@@ -13,8 +13,8 @@ const MuxServerSupName = "mux_server_sup"
 // WorkflowInstanceSupervisor is the name of the WorkflowInstanceSup actor
 const WorkflowInstanceSupervisor = "workflow_instance_sup"
 
-// SchemaReplicationActorName is the schema cluster-replication actor (ergo Events producer/consumer).
-const SchemaReplicationActorName = "schema_replication"
+// PeerNoticesName is the actor that carries notices between nodes. Peers address it by this name.
+const PeerNoticesName = "peer_notices"
 
 // FuseApplicationName is the ergo application name (see app.Fuse.Load). Used for etcd ResolveApplication peers.
 const FuseApplicationName = "fuse_app"
@@ -49,5 +49,11 @@ const ExecutionCleanerName = "execution_cleaner"
 // OrphanCleanerName is the actor that deletes stored payloads no execution points at.
 const OrphanCleanerName = "orphan_cleaner"
 
+// ReplayRunnerName is the actor that starts the replays of batches.
+const ReplayRunnerName = "replay_runner"
+
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
+
+// ConcurrencyQueueName is the actor that starts workflows waiting for a concurrency slot.
+const ConcurrencyQueueName = "concurrency_queue"

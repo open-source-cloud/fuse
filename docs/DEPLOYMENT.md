@@ -60,7 +60,7 @@ cluster:
 | `cluster.discoveryMode` | Peer list | Autoscale (HPA) |
 | ----------------------- | --------- | ----------------- |
 | `static` (default) | Helm generates `CLUSTER_PEER_NODES` from fixed `replicaCount` | Not supported (chart fails if `autoscaling.enabled` is true) |
-| `etcd` | [ergo etcd registrar](https://docs.ergo.services/networking/service-discovering); peers from `ResolveApplication` + registrar events | Supported via `autoscaling` values (BYO etcd) |
+| `etcd` | [ergo etcd registrar](https://docs.ergo.services/networking/service-discovering); peers from the nodes registered there | Supported via `autoscaling` values (BYO etcd) |
 
 Common env vars in cluster mode:
 
@@ -89,11 +89,68 @@ autoscaling:
 
 You must run a reachable **etcd** cluster yourself; the chart does not deploy etcd. Secure etcd with TLS and ACLs in production.
 
-### Schema replication (cluster mode)
-
-With PostgreSQL or MySQL, every pod reads the schemas from the database, so a saved schema works on all of them at once and nothing is sent between pods. Use a shared database for any cluster: with the memory driver each pod keeps its own schemas, and the engine only tries to send them to the others through [ergo Events](https://docs.ergo.services/basics/events), without any guarantee that they arrive.
+### Without Helm
 
 For non-Helm deployments, set variables so peer names match each node’s actual ergo name (`CLUSTER_NODE_NAME` is only used when it contains `@`; otherwise the node name is derived from `POD_NAME` + `CLUSTER_HEADLESS_SERVICE_FQDN` or `POD_IP`). For etcd discovery, set `CLUSTER_ETCD_ENDPOINTS` and use the same application name (`fuse_app`) across nodes.
+
+The other discovery modes (`database`, `dns`, `redis`) are described below. The chart does not set them.
+
+## Several replicas on container platforms
+
+Start with this on every replica. It needs no network between them and no extra service:
+
+```bash
+HA_ENABLED=true
+DB_DRIVER=mysql            # or postgres, the same database for all
+OBJECT_STORE_DRIVER=s3     # the same bucket for all
+```
+
+Any replica can then take any request, and when one dies the others take over its workflows after
+`HA_LEASE_TIMEOUT` (30s). A cancel or a result that lands on another replica waits for the next poll
+of the database, up to `SIGNALS_POLL_INTERVAL` (1s).
+
+To remove that wait, let the replicas tell each other. Pick a mode by what the platform allows:
+
+| Platform | Replicas reach each other? | Use |
+| --- | --- | --- |
+| Kubernetes (EKS, GKE, AKS, DOKS) | Yes, by pod IP | `database`, or `dns` with a headless Service |
+| AWS ECS and Fargate (`awsvpc`) | Yes, by task IP, when the security group allows the port ([docs](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-discovery.html)) | `database`, or `dns` with Cloud Map |
+| Google Cloud Run worker pools | Yes, with Direct VPC ingress ([docs](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc)) | `database`. A worker pool has no public URL |
+| Google Cloud Run services | No | `redis`, or no discovery |
+| Azure Container Apps | Not officially supported ([discussion](https://github.com/microsoft/azure-container-apps/issues/531)) | `redis`, or no discovery |
+| DigitalOcean App Platform | No, clustering is not supported ([limits](https://docs.digitalocean.com/products/app-platform/details/limits/)) | `redis`, or no discovery |
+| Laravel Cloud | No | `redis`, or no discovery |
+| Virtual machines, Docker Compose | Yes | `database` |
+
+These modes were tested with containers on one machine, not on each of these clouds.
+
+```bash
+CLUSTER_ENABLED=true
+
+# Nodes find each other through the database they already share
+CLUSTER_DISCOVERY_MODE=database
+CLUSTER_COOKIE=<a long random secret, the same for all>
+
+# Or through a name with one A record per node
+CLUSTER_DISCOVERY_MODE=dns
+CLUSTER_DNS_NAME=fuse.internal.example
+CLUSTER_COOKIE=<a long random secret, the same for all>
+
+# Or through Valkey or Redis, with no connection between nodes
+CLUSTER_DISCOVERY_MODE=redis
+CLUSTER_REDIS_URL=redis://user:password@host:6379   # falls back to REDIS_URL
+```
+
+- `database` and `dns` need TCP port `CLUSTER_ACCEPTOR_PORT` (15000) open between replicas. The
+  traffic is not encrypted, so keep it on a private network.
+- A replica finds its own address. If the others cannot reach it there, set `CLUSTER_ADVERTISE_HOST`.
+- With Redis, use a separate `CLUSTER_REDIS_CHANNEL` for each environment that shares the server.
+- If discovery or Redis fails, work still arrives through the database.
+- `HA_NODE_ID` must differ between replicas. Leave it empty unless each replica can get its own value.
+- Each replica opens up to `DB_MAX_OPEN_CONNS` (25) connections. Four replicas can fill a PostgreSQL
+  with the default limit of 100, so lower it or raise the limit of the database.
+- On Cloud Run, choose instance-based billing and at least one instance: workflows run outside
+  requests. It gives 10 seconds to stop, so set `SHUTDOWN_TIMEOUT` below that.
 
 ## Configuration and probes
 
@@ -296,12 +353,52 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 ## Production and HA checklist
 
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
-2. **Ergo cluster mode:** Multi-node ergo addresses **actor distribution**; workflow **graph schemas** are read from the shared database (see above). Configure durable stores for crash safety and consistent behavior across restarts.
+2. **Discovery:** Optional. It makes replicas react faster, and the work itself always goes through the database ([ADR-0065](adr/0065-node-discovery-is-optional-and-only-carries-notices.md)).
 3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.
 4. **Idempotency:** Use `idempotencyKey` on trigger requests to prevent duplicate workflow executions. How long
    each kind of trigger remembers what it started is set with `IDEMPOTENCY_TTL` (HTTP, `24h`),
    `IDEMPOTENCY_CRON_TTL` (`1h`), `IDEMPOTENCY_EVENT_TTL` (`10m`) and `IDEMPOTENCY_EMAIL_TTL` (`24h`).
+   A cron schedule also keeps its runs in the database, see [Cron triggers](triggers/schedule.md).
 5. **Observability:** Use pod logs, structured logging (zerolog), and execution traces via the API. To send traces and metrics to Grafana Cloud or another OpenTelemetry service, see below.
+
+### Go back to the version before
+
+Start the program of the version before. From v0.36.0 on it leaves the tables of the newer version as they
+are and logs `a newer version migrated the database`, also when a replica of the old version restarts in the
+middle of an update. What only the newer version does stops working: a trigger or setting that the old one
+does not know has no effect.
+
+v0.35.1 and older do not start on a database that a newer version migrated. The error is
+`no migration found for version`. Stop all replicas and restore the backup, or take the newer migrations
+back with [golang-migrate](https://github.com/golang-migrate/migrate/tree/master/cmd/migrate) and the files of
+the newer version. This deletes what those tables hold. From v0.36.0 to v0.35.1:
+
+```bash
+git clone --depth 1 --branch v0.36.0 https://github.com/open-source-cloud/fuse && cd fuse
+# MySQL
+migrate -path internal/repositories/mysql/migrations -database 'mysql://fuse:password@tcp(localhost:3306)/fuse?multiStatements=true' goto 10
+# PostgreSQL
+migrate -path internal/repositories/postgres/migrations -database 'pgx5://fuse:password@localhost:5432/fuse' goto 20
+```
+
+### Limits of simultaneous runs
+
+The `concurrency` of a workflow ([API.md](API.md#limit-simultaneous-runs)) counts across all replicas
+that share a database. It needs no other service. A slot freed on a replica is given out at once by
+that replica. The others look every `CONCURRENCY_POLL_INTERVAL` (default `1s`), which matters when a
+replica dies: its executions go on elsewhere after `HA_LEASE_TIMEOUT`, with their slots.
+
+Upgrade note: while old and new replicas run together, the old ones still count on their own.
+
+## Reading the logs
+
+At the `info` level each run writes one line when it starts and one when it ends, with the state, the
+time it took and the number of steps. A step that fails adds a warning with its name and function. In
+JSON those lines have the fields `workflow` and `schema`, so you can filter one run or one workflow.
+
+The log does not hold the inputs, the results or the error text of a step: read them in the execution
+trace, `GET /v1/workflows/{workflowID}/trace`. The exception is `fuse/pkg/debug/print`, which prints its
+message. `LOG_LEVEL=debug` adds the requests, the messages between actors and the start of each part.
 
 ## Sending traces and metrics
 

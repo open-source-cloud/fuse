@@ -36,6 +36,22 @@ func NewPackage(id string, functions ...*PackagedFunction) *Package {
 	}
 }
 
+// Repeatable marks every function of the package as repeatable and returns the package.
+func (p *Package) Repeatable() *Package {
+	for _, fn := range p.Functions {
+		fn.Metadata.Repeatable = true
+	}
+	return p
+}
+
+// Resumable marks every function of the package as resumable and returns the package.
+func (p *Package) Resumable() *Package {
+	for _, fn := range p.Functions {
+		fn.Metadata.Resumable = true
+	}
+	return p
+}
+
 // Encode encodes a package to a JSON byte array
 func (p *Package) Encode() ([]byte, error) {
 	p.mu.RLock()

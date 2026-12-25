@@ -22,6 +22,8 @@ type ServerTool struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
+	// Repeatable is true when the server marks the tool as read only or idempotent.
+	Repeatable bool
 }
 
 func (s Server) connection() (connection, error) {
@@ -53,7 +55,10 @@ func ListServerTools(ctx context.Context, s Server) ([]ServerTool, error) {
 				return plainErr
 			}
 			m, _ := schema.(map[string]any)
-			tools = append(tools, ServerTool{Name: tool.Name, Description: tool.Description, InputSchema: m})
+			tools = append(tools, ServerTool{
+				Name: tool.Name, Description: tool.Description, InputSchema: m,
+				Repeatable: tool.Annotations != nil && (tool.Annotations.ReadOnlyHint || tool.Annotations.IdempotentHint),
+			})
 		}
 		return nil
 	})

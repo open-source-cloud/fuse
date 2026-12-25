@@ -51,7 +51,11 @@ func taskState(state workflow.State) a2a.TaskState {
 // artifacts returns what the schema gives to the caller: the value it names, or the output of the
 // nodes with nothing after them.
 func (h *agentHandler) artifacts(outputs map[string]any) []*a2a.Artifact {
-	if path := h.schema.A2A.Output; path != "" {
+	path := h.schema.A2A.Output
+	if path == "" && h.schema.Output != nil {
+		path = h.schema.Output.Value
+	}
+	if path != "" {
 		values := store.New()
 		for node, output := range outputs {
 			values.Set(node, output)

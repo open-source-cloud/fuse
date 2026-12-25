@@ -24,6 +24,9 @@ func NewPackageSyncFactory(cfg *config.Config, packageService services.PackageSe
 
 type packageSyncTick struct{}
 
+// packageSyncNowMsg says that another node saved a package.
+type packageSyncNowMsg struct{}
+
 // PackageSync keeps the packages registered here in step with the ones other replicas save.
 type PackageSync struct {
 	act.Actor
@@ -32,6 +35,7 @@ type PackageSync struct {
 	packageService services.PackageService
 	tracker        *activity.Tracker
 	lastSync       time.Time
+	failure        string // of the last sync, empty when it worked
 }
 
 // Init does the first load and schedules the next one.
@@ -43,22 +47,39 @@ func (a *PackageSync) Init(_ ...any) error {
 
 // HandleMessage loads the changed packages, unless the engine is idle (ADR-0051).
 func (a *PackageSync) HandleMessage(_ gen.PID, message any) error {
-	if _, ok := message.(packageSyncTick); !ok {
-		a.Log().Warning("unknown message type: %T", message)
-		return nil
-	}
-	if !a.tracker.Skip(a.lastSync) {
+	switch message.(type) {
+	case packageSyncNowMsg:
 		a.sync()
+	case packageSyncTick:
+		if !a.tracker.Skip(a.lastSync) {
+			a.sync()
+		}
+		a.schedule()
+	default:
+		a.Log().Warning("unknown message type: %T", message)
 	}
-	a.schedule()
 	return nil
 }
 
 func (a *PackageSync) sync() {
 	a.lastSync = time.Now()
-	if err := a.packageService.LoadChanged(); err != nil {
-		a.Log().Error("failed to load changed packages: %s", err)
+	if failure := a.newFailure(a.packageService.LoadChanged()); failure != "" {
+		a.Log().Error("failed to load changed packages: %s", failure)
 	}
+}
+
+// newFailure returns what to log about a sync, or nothing when the one before failed the same way: a
+// package whose definition is gone fails on every sync.
+func (a *PackageSync) newFailure(err error) string {
+	failure := ""
+	if err != nil {
+		failure = err.Error()
+	}
+	if failure == a.failure {
+		return ""
+	}
+	a.failure = failure
+	return failure
 }
 
 func (a *PackageSync) schedule() {

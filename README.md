@@ -30,7 +30,14 @@ People, other systems and AI agents all drive it through the same HTTP API.
 
 ## Quick start
 
-You need Docker. Start the engine:
+Install Fuse on macOS or Linux and start the engine:
+
+```bash
+curl -fsSL https://docs.uranus.com.br/install.sh | sh
+fuse server
+```
+
+Run the first line again to update. [Install](docs/INSTALL.md) has the options, or use Docker instead:
 
 ```bash
 docker run --rm -p 9090:9090 uranustechnologies/fuse
@@ -74,7 +81,7 @@ The answer has a `workflowId`. Use it to see what each step received and returne
 curl http://localhost:9090/v1/workflows/<workflowId>/trace
 ```
 
-This setup keeps everything in memory, so it is gone when you stop the container. To keep your data,
+This setup keeps everything in memory, so it is gone when you stop the engine. To keep your data,
 connect a database: see [Docker](https://docs.uranus.com.br/fuse/deploy/docker/).
 
 ## What you can build with it
@@ -96,9 +103,11 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | Understand how Fuse works inside | [Architecture](https://docs.uranus.com.br/fuse/architecture/) |
 | Write a workflow | [Workflow guide](https://docs.uranus.com.br/fuse/guides/workflows/) |
 | Describe your data and map SQL rows to it | [Data models](docs/DATA-MODELS.md) |
+| Keep rows in a table of your database and query them over HTTP or GraphQL | [Data tables](docs/DATA-TABLES.md) |
 | Call it from your code | [HTTP API](docs/API.md) and [Go SDK](https://docs.uranus.com.br/fuse/guides/go-sdk/) |
 | Connect Claude or another AI agent | [Agents and MCP](https://docs.uranus.com.br/fuse/agents/) |
 | Put it in production | [AWS, Google Cloud, Azure or DigitalOcean](docs/deploy/README.md), [Kubernetes](docs/DEPLOYMENT.md), [Docker](https://docs.uranus.com.br/fuse/deploy/docker/) or [Laravel Cloud](deploy/laravel-cloud/README.md) |
+| Use the `fuse` command | [Command line](docs/CLI.md) |
 | See how many workflows a replica can run | [Capacity](docs/CAPACITY.md) |
 | Run it from source | [Local setup](docs/SETUP.md) |
 

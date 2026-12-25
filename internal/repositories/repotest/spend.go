@@ -38,6 +38,16 @@ func Spend(t *testing.T, repo repositories.SpendRepository, newWorkflow func(t *
 		assert.Equal(t, spend.Totals{Run: 1111, SchemaDay: 1, SchemaMonth: 11, Day: 10001, Month: 110011}, got)
 	})
 
+	t.Run("a run that is not stored counts in the day and month", func(t *testing.T) {
+		at := time.Date(2024, 3, 5, 12, 0, 0, 0, time.UTC)
+		add(t, "", "tested", at, 7)
+
+		got, err := repo.Totals("", "tested", at)
+
+		require.NoError(t, err)
+		assert.Equal(t, spend.Totals{SchemaDay: 7, SchemaMonth: 7, Day: 7, Month: 7}, got)
+	})
+
 	t.Run("nothing spent", func(t *testing.T) {
 		got, err := repo.Totals(workflow.NewID().String(), "none", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 

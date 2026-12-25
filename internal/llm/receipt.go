@@ -13,8 +13,9 @@ import (
 // Receipt collects what a backend said a call used, read from its HTTP responses. adk-go passes on
 // neither the cost OpenRouter reports nor the tokens of an answer it cannot parse, and both are billed.
 type Receipt struct {
-	mu   sync.Mutex
-	bill Bill
+	mu     sync.Mutex
+	bill   Bill
+	parent *Receipt
 }
 
 // Bill is the usage of one or more HTTP responses.
@@ -28,9 +29,11 @@ type Bill struct {
 type receiptKey struct{}
 
 // WithReceipt returns a context whose model calls are written to the returned receipt. Backends that
-// speak their own protocol, Anthropic and Gemini, write nothing.
+// speak their own protocol, Anthropic and Gemini, write nothing. A receipt already in the context goes on
+// collecting too.
 func WithReceipt(ctx context.Context) (context.Context, *Receipt) {
-	r := &Receipt{}
+	parent, _ := ctx.Value(receiptKey{}).(*Receipt)
+	r := &Receipt{parent: parent}
 	return context.WithValue(ctx, receiptKey{}, r), r
 }
 
@@ -44,6 +47,9 @@ func (r *Receipt) Take() Bill {
 }
 
 func (r *Receipt) add(b Bill) {
+	if r.parent != nil {
+		r.parent.add(b)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.bill.Add(b.Usage)

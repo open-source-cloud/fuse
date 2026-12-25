@@ -53,7 +53,7 @@ func NewRollbackSchemaHandlerFactory(graphService services.GraphService) *Rollba
 // @Security BearerAuth
 // @Router /v1/schemas/{schemaID}/rollback [post]
 func (h *RollbackSchemaHandler) HandlePost(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received rollback schema request", "from", from, "remoteAddr", r.RemoteAddr)
+	h.Log().Debug("received rollback schema request: from %v, remoteAddr %v", from, r.RemoteAddr)
 
 	schemaID, err := h.GetPathParam(r, "schemaID")
 	if err != nil {
@@ -79,7 +79,7 @@ func (h *RollbackSchemaHandler) HandlePost(from gen.PID, w http.ResponseWriter, 
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("rolled back schema", "schemaID", schemaID, "newVersion", sv.Version, "restoredFrom", req.Version)
+	h.Log().Info("rolled back schema: schemaID %v, newVersion %v, restoredFrom %v", schemaID, sv.Version, req.Version)
 
 	return h.SendJSON(w, http.StatusOK, dtos.RollbackResponse{
 		SchemaID:     schemaID,

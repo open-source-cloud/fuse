@@ -11,6 +11,15 @@ const SubWorkflowFunctionID = "subworkflow"
 // SubWorkflowFullFunctionID is the full function ID for system/subworkflow
 const SubWorkflowFullFunctionID = PackageID + "/" + SubWorkflowFunctionID
 
+// AskAgentFullFunctionID names the calls with which one agent asks another (ADR-0073). It is not a
+// function a node can use: the engine runs such a call as a sub-workflow.
+const AskAgentFullFunctionID = PackageID + "/ask-agent"
+
+// RunsWorkflow reports whether a function runs another workflow.
+func RunsWorkflow(functionID string) bool {
+	return functionID == SubWorkflowFullFunctionID || functionID == AskAgentFullFunctionID
+}
+
 // SubWorkflowFunctionMetadata returns the metadata of the sub-workflow function
 func SubWorkflowFunctionMetadata() workflow.FunctionMetadata {
 	return workflow.FunctionMetadata{

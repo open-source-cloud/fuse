@@ -190,7 +190,7 @@ func TestWorkflowHandler_Start_EndsAWorkflowCancelledBeforeItStarted(t *testing.
 	handler.startSlots = make(chan struct{}, 1)
 
 	// Act
-	handler.start(startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: accepted.ID(), cancelled: true}})
+	handler.start(startWorkflowMsg{args: WorkflowHandlerInitArgs{workflowID: accepted.ID(), cancel: true}})
 
 	// Assert
 	assert.Equal(t, internalworkflow.StateCancelled, spy.state)

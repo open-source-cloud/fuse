@@ -32,11 +32,17 @@ var RepoModule = fx.Module(
 		provideAPIKeyRepository,
 		provideApprovalRepository,
 		provideSpendRepository,
+		provideAgentRepository,
 		provideDataModelRepository,
 		provideDataModelRegistry,
+		provideDataTableRepository,
 		provideFailureRepository,
+		provideTestSetRepository,
 		provideRetentionRepository,
+		provideScheduleRepository,
+		provideSlotRepository,
 		provideOrphanRepository,
+		provideReplayRepository,
 	),
 )
 
@@ -226,6 +232,32 @@ func provideSpendRepository(p repoParams) repositories.SpendRepository {
 	return repositories.NewMemorySpendRepository()
 }
 
+func provideTestSetRepository(p repoParams) repositories.TestSetRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres test set repository")
+		return postgres.NewTestSetRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql test set repository")
+		return mysql.NewTestSetRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory test set repository")
+	return repositories.NewMemoryTestSetRepository()
+}
+
+func provideAgentRepository(p repoParams) repositories.AgentRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres agent repository")
+		return postgres.NewAgentRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql agent repository")
+		return mysql.NewAgentRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory agent repository")
+	return repositories.NewMemoryAgentRepository()
+}
+
 func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
 	if p.usePostgres() {
 		log.Debug().Msg("using postgres data model repository")
@@ -237,6 +269,19 @@ func provideDataModelRepository(p repoParams) repositories.DataModelRepository {
 	}
 	log.Debug().Msg("using memory data model repository")
 	return repositories.NewMemoryDataModelRepository()
+}
+
+func provideDataTableRepository(p repoParams) repositories.DataTableRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres data table repository")
+		return postgres.NewDataTableRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql data table repository")
+		return mysql.NewDataTableRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory data table repository")
+	return repositories.NewMemoryDataTableRepository()
 }
 
 func provideDataModelRegistry(repo repositories.DataModelRepository) *datamodel.Registry {
@@ -270,6 +315,32 @@ func provideRetentionRepository(p repoParams) repositories.RetentionRepository {
 	return nil
 }
 
+func provideScheduleRepository(p repoParams, workflows repositories.WorkflowRepository) repositories.ScheduleRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres schedule repository")
+		return postgres.NewScheduleRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql schedule repository")
+		return mysql.NewScheduleRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory schedule repository")
+	return repositories.NewMemoryScheduleRepository(workflows)
+}
+
+func provideSlotRepository(p repoParams) repositories.SlotRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres slot repository")
+		return postgres.NewSlotRepository(p.Pool)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql slot repository")
+		return mysql.NewSlotRepository(p.MySQL)
+	}
+	log.Debug().Msg("using memory slot repository")
+	return repositories.NewMemorySlotRepository()
+}
+
 // provideOrphanRepository returns nil for the memory driver, which knows no execution of an earlier
 // process.
 func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
@@ -280,4 +351,19 @@ func provideOrphanRepository(p repoParams) repositories.OrphanRepository {
 		return mysql.NewOrphanRepository(p.MySQL)
 	}
 	return nil
+}
+
+func provideReplayRepository(
+	p repoParams, workflows repositories.WorkflowRepository, journals repositories.JournalRepository,
+) repositories.ReplayRepository {
+	if p.usePostgres() {
+		log.Debug().Msg("using postgres replay repository")
+		return postgres.NewReplayRepository(p.Pool, p.Store)
+	}
+	if p.useMySQL() {
+		log.Debug().Msg("using mysql replay repository")
+		return mysql.NewReplayRepository(p.MySQL, p.Store)
+	}
+	log.Debug().Msg("using memory replay repository")
+	return repositories.NewMemoryReplayRepository(workflows, journals)
 }

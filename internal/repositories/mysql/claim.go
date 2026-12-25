@@ -62,11 +62,16 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 //   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 //     that should have started it was lost, so the sweep re-sends it (a running instance
 //     ignores the duplicate spawn).
+//
+// A workflow that waits for a concurrency slot is left to the queue (ADR-0084).
 func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
 	lease := r.leaseTimeout.Microseconds()
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, workflow_id, schema_id, state FROM workflows
 		WHERE state IN ('untriggered', 'running', 'sleeping')
+		  AND NOT EXISTS (
+		      SELECT 1 FROM concurrency_slots s
+		      WHERE s.workflow_id = workflows.workflow_id AND s.acquired_at IS NULL)
 		  AND (
 		        (claimed_by IS NULL
 		         AND (state <> 'untriggered' OR created_at < NOW(6) - INTERVAL ? MICROSECOND))
@@ -80,7 +85,7 @@ func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID
 		  )
 		ORDER BY id
 		LIMIT ?
-		FOR UPDATE SKIP LOCKED
+		FOR UPDATE OF workflows SKIP LOCKED
 	`, lease, nodeID, lease, lease, nodeID, lease, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mysql/claim: select candidates: %w", err)
@@ -152,6 +157,28 @@ func (r *ClaimRepository) Heartbeat(nodeID string, host string, port int) error 
 		ON DUPLICATE KEY UPDATE last_seen = NOW(6), host = new.host, port = new.port
 	`, nodeID, host, port)
 	return err
+}
+
+// LiveNodes returns where to reach the nodes that sent a heartbeat within timeout.
+func (r *ClaimRepository) LiveNodes(timeout time.Duration) ([]repositories.NodeAddress, error) {
+	rows, err := r.db.QueryContext(context.Background(), `
+		SELECT host, port FROM node_heartbeats
+		WHERE port > 0 AND last_seen >= NOW(6) - INTERVAL ? MICROSECOND
+	`, timeout.Microseconds())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var nodes []repositories.NodeAddress
+	for rows.Next() {
+		var node repositories.NodeAddress
+		if scanErr := rows.Scan(&node.Host, &node.Port); scanErr != nil {
+			return nil, scanErr
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, rows.Err()
 }
 
 // FindStaleNodes returns node IDs whose last heartbeat is older than the given timeout.

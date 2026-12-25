@@ -18,8 +18,7 @@ the next one starts when it is met. To help, see
 
 - [x] Run the end-to-end tests on `main` even when the Docker cache cannot be saved
       ([#175](https://github.com/open-source-cloud/fuse/pull/175)).
-- [ ] Run the end-to-end tests on MySQL too. Today they run on PostgreSQL only, and MySQL is
-      covered by the repository tests.
+- [x] Run the end-to-end tests on MySQL too ([ADR-0062](adr/0062-e2e-on-mysql-and-cloud-emulators.md)).
 - [x] Confirm that workflows no longer get stuck in "untriggered", and remove the retry that
       hides it in the end-to-end tests
       ([#89](https://github.com/open-source-cloud/fuse/issues/89)).
@@ -28,7 +27,7 @@ the next one starts when it is met. To help, see
 - [x] Stop an idle engine from keeping the database busy ([#170](https://github.com/open-source-cloud/fuse/issues/170)).
 - [x] Delete finished executions after a configurable retention period ([ADR-0056](adr/0056-execution-retention.md)).
 - [x] Delete stored payloads that no execution points at ([ADR-0019](adr/0019-object-store-payload-externalization.md)).
-- [ ] Measure and publish how many workflows one and two replicas can run.
+- [x] Measure and publish how many workflows one and two replicas can run ([Capacity](CAPACITY.md)).
 
 Exit criterion: 14 days on staging without a stuck execution.
 
@@ -55,7 +54,8 @@ Exit criterion: 14 days on staging without a stuck execution.
       webhook.
 - [x] A spending limit for AI nodes
       ([ADR-0058](adr/0058-ai-spending-limits.md)).
-- [ ] Validate a workflow schema without saving it.
+- [x] Validate a workflow schema without saving it
+      ([ADR-0059](adr/0059-schema-validation-without-saving.md)).
 
 Exit criterion: 30 days in production without a lost execution.
 
@@ -70,15 +70,20 @@ Exit criterion: someone outside the project runs FUSE using only the documentati
 
 ## Phase 4: long-running agents
 
-This phase starts only if a real use needs it. adk-go already has sessions, memory and
-sub-agents, so we will review the decisions below once the AI package runs on it.
+Built on the sessions, memory and sub-agents of adk-go.
 
-- [ ] Agents that call slow tools without blocking
-      ([ADR-0027](adr/0027-async-tool-invocation-sub-execution-channel.md)).
-- [ ] Agents that choose the next step, within limits
+- [x] Agents that survive a restart without repeating an action
+      ([ADR-0070](adr/0070-agent-runs-survive-a-restart.md)).
+- [x] Agents that call slow tools without blocking
+      ([ADR-0071](adr/0071-the-engine-runs-the-slow-tools-of-an-agent.md)).
+- [x] An API to chat with agents, with conversations that continue
+      ([ADR-0072](adr/0072-chat-with-agents.md)).
+- [x] Agents that ask other agents
+      ([ADR-0073](adr/0073-agents-ask-other-agents.md)).
+- [x] Agents that choose the next step, within limits
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
-- [ ] Memory across executions
-      ([ADR-0028](adr/0028-agent-prompt-context-and-memory-model.md)).
+- [x] Agents that remember a person across conversations
+      ([ADR-0074](adr/0074-memory-across-conversations.md)).
 
 ## Not planned for now
 

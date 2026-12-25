@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/schedule"
 	"github.com/open-source-cloud/fuse/internal/signals"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -32,6 +33,8 @@ type RetentionStores struct {
 	Approvals  repositories.ApprovalRepository
 	Signals    repositories.SignalRepository
 	Claims     repositories.ClaimRepository
+	Schedules  repositories.ScheduleRepository
+	Slots      repositories.SlotRepository
 	// SetAge makes a workflow look last touched that long ago.
 	SetAge func(t *testing.T, workflowID string, age time.Duration)
 	// CountRows counts the rows of a table.
@@ -42,6 +45,7 @@ type RetentionStores struct {
 var executionTables = []string{
 	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
+	"concurrency_slots", "schedule_runs",
 }
 
 // brokenStore fails to delete, like a bucket that cannot be reached.
@@ -186,17 +190,39 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	require.NoError(t, err)
 	_, err = s.Signals.Enqueue(sig)
 	require.NoError(t, err)
+	s.scheduleRun(t, id)
+	require.NoError(t, s.Slots.Take(repositories.SlotRequest{WorkflowID: id, SchemaID: "schema", Limit: 1}))
 	snapshot := "workflows/" + id + "/execution-snapshot.json"
 	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
 	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))
 
+	rows := "files/tmp/" + id + "/" + execID.String() + ".jsonl.gz"
+	require.NoError(t, s.objects.Put(context.Background(), rows, []byte("{}")))
+
 	return []string{
 		snapshot,
+		rows,
 		"workflows/" + id + "/output.json",
 		"workflows/" + id + "/journal/1/input.json",
 		"workflows/" + id + "/trace/" + execID.String() + "/input.json",
 		"awakeables/" + awakeableID + "/result.json",
 	}
+}
+
+// scheduleRun stores a run of a schedule that started the workflow.
+func (s *retentionSuite) scheduleRun(t *testing.T, id string) {
+	t.Helper()
+	schemaID := mocks.SmallTestGraphSchema().ID
+	from := time.Now().UTC().Truncate(time.Second)
+	_, err := s.Schedules.Create(&schedule.State{SchemaID: schemaID, Expression: "@daily", Cursor: from})
+	require.NoError(t, err)
+	state, err := s.Schedules.Get(schemaID)
+	require.NoError(t, err)
+	run := schedule.NewRun(schemaID, state.Cursor.Add(time.Second), "", schedule.RunEnded)
+	run.WorkflowID = id
+	moved, err := s.Schedules.Advance(schemaID, state.Cursor, run.ScheduledFor, []*schedule.Run{run}, nil)
+	require.NoError(t, err)
+	require.True(t, moved)
 }
 
 func (s *retentionSuite) assertObjects(t *testing.T, keys []string, want bool) {

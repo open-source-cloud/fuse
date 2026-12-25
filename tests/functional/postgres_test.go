@@ -77,9 +77,16 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 	// Truncate all tables for a clean slate (respects FK order via CASCADE)
 	_, err = pool.Exec(context.Background(), `
 		TRUNCATE TABLE
+			concurrency_slots,
+			concurrency_groups,
+			test_sets,
+			ai_daily_spend,
 			journal_entries,
 			sub_workflow_refs,
 			awakeables,
+			agent_sessions,
+			agent_shared_state,
+			agent_runs,
 			approval_recipients,
 			approvals,
 			failure_notices,
@@ -90,10 +97,12 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 			graph_schema_tags,
 			package_functions,
 			package_tags,
+			replay_batches,
 			workflows,
 			graph_schemas,
 			packages,
-			data_models
+			data_models,
+			data_tables
 		CASCADE
 	`)
 	require.NoError(t, err)
@@ -137,6 +146,10 @@ func TestPostgresGraphRepository_Contract(t *testing.T) {
 			"TRUNCATE TABLE graph_schema_nodes, graph_schema_metadata, graph_schema_tags, graph_schemas CASCADE")
 		require.NoError(t, err)
 	})
+}
+
+func TestPostgresGraphRepository_SchemaState(t *testing.T) {
+	repotest.SchemaState(t, postgres.NewGraphRepository(setupTestPool(t), testObjectStore()))
 }
 
 // --- Postgres Journal Repository ---
@@ -221,7 +234,7 @@ func TestPostgresGraphService_Upsert_RepairsASchemaWithoutDefinition(t *testing.
 		internal := packages.NewInternal(llm.NewRegistry(nil, ""), registry, nil)
 		packageService := services.NewPackageService(repositories.NewMemoryPackageRepository(), registry, internal)
 		require.NoError(t, packageService.RegisterInternalPackages())
-		return services.NewGraphService(postgres.NewGraphRepository(pool, store), registry, nil)
+		return services.NewGraphService(postgres.NewGraphRepository(pool, store), registry)
 	}
 	schema := mocks.SmallTestGraphSchema()
 	_, err = serviceOn(objectstore.NewMemoryObjectStore()).Upsert(schema.ID, schema)
@@ -306,4 +319,31 @@ func TestPostgresAwakeableRepository_Contract(t *testing.T) {
 func TestPostgresDataModelRepository_Contract(t *testing.T) {
 	pool := setupTestPool(t)
 	repotest.DataModels(t, postgres.NewDataModelRepository(pool, objectstore.NewMemoryObjectStore()))
+}
+
+func TestPostgresDataTableRepository_Contract(t *testing.T) {
+	repotest.DataTables(t, postgres.NewDataTableRepository(setupTestPool(t)))
+}
+
+func TestPostgresRunMigrations_LeavesADatabaseOfANewerVersionAsItIs(t *testing.T) {
+	pool := setupTestPool(t)
+	dsn := withSearchPath(testDSN(t), functionalSchema)
+	ctx := context.Background()
+	var version int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT version FROM schema_migrations").Scan(&version))
+	set := func(version int, dirty bool) {
+		_, err := pool.Exec(ctx, "UPDATE schema_migrations SET version = $1, dirty = $2", version, dirty)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() { set(version, false) })
+	set(version+1, false)
+
+	require.NoError(t, postgres.RunMigrations(dsn))
+
+	var after int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT version FROM schema_migrations").Scan(&after))
+	require.Equal(t, version+1, after)
+
+	set(version+1, true)
+	require.ErrorContains(t, postgres.RunMigrations(dsn), "did not finish")
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/open-source-cloud/fuse/internal/cluster"
+
 	"github.com/go-playground/validator/v10"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/packages"
@@ -59,7 +61,7 @@ func NewRegisterPackageHandler(packageService services.PackageService) *Register
 // @Security BearerAuth
 // @Router /v1/packages/{packageID} [put]
 func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received register package request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received register package request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	packageID, err := h.GetPathParam(r, "packageID")
 	if err != nil {
@@ -76,7 +78,7 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 
 	pkg, err = h.packageService.Save(pkg)
 	if err != nil {
-		h.Log().Error("failed to save package", "error", err, "packageID", packageID)
+		h.Log().Error("failed to save package: %v, packageID %v", err, packageID)
 		if errors.As(err, &validator.ValidationErrors{}) {
 			return h.SendValidationErr(w, err)
 		}
@@ -91,6 +93,8 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 		}
 		return h.SendInternalError(w, err)
 	}
+
+	tellPeers(h, cluster.NoticePackageSaved)
 
 	return h.SendJSON(w, http.StatusOK, dtos.RegisterPackageResponse{
 		Message:   "Package registered successfully",
@@ -112,27 +116,27 @@ func (h *RegisterPackageHandler) HandlePut(from gen.PID, w http.ResponseWriter, 
 // @Security BearerAuth
 // @Router /v1/packages/{packageID} [get]
 func (h *RegisterPackageHandler) HandleGet(from gen.PID, w http.ResponseWriter, r *http.Request) error {
-	h.Log().Info("received get package request from: %v remoteAddr: %s", from, r.RemoteAddr)
+	h.Log().Debug("received get package request from: %v remoteAddr: %s", from, r.RemoteAddr)
 
 	packageID, err := h.GetPathParam(r, "packageID")
 	if err != nil {
 		return h.SendBadRequest(w, err, []string{"packageID is required"})
 	}
 
-	h.Log().Info("fetching package", "packageID", packageID)
+	h.Log().Debug("fetching package: packageID %v", packageID)
 
 	pkg, err := h.packageService.FindByID(packageID, services.PackageOptions{
 		Load: true,
 	})
 	if err != nil {
-		h.Log().Error("failed to get package", "error", err, "packageID", packageID)
+		h.Log().Error("failed to get package: %v, packageID %v", err, packageID)
 		if errors.Is(err, repositories.ErrPackageNotFound) {
 			return h.SendNotFound(w, fmt.Sprintf("package %s not found", packageID), []string{"packageID"})
 		}
 		return h.SendInternalError(w, err)
 	}
 
-	h.Log().Info("package fetched", "packageID", packageID)
+	h.Log().Debug("package fetched: packageID %v", packageID)
 
 	// Convert to DTO
 	pkgDTO := dtos.ToPackageDTO(pkg)

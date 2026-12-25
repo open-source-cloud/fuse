@@ -29,6 +29,14 @@ const (
 const (
 	ClusterDiscoveryModeStatic = "static"
 	ClusterDiscoveryModeEtcd   = "etcd"
+	// ClusterDiscoveryModeDatabase finds nodes by their HA heartbeats.
+	ClusterDiscoveryModeDatabase = "database"
+	// ClusterDiscoveryModeDNS finds nodes by a DNS name with one A record each.
+	ClusterDiscoveryModeDNS = "dns"
+	// ClusterDiscoveryModeRedis talks through Valkey or Redis, with no connection between nodes.
+	ClusterDiscoveryModeRedis = "redis"
+
+	defaultClusterCookie = "fuse-cluster-secret"
 )
 
 var config *Config
@@ -46,6 +54,7 @@ type (
 		HA          HAConfig
 		Idle        IdleConfig
 		Retention   RetentionConfig
+		Replay      ReplayConfig
 		Idempotency IdempotencyConfig
 		Otel        OtelConfig
 		Metrics     MetricsConfig
@@ -60,10 +69,19 @@ type (
 		OCR         OCRConfig
 		Workers     PackageWorkersConfig
 		Signals     SignalsConfig
+		Concurrency ConcurrencyConfig
 		APIAuth     APIAuthConfig
 		MCP         MCPConfig
 		Failure     FailureConfig
 		A2A         A2AConfig
+		Sync        SyncConfig
+	}
+
+	// SyncConfig configures the callers that wait for the result of a workflow (ADR-0082).
+	SyncConfig struct {
+		// MaxWait is the longest a caller of the HTTP API or of a webhook waits. A longer wait is
+		// cut to it. Keep it under the time after which a proxy in front cuts requests.
+		MaxWait time.Duration `env:"SYNC_MAX_WAIT" envDefault:"15s"`
 	}
 
 	// FailureConfig configures the notices about failed workflows (ADR-0057).
@@ -84,6 +102,9 @@ type (
 	FilesConfig struct {
 		// MaxSizeMB is the largest file a function reads or downloads. The file is held in memory.
 		MaxSizeMB int `env:"FILES_MAX_SIZE_MB" envDefault:"100"`
+		// MaxStreamSizeMB is the largest file a function reads or writes in parts, such as a file of
+		// rows. It bounds storage and time, since these files are never held in memory.
+		MaxStreamSizeMB int `env:"FILES_MAX_STREAM_SIZE_MB" envDefault:"10240"`
 	}
 
 	// PDFConfig limits the pdf package (ADR-0045).
@@ -128,6 +149,13 @@ type (
 		// PollInterval is how often a replica looks for signals for the workflows it runs.
 		// A signal that lands on the replica running the workflow is delivered at once.
 		PollInterval time.Duration `env:"SIGNALS_POLL_INTERVAL" envDefault:"1s"`
+	}
+
+	// ConcurrencyConfig configures the queue of workflows that wait for a slot (ADR-0084).
+	ConcurrencyConfig struct {
+		// PollInterval is how often a replica looks for slots freed by other replicas. A slot freed
+		// on the same replica is given out at once.
+		PollInterval time.Duration `env:"CONCURRENCY_POLL_INTERVAL" envDefault:"1s"`
 	}
 
 	// MetricsConfig configures the Prometheus endpoint.
@@ -302,7 +330,7 @@ type (
 
 	// ParamsConfig configuration parameters
 	ParamsConfig struct {
-		LogLevel        string
+		LogLevel        string `env:"LOG_LEVEL"`
 		LogFormat       string `env:"LOG_FORMAT" envDefault:"json"`
 		ActorObserver   bool
 		ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"30s"`
@@ -334,8 +362,15 @@ type (
 		AcceptorPort        uint16 `env:"CLUSTER_ACCEPTOR_PORT" envDefault:"15000"`
 		HeadlessServiceFQDN string `env:"CLUSTER_HEADLESS_SERVICE_FQDN"`
 		PeerNodesCSV        string `env:"CLUSTER_PEER_NODES"`
-		// DiscoveryMode is static (Helm-generated CLUSTER_PEER_NODES) or etcd (BYO registrar for dynamic peers / autoscale).
+		// DiscoveryMode is how nodes find each other: static (CLUSTER_PEER_NODES), etcd, database, dns or redis (ADR-0065).
 		DiscoveryMode string `env:"CLUSTER_DISCOVERY_MODE" envDefault:"static"`
+		// AdvertiseHost is the address other nodes reach this one at (database and dns modes). Found by itself when empty.
+		AdvertiseHost string `env:"CLUSTER_ADVERTISE_HOST,expand" envDefault:"${POD_IP}"`
+		// DNSName has one A record per node (dns mode).
+		DNSName string `env:"CLUSTER_DNS_NAME"`
+		// RedisURL falls back to REDIS_URL, which managed platforms inject (redis mode).
+		RedisURL     string `env:"CLUSTER_REDIS_URL,expand" envDefault:"${REDIS_URL}"`
+		RedisChannel string `env:"CLUSTER_REDIS_CHANNEL" envDefault:"fuse:notices"`
 		// EtcdEndpointsCSV is a comma-separated list of etcd client endpoints (e.g. http://etcd:2379).
 		EtcdEndpointsCSV string `env:"CLUSTER_ETCD_ENDPOINTS"`
 		EtcdCluster      string `env:"CLUSTER_ETCD_CLUSTER" envDefault:"default"`
@@ -425,6 +460,18 @@ type (
 		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
 		// CleanupInterval is how often expired executions are looked for.
 		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
+		// Conversations is how long a conversation with an agent is kept after its last message
+		// (0 = forever). It is separate because a conversation outlives its executions (ADR-0072).
+		Conversations time.Duration `env:"CONVERSATION_RETENTION" envDefault:"0"`
+		// Memories is how long an agent remembers a message about a person or thing (0 = forever). It
+		// needs no use: each message goes when it is that old (ADR-0074).
+		Memories time.Duration `env:"AGENT_MEMORY_RETENTION" envDefault:"0"`
+	}
+
+	// ReplayConfig configures batches of replays (ADR-0080).
+	ReplayConfig struct {
+		// Concurrency is how many replays of one batch run at a time, on all nodes together.
+		Concurrency int `env:"REPLAY_CONCURRENCY" envDefault:"5"`
 	}
 
 	// HAConfig configuration for high availability mode
@@ -487,9 +534,9 @@ var processID = sync.OnceValue(uuid.NewString)
 
 // Validate checks the fields of the Config object for correctness and returns an error if validation fails.
 func (c *Config) Validate() error {
-	if c.Cluster.Enabled && c.Cluster.DiscoveryModeNormalized() == ClusterDiscoveryModeEtcd {
-		if len(c.Cluster.EtcdEndpointsList()) == 0 {
-			return fmt.Errorf("CLUSTER_ETCD_ENDPOINTS is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=etcd")
+	if c.Cluster.Enabled {
+		if err := c.validateCluster(); err != nil {
+			return err
 		}
 	}
 	if c.APIAuth.AdminKey != "" && len(c.APIAuth.AdminKey) < MinAdminKeyLength {
@@ -503,6 +550,9 @@ func (c *Config) Validate() error {
 	default:
 		return errors.New("LLM_ANTHROPIC_PROMPT_CACHE must be 5m, 1h or empty")
 	}
+	if c.Replay.Concurrency < 1 {
+		return errors.New("REPLAY_CONCURRENCY must be at least 1")
+	}
 	return c.Retention.validate()
 }
 
@@ -514,11 +564,17 @@ const MinOrphanAge = 24 * time.Hour
 const MinExecutionRetention = time.Hour
 
 func (r RetentionConfig) validate() error {
-	if r.Period == 0 {
+	if r.Period == 0 && r.Conversations == 0 && r.Memories == 0 {
 		return nil
 	}
-	if r.Period < MinExecutionRetention {
+	if r.Period != 0 && r.Period < MinExecutionRetention {
 		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.Conversations != 0 && r.Conversations < MinExecutionRetention {
+		return fmt.Errorf("CONVERSATION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.Memories != 0 && r.Memories < MinExecutionRetention {
+		return fmt.Errorf("AGENT_MEMORY_RETENTION must be 0 or at least %s", MinExecutionRetention)
 	}
 	if r.CleanupInterval < time.Minute {
 		return errors.New("EXECUTION_CLEANUP_INTERVAL must be at least 1m")
@@ -526,7 +582,51 @@ func (r RetentionConfig) validate() error {
 	return nil
 }
 
-// DiscoveryModeNormalized returns static or etcd (default static).
+func (c *Config) validateCluster() error {
+	mode := c.Cluster.DiscoveryModeNormalized()
+	missing := func(name string) error {
+		return fmt.Errorf("%s is required when CLUSTER_ENABLED=true and CLUSTER_DISCOVERY_MODE=%s", name, mode)
+	}
+	switch mode {
+	case ClusterDiscoveryModeStatic:
+	case ClusterDiscoveryModeEtcd:
+		if len(c.Cluster.EtcdEndpointsList()) == 0 {
+			return missing("CLUSTER_ETCD_ENDPOINTS")
+		}
+	case ClusterDiscoveryModeDatabase:
+		if !c.HA.Enabled {
+			return missing("HA_ENABLED=true")
+		}
+	case ClusterDiscoveryModeDNS:
+		if c.Cluster.DNSName == "" {
+			return missing("CLUSTER_DNS_NAME")
+		}
+	case ClusterDiscoveryModeRedis:
+		if c.Cluster.RedisURL == "" {
+			return missing("CLUSTER_REDIS_URL")
+		}
+	default:
+		return fmt.Errorf("CLUSTER_DISCOVERY_MODE must be static, etcd, database, dns or redis, not %q", mode)
+	}
+	// The default cookie is public. Static and etcd keep accepting it so an upgrade does not stop them.
+	if c.Cluster.FindsNodesByAddress() && c.Cluster.Cookie == defaultClusterCookie {
+		return missing("CLUSTER_COOKIE (a secret shared by the nodes)")
+	}
+	return nil
+}
+
+// ConnectsNodes reports whether nodes open connections to each other.
+func (c *ClusterConfig) ConnectsNodes() bool {
+	return c.Enabled && c.DiscoveryModeNormalized() != ClusterDiscoveryModeRedis
+}
+
+// FindsNodesByAddress reports whether a node is known by its address alone, not by a given name.
+func (c *ClusterConfig) FindsNodesByAddress() bool {
+	mode := c.DiscoveryModeNormalized()
+	return c.Enabled && (mode == ClusterDiscoveryModeDatabase || mode == ClusterDiscoveryModeDNS)
+}
+
+// DiscoveryModeNormalized returns the discovery mode in lower case (default static).
 func (c *ClusterConfig) DiscoveryModeNormalized() string {
 	s := strings.ToLower(strings.TrimSpace(c.DiscoveryMode))
 	if s == "" {
@@ -565,16 +665,4 @@ func (c *ClusterConfig) PeerNodeNames() []string {
 		}
 	}
 	return out
-}
-
-// Shared reports whether every node reads and writes the same database.
-func (c DatabaseConfig) Shared() bool {
-	return c.Driver == DBDriverPostgres || c.Driver == DBDriverMySQL
-}
-
-// ReplicatesSchemas reports whether the nodes of a cluster send each other the schemas they save.
-// With a shared database every node reads them from there. Subscribing to the events of another node
-// would only do harm: ergo holds a lock until that node answers, and no workflow starts meanwhile.
-func (c *Config) ReplicatesSchemas() bool {
-	return c.Cluster.Enabled && !c.Database.Shared()
 }

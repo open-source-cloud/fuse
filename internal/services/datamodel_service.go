@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/open-source-cloud/fuse/internal/datamodel"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -13,15 +12,8 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/secrets"
 )
 
-// defaultDSNField is the credential field that holds a connection string.
-const defaultDSNField = "dsn"
-
-var (
-	// ErrDataModelConnection is returned when the request does not name one stored connection string.
-	ErrDataModelConnection = errors.New("give either credential or secret, the stored connection string of the database")
-	// ErrDescribeSQL is wrapped by failures of the customer database, or of what was asked of it.
-	ErrDescribeSQL = errors.New("read the columns from the database")
-)
+// ErrDescribeSQL is wrapped by failures of the customer database, or of what was asked of it.
+var ErrDescribeSQL = errors.New("read the columns from the database")
 
 type (
 	// DataModelService manages the saved data models (ADR-0060).
@@ -130,7 +122,7 @@ func (s *DefaultDataModelService) FromSQL(ctx context.Context, id string, req Da
 	if _, err := datamodel.New(id, json.RawMessage(`{}`)); err != nil {
 		return nil, false, err
 	}
-	dsn, err := s.dsn(ctx, req)
+	dsn, err := storedDSN(ctx, s.secrets, storedConnection{credential: req.Credential, secret: req.Secret, environment: req.Environment})
 	if err != nil {
 		return nil, false, err
 	}
@@ -149,38 +141,4 @@ func (s *DefaultDataModelService) FromSQL(ctx context.Context, id string, req Da
 		return model, false, err
 	}
 	return s.add(model)
-}
-
-func (s *DefaultDataModelService) dsn(ctx context.Context, req DataModelFromSQL) (string, error) {
-	if (req.Credential == "") == (req.Secret == "") {
-		return "", ErrDataModelConnection
-	}
-	name, shown := req.Secret, "secret "+req.Secret
-	if req.Credential != "" {
-		// Field names have no dot and credential ids may, so the field is after the last one. The
-		// whole name is tried first, since erp.prod may be an id.
-		shown = "credential " + req.Credential
-		name = secrets.CredentialSecretName(req.Credential, defaultDSNField)
-		if value, err := s.resolve(ctx, req.Environment, name); err == nil {
-			return value, nil
-		}
-		dot := strings.LastIndex(req.Credential, ".")
-		if dot < 0 {
-			return "", fmt.Errorf("%w: %s has no %s field in this environment", ErrDataModelConnection, shown, defaultDSNField)
-		}
-		name = secrets.CredentialSecretName(req.Credential[:dot], req.Credential[dot+1:])
-	}
-	value, err := s.resolve(ctx, req.Environment, name)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s not found in this environment", ErrDataModelConnection, shown)
-	}
-	return value, nil
-}
-
-func (s *DefaultDataModelService) resolve(ctx context.Context, environment, name string) (string, error) {
-	value, err := s.secrets.Resolve(ctx, secrets.Scope{Environment: environment}, name)
-	if err != nil {
-		return "", err
-	}
-	return value.Reveal(), nil
 }

@@ -3,6 +3,8 @@
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 
 ARG TARGETOS TARGETARCH
+# What `fuse --version` answers.
+ARG VERSION=dev
 
 WORKDIR /app
 
@@ -15,8 +17,8 @@ COPY pkg /app/pkg
 # Install swag v2, generate Swagger 2.0 docs, and build (single layer for smaller image / Sonar Docker rules).
 RUN go mod download \
 	&& go install github.com/swaggo/swag/v2/cmd/swag@latest \
-	&& swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/dtos,./internal/workflow,./pkg/workflow \
-	&& CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o bin/fuse /app/cmd/fuse/main.go
+	&& swag init -g main.go -o docs/ -d ./cmd/fuse,./internal/handlers,./internal/chatserver,./internal/dtos,./internal/datamodel,./internal/testset,./internal/workflow,./pkg/workflow \
+	&& CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-X github.com/open-source-cloud/fuse/internal/app/cli.version=$VERSION" -o bin/fuse /app/cmd/fuse/main.go
 
 ## Runnable container
 
@@ -38,4 +40,4 @@ USER 65532:65532
 
 EXPOSE 9090
 
-CMD ["/fuse", "server", "-l", "debug", "-p", "9090"]
+CMD ["/fuse", "server"]

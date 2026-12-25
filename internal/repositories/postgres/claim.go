@@ -34,12 +34,16 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 	//   - this node's own untriggered workflow whose claim is older than the lease: the trigger
 	//     that should have started it was lost, so the sweep re-sends it (a running instance
 	//     ignores the duplicate spawn).
+	// A workflow that waits for a concurrency slot is left to the queue (ADR-0084).
 	rows, err := r.pool.Query(ctx, `
 		UPDATE workflows
 		SET claimed_by = $1, claimed_at = NOW(), updated_at = NOW()
 		WHERE id IN (
 			SELECT id FROM workflows
 			WHERE state IN ('untriggered', 'running', 'sleeping')
+			  AND NOT EXISTS (
+			      SELECT 1 FROM concurrency_slots s
+			      WHERE s.workflow_id = workflows.workflow_id AND s.acquired_at IS NULL)
 			  AND (
 			        (claimed_by IS NULL
 			         AND (state <> 'untriggered' OR created_at < NOW() - INTERVAL '1 second' * $3))
@@ -120,6 +124,28 @@ func (r *ClaimRepository) Heartbeat(nodeID string, host string, port int) error 
 		ON CONFLICT (node_id) DO UPDATE SET last_seen = NOW(), host = $2, port = $3
 	`, nodeID, host, port)
 	return err
+}
+
+// LiveNodes returns where to reach the nodes that sent a heartbeat within timeout.
+func (r *ClaimRepository) LiveNodes(timeout time.Duration) ([]repositories.NodeAddress, error) {
+	rows, err := r.pool.Query(context.Background(), `
+		SELECT host, port FROM node_heartbeats
+		WHERE port > 0 AND last_seen >= NOW() - INTERVAL '1 second' * $1
+	`, timeout.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var nodes []repositories.NodeAddress
+	for rows.Next() {
+		var node repositories.NodeAddress
+		if scanErr := rows.Scan(&node.Host, &node.Port); scanErr != nil {
+			return nil, scanErr
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, rows.Err()
 }
 
 // FindStaleNodes returns node IDs whose last heartbeat is older than the given timeout.

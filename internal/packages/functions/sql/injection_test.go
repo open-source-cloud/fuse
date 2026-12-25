@@ -92,7 +92,7 @@ func TestInjection_AQueryNeverWrites(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			for name, attack := range attacks {
 				t.Run(name, func(t *testing.T) {
 					text := v.in(attack)
@@ -131,7 +131,7 @@ func TestInjection_ValuesAreOnlyValues(t *testing.T) {
 				}
 				unsafe += separator + "interpolateParams=true"
 			}
-			pkg := sqlpkg.New(nil)
+			pkg := sqlpkg.New(nil, nil)
 			for _, pattern := range hostile {
 				value := v.in(pattern)
 				t.Run(value, func(t *testing.T) {
@@ -186,7 +186,7 @@ func TestInjection_ExecRunsOneStatement(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 
-			out := run(t, sqlpkg.New(nil), sqlpkg.ExecFunctionID, map[string]any{"driver": driver, "dsn": dsn,
+			out := run(t, sqlpkg.New(nil, nil), sqlpkg.ExecFunctionID, map[string]any{"driver": driver, "dsn": dsn,
 				"sql": "UPDATE " + v.table + " SET name = 'Ana' WHERE id = 1; DROP TABLE " + v.table})
 
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
@@ -216,7 +216,7 @@ func TestQuery_TheServerStopsWhenTheTimeIsOver(t *testing.T) {
 
 			// Act
 			start := time.Now()
-			out := run(t, sqlpkg.New(nil), sqlpkg.QueryFunctionID, map[string]any{"driver": driver, "dsn": dsn, "sql": slow(driver, mark), "timeout": 1})
+			out := run(t, sqlpkg.New(nil, nil), sqlpkg.QueryFunctionID, map[string]any{"driver": driver, "dsn": dsn, "sql": slow(driver, mark), "timeout": 1})
 
 			// Assert
 			assert.Equal(t, workflow.FunctionError, out.Status, out.Data)
@@ -258,7 +258,7 @@ func TestDescribe_LeavesConnectionsUsable(t *testing.T) {
 			v := newVictim(t, driver, dsn)
 			pools := sqlpkg.NewPools()
 			t.Cleanup(func() { _ = pools.Close() })
-			pkg := sqlpkg.NewWithPools(pools, nil)
+			pkg := sqlpkg.NewWithPools(pools, nil, nil)
 			query := "SELECT id FROM " + v.table
 
 			for range 8 {
@@ -270,6 +270,49 @@ func TestDescribe_LeavesConnectionsUsable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestInjection_DataTables sends hostile values as rows, filters and names of a data table.
+func TestInjection_DataTables(t *testing.T) {
+	eachDatabase(t, func(t *testing.T, d *database) {
+		d.withProducts()
+		const all = "a1 a2 b%1 c1"
+		untouched := func(t *testing.T) {
+			t.Helper()
+			codes, _ := d.find(`{"sort": [{"field": "code"}]}`)
+			require.Equal(t, all, codes)
+		}
+
+		for _, pattern := range hostile {
+			value := strings.ReplaceAll(pattern, "{t}", d.table)
+			t.Run("filter "+value, func(t *testing.T) {
+				for _, operator := range []string{"eq", "startsWith", "contains", "containsIgnoreCase"} {
+					out := d.must(sqlpkg.FindRowsFunctionID, map[string]any{"where": map[string]any{"maker.name": map[string]any{operator: value}}})
+					assert.Equal(t, 0, out["count"], operator)
+				}
+				untouched(t)
+			})
+			t.Run("name "+value, func(t *testing.T) {
+				d.fails(sqlpkg.FindRowsFunctionID, map[string]any{"where": map[string]any{value: "x"}})
+				d.fails(sqlpkg.FindRowsFunctionID, map[string]any{"select": []any{value}})
+				d.fails(sqlpkg.FindRowsFunctionID, map[string]any{"sort": []any{map[string]any{"field": value}}})
+				d.fails(sqlpkg.FindRowsFunctionID, map[string]any{"cursor": value})
+				d.fails(sqlpkg.FindRowsFunctionID, map[string]any{"table": d.table + value})
+				d.fails(sqlpkg.CreateTableFunctionID, map[string]any{"table": d.table + value})
+				d.fails(sqlpkg.SaveRowsFunctionID, map[string]any{"table": d.table + value, "rows": []any{product("z", nil)}})
+				untouched(t)
+			})
+		}
+
+		// A value is stored and read back as it was written.
+		for i, pattern := range hostile {
+			value := strings.ReplaceAll(pattern, "{t}", d.table)
+			d.must(sqlpkg.SaveRowsFunctionID, map[string]any{"rows": []any{product(fmt.Sprintf("h%d", i), map[string]any{"maker.name": value})}})
+			_, out := d.find(fmt.Sprintf(`{"where": {"code": "h%d"}}`, i))
+			require.Equal(t, 1, out["count"])
+			assert.Equal(t, value, out["rows"].([]any)[0].(map[string]any)["maker"].(map[string]any)["name"])
+		}
+	})
 }
 
 // TestDescribe_MySQLQueryKeepsTheRulesOfItsConnection covers the second MySQL client that describes a

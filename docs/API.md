@@ -69,8 +69,12 @@ The engine serves an [MCP](https://modelcontextprotocol.io) server at `POST /mcp
 HTTP, stateless, so any replica can answer). Turn it off with `MCP_ENABLED=false`.
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
-same key, so a tool that changes something (`upsert_schema`, `trigger_workflow`,
-`resolve_awakeable`, `upsert_data_model`, `create_data_model_from_sql`) needs `write`, and errors come back with the same codes as the REST API.
+same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `enable_schema`,
+`delete_schema`, `trigger_workflow`,
+`cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
+`pause_schedule`, `resume_schedule`, `backfill_schedule`, `cancel_backfill`, `resolve_awakeable`,
+`upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`, and the ones that save, run or
+cancel tests) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
 a public host name, which protects a local engine from web pages. So behind a reverse proxy on the
@@ -82,17 +86,53 @@ same machine, turn the keys on.
 | `get_schema` | `GET /v1/schemas/{schemaID}` |
 | `validate_schema` | `POST /v1/schemas/{schemaID}/validate` |
 | `upsert_schema` | `PUT /v1/schemas/{schemaID}` |
+| `disable_schema` | `POST /v1/schemas/{schemaID}/disable` |
+| `enable_schema` | `POST /v1/schemas/{schemaID}/enable` |
+| `delete_schema` | `DELETE /v1/schemas/{schemaID}` |
 | `trigger_workflow` | `POST /v1/workflows/trigger` |
+| `get_workflow_result` | `GET /v1/workflows/{workflowID}/result` |
 | `get_workflow` | `GET /v1/workflows/{workflowID}` |
 | `get_workflow_trace` | `GET /v1/workflows/{workflowID}/trace` |
+| `list_workflows` | `GET /v1/workflows` |
+| `cancel_workflow` | `POST /v1/workflows/{workflowID}/cancel` |
+| `retry_workflow` | `POST /v1/workflows/{workflowID}/retry` |
+| `replay_workflow` | `POST /v1/workflows/{workflowID}/replay` |
+| `replay_workflows` | `POST /v1/replays` |
+| `get_replay_batch` | `GET /v1/replays/{batchID}` |
+| `cancel_replay_batch` | `POST /v1/replays/{batchID}/cancel` |
+| `list_schedules` | `GET /v1/schedules` |
+| `list_schedule_runs` | `GET /v1/schemas/{schemaID}/schedule/runs` |
+| `pause_schedule` | `POST /v1/schemas/{schemaID}/schedule/pause` |
+| `resume_schedule` | `POST /v1/schemas/{schemaID}/schedule/resume` |
+| `backfill_schedule` | `POST /v1/schemas/{schemaID}/schedule/backfills` |
+| `list_backfills` | `GET /v1/schemas/{schemaID}/schedule/backfills` |
+| `cancel_backfill` | `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
 | `get_data_model` | `GET /v1/data-models/{model}` |
 | `upsert_data_model` | `PUT /v1/data-models/{model}` |
 | `create_data_model_from_sql` | `POST /v1/data-models/{model}/from-sql` |
+| `list_data_tables` | `GET /v1/data-tables` |
+| `upsert_data_table` | `PUT /v1/data-tables/{table}` |
+| `query_data_table` | `POST /v1/data-tables/{table}/query` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+| `list_test_sets` | `GET /v1/test-sets` |
+| `get_test_set` | `GET /v1/test-sets/{testSetID}` |
+| `save_test_set` | `PUT /v1/test-sets/{testSetID}` |
+| `save_test_examples` | `PUT /v1/test-sets/{testSetID}/examples` |
+| `run_test_set` | `POST /v1/test-sets/{testSetID}/runs` |
+| `list_test_runs` | `GET /v1/test-sets/{testSetID}/runs` |
+| `get_test_run` | `GET /v1/test-runs/{runID}` |
+| `list_test_results` | `GET /v1/test-runs/{runID}/results` |
+| `cancel_test_run` | `POST /v1/test-runs/{runID}/cancel` |
+| `compare_test_runs` | `GET /v1/test-runs/{runID}/compare/{otherID}` |
+
+`list_workflows` returns 20 runs per page, or up to 50, with only their id, schema, state and times, so
+that a page stays small in the context of an agent. `cancel_workflow`, `cancel_replay_batch` and
+`cancel_backfill` are marked as destructive, and clients that follow the MCP hints ask the person
+before they call them.
 
 ---
 
@@ -170,6 +210,81 @@ Example client config (Claude Code, Cursor and others use the same shape):
 
 ---
 
+## Chat with an agent
+
+People and apps can talk to the agent of a workflow, and read the answer while it is written. The API
+speaks [AG-UI](https://docs.ag-ui.com), so chat interfaces that know it, such as CopilotKit, can use it.
+A workflow is only served when its schema says so, and its agent needs to remember the conversation:
+
+```json
+{
+  "id": "support",
+  "name": "Support",
+  "chat": { "enabled": true },
+  "nodes": [
+    { "id": "start", "function": "fuse/pkg/debug/nil" },
+    { "id": "agent", "function": "fuse/pkg/ai/agent" }
+  ],
+  "edges": [
+    {
+      "id": "e1", "from": "start", "to": "agent",
+      "input": [
+        { "source": "flow", "variable": "start.message", "mapTo": "input" },
+        { "source": "flow", "variable": "start.contextId", "mapTo": "conversation" },
+        { "source": "schema", "value": ["fuse/pkg/logic/sum"], "mapTo": "allowedTools" }
+      ]
+    }
+  ]
+}
+```
+
+| Field of `chat` | Notes |
+| --- | --- |
+| `enabled` | `true` serves the workflow. Off without it |
+| `showTools` | `true` also gives the caller the tool calls, with their arguments and results. Off without it, because they may hold internal data |
+| `environment` | Where the executions run. Without it, the engine's default |
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/chat/{schemaID}` | Sends a message and streams the answer |
+| `GET /v1/chat/{schemaID}/{threadId}` | The latest messages, and the runs still open |
+| `GET /v1/chat/{schemaID}/{threadId}/runs/{workflowId}` | Streams a run from its start, on any replica |
+| `DELETE /v1/chat/{schemaID}/{threadId}` | Deletes the conversation. The executions stay until their own retention ends |
+
+```bash
+curl -N https://fuse.example.com/v1/chat/support \
+  -H "Authorization: Bearer fuse_..." -H "Content-Type: application/json" \
+  -d '{"threadId":"order-7","runId":"msg-1","messages":[{"id":"msg-1","role":"user","content":"Where is my order?"}]}'
+```
+
+```
+data: {"type":"RUN_STARTED","threadId":"order-7","runId":"msg-1", ...}
+data: {"type":"TEXT_MESSAGE_START","messageId":"...","role":"assistant", ...}
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"...","delta":"It left ", ...}
+data: {"type":"TEXT_MESSAGE_CONTENT","messageId":"...","delta":"yesterday.", ...}
+data: {"type":"TEXT_MESSAGE_END","messageId":"...", ...}
+data: {"type":"RUN_FINISHED","threadId":"order-7","runId":"msg-1", ...}
+```
+
+- `threadId` is the conversation, up to 128 characters, and `runId` the message. Both are generated when
+  they are missing. The same `runId` sent again does not run the workflow twice: it follows the same run.
+- Only the last message is used, as text. The earlier ones in the request are ignored, because the engine
+  has them. Images, tools of the client and `resume` are not supported.
+- The trigger input is the same as over A2A: `message`, `contextId`, `messageId`, and `data` with what came
+  in `forwardedProps`.
+- The answer does not depend on the connection. When it is cut, read the conversation, find the run in
+  `openRuns` and follow it. The id of the execution is also in the header `X-Fuse-Workflow-Id`.
+- The answer appears piece by piece when the run is on the replica that has the connection, which is the
+  case for a new message. On another replica each text appears once it is complete.
+- A failed run ends with `RUN_ERROR` and `code` `failed`, or `canceled`. The reason is only in the trace.
+- To stop a run, cancel its workflow.
+
+With `API_AUTH_ENABLED=true` reading needs the scope `read` and sending `write`. The key works on the whole
+REST API, and gives every conversation of every workflow. **Keep it on your server**: let your app check who
+the user is and which `threadId` they may use, and call Fuse from there.
+
+---
+
 ## Common responses
 
 ### Errors
@@ -187,10 +302,17 @@ Example client config (Claude Code, Cursor and others use the same shape):
 | Code | HTTP | Description |
 | ---- | ---- | ----------- |
 | `BAD_REQUEST` | 400 | Invalid request |
+| `INVALID_INPUT` | 400 | The request does not fit the types a workflow declares. `problems` has a message for each field |
 | `UNAUTHORIZED` | 401 | Missing or invalid API key |
 | `FORBIDDEN` | 403 | The API key lacks the scope the request needs |
 | `ENTITY_NOT_FOUND` | 404 | Resource not found, for example a trigger that names an unknown schema |
+| `METHOD_NOT_ALLOWED` | 405 | The webhook has another method |
+| `PAYLOAD_TOO_LARGE` | 413 | The body is over the limit of the webhook |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The webhook only takes JSON |
+| `WORKFLOW_FAILED` | 500 | The workflow behind a webhook failed |
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
+| `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
+| `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -231,6 +353,7 @@ Starts a new workflow instance for the given schema.
 | Idempotency key | string | no | `idempotencyKey` |
 | Environment | string | no | `environment` |
 | Input | object | no | `input` |
+| Wait | duration | no | `wait` |
 
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
@@ -247,7 +370,10 @@ when the trigger node is `start`. Webhook, event, cron and message triggers fill
 }
 ```
 
-**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`).
+**Response** (200): `schemaId`, `workflowId`, `code` (e.g. `"OK"`). With `wait`, for example `"10s"`, also
+the `status` and the `output` or `error` of a workflow that ended in time, and otherwise a `202` with a
+`resultUrl`. An input that does not fit the type the workflow declares gets a `400`. See
+[Workflows as APIs](WORKFLOW-APIS.md).
 
 ```bash
 curl -X POST http://localhost:9090/v1/workflows/trigger \
@@ -255,8 +381,73 @@ curl -X POST http://localhost:9090/v1/workflows/trigger \
   -d '{"schemaID":"my-workflow-schema"}'
 ```
 
+**`GET /v1/workflows/{workflowID}/result`** returns the `output` or `error` of an execution that ended, or
+`202` while it goes on. `?wait=10s` waits for it.
+
 **`GET /v1/workflows/{workflowID}`** returns `workflowId`, `status` and, for an execution that failed,
 the `failureNotices` sent about it ([failure notices](FAILURE-NOTICES.md)).
+
+---
+
+## Workflow runs
+
+### List runs
+
+**`GET /v1/workflows`**
+
+Lists the runs of every schema, newest first. All parameters are optional:
+
+| Parameter | Meaning |
+| --- | --- |
+| `schemaId` | Only runs of this schema |
+| `status` | `untriggered`, `running`, `sleeping`, `finished`, `error` or `cancelled` |
+| `from`, `to` | Only runs created in this period (RFC 3339) |
+| `page`, `size` | Page from 1, and runs per page (20, at most 100) |
+
+```bash
+curl "http://localhost:9090/v1/workflows?status=error&from=2026-01-31T00:00:00Z"
+```
+
+```json
+{
+  "items": [
+    {
+      "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+      "schemaId": "my-workflow",
+      "state": "error",
+      "createdAt": "2026-01-31T10:00:00Z",
+      "updatedAt": "2026-01-31T10:00:04Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "size": 20,
+  "lastPage": 1
+}
+```
+
+`GET /v1/schemas/{schemaID}/executions` gives the same list for one schema.
+
+### Cancel a run
+
+**`POST /v1/workflows/{workflowID}/cancel`**
+
+Stops a running or sleeping run and its sub-workflows. The body can carry a `reason`. The engine stops
+the run after it answers, so read the state with `GET /v1/workflows/{workflowID}`.
+
+An unknown run answers 404, and one that already finished or failed answers 409 `WORKFLOW_ENDED`.
+
+### Retry a run
+
+**`POST /v1/workflows/{workflowID}/retry`**
+
+| `strategy` | What it does |
+| --- | --- |
+| `from-failed` (default) | Continues a run in the `error` state from the last step that failed, under the same id. `execId` picks another failed step |
+| `from-scratch` | Starts a new run with the same input and environment, and answers its id as `newWorkflowId` |
+
+The answer is 202. With `from-failed` the step runs again with the input it had, and the state can still
+read `error` for about a second after the answer, until the step starts.
 
 ---
 
@@ -290,7 +481,8 @@ Response (200): `{ "schemaId": "<schemaID>" }`.
 
 #### Limit simultaneous runs
 
-`concurrency` caps how many executions of a schema run at once (1 to 1000). The others wait.
+`concurrency` caps how many executions of a schema run at once (1 to 1000), counted across all
+replicas. The others wait their turn, oldest first for each key.
 
 ```json
 "concurrency": { "limit": 2, "key": "input.customerId" }
@@ -302,8 +494,22 @@ runs up to two executions per customer. It can combine fields
 (`input.region + ":" + input.customerId`) and use `string`, `lower`, `upper`, `trim` and `int`.
 
 Executions whose key is missing, empty, or not a text, number or boolean share one limit. The same
-happens, with a warning in the log, when the expression fails. Limits count per replica, not across
-replicas ([ADR-0016](adr/0016-concurrency-and-rate-limiting.md)).
+happens, with a warning in the log, when the expression fails.
+
+- An execution that waits has the status `untriggered` and can be cancelled. Its `timeout` starts to
+  count when it starts to run.
+- An execution holds its slot until it finishes, fails or is cancelled, also while it sleeps or
+  waits for an approval or a sub-workflow.
+- With a database, the queue survives a restart. When a replica dies, its executions keep their slots
+  and go on elsewhere, or after a restart when there is one replica.
+- Saving the schema with another `limit` changes it for those that wait. Without `concurrency`, all of
+  them start.
+- A manual retry of a failed node, and an execution that was running before the limit was added,
+  count but do not wait, so the limit can be passed for a while.
+- A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
+  start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+
+How it works: [ADR-0084](adr/0084-concurrency-limits-across-replicas.md).
 
 ### Validate schema
 
@@ -350,7 +556,8 @@ fuse workflow validate examples/workflows/*.json
 
 It runs offline with the built-in packages, and exits with an error when a file has one. `--strict`
 fails on warnings too. `--server https://fuse.example.com` asks a running engine, which also knows
-its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
+its other packages and saved workflows; the key comes from `FUSE_API_KEY`. The other commands are in
+[Command line](CLI.md).
 
 ### Get schema
 
@@ -358,12 +565,69 @@ its other packages and saved workflows; the key comes from `FUSE_API_KEY`.
 
 Returns the stored graph schema JSON (same shape as upsert body).
 
+### Turn a workflow off and on
+
+```bash
+curl -X POST http://localhost:9090/v1/schemas/daily-report/disable \
+  -d '{"reason": "The source changed its layout"}'
+
+curl -X POST http://localhost:9090/v1/schemas/daily-report/enable
+```
+
+A workflow that is off starts nothing new, on any replica, whatever would start it. `reason` is optional,
+with up to 500 characters. `GET /v1/schemas` shows `enabled`, `disabledAt` and `disableReason`, and the
+answer lists in `usedBy` the other workflows that start this one.
+
+| What would start it | While it is off |
+| --- | --- |
+| `POST /v1/workflows/trigger`, a chat message, a call over A2A, a retry from scratch | Answers `409` with `WORKFLOW_DISABLED`. A2A answers "unsupported operation" |
+| Schedule | Starts nothing. The times that pass are not run later. A new backfill answers `409`, and one in progress stops until the workflow is on |
+| Webhook | Answers `404`, as an unknown path. Another workflow can use the path |
+| Telegram | The webhook is removed from the bot, and set again when the workflow is turned on |
+| Queue | The messages stay in the queue |
+| E-mail | The recipient is refused, unless another workflow takes the address |
+| Event | It is ignored |
+| Another workflow, or an agent that asks it | The step fails, and says that the workflow is turned off |
+
+What exists already goes on:
+
+- Executions that run, sleep, or wait for an approval, an event or a concurrency slot end as usual. To
+  stop them, [cancel](#cancel-a-workflow) them.
+- A past execution can be replayed, or retried from the step that failed.
+- The schema can be read and saved. A new version stays off until you turn the workflow on.
+
+After it is turned on, the replica that got the request starts its schedule and queue at once, and the
+others within 30 seconds. A schedule that was paused before stays paused.
+
+### Delete a workflow
+
+**`DELETE /v1/schemas/{schemaID}`**
+
+It starts nothing new, as when it is off, and is not in the list any more: a request that names it answers
+`404`. Executions that exist go on, and past ones keep their history and can be replayed, so its versions
+stay in the database. The runs and the pause of its schedule are removed.
+
+When another workflow starts it as a sub-workflow or as an agent to ask, the answer is `409` with
+`WORKFLOW_IN_USE`. `?force=true` deletes it anyway, and those steps fail from then on. A workflow whose
+id is only known when the step runs is not seen, and neither is one that calls it over HTTP: for example
+an `onFailure` that posts to its webhook.
+
+Saving a schema with the same id brings it back, turned on, as its next version.
+
 ---
 
 ## Data models
 
 Named, versioned JSON Schemas that workflows validate data against and map SQL rows to. The calls
 under `/v1/data-models` are in [Data models](DATA-MODELS.md).
+
+---
+
+## Data tables
+
+Rows that workflows keep in your database, read with a filter over `POST` or the HTTP `QUERY` method. The
+calls under `/v1/data-tables` are in [Data tables](DATA-TABLES.md#query-rows), and so is
+[`/v1/graphql`](DATA-TABLES.md#graphql), which reads them with GraphQL.
 
 ---
 
@@ -521,10 +785,32 @@ Routes are looked up on every request, so a schema saved on any replica is route
   `telegramWebhook` (`action` is `set`, `deleted` or `failed`, with `error`); the schema is saved
   either way. See [the Telegram package](packages/telegram.md).
 
-A failed signature returns `400`; a secret reference that cannot be resolved returns `500`.
+`auth`, `request` and `reply` turn a webhook into an API that takes checked JSON and answers with the
+result of the workflow: see [Workflows as APIs](WORKFLOW-APIS.md).
 
-Cron triggers are re-read every 30 seconds on every replica, so cron schedules added, changed or
-removed after startup apply without a restart. `cron.timezone` is honored.
+A failed signature returns `400` (`401` with `auth`); a secret reference that cannot be resolved returns `500`.
+
+---
+
+## Schedules
+
+A schema with a `cron` trigger runs on a schedule. Schedules that are added, changed or removed apply
+within 30 seconds, without a restart. [Cron triggers](triggers/schedule.md) explains the fields, what
+happens to missed runs and how to get the date a run stands for.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/schedules` | Lists the schedules, whether they are paused and their next runs |
+| `GET /v1/schemas/{schemaID}/schedule` | Returns the schedule of a schema |
+| `POST /v1/schemas/{schemaID}/schedule/pause` | Starts no more runs. Optional body: `{"reason": "..."}` |
+| `POST /v1/schemas/{schemaID}/schedule/resume` | Starts again. `{"runMissed": true}` also runs the times that passed |
+| `GET /v1/schemas/{schemaID}/schedule/runs` | Lists the runs, latest first. `page` (default 1) and `size` (default 20, at most 100) |
+| `POST /v1/schemas/{schemaID}/schedule/backfills` | Runs a past period: `{"from": "2026-12-01", "to": "2026-12-23"}`. Answers `202` with how many runs it takes |
+| `GET /v1/schemas/{schemaID}/schedule/backfills` | Lists the past periods, latest first |
+| `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` | Starts no more runs of a period |
+
+A schema without a cron trigger answers `404`. While its workflow is
+[turned off](#turn-a-workflow-off-and-on), a schedule shows that as its `error` and has no next runs.
 
 ## Async function result
 
@@ -551,6 +837,20 @@ curl -X POST "http://localhost:9090/v1/workflows/$WF_ID/execs/$EXEC_ID" \
 
 A step that waits for a person ([approvals](#approvals)) refuses this call with 409
 `APPROVAL_REQUIRED`: only the link sent to the person answers it.
+
+---
+
+## Replays
+
+Run an ended execution again from any step, or many of them. [REPLAY.md](REPLAY.md) explains which steps
+run and which effects are repeated.
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/workflows/{workflowID}/replay` | Replays one execution. `202` with the new `workflowId` |
+| `POST /v1/replays` | Replays many executions of a schema. `202` with a `batchId` |
+| `GET /v1/replays/{batchID}` | Progress of a batch, and its executions, 100 at a time |
+| `POST /v1/replays/{batchID}/cancel` | Stops the batch from starting more |
 
 ---
 
@@ -626,9 +926,30 @@ curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
 
 ---
 
+## Test sets
+
+Saved examples that score the AI steps of a workflow. [AI-TESTS.md](AI-TESTS.md) explains them with an
+example.
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/test-sets` | Lists the test sets |
+| `PUT`, `GET`, `DELETE /v1/test-sets/{testSetID}` | Saves, reads or deletes one, with its examples and runs |
+| `PUT /v1/test-sets/{testSetID}/examples` | Adds up to 500 examples, or replaces the ones with the same id. The body has up to 32 MiB |
+| `GET /v1/test-sets/{testSetID}/examples` | Lists the examples (`offset`, `limit` up to 200) |
+| `DELETE /v1/test-sets/{testSetID}/examples/{exampleID}` | Deletes an example. Past runs keep its result |
+| `POST /v1/test-sets/{testSetID}/runs` | Starts a run and answers `202` |
+| `GET /v1/test-sets/{testSetID}/runs` | Lists the runs, newest first |
+| `GET /v1/test-runs/{runID}` | The state and the score so far |
+| `GET /v1/test-runs/{runID}/results` | The answer of each example (`status`, `offset`, `limit` up to 200) |
+| `POST /v1/test-runs/{runID}/cancel` | Stops a run |
+| `GET /v1/test-runs/{runID}/compare/{otherID}` | Two runs on the examples both of them tried |
+
+---
+
 ## Schema structure (reference)
 
-- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)).
+- **Graph:** `id`, `name`, `nodes[]`, `edges[]`, optional `metadata`, `tags`, `timeout`, `spendLimit` ([spending limits](AI-DATA.md#spending-limits)), `onFailure` ([failure notices](FAILURE-NOTICES.md)), `input` and `output` ([types](WORKFLOW-APIS.md)).
 - **Node:** `id`, `function`, optional `retry`, `timeout`, `merge`.
 - **Edge:** `id`, `from`, `to`, optional `conditional` (`name`, `value`), `input[]` ([`InputMapping`](../internal/workflow/edge_schema.go): `source`, `mapTo`, optional `variable` / `value`), `onError`.
   A value that does not fit the type of the input fails the node, and an `onError` edge can catch it. A missing value is not an error ([ADR-0064](adr/0064-inputs-of-the-wrong-type-fail-the-node.md)).

@@ -7,10 +7,14 @@ import (
 	"github.com/open-source-cloud/fuse/internal/a2aserver"
 	"github.com/open-source-cloud/fuse/internal/activity"
 	"github.com/open-source-cloud/fuse/internal/actors"
+	"github.com/open-source-cloud/fuse/internal/agents"
+	"github.com/open-source-cloud/fuse/internal/app/config"
+	"github.com/open-source-cloud/fuse/internal/chatserver"
 	"github.com/open-source-cloud/fuse/internal/handlers"
 	"github.com/open-source-cloud/fuse/internal/readiness"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/repositories/postgres"
+	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
 	"go.uber.org/fx"
 )
@@ -30,13 +34,19 @@ type workerHandlerRegistrationParams struct {
 	RegisterPackageHandlerFactory       *handlers.RegisterPackageHandlerFactory
 	ImportOpenAPIPackageHandlerFactory  *handlers.ImportOpenAPIPackageHandlerFactory
 	GetWorkflowHandlerFactory           *handlers.GetWorkflowHandlerFactory
+	GetWorkflowResultHandlerFactory     *handlers.GetWorkflowResultHandlerFactory
 	CancelWorkflowHandlerFactory        *handlers.CancelWorkflowHandlerFactory
 	ListAwakeablesHandlerFactory        *handlers.ListAwakeablesHandlerFactory
 	ResolveAwakeableHandlerFactory      *handlers.ResolveAwakeableHandlerFactory
 	GetWorkflowSnapshotHandlerFactory   *handlers.GetWorkflowSnapshotHandlerFactory
 	RetryNodeHandlerFactory             *handlers.RetryNodeHandlerFactory
 	RetryWorkflowHandlerFactory         *handlers.RetryWorkflowHandlerFactory
+	ReplayWorkflowHandlerFactory        *handlers.ReplayWorkflowHandlerFactory
+	ReplayBatchesHandlerFactory         *handlers.ReplayBatchesHandlerFactory
+	ReplayBatchHandlerFactory           *handlers.ReplayBatchHandlerFactory
+	CancelReplayBatchHandlerFactory     *handlers.CancelReplayBatchHandlerFactory
 	ListExecutionsHandlerFactory        *handlers.ListExecutionsHandlerFactory
+	ListWorkflowsHandlerFactory         *handlers.ListWorkflowsHandlerFactory
 	WorkflowTraceHandlerFactory         *handlers.WorkflowTraceHandlerFactory
 	SchemaTracesHandlerFactory          *handlers.SchemaTracesHandlerFactory
 	WebhookHandlerFactory               *handlers.WebhookHandlerFactory
@@ -50,12 +60,27 @@ type workerHandlerRegistrationParams struct {
 	DataModelHandlerFactory             *handlers.DataModelHandlerFactory
 	DataModelVersionsHandlerFactory     *handlers.DataModelVersionsHandlerFactory
 	DataModelFromSQLHandlerFactory      *handlers.DataModelFromSQLHandlerFactory
+	DataTablesHandlerFactory            *handlers.DataTablesHandlerFactory
+	DataTableHandlerFactory             *handlers.DataTableHandlerFactory
+	DataTableQueryHandlerFactory        *handlers.DataTableQueryHandlerFactory
+	GraphQLHandlerFactory               *handlers.GraphQLHandlerFactory
 	CredentialsHandlerFactory           *handlers.CredentialsHandlerFactory
 	CredentialHandlerFactory            *handlers.CredentialHandlerFactory
+	AgentMemoryHandlerFactory           *handlers.AgentMemoryHandlerFactory
 	APIKeysHandlerFactory               *handlers.APIKeysHandlerFactory
 	APIKeyHandlerFactory                *handlers.APIKeyHandlerFactory
+	TestSetHandlers                     handlers.TestSetHandlers
 	ApprovalPageHandlerFactory          *handlers.ApprovalPageHandlerFactory
 	WorkflowApprovalsHandlerFactory     *handlers.WorkflowApprovalsHandlerFactory
+	DisableSchemaHandlerFactory         *handlers.DisableSchemaHandlerFactory
+	EnableSchemaHandlerFactory          *handlers.EnableSchemaHandlerFactory
+	SchedulesHandlerFactory             *handlers.SchedulesHandlerFactory
+	ScheduleHandlerFactory              *handlers.ScheduleHandlerFactory
+	PauseScheduleHandlerFactory         *handlers.PauseScheduleHandlerFactory
+	ResumeScheduleHandlerFactory        *handlers.ResumeScheduleHandlerFactory
+	ScheduleRunsHandlerFactory          *handlers.ScheduleRunsHandlerFactory
+	ScheduleBackfillsHandlerFactory     *handlers.ScheduleBackfillsHandlerFactory
+	CancelBackfillHandlerFactory        *handlers.CancelBackfillHandlerFactory
 }
 
 // newWorkers builds the HTTP worker registry with all handler factories registered.
@@ -75,13 +100,19 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.RegisterPackageHandlerName, p.RegisterPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.ImportOpenAPIPackageHandlerName, p.ImportOpenAPIPackageHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowHandlerName, p.GetWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.GetWorkflowResultHandlerName, p.GetWorkflowResultHandlerFactory.Factory)
 	w.AddFactory(handlers.CancelWorkflowHandlerName, p.CancelWorkflowHandlerFactory.Factory)
 	w.AddFactory(handlers.ListAwakeablesHandlerName, p.ListAwakeablesHandlerFactory.Factory)
 	w.AddFactory(handlers.ResolveAwakeableHandlerName, p.ResolveAwakeableHandlerFactory.Factory)
 	w.AddFactory(handlers.GetWorkflowSnapshotHandlerName, p.GetWorkflowSnapshotHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryNodeHandlerName, p.RetryNodeHandlerFactory.Factory)
 	w.AddFactory(handlers.RetryWorkflowHandlerName, p.RetryWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayWorkflowHandlerName, p.ReplayWorkflowHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayBatchesHandlerName, p.ReplayBatchesHandlerFactory.Factory)
+	w.AddFactory(handlers.ReplayBatchHandlerName, p.ReplayBatchHandlerFactory.Factory)
+	w.AddFactory(handlers.CancelReplayBatchHandlerName, p.CancelReplayBatchHandlerFactory.Factory)
 	w.AddFactory(handlers.ListExecutionsHandlerName, p.ListExecutionsHandlerFactory.Factory)
+	w.AddFactory(handlers.ListWorkflowsHandlerName, p.ListWorkflowsHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowTraceHandlerName, p.WorkflowTraceHandlerFactory.Factory)
 	w.AddFactory(handlers.SchemaTracesHandlerName, p.SchemaTracesHandlerFactory.Factory)
 	w.AddFactory(handlers.WebhookHandlerName, p.WebhookHandlerFactory.Factory)
@@ -95,12 +126,29 @@ func newWorkers(p workerHandlerRegistrationParams) *actors.Workers {
 	w.AddFactory(handlers.DataModelHandlerName, p.DataModelHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelVersionsHandlerName, p.DataModelVersionsHandlerFactory.Factory)
 	w.AddFactory(handlers.DataModelFromSQLHandlerName, p.DataModelFromSQLHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTablesHandlerName, p.DataTablesHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableHandlerName, p.DataTableHandlerFactory.Factory)
+	w.AddFactory(handlers.DataTableQueryHandlerName, p.DataTableQueryHandlerFactory.Factory)
+	w.AddFactory(handlers.GraphQLHandlerName, p.GraphQLHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialsHandlerName, p.CredentialsHandlerFactory.Factory)
 	w.AddFactory(handlers.CredentialHandlerName, p.CredentialHandlerFactory.Factory)
+	w.AddFactory(handlers.AgentMemoryHandlerName, p.AgentMemoryHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeysHandlerName, p.APIKeysHandlerFactory.Factory)
 	w.AddFactory(handlers.APIKeyHandlerName, p.APIKeyHandlerFactory.Factory)
 	w.AddFactory(handlers.ApprovalPageHandlerName, p.ApprovalPageHandlerFactory.Factory)
 	w.AddFactory(handlers.WorkflowApprovalsHandlerName, p.WorkflowApprovalsHandlerFactory.Factory)
+	w.AddFactory(handlers.DisableSchemaHandlerName, p.DisableSchemaHandlerFactory.Factory)
+	w.AddFactory(handlers.EnableSchemaHandlerName, p.EnableSchemaHandlerFactory.Factory)
+	w.AddFactory(handlers.SchedulesHandlerName, p.SchedulesHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleHandlerName, p.ScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.PauseScheduleHandlerName, p.PauseScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.ResumeScheduleHandlerName, p.ResumeScheduleHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleRunsHandlerName, p.ScheduleRunsHandlerFactory.Factory)
+	w.AddFactory(handlers.ScheduleBackfillsHandlerName, p.ScheduleBackfillsHandlerFactory.Factory)
+	w.AddFactory(handlers.CancelBackfillHandlerName, p.CancelBackfillHandlerFactory.Factory)
+	for name, factory := range p.TestSetHandlers {
+		w.AddFactory(name, factory)
+	}
 	return w
 }
 
@@ -120,13 +168,19 @@ var WorkerModule = fx.Module(
 		handlers.NewRegisterPackageHandler,
 		handlers.NewImportOpenAPIPackageHandler,
 		handlers.NewGetWorkflowHandlerFactory,
+		handlers.NewGetWorkflowResultHandlerFactory,
 		handlers.NewCancelWorkflowHandlerFactory,
 		handlers.NewListAwakeablesHandlerFactory,
 		handlers.NewResolveAwakeableHandlerFactory,
 		handlers.NewGetWorkflowSnapshotHandlerFactory,
 		handlers.NewRetryNodeHandlerFactory,
 		handlers.NewRetryWorkflowHandlerFactory,
+		handlers.NewReplayWorkflowHandlerFactory,
+		handlers.NewReplayBatchesHandlerFactory,
+		handlers.NewReplayBatchHandlerFactory,
+		handlers.NewCancelReplayBatchHandlerFactory,
 		handlers.NewListExecutionsHandlerFactory,
+		handlers.NewListWorkflowsHandlerFactory,
 		handlers.NewWorkflowTraceHandlerFactory,
 		handlers.NewSchemaTracesHandlerFactory,
 		handlers.NewWebhookHandlerFactory,
@@ -140,12 +194,27 @@ var WorkerModule = fx.Module(
 		handlers.NewDataModelHandler,
 		handlers.NewDataModelVersionsHandler,
 		handlers.NewDataModelFromSQLHandler,
+		handlers.NewDataTablesHandler,
+		handlers.NewDataTableHandler,
+		handlers.NewDataTableQueryHandler,
+		handlers.NewGraphQLHandler,
 		handlers.NewCredentialsHandler,
 		handlers.NewCredentialHandler,
+		handlers.NewAgentMemoryHandlerFactory,
 		handlers.NewAPIKeysHandler,
 		handlers.NewAPIKeyHandler,
+		handlers.NewTestSetHandlers,
 		handlers.NewApprovalPageHandlerFactory,
 		handlers.NewWorkflowApprovalsHandlerFactory,
+		handlers.NewDisableSchemaHandlerFactory,
+		handlers.NewEnableSchemaHandlerFactory,
+		handlers.NewSchedulesHandlerFactory,
+		handlers.NewScheduleHandlerFactory,
+		handlers.NewPauseScheduleHandlerFactory,
+		handlers.NewResumeScheduleHandlerFactory,
+		handlers.NewScheduleRunsHandlerFactory,
+		handlers.NewScheduleBackfillsHandlerFactory,
+		handlers.NewCancelBackfillHandlerFactory,
 		newWorkers,
 	),
 )
@@ -156,6 +225,9 @@ var ActorModule = fx.Module(
 	fx.Provide(
 		activity.NewTracker,
 		provideA2AOptions,
+		runwait.NewHub,
+		provideWaiter,
+		provideChatOptions,
 		actors.NewMuxServerSupFactory,
 		actors.NewMuxServerFactory,
 		actors.NewWorkflowSupervisorFactory,
@@ -163,7 +235,7 @@ var ActorModule = fx.Module(
 		actors.NewWorkflowHandlerFactory,
 		actors.NewWorkflowFuncPoolFactory,
 		actors.NewWorkflowFuncFactory,
-		actors.NewSchemaReplicationActorFactory,
+		actors.NewPeerNoticesFactory,
 		actors.NewWorkflowClaimActorFactory,
 		actors.NewCronSchedulerFactory,
 		actors.NewPackageSyncFactory,
@@ -174,7 +246,9 @@ var ActorModule = fx.Module(
 		providePgListenerActorFactory,
 		actors.NewSignalDispatcherActorFactory,
 		actors.NewExecutionCleanerFactory,
+		actors.NewConcurrencyQueueFactory,
 		actors.NewOrphanCleanerFactory,
+		actors.NewReplayRunnerFactory,
 	),
 )
 
@@ -184,8 +258,28 @@ func provideA2AOptions(
 	workflows repositories.WorkflowRepository,
 	journals repositories.JournalRepository,
 	awakeables repositories.AwakeableRepository,
+	waiting *runwait.Hub,
 ) a2aserver.Options {
-	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables}
+	return a2aserver.Options{Graphs: graphs, Workflows: workflows, Journals: journals, Awakeables: awakeables, Waiting: waiting}
+}
+
+func provideWaiter(
+	cfg *config.Config,
+	hub *runwait.Hub,
+	workflows repositories.WorkflowRepository,
+	journals repositories.JournalRepository,
+) *runwait.Waiter {
+	return runwait.NewWaiter(hub, workflows, journals, cfg.Sync.MaxWait)
+}
+
+// provideChatOptions gives the chats what they read from. The HTTP server fills in the rest.
+func provideChatOptions(
+	graphs services.GraphService,
+	workflows repositories.WorkflowRepository,
+	runs repositories.AgentRepository,
+	live *agents.Live,
+) chatserver.Options {
+	return chatserver.Options{Graphs: graphs, Workflows: workflows, Agents: runs, Live: live}
 }
 
 type pgListenerFactoryParams struct {

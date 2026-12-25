@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/open-source-cloud/fuse/internal/workflow"
 )
@@ -16,6 +17,13 @@ type MemoryWorkflowRepository struct {
 	subWorkflowRefs map[string]*workflow.SubWorkflowRef // childID -> ref
 	parentChildren  map[string][]string                 // parentID -> []childID
 	snapshotRefs    map[string]string                   // workflowID -> snapshot ref
+	savedAt         map[string]savedTimes               // workflowID -> first and last save
+}
+
+// savedTimes stands in for the created_at and updated_at columns of the database drivers.
+type savedTimes struct {
+	created time.Time
+	updated time.Time
 }
 
 // NewMemoryWorkflowRepository creates a new in-memory WorkflowRepository repository
@@ -25,6 +33,7 @@ func NewMemoryWorkflowRepository() WorkflowRepository {
 		subWorkflowRefs: make(map[string]*workflow.SubWorkflowRef),
 		parentChildren:  make(map[string][]string),
 		snapshotRefs:    make(map[string]string),
+		savedAt:         make(map[string]savedTimes),
 	}
 }
 
@@ -51,8 +60,21 @@ func (m *MemoryWorkflowRepository) Get(id string) (*workflow.Workflow, error) {
 func (m *MemoryWorkflowRepository) Save(workflow *workflow.Workflow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.workflows[workflow.ID().String()] = workflow
+	m.put(workflow)
 	return nil
+}
+
+// put stores a workflow and notes when. The caller holds the lock.
+func (m *MemoryWorkflowRepository) put(workflow *workflow.Workflow) {
+	id := workflow.ID().String()
+	now := time.Now().UTC()
+	times, exists := m.savedAt[id]
+	if !exists {
+		times.created = now
+	}
+	times.updated = now
+	m.savedAt[id] = times
+	m.workflows[id] = workflow
 }
 
 // Create saves a new workflow, or returns ErrWorkflowExists when the id is taken
@@ -63,7 +85,7 @@ func (m *MemoryWorkflowRepository) Create(workflow *workflow.Workflow) error {
 	if _, exists := m.workflows[id]; exists {
 		return ErrWorkflowExists
 	}
-	m.workflows[id] = workflow
+	m.put(workflow)
 	return nil
 }
 
@@ -100,7 +122,7 @@ func (m *MemoryWorkflowRepository) FindSubWorkflowRef(childID string) (*workflow
 	defer m.mu.RUnlock()
 	ref, exists := m.subWorkflowRefs[childID]
 	if !exists {
-		return nil, fmt.Errorf("sub-workflow ref for child %s not found", childID)
+		return nil, fmt.Errorf("%w for child %s", ErrSubWorkflowRefNotFound, childID)
 	}
 	return ref, nil
 }
@@ -133,15 +155,27 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 		if filter.Status != "" && wf.State().String() != filter.Status {
 			continue
 		}
+		times := m.savedAt[id]
+		if !filter.From.IsZero() && times.created.Before(filter.From) {
+			continue
+		}
+		if !filter.To.IsZero() && times.created.After(filter.To) {
+			continue
+		}
 		matching = append(matching, ExecutionListItem{
 			WorkflowID: id,
 			SchemaID:   wf.Graph().ID(),
 			State:      wf.State().String(),
+			CreatedAt:  times.created,
+			UpdatedAt:  times.updated,
 		})
 	}
 
-	// Sort by workflow ID (deterministic order)
+	// Newest first, as the database drivers do
 	sort.Slice(matching, func(i, j int) bool {
+		if !matching[i].CreatedAt.Equal(matching[j].CreatedAt) {
+			return matching[i].CreatedAt.After(matching[j].CreatedAt)
+		}
 		return matching[i].WorkflowID < matching[j].WorkflowID
 	})
 

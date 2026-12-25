@@ -17,10 +17,10 @@ import (
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/adk/v2/platform"
 	"google.golang.org/adk/v2/runner"
-	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -33,9 +33,11 @@ const (
 	// defaultMaxIterations is the default reasoning-loop bound.
 	defaultMaxIterations = 10
 	// maxMaxIterations is the hard upper bound an author may request.
-	maxMaxIterations = 25
-	// agentTimeout bounds the whole multi-step interaction.
-	agentTimeout = 5 * time.Minute
+	maxMaxIterations = 100
+	// defaultAgentTimeout bounds the working time of a run when the node sets no timeout.
+	defaultAgentTimeout = 5 * time.Minute
+	// maxAgentTimeout is the longest working time an author may request.
+	maxAgentTimeout = 30 * 24 * time.Hour
 	// maxArgumentRepairs bounds how often one turn is asked again for unreadable tool arguments.
 	maxArgumentRepairs = 2
 	// agentName names the agent inside adk-go; it is not shown to the model.
@@ -44,6 +46,9 @@ const (
 
 // errMaxIterations is returned when the model still wants to call tools at the iteration limit.
 var errMaxIterations = errors.New("max iterations reached")
+
+// errOutOfTime is returned when a run used up its working time.
+var errOutOfTime = errors.New("time limit reached")
 
 // ErrAgentInputRequired is returned when the required task input is missing.
 var ErrAgentInputRequired = errors.New("ai/agent: input is required")
@@ -60,12 +65,16 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "model", Type: "string", Required: false, Description: "Model id. Defaults to the provider's configured default model"},
 				{Name: "systemPrompt", Type: "string", Required: false, Description: "Optional system instruction prepended to the conversation"},
 				{Name: "temperature", Type: "float", Required: false, Description: "Sampling temperature; if omitted the provider default is used"},
-				{Name: "maxIterations", Type: "int", Required: false, Default: defaultMaxIterations, Description: "Maximum reasoning iterations (clamped to [1, 25])"},
-				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages and of fuse/pkg/data are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
+				{Name: "maxIterations", Type: "int", Required: false, Default: defaultMaxIterations, Description: "Maximum reasoning iterations over the whole run, restarts included (clamped to [1, 100])"},
+				{Name: "timeout", Type: "string", Required: false, Default: defaultAgentTimeout.String(), Description: "Working time the whole run may take, restarts included, as a duration such as 90s, 30m or 12h (max 720h)"},
+				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages, of fuse/pkg/data and slow tools such as system/sleep are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
+				{Name: "conversation", Type: "string", Required: false, Description: "Optional id of the conversation this message belongs to, usually mapped from the trigger. The agent then remembers the earlier messages with the same id in this workflow and environment, within maxContextTokens (32000 when absent). Empty means no memory"},
+				{Name: "memory", Type: "string", Required: false, Description: "Optional id of the person or thing the agent remembers across conversations, such as a customer id, usually mapped from the trigger. Questions and answers are kept, the ones that fit the message are given to the model, and it can search for more. Whoever chooses the id can read the memory through the agent, so take it from a source you trust (ADR-0074)"},
 				{Name: "contextStrategy", Type: "string", Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
-				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. Offered even when allowedTools does not list them"},
+				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
+				{Name: "agents", Type: "array", Required: false, Description: "Optional other agents this one may ask: a list of {schemaId, name, description}. Each is a workflow that takes message and contextId from its trigger and hands them to its own ai/agent node. name and description are what the model reads. The two agents share a conversation as long as this one's (ADR-0073)"},
 				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the final output is a validated object matching this schema (ADR-0030)"},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -105,6 +114,14 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		if err != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
 		}
+		peers, err := parsePeerAgents(input)
+		if err != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
+		}
+		timeout, err := parseAgentTimeout(input.GetStr("timeout"))
+		if err != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
+		}
 
 		trace := &agentTrace{steps: make([]map[string]any, 0)}
 		executor := &agentExecutor{
@@ -121,37 +138,79 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			outputSchema:     parseOutputSchema(input),
 			mcpServers:       mcpServers,
 			bindings:         bindings,
+			peers:            peers,
 			mcp:              opts.MCP,
 			refs:             opts.Refs,
 			trace:            trace,
 		}
-		executor.addFunctionTools(tools.ListTools(), allowedToolSet(input))
-		modelName := input.GetStr("model")
+		allowed, modelName := allowedToolSet(input), input.GetStr("model")
+		conversationID, memoryID := input.GetStr("conversation"), input.GetStr("memory")
 
 		// Provider resolution and the reasoning loop run in their own goroutine and report back
 		// via Finish so the WorkflowFunc pool worker is freed immediately (mirrors ai/chat).
 		// Resolution is here too because per-context provider keys (ADR-0031) may hit the secret
 		// store. The model is opened ONCE and reused across the loop (stable within a run).
 		transport.Go(execInfo, func() {
-			ctx, cancel := context.WithTimeout(execInfo.Context(), agentTimeout)
-			defer cancel()
+			output, err := func() (any, error) {
+				opts := opts
+				opts.Agents = agents.StoreFrom(execInfo.Context(), opts.Agents)
+				run, err := openRun(execInfo.Context(), opts.Agents, execInfo)
+				if err != nil {
+					return nil, err
+				}
+				executor.saved = run
+				executor.chat, err = openConversation(execInfo.Context(), opts, run, execInfo, conversationID, userInput, executor.maxContextTokens)
+				if err != nil {
+					return nil, err
+				}
+				known := executor.chat.reads(systemInstruction(executor.systemPrompt), userTurn(userInput))
+				executor.memory, err = openMemory(execInfo.Context(), opts.Agents, execInfo, memoryID, userInput, known)
+				if err != nil {
+					return nil, err
+				}
+				executor.addMemoryTool()
+				executor.addFunctionTools(tools.ListTools(), allowed)
 
-			m, err := openModel(ctx, providers, usage, AgentFunctionID, execInfo.Environment, providerName, modelName)
-			if err != nil {
-				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: provider resolution failed: %v", err)))
+				ctx, cancel := context.WithTimeout(execInfo.Context(), timeout-run.worked)
+				defer cancel()
+				executor.model, err = openModel(ctx, providers, usage, AgentFunctionID, execInfo.Environment, providerName, modelName)
+				if err != nil {
+					return nil, fmt.Errorf("provider resolution failed: %w", err)
+				}
+				executor.model.total = run.used
+				executor.model.onUsage = func(u llm.Usage) { run.addUsage(ctx, u) }
+
+				output, err := executor.run(ctx, userInput)
+				if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					err = fmt.Errorf("%w after %s of work: %w", errOutOfTime, timeout, err)
+				}
+				return output, err
+			}()
+			if errors.Is(err, agents.ErrConflict) {
+				// The executor that took over finishes the node; an answer from here would race it.
+				log.Warn().Err(err).Str("workflowID", execInfo.WorkflowID.String()).Str("execID", execInfo.ExecID.String()).
+					Msg("ai/agent: stopped, because another executor continues this run")
 				return
 			}
-			executor.model = m
-
-			output, err := executor.run(ctx, userInput)
+			if errors.Is(err, errWaiting) {
+				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionWaiting, nil))
+				return
+			}
 			if err != nil {
-				log.Error().Err(err).Str("provider", m.provider).Msg("ai/agent failed")
+				log.Error().Err(err).Str("provider", providerName).Msg("ai/agent failed")
 				execInfo.Finish(errorOutput(fmt.Sprintf("ai/agent: %v", err)))
 				return
 			}
+			if err := executor.memory.finish(execInfo.Context(), executor.saved); err != nil {
+				log.Error().Err(err).Str("workflowID", execInfo.WorkflowID.String()).Msg("ai/agent: could not remember the answer")
+			}
+			if err := executor.chat.finish(execInfo.Context()); err != nil {
+				// The answer is still worth giving, but the next message will not know about this one.
+				log.Error().Err(err).Str("workflowID", execInfo.WorkflowID.String()).Msg("ai/agent: could not add the answer to its conversation")
+			}
 			execInfo.Finish(workflow.NewFunctionSuccessOutput(map[string]any{
 				"output": output,
-				"usage":  usageMap(m.usage()),
+				"usage":  usageMap(executor.model.usage()),
 				"steps":  trace.steps,
 			}))
 		})
@@ -178,8 +237,12 @@ type agentExecutor struct {
 	mcp          MCPClient
 	refs         RefResolver
 	bindings     []toolBinding
-	bound        map[string]boundTool // function id -> bound inputs
+	peers        []peerAgent          // other agents this one may ask
+	bound        map[string]boundTool // tool name -> bound inputs
 	trace        *agentTrace
+	saved        *agentRun
+	chat         *agentConversation // nil without a conversation
+	memory       *agentMemory       // nil without a memory
 
 	maxContextTokens int
 	contextStrategy  string
@@ -195,6 +258,9 @@ func (e *agentExecutor) run(ctx context.Context, task string) (any, error) {
 		return nil, err
 	}
 	if err := e.loadMCPTools(ctx); err != nil {
+		return nil, err
+	}
+	if err := e.addPeerAgents(); err != nil {
 		return nil, err
 	}
 	answer, err := e.reason(ctx, task)
@@ -222,28 +288,51 @@ func (e *agentExecutor) run(ctx context.Context, task string) (any, error) {
 	return obj, nil
 }
 
-// reason runs the adk-go agent until its final answer, an error or the iteration limit.
+// reason runs the adk-go agent until its final answer, an error or the iteration limit. A run an
+// earlier process started goes on from its last stored turn.
 func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content, error) {
+	history, err := e.saved.history(ctx)
+	if err != nil {
+		return nil, err
+	}
+	history.trace(e.trace, e.toolID)
+	if history.answer != nil {
+		e.conversation = e.chat.before(systemInstruction(e.systemPrompt), history.contents[:len(history.contents)-1])
+		return history.answer, nil
+	}
+	if history.turns >= e.maxIters {
+		return nil, errMaxIterations
+	}
+	var message *genai.Content // none: adk-go goes on from the stored session
+	switch {
+	case len(history.contents) == 0:
+		message = genai.NewContentFromText(task, genai.RoleUser)
+	case len(history.pending) > 0:
+		if message, err = e.answerPending(ctx, history); err != nil {
+			return nil, err
+		}
+	}
+	e.saved.beginTurn(history.turns)
+
 	offered := make([]tool.Tool, 0, len(e.offered))
 	for _, t := range e.offered {
 		offered = append(offered, t)
 	}
 	worker, err := llmagent.New(llmagent.Config{
 		Name:                  agentName,
-		Model:                 agentModel{e.model},
+		Model:                 agentModel{e.model, e.chat},
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: e.temp},
 		Tools:                 offered,
-		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{e.setSystemPrompt, e.applyContextPolicy},
+		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{e.beginTurn, e.setSystemPrompt, e.applyContextPolicy},
 		OnToolErrorCallbacks:  []llmagent.OnToolErrorCallback{e.onToolError},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build agent: %w", err)
 	}
 	r, err := runner.New(runner.Config{
-		AppName:           agentName,
-		Agent:             worker,
-		SessionService:    session.InMemoryService(),
-		AutoCreateSession: true,
+		AppName:        e.saved.session.App,
+		Agent:          worker,
+		SessionService: e.saved.sessions,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build agent runner: %w", err)
@@ -252,22 +341,60 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 	// Tools of one turn run in the order the model asked for them, since they may depend on each
 	// other's effects.
 	ctx = platform.WithTaskRunner(ctx, runInOrder)
+	for {
+		answer, err := e.converse(ctx, r, message)
+		if err != nil || answer != nil {
+			return answer, err
+		}
+		// adk-go stops after every turn that calls a slow tool, also when the call failed at once.
+		if message = nil; e.saved.turn >= e.maxIters {
+			return nil, errMaxIterations
+		}
+	}
+}
+
+// converse runs model turns until the final answer. It returns errWaiting when slow calls are open,
+// and no answer when adk-go stopped after a turn whose calls all have one.
+func (e *agentExecutor) converse(ctx context.Context, r *runner.Runner, message *genai.Content) (*genai.Content, error) {
 	var answer *genai.Content
-	for event, err := range r.Run(ctx, agentName, e.execID.String(), genai.NewContentFromText(task, genai.RoleUser), agent.RunConfig{MaxLLMCalls: e.maxIters}) {
+	called := false
+	limits := agent.RunConfig{MaxLLMCalls: e.maxIters - e.saved.turn}
+	if e.chat.watched() {
+		limits.StreamingMode = agent.StreamingModeSSE
+	}
+	for event, err := range r.Run(ctx, e.saved.session.User, e.saved.session.ID, message, limits) {
+		if e.saved.failure != nil {
+			return nil, e.saved.failure
+		}
 		if errors.Is(err, agent.ErrLLMCallsLimitExceeded) {
 			return nil, errMaxIterations
 		}
 		if err != nil {
 			return nil, fmt.Errorf("completion failed: %w", err)
 		}
+		if event.Partial { // agentModel showed it; the whole turn follows
+			continue
+		}
+		e.chat.changed()
+		if event.Content != nil && len(functionCalls(event.Content)) > 0 {
+			called, answer = true, nil
+			continue
+		}
+		if len(e.saved.open) > 0 {
+			break // the answers of the other calls are saved; adk-go would ask the model again
+		}
 		if event.IsFinalResponse() {
 			answer = event.Content
 		}
 	}
-	if answer == nil {
+	switch {
+	case len(e.saved.open) > 0:
+		return nil, errWaiting
+	case answer == nil && !called:
 		return nil, fmt.Errorf("completion failed: %w", errNoResponse)
+	default:
+		return answer, nil
 	}
-	return answer, nil
 }
 
 // runInOrder is an adk-go task runner without parallelism.
@@ -279,17 +406,27 @@ func runInOrder(ctx context.Context, tasks []func(context.Context)) {
 
 // agentModel asks again when the model writes tool arguments that are not JSON. adk-go fails the
 // whole run on them, but small models make this mistake and recover once told.
-type agentModel struct{ *meteredModel }
+type agentModel struct {
+	*meteredModel
+	chat *agentConversation // gets the text of a streamed turn while it is written
+}
 
 // GenerateContent runs one model turn, repeating it up to maxArgumentRepairs times.
 func (m agentModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		for attempt := 0; ; attempt++ {
 			var badArguments error
+			var draft strings.Builder
 			for resp, err := range m.meteredModel.GenerateContent(ctx, req, stream) {
 				if errors.Is(err, openaimodel.ErrFunctionCallArgs) && attempt < maxArgumentRepairs {
 					badArguments = err
 					break
+				}
+				if err == nil && resp.Partial {
+					if text := contentText(resp.Content); text != "" {
+						draft.WriteString(text)
+						m.chat.draft(draft.String())
+					}
 				}
 				if !yield(resp, err) {
 					return
@@ -303,6 +440,12 @@ func (m agentModel) GenerateContent(ctx context.Context, req *model.LLMRequest, 
 			req = &retry
 		}
 	}
+}
+
+// beginTurn numbers the model turn that starts, and stops a run whose state cannot be saved.
+func (e *agentExecutor) beginTurn(agent.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+	e.saved.beginTurn(e.saved.turn + 1)
+	return nil, e.saved.failure
 }
 
 // setSystemPrompt sends the node's system prompt exactly as written. adk-go's own instruction would
@@ -321,7 +464,7 @@ func (e *agentExecutor) setSystemPrompt(_ agent.Context, req *model.LLMRequest) 
 // adk-go keeps the whole session and builds the request from it every time, so the policy only
 // changes what this call sends.
 func (e *agentExecutor) applyContextPolicy(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
-	start := trimStart(systemInstruction(e.systemPrompt), req.Contents, e.maxContextTokens)
+	start := trimStart(systemInstruction(e.systemPrompt), req.Contents, e.memory.budget(e.maxContextTokens))
 	if dropped := start - headTurns; dropped > e.droppedTurns {
 		newlyDropped := req.Contents[headTurns+e.droppedTurns : start]
 		step := map[string]any{"context": "trimmed", "strategy": e.contextStrategy, "droppedTurns": len(newlyDropped)}
@@ -334,6 +477,7 @@ func (e *agentExecutor) applyContextPolicy(ctx agent.Context, req *model.LLMRequ
 	if e.droppedTurns > 0 {
 		req.Contents = append([]*genai.Content{e.taskTurn(req.Contents[0])}, req.Contents[headTurns+e.droppedTurns:]...)
 	}
+	req.Contents = e.chat.before(systemInstruction(e.systemPrompt), e.memory.before(req.Contents))
 	e.conversation = req.Contents
 	return nil, nil
 }
@@ -404,6 +548,18 @@ func allowedToolSet(input *workflow.FunctionInput) map[string]struct{} {
 	}
 	// A list without a valid id allows no tool. It must not fall back to every tool.
 	return set
+}
+
+// parseAgentTimeout reads the timeout input.
+func parseAgentTimeout(s string) (time.Duration, error) {
+	if s == "" {
+		return defaultAgentTimeout, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 || d > maxAgentTimeout {
+		return 0, fmt.Errorf("timeout must be a duration up to %s, such as 30m or 12h; got %q", maxAgentTimeout, s)
+	}
+	return d, nil
 }
 
 // clampIterations applies the default and the hard cap.
