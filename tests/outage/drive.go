@@ -88,26 +88,36 @@ type driver struct {
 	running  atomic.Bool
 	stopAll  atomic.Bool
 	result   string
+	peak     peak
 }
 
 func drive() {
 	u, key := database()
-	db, err := mysql.Open(context.Background(), u.String(), mysql.PoolOptions{MaxOpenConns: 3, MaxIdleConns: 1})
+	db, err := mysql.Open(context.Background(), u.String(), mysql.PoolOptions{MaxOpenConns: 6, MaxIdleConns: 1})
 	if err != nil {
 		fmt.Println("outage: database:", err)
 	}
 	d := &driver{key: key, engine: os.Getenv("ENGINE_URL"), self: os.Getenv("DRIVER_URL"), db: db, replicas: map[string]time.Time{}}
-	d.client = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 200, MaxConnsPerHost: 400}}
+	d.client = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 1000, MaxConnsPerHost: 1000}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/s/{step}/{run}", d.sink)
 	mux.HandleFunc("/poll", d.guard(d.poll))
 	mux.HandleFunc("/exit", d.guard(func(_ http.ResponseWriter, r *http.Request) {
 		d.note("a server ended by itself: " + r.FormValue("id") + " " + r.FormValue("why"))
 	}))
+	mux.HandleFunc("/peak", d.guard(d.beginPeak))
+	mux.HandleFunc("/cpu", d.guard(d.cpu))
+	mux.HandleFunc("/samples", d.guard(d.samples))
 	mux.HandleFunc("/start", d.guard(d.begin))
 	mux.HandleFunc("/note", d.guard(func(_ http.ResponseWriter, r *http.Request) { d.note(r.FormValue("what")) }))
 	mux.HandleFunc("/stop", d.guard(func(http.ResponseWriter, *http.Request) { d.stopAll.Store(true) }))
-	mux.HandleFunc("/report", d.guard(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, d.report()) }))
+	mux.HandleFunc("/report", d.guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("peak") != "" {
+			_, _ = io.WriteString(w, d.peakReport())
+			return
+		}
+		_, _ = io.WriteString(w, d.report())
+	}))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	port := os.Getenv("PORT")
 	if port == "" {

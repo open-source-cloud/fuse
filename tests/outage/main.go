@@ -1,10 +1,12 @@
 // Command outage checks on a real cloud that Fuse loses and repeats no work while its replicas are
-// killed and its database goes away. It has two modes:
+// killed and its database goes away, and finds the highest rate that it takes. Its modes:
 //
 //   - outage supervise: runs ./app server on each replica of the engine. It kills the server when the
 //     driver says so and starts it again, and it can cut the way to the database.
 //   - outage drive: sends the load, answers the HTTP steps of the workflows, decides who is killed and
-//     when, and compares what it saw with what the database holds.
+//     when, and compares what it saw with what the database holds. /peak starts a load of changing rate.
+//   - outage run: runs ./app server with nothing in the way, and tells the driver the CPU it uses.
+//   - outage ask PATH: asks the driver, for example /report.
 package main
 
 import (
@@ -16,8 +18,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: outage supervise|drive")
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: outage supervise|drive|run|ask PATH")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -25,6 +27,11 @@ func main() {
 		supervise()
 	case "drive":
 		drive()
+	case "run":
+		run1()
+	case "ask":
+		_, key := database()
+		fmt.Println(string(tell(key, os.Args[2])))
 	}
 }
 
