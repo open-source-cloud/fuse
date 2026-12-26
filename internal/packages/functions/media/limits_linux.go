@@ -41,3 +41,11 @@ func fileTooLarge(err error) bool {
 	status, ok := exit.Sys().(syscall.WaitStatus)
 	return ok && status.Signaled() && status.Signal() == syscall.SIGXFSZ
 }
+
+// HideFromPrograms keeps the memory and the environment of this process, with its keys, from the
+// programs it starts, which run as the same user.
+func HideFromPrograms() {
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		log.Warn().Err(err).Msg("the environment could not be hidden from ffmpeg and the browser")
+	}
+}

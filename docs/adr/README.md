@@ -129,6 +129,7 @@ copying [`template.md`](template.md).
 | 0111 | [Animated pages as video](0111-animated-pages-as-video.md) | Proposed | 2026-12-26 |
 | 0112 | [Agents write workflows](0112-agents-write-workflows.md) | Proposed | 2026-12-26 |
 | 0113 | [Workflows that follow others, and a start step](0113-workflows-that-follow-others.md) | Accepted | 2026-12-26 |
+| 0114 | [Media work on another machine](0114-media-work-on-another-machine.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 

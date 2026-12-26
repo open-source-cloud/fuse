@@ -233,7 +233,16 @@ func newAsset(name string, data []byte) asset {
 
 // film opens the page in some tabs, each of which draws its share of the frames, and encodes them.
 func (m *motion) film(ctx context.Context) error {
-	browser, err := dialBrowser(ctx, m.BrowserURL, m.BrowserToken)
+	address, token := m.BrowserURL, m.BrowserToken
+	if address == "" && m.BrowserPath != "" {
+		started, stop, err := m.startBrowser(ctx)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		address, token = started, ""
+	}
+	browser, err := dialBrowser(ctx, address, token)
 	if err != nil {
 		return err
 	}

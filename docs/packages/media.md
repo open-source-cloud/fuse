@@ -176,7 +176,10 @@ use its frames as images, or put it in `render`.
 
 ### The browser
 
-`animate` draws in a Chromium that runs apart from Fuse. Set `MEDIA_BROWSER_URL` to its address:
+`animate` draws in a Chromium. Where one is installed next to Fuse, set `MEDIA_BROWSER_PATH` to the program, such as
+`/usr/bin/chromium`. It starts for each video and closes at the end.
+
+For one that runs apart, set `MEDIA_BROWSER_URL` to its address:
 
 | Where | Address |
 | --- | --- |
@@ -229,13 +232,46 @@ Takes `file`. Returns `kind` (`video`, `audio` or `image`), `duration`, `width`,
 | `MEDIA_MAX_MEMORY_MB` | `1024` | Memory FFmpeg may use. Enough for videos up to 1440p; 4K needs 2048. Linux only |
 | `MEDIA_MAX_DISK_MB` | `4096` | Temporary files of one node |
 | `MEDIA_MAX_DURATION` | `10m` | Longest video or audio a node makes |
-| `MEDIA_BROWSER_URL` | | Browser of `animate` |
+| `MEDIA_BROWSER_PATH` | | Chromium of `animate`, on the same machine |
+| `MEDIA_BROWSER_SANDBOX` | `true` | `false` starts it without its sandbox, for containers where it says there is no usable one |
+| `MEDIA_BROWSER_URL` | | Browser of `animate`, on another machine. It comes before the path |
 | `MEDIA_BROWSER_TOKEN` | | Sent to that browser as a bearer token |
 | `MEDIA_BROWSER_TABS` | `2` | Tabs that draw one video at the same time |
+| `MEDIA_WORKER_URL` | | Address of the machine that does all of this work, see below |
+| `MEDIA_WORKER_TOKEN` | | Password between the engine and that machine |
 
 FFmpeg runs on the same machine as the engine, with a lower priority. A video is encoded in parts with at most two
 clips open, so more scenes take more time but not more memory. For many videos a day, give Fuse a machine
 with more CPUs, and raise `MEDIA_THREADS`.
+
+## On another machine
+
+The engine can stay small and send this work to a machine that only makes videos, and that may sleep while there is none
+to make. The workflows do not change.
+
+1. Start the worker on that machine, with FFmpeg, the same `OBJECT_STORE_*` settings as the engine, and a long random
+   token. It listens on `PORT` and uses the settings above. It needs no database.
+
+   ```bash
+   MEDIA_WORKER_TOKEN=... MEDIA_BROWSER_PATH=/usr/bin/chromium fuse media-worker
+   ```
+
+2. Give the engine the address and the same token, and start it again.
+
+   ```bash
+   MEDIA_WORKER_URL=https://media.example.com MEDIA_WORKER_TOKEN=... fuse server
+   ```
+
+The engine asks about the work every few seconds until it ends. Platforms that stop a machine without requests therefore
+keep it on for as long as a video takes, and no longer.
+[On Laravel Cloud](../../deploy/laravel-cloud/README.md#videos-on-a-machine-that-sleeps) it costs nothing while it sleeps.
+
+- Run one copy of the worker. To make more videos at a time, raise `MEDIA_MAX_CONCURRENT` in both places.
+- A worker that restarts loses what it was doing, and the engine sends it again, three times at most.
+- A node fails when the worker does not answer for 5 minutes.
+- Use HTTPS outside a private network. Whoever has the token can read and write the files of the engine.
+- The worker and the engine need the same version of Fuse, or a newer worker.
+- A cancelled workflow does not stop the video that the worker is making.
 
 ## Safety
 

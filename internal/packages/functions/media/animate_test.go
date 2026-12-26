@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,13 +25,14 @@ import (
 	"golang.org/x/image/font/gofont/gobold"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 // browsers are the names of the Chromium the tests look for, after FUSE_TEST_BROWSER.
 var browsers = []string{"chrome-headless-shell", "headless-shell", "chromium", "chromium-browser", "google-chrome"}
 
-// startBrowser runs a Chromium for the test and returns its address.
-func startBrowser(t *testing.T) string {
+// findBrowser returns the path of a Chromium for the test.
+func findBrowser(t *testing.T) string {
 	t.Helper()
 	requireFFmpeg(t)
 	program := os.Getenv("FUSE_TEST_BROWSER")
@@ -40,6 +42,13 @@ func startBrowser(t *testing.T) string {
 	if program == "" {
 		t.Skip("there is no Chromium: set FUSE_TEST_BROWSER to its path")
 	}
+	return program
+}
+
+// startBrowser runs a Chromium for the test and returns its address.
+func startBrowser(t *testing.T) string {
+	t.Helper()
+	program := findBrowser(t)
 	// Not t.TempDir: the processes of the browser may still write for a moment after it is killed.
 	profile, err := os.MkdirTemp("", "fuse-browser-")
 	require.NoError(t, err)
@@ -436,4 +445,35 @@ func TestRender_CaptionsInAGoogleFont(t *testing.T) {
 	assert.Equal(t, []string{"fonts.googleapis.com/css?family=Brand Sans:700,400,300", "fonts.gstatic.com/s/brandsans/bold.ttf"}, fonts.asked()[:2])
 	assert.NotContains(t, fonts.agents[0], "Chrome/")
 	assert.Contains(t, missing, "captionStyle.font: google fonts has no such font")
+}
+
+func TestAnimate_StartsItsOwnBrowserInAWorker(t *testing.T) {
+	program, store := findBrowser(t), newStore(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	handler, err := media.NewWorker(t.Context(), media.Options{Files: store, BrowserPath: program, BrowserNoSandbox: true}, "secret")
+	require.NoError(t, err)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	page := style + `<div style="width:100%"></div>`
+
+	out := run(t, media.Options{WorkerURL: server.URL, WorkerToken: "secret"}, media.AnimateFunctionID,
+		small(map[string]any{"html": page, "duration": 0.5, "output": "own.mp4"}))
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
+	exists, err := store.Exists(t.Context(), out.Data["file"].(string))
+	require.NoError(t, err)
+	assert.True(t, exists)
+	left, err := os.ReadDir(os.Getenv("TMPDIR"))
+	require.NoError(t, err)
+	assert.Empty(t, left, "the folders of the browser and of the work are deleted")
+}
+
+func TestAnimate_SaysWhyItsBrowserDidNotStart(t *testing.T) {
+	requireFFmpeg(t)
+	input := small(map[string]any{"html": "<p>hi</p>", "duration": 0.5, "output": "own.mp4"})
+	assert.Contains(t, fail(t, media.Options{Files: newStore(t), BrowserPath: "/nowhere/chromium"}, media.AnimateFunctionID, input), "MEDIA_BROWSER_PATH")
+
+	broken := filepath.Join(t.TempDir(), "chromium")
+	require.NoError(t, os.WriteFile(broken, []byte("#!/bin/sh\necho no usable sandbox >&2\nexit 1\n"), 0o700))
+	assert.Contains(t, fail(t, media.Options{Files: newStore(t), BrowserPath: broken}, media.AnimateFunctionID, input), "no usable sandbox")
 }

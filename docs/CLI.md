@@ -21,6 +21,7 @@ command, or use the Docker image.
 | [`fuse workflow validate`](#fuse-workflow-validate) | Checks workflow files without saving them | |
 | [`fuse workflow`](#fuse-workflow) | Runs a workflow file once and prints the result | |
 | [`fuse mermaid`](#fuse-mermaid) | Draws a workflow file as a Mermaid flowchart | |
+| [`fuse media-worker`](#fuse-media-worker) | Makes the videos of an engine on another machine | FFmpeg and an object store |
 | [`fuse migrate`](#fuse-migrate) | Applies the database migrations | A database |
 | [`fuse seed examples`](#fuse-seed-examples) | Saves the workflow files of a folder | A database and an object store |
 | [`fuse api-keys`](#fuse-api-keys) | Creates, lists and revokes API keys | A database |
@@ -363,6 +364,15 @@ draw.
 
 ```bash
 fuse mermaid -c order.json > order.mmd
+```
+
+## fuse media-worker
+
+Does the work of the [media package](packages/media.md#on-another-machine) for engines on other machines, which have its
+address in `MEDIA_WORKER_URL`. It listens on `PORT` and has no console and no workflows.
+
+```bash
+MEDIA_WORKER_TOKEN=... OBJECT_STORE_DRIVER=s3 PORT=9090 fuse media-worker
 ```
 
 ## fuse migrate

@@ -161,6 +161,9 @@ func checkTesseract() check {
 }
 
 func checkFFmpeg() check {
+	if worker := config.Instance().Media.WorkerURL; worker != "" {
+		return check{"FFmpeg", checkOK, "not needed here: the media nodes run in the worker at " + worker, ""}
+	}
 	for _, program := range []string{config.Instance().Media.FFmpegPath, config.Instance().Media.FFprobePath} {
 		if _, err := exec.LookPath(program); err != nil {
 			return check{"FFmpeg", checkWarning, program + " is not installed, so media nodes fail on this computer", "Install ffmpeg only if you edit video, audio or images"}
