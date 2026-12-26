@@ -65,10 +65,13 @@ func (r *ClaimRepository) ClaimWorkflows(nodeID string, limit int) ([]repositori
 //
 // A workflow that waits for a concurrency slot (ADR-0084) or for the end of its debounce (ADR-0094) is
 // left to the queue.
+//
+// The index is fixed because MySQL, to spare the sort, can pick a plan that reads every ended workflow
+// too: with a million of them each sweep took a second or more, on every node.
 func (r *ClaimRepository) lockCandidates(ctx context.Context, tx *sql.Tx, nodeID string, limit int) ([]any, []repositories.ClaimedWorkflow, error) {
 	lease := r.leaseTimeout.Microseconds()
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, workflow_id, schema_id, state FROM workflows
+		SELECT id, workflow_id, schema_id, state FROM workflows FORCE INDEX (idx_workflows_state)
 		WHERE state IN ('untriggered', 'running', 'sleeping')
 		  AND NOT EXISTS (
 		      SELECT 1 FROM concurrency_slots s

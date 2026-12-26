@@ -1,6 +1,7 @@
 package mysql_test
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -191,4 +192,43 @@ func TestClaimRepository_LiveNodesAreTheRecentOnesWithAPort(t *testing.T) {
 
 	assert.Equal(t, []repositories.NodeAddress{{Host: "10.0.0.1", Port: 65000}}, live)
 	assert.Empty(t, late)
+}
+
+func TestClaimRepository_SweepReadsOnlyOpenWorkflows(t *testing.T) {
+	const ended, open = 20_000, 5_000
+	db := openTestDB(t)
+	db.SetMaxOpenConns(1) // the counters below belong to one session
+	seed := func(prefix, state, owner string, count int) {
+		_, err := db.Exec(`
+			INSERT INTO workflows (workflow_id, schema_id, state, claimed_by, claimed_at)
+			WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			SELECT /*+ SET_VAR(cte_max_recursion_depth = 100000) */
+			       CONCAT(?, i), 'schema', ?, NULLIF(?, ''), NOW(6) FROM n
+		`, count, prefix, state, owner)
+		require.NoError(t, err)
+	}
+	seed("ended-", "finished", "", ended)
+	seed("open-", "running", "node-b", open)
+	_, err := db.Exec(`ANALYZE TABLE workflows`)
+	require.NoError(t, err)
+	repo := mysql.NewClaimRepository(db, time.Hour)
+	require.NoError(t, repo.Heartbeat("node-b", "10.0.0.2", 9090))
+
+	before := rowsRead(t, db)
+	claimed, err := repo.ClaimWorkflows("node-a", 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, claimed)
+	assert.Less(t, rowsRead(t, db)-before, ended)
+}
+
+// rowsRead returns how many rows the session has read from tables and indexes.
+func rowsRead(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var total int
+	require.NoError(t, db.QueryRow(`
+		SELECT SUM(VARIABLE_VALUE) FROM performance_schema.session_status
+		WHERE VARIABLE_NAME IN ('Handler_read_first', 'Handler_read_key', 'Handler_read_next', 'Handler_read_rnd_next')
+	`).Scan(&total))
+	return total
 }
