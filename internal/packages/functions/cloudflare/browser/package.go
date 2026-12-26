@@ -146,7 +146,7 @@ func (p *browserPkg) fileFunctions() []*workflow.PackagedFunction {
 		workflow.NewFunction(ScreenshotFunctionID, pageMetadata([]workflow.ParameterSchema{
 			param("fullPage", "bool", "The whole page instead of the visible part (default false)"),
 			param("selector", "string", "Only this element"),
-			param("type", "string", "png, jpeg or webp (default png)"),
+			param("type", "string", "png, jpeg or webp (default png)").OneOf("png", "jpeg", "webp"),
 			param("quality", "int", "0 to 100, for jpeg and webp"),
 		}, output), p.run(screenshot)),
 		workflow.NewFunction(PDFFunctionID, pageMetadata([]workflow.ParameterSchema{
@@ -167,7 +167,7 @@ func (p *browserPkg) crawlFunctions() []*workflow.PackagedFunction {
 			param("depth", "int", "How many links away from the first page to go"),
 			param("formats", "[]any", "html, markdown or json (default html)"),
 			param("render", "bool", "False reads pages without a browser"),
-			param("source", "string", "Where pages come from: all, sitemaps or links (default all)"),
+			param("source", "string", "Where pages come from: all, sitemaps or links (default all)").OneOf("all", "sitemaps", "links"),
 			optionsParam,
 		}, []workflow.ParameterSchema{param("jobId", "string", "Id of the crawl, for crawl-get")}), p.run(crawlStart)),
 		workflow.NewFunction(CrawlGetFunctionID, metadata([]workflow.ParameterSchema{
@@ -205,7 +205,7 @@ func pageMetadata(params, output []workflow.ParameterSchema) workflow.FunctionMe
 		param("html", "string", "HTML to open instead of an address"),
 	}
 	return metadata(slices.Concat(page, params, []workflow.ParameterSchema{
-		param("waitUntil", "string", "When the page counts as open: load, domcontentloaded, networkidle0 or networkidle2 (default domcontentloaded)"),
+		param("waitUntil", "string", "When the page counts as open: load, domcontentloaded, networkidle0 or networkidle2 (default domcontentloaded)").OneOf("load", "domcontentloaded", "networkidle0", "networkidle2"),
 		param("waitForSelector", "string", "Wait until this CSS selector is on the page"),
 		param("waitForTimeout", "int", "Milliseconds to wait after the page opened"),
 		param("timeout", "int", "Milliseconds the page may take to open"),

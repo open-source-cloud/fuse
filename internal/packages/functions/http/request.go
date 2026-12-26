@@ -52,7 +52,7 @@ func RequestFunctionMetadata() workflow.FunctionMetadata {
 					Name:        "method",
 					Type:        "string",
 					Required:    true,
-					Validations: nil,
+					Validations: []string{"in=GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS"},
 					Description: "The HTTP method to use",
 					Default:     "GET",
 				},

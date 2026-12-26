@@ -71,7 +71,7 @@ func workflowsOperations() []operation {
 		},
 		{
 			id: "set-status", method: http.MethodPatch, path: instances + "/{instanceId}/status",
-			params:  []param{name, instance, bodyParam("action", typeString, "status", "pause, resume, terminate or restart").needed()},
+			params:  []param{name, instance, bodyParam("action", typeString, "status", "pause, resume, terminate or restart").oneOf("pause", "resume", "terminate", "restart").needed()},
 			outputs: []output{out("status", typeString, "result.status", "Status after the change")},
 		},
 	}
@@ -238,7 +238,7 @@ func apiOperations() []operation {
 	return []operation{{
 		id: "request",
 		params: []param{
-			codeParam("method", typeString, "GET, POST, PUT, PATCH or DELETE (default GET)"),
+			codeParam("method", typeString, "GET, POST, PUT, PATCH or DELETE (default GET)").oneOf(http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete),
 			codeParam("path", typeString, "Path of the API, such as /accounts/{accountId}/pages/projects").needed(),
 			codeParam("query", typeMap, "Query parameters"),
 			codeParam("body", typeAny, "Body, sent as JSON"),

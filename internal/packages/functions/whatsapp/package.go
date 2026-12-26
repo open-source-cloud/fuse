@@ -121,7 +121,7 @@ var (
 		p("variables", "[]any", false, "Body variables {{1}}, {{2}}, ... in order. Use components for headers and buttons"),
 		p("components", "[]map", false, "Raw template components, as in the Cloud API"), replyToParam}
 	mediaParams = []workflow.ParameterSchema{toParam,
-		{Name: "type", Type: "string", Description: "image, document, audio, video or sticker", Default: "document"},
+		{Name: "type", Type: "string", Validations: []string{"in=image,document,audio,video,sticker"}, Description: "image, document, audio, video or sticker", Default: "document"},
 		p("link", "string", false, "Public URL of the media"),
 		p("mediaId", "string", false, "Id of media already uploaded"),
 		p("file", "string", false, "Object store key of the file to upload, relative to files/"),

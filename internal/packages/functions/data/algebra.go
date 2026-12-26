@@ -30,7 +30,7 @@ const (
 
 func matrixMetadata() workflow.FunctionMetadata {
 	return metadata([]workflow.ParameterSchema{
-		required("op", typeString, "multiply (a times b), transpose, inverse, determinant or solve (finds x where a times x is b)"),
+		required("op", typeString, "multiply (a times b), transpose, inverse, determinant or solve (finds x where a times x is b)").OneOf(matMultiply, matTranspose, matInverse, matDeterminant, matSolve),
 		required("a", typeList, "A matrix as a list of rows, e.g. [[1, 2], [3, 4]]"),
 		param("b", typeList, "The second matrix, for multiply and solve", nil),
 	}, []workflow.ParameterSchema{
@@ -139,7 +139,7 @@ func listOf(m *mat.Dense) ([]any, error) {
 
 func optimizeMetadata() workflow.FunctionMetadata {
 	return metadata([]workflow.ParameterSchema{
-		param("goal", typeString, "maximize (default) or minimize", goalMaximize),
+		param("goal", typeString, "maximize (default) or minimize", goalMaximize).OneOf(goalMaximize, goalMinimize),
 		required("objective", typeObject, "What each unit of a variable is worth, as {variable: number}, e.g. {\"tables\": 40, \"chairs\": 25}"),
 		required("constraints", typeList, "The limits: a list of {terms, op, value}, e.g. {\"terms\": {\"tables\": 3, \"chairs\": 1}, \"op\": \"<=\", \"value\": 120}. op is <=, >= or =. name is optional"),
 		param("bounds", typeObject, "Smallest and largest value of a variable, as {variable: {min, max}}. min is 0 by default", nil),
