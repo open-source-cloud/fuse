@@ -45,8 +45,9 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 image. The PDF functions work, and `ocr/datalab` covers scans
 ([OCR package](../../docs/packages/ocr.md)).
 
-The [media package](../../docs/packages/media.md) needs FFmpeg. Turn on the
-[FFmpeg add-on](https://cloud.laravel.com/docs/build-add-ons) in the build configuration of the environment and deploy again.
+The [media package](../../docs/packages/media.md) needs FFmpeg, and Chromium for `animate`. Put them on
+[a machine that sleeps](#videos-on-a-machine-that-sleeps), or turn on the
+[FFmpeg add-on](https://cloud.laravel.com/docs/build-add-ons) for the engine and deploy again.
 
 ## Environment variables
 
@@ -108,6 +109,35 @@ The multi-node E2E test covers it:
 docker compose --profile e2e up -d --wait
 make e2e-multinode
 ```
+
+## Videos on a machine that sleeps
+
+A second environment of the same application can make the videos, so the engine stays small. It has
+[Scale-to-Zero](https://cloud.laravel.com/docs/scale-to-zero) on: it wakes up with the first request of the engine, stays
+awake while the engine asks about a video, and sleeps some minutes later. Asleep, it has no cost of compute. With one Flex
+CPU, a second of vertical Full HD video took about 7 seconds in all.
+
+| Setting of the new environment | Value |
+| --- | --- |
+| Branch | The one of the engine |
+| Build command | `bash scripts/laravel-cloud-build.sh` |
+| Deploy command | None: it has no database |
+| Start command | `./app media-worker` |
+| Add-ons | FFmpeg and Puppeteer, which brings Chromium |
+| Size | Flex, 2 GB, one replica without autoscaling |
+| Scale-to-Zero | On, 2 minutes |
+| Edge cache | Bypass |
+| Object storage | The bucket of the engine |
+| `OBJECT_STORE_DRIVER` | `s3` |
+| `MEDIA_BROWSER_PATH` | `chromium` |
+| `MEDIA_BROWSER_TABS` | `1`: there is one CPU |
+| `MEDIA_WORKER_TOKEN` | A long random value, better as a secret of the organization |
+
+Then give the engine the same `MEDIA_WORKER_TOKEN` and `MEDIA_WORKER_URL`, the address of the new environment, and deploy
+it again.
+
+- Deploy both at the same time: a worker that is older than the engine may not know a function.
+- Anyone can wake up a public address, but gets nothing without the token. A spend alert tells you if it stays awake.
 
 ## Region
 
