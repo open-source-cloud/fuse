@@ -161,7 +161,7 @@ func TestWorkflowHandler_PassesOnWhatItDidNotReadBeforeItEnded(t *testing.T) {
 	handler.passOnUnread(unread)
 
 	// Assert
-	supervisor := gen.Atom(actornames.WorkflowSupervisorName)
+	supervisor := actornames.WorkflowSupervisorName
 	assert.Equal(t, []subwfSent{
 		{to: supervisor, message: cancel},
 		{to: supervisor, message: messaging.Message{Type: messaging.RetryNode}},

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"ergo.services/ergo/gen"
 	"github.com/rs/zerolog/log"
 
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
@@ -116,7 +115,7 @@ func (s *WorkerTaskService) Enqueue(ctx context.Context, sender workertask.Sende
 func (s *WorkerTaskService) free(sender workertask.Sender, packageID string) {
 	s.waiting.Changed(WorkerTaskKey(packageID))
 	// Without a cluster there is no actor to take it.
-	_ = sender.Send(gen.Atom(actornames.PeerNoticesName), cluster.Publish{Kind: cluster.NoticeWorkerTask + packageID})
+	_ = sender.Send(actornames.PeerNoticesName, cluster.Publish{Kind: cluster.NoticeWorkerTask + packageID})
 }
 
 // Take gives free tasks to a worker, or waits up to wait for one. It also returns the lease they have.

@@ -79,6 +79,12 @@ func ergoSource(src any, jsonMode bool) string {
 		}
 		return color.GreenString("%s-%s", s.Node.CRC32(), s.Peer.CRC32())
 
+	case gen.MessageLogApplication:
+		if jsonMode {
+			return string(s.Name)
+		}
+		return color.GreenString(string(s.Name))
+
 	case gen.MessageLogProcess:
 		return ergoProcessSource(s, jsonMode)
 

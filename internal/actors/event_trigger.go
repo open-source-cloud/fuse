@@ -113,7 +113,7 @@ func (a *EventTrigger) subscribeEventTrigger(schemaID string, cfg *internalworkf
 			a.Log().Error("event trigger failed to save workflow %s of schema %s: %s", workflowID, schemaID, acceptErr)
 		}
 		triggerMsg := messaging.NewTriggerWorkflowWithInputMessage(schemaID, workflowID, event.Data)
-		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
+		if sendErr := a.Send(actornames.WorkflowSupervisorName, triggerMsg); sendErr != nil {
 			a.Log().Error("event trigger failed to send for schema %s: %s", schemaID, sendErr)
 		} else {
 			a.Log().Info("event %s triggered workflow %s for schema %s", event.Type, workflowID, schemaID)

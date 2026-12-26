@@ -66,7 +66,7 @@ type QueueTrigger struct {
 // Init starts the consumers for the schemas saved so far
 func (a *QueueTrigger) Init(_ ...any) error {
 	a.manager.send = func(msg messaging.Message) error {
-		return a.Node().Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
+		return a.Node().Send(actornames.WorkflowSupervisorName, msg)
 	}
 	a.manager.logf = func(format string, args ...any) { a.Log().Warning(format, args...) }
 	a.lastSync = time.Now()

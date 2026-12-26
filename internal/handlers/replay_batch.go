@@ -143,7 +143,7 @@ func (h *ReplayBatchesHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r *h
 		key.release(h.Log())
 		return h.SendInternalError(w, err)
 	}
-	if err := h.Send(gen.Atom(actornames.ReplayRunnerName), messaging.Message{Type: messaging.RunReplays}); err != nil {
+	if err := h.Send(actornames.ReplayRunnerName, messaging.Message{Type: messaging.RunReplays}); err != nil {
 		h.Log().Warning("replay batch %s waits for the next look for new batches: %s", batch.ID, err)
 	}
 	res.BatchID = batch.ID

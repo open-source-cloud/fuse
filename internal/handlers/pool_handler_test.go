@@ -96,7 +96,7 @@ func TestPoolHandler_AnAnswerAtTheTimeoutDoesNotStopTheProcess(t *testing.T) {
 			for range 200 {
 				res, body := get(t, server.URL)
 				if res.StatusCode == http.StatusGatewayTimeout {
-					assert.Equal(t, "Gateway timeout\n", body)
+					assert.Equal(t, "worker did not answer in time\n", body)
 				} else {
 					assert.JSONEq(t, `{"id":"a"}`, body)
 				}

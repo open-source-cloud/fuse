@@ -87,7 +87,9 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
 ```
 
-You must run a reachable **etcd** cluster yourself; the chart does not deploy etcd. Secure etcd with TLS and ACLs in production.
+You must run a reachable **etcd** cluster yourself, version **3.6 or newer**; the chart does not deploy etcd. Fuse does not start with an older etcd, and says so in the error. Secure etcd with TLS and ACLs in production.
+
+A node that dies without shutting down keeps its name in etcd until its lease ends (`CLUSTER_ETCD_LEASE_TTL_SEC`, 10 seconds by default). Until then, a node that starts with the same name stops with `unable to register node: resource is taken`, so it needs a restart policy. Kubernetes has one by default.
 
 ### Without Helm
 

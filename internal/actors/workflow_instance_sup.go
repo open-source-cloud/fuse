@@ -77,12 +77,12 @@ func (a *WorkflowInstanceSupervisor) Init(args ...any) (act.SupervisorSpec, erro
 		// children
 		Children: []act.SupervisorChildSpec{
 			{
-				Name:    gen.Atom(WorkflowFuncPoolName(workflowID)),
+				Name:    WorkflowFuncPoolName(workflowID),
 				Factory: a.workflowFuncPool.Factory,
 				Args:    []any{},
 			},
 			{
-				Name:    gen.Atom(actornames.WorkflowHandlerName(workflowID)),
+				Name:    actornames.WorkflowHandlerName(workflowID),
 				Factory: a.workflowHandler.Factory,
 				Args:    []any{handlerInitArgs},
 			},

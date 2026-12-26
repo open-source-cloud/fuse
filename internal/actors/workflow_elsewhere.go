@@ -84,7 +84,7 @@ func (a *WorkflowHandler) passOnUnread(unread lib.QueueMPSC) {
 		if !ok || (msg.Type != messaging.CancelWorkflow && msg.Type != messaging.RetryNode) {
 			continue
 		}
-		if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+		if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 			a.Log().Error("failed to pass on %s, which came while the workflow was stopping: %s", msg.Type, err)
 		}
 	}

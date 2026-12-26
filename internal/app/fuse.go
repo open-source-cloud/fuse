@@ -15,6 +15,7 @@ import (
 
 	"ergo.services/application/observer"
 	"ergo.services/ergo"
+	"ergo.services/ergo/app"
 	"ergo.services/ergo/gen"
 	"ergo.services/registrar/etcd"
 	"github.com/open-source-cloud/fuse/internal/actors"
@@ -127,9 +128,6 @@ func networkOptions(cfg *config.Config, nodeName gen.Atom) (gen.NetworkOptions, 
 		log.Info().Str("node", string(nodeName)).Bool("cluster", cfg.Cluster.Enabled).Msg("starting without connections to other nodes")
 		return network, nil
 	}
-	if err := cluster.RegisterTypes(); err != nil {
-		return network, fmt.Errorf("failed to register cluster messages: %w", err)
-	}
 	mode := cfg.Cluster.DiscoveryModeNormalized()
 	network.Mode = gen.NetworkModeEnabled
 	network.Cookie = cfg.Cluster.Cookie
@@ -187,6 +185,8 @@ func newEtcdRegistrar(cfg *config.Config) (gen.Registrar, error) {
 
 // Fuse the FUSE application
 type Fuse struct {
+	app.Application
+
 	config             *config.Config
 	workflowSup        *actors.WorkflowSupervisorFactory
 	serverSup          *actors.MuxServerSupFactory
@@ -208,13 +208,10 @@ type Fuse struct {
 	idempotencyCleaner *actors.IdempotencyCleanerFactory
 	tracingProvider    *tracing.Provider
 	readinessFlag      *readiness.Flag
-	node               gen.Node
 }
 
 // Load invoked on loading application using the method ApplicationLoad of gen.Node interface.
-func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
-	app.node = node
-
+func (f *Fuse) Load(_ ...any) (gen.ApplicationSpec, error) {
 	// Use the maximum allowed init timeout for application group members
 	// (3× DefaultRequestTimeout = 15s). The default 5s is too tight for
 	// CI runners where 3 nodes start concurrently and contend for resources.
@@ -223,104 +220,104 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 	group := []gen.ApplicationMemberSpec{
 		{
 			Name:    actornames.WorkflowSupervisorName,
-			Factory: app.workflowSup.Factory,
+			Factory: f.workflowSup.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.MuxServerSupName,
-			Factory: app.serverSup.Factory,
+			Factory: f.serverSup.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.ReplayRunnerName,
-			Factory: app.replayRunner.Factory,
+			Factory: f.replayRunner.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.CronSchedulerName,
-			Factory: app.cronScheduler.Factory,
+			Factory: f.cronScheduler.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.EventTriggerName,
-			Factory: app.eventTrigger.Factory,
+			Factory: f.eventTrigger.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.QueueTriggerName,
-			Factory: app.queueTrigger.Factory,
+			Factory: f.queueTrigger.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.EmailReceiverName,
-			Factory: app.emailReceiver.Factory,
+			Factory: f.emailReceiver.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.ConcurrencyQueueName,
-			Factory: app.concurrencyQueue.Factory,
+			Factory: f.concurrencyQueue.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.WorkerTaskWatchName,
-			Factory: app.workerTaskWatch.Factory,
+			Factory: f.workerTaskWatch.Factory,
 			Options: opts,
 		},
 		{
 			Name:    actornames.OpenRunWatchName,
-			Factory: app.openRunWatch.Factory,
+			Factory: f.openRunWatch.Factory,
 			Options: opts,
 		},
 	}
-	if app.idempotencyCleaner.Factory != nil {
+	if f.idempotencyCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.IdempotencyCleanerName,
-			Factory: app.idempotencyCleaner.Factory,
+			Factory: f.idempotencyCleaner.Factory,
 			Options: opts,
 		})
 	}
-	if app.signalDispatcher.Factory != nil {
+	if f.signalDispatcher.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.SignalDispatcherActorName,
-			Factory: app.signalDispatcher.Factory,
+			Factory: f.signalDispatcher.Factory,
 			Options: opts,
 		})
 	}
-	if app.config.Cluster.Enabled {
+	if f.config.Cluster.Enabled {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.PeerNoticesName,
-			Factory: app.peerNotices.Factory,
+			Factory: f.peerNotices.Factory,
 			Options: opts,
 		})
 	}
-	if app.executionCleaner.Factory != nil {
+	if f.executionCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.ExecutionCleanerName,
-			Factory: app.executionCleaner.Factory,
+			Factory: f.executionCleaner.Factory,
 			Options: opts,
 		})
 	}
-	if app.orphanCleaner.Factory != nil {
+	if f.orphanCleaner.Factory != nil {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.OrphanCleanerName,
-			Factory: app.orphanCleaner.Factory,
+			Factory: f.orphanCleaner.Factory,
 			Options: opts,
 		})
 	}
-	if app.config.HA.Enabled {
+	if f.config.HA.Enabled {
 		group = append(group, gen.ApplicationMemberSpec{
 			Name:    actornames.WorkflowClaimActorName,
-			Factory: app.claimActor.Factory,
+			Factory: f.claimActor.Factory,
 			Options: opts,
 		}, gen.ApplicationMemberSpec{
 			Name:    actornames.PackageSyncName,
-			Factory: app.packageSync.Factory,
+			Factory: f.packageSync.Factory,
 			Options: opts,
 		})
-		if app.pgListenerActor.Factory != nil {
+		if f.pgListenerActor.Factory != nil {
 			group = append(group, gen.ApplicationMemberSpec{
 				Name:    actornames.PgListenerActorName,
-				Factory: app.pgListenerActor.Factory,
+				Factory: f.pgListenerActor.Factory,
 				Options: opts,
 			})
 		}
@@ -332,18 +329,19 @@ func (app *Fuse) Load(node gen.Node, _ ...any) (gen.ApplicationSpec, error) {
 		Group:       group,
 		Mode:        gen.ApplicationModeTemporary,
 		Tags:        []gen.Atom{"v0.1.0"},
-		LogLevel:    parseLogLevel(app.config.Params.LogLevel),
+		LogLevel:    parseLogLevel(f.config.Params.LogLevel),
+		Network:     gen.ApplicationNetwork{RegisterTypes: []any{cluster.Notice{}}},
 	}, nil
 }
 
 // Start invoked once the application started
-func (app *Fuse) Start(_ gen.ApplicationMode) {
+func (f *Fuse) Start(_ gen.Ref, _ gen.ApplicationMode) {
 	// Mark application as ready — all group actors are running at this point.
-	app.readinessFlag.SetReady()
+	f.readinessFlag.SetReady()
 
 	// Trigger workflow recovery for any in-progress workflows from a previous run
 	recoverMsg := messaging.Message{Type: messaging.RecoverWorkflows}
-	if err := app.node.Send(gen.Atom(actornames.WorkflowSupervisorName), recoverMsg); err != nil {
+	if err := f.Node().Send(actornames.WorkflowSupervisorName, recoverMsg); err != nil {
 		log.Error().Err(err).Msg("failed to send workflow recovery message")
 	}
 }
@@ -351,11 +349,11 @@ func (app *Fuse) Start(_ gen.ApplicationMode) {
 const telemetryShutdownTimeout = 5 * time.Second
 
 // Terminate invoked once the application stopped
-func (app *Fuse) Terminate(_ error) {
+func (f *Fuse) Terminate(_ error) {
 	// A collector that does not answer must not hold the shutdown.
 	ctx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
 	defer cancel()
-	if err := app.tracingProvider.Shutdown(ctx); err != nil {
+	if err := f.tracingProvider.Shutdown(ctx); err != nil {
 		log.Error().Err(err).Msg("failed to shutdown OTel tracing provider")
 	}
 	log.Info().Msg("FUSE application terminated")

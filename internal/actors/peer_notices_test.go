@@ -67,12 +67,12 @@ func TestPeerNotices_AnArrivingNoticeMakesTheReaderLookNow(t *testing.T) {
 		{
 			name:   "signal",
 			notice: cluster.Notice{Kind: cluster.NoticeSignalStored, From: "other"},
-			want:   []subwfSent{{to: gen.Atom(actornames.SignalDispatcherActorName), message: signalPollNowMsg{}}},
+			want:   []subwfSent{{to: actornames.SignalDispatcherActorName, message: signalPollNowMsg{}}},
 		},
 		{
 			name:   "package",
 			notice: cluster.Notice{Kind: cluster.NoticePackageSaved, From: "other"},
-			want:   []subwfSent{{to: gen.Atom(actornames.PackageSyncName), message: packageSyncNowMsg{}}},
+			want:   []subwfSent{{to: actornames.PackageSyncName, message: packageSyncNowMsg{}}},
 		},
 		{name: "its own, back from redis", notice: cluster.Notice{Kind: cluster.NoticeSignalStored, From: "me"}},
 		{name: "a kind from a newer version", notice: cluster.Notice{Kind: "later", From: "other"}},

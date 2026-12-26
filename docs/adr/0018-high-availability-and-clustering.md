@@ -70,7 +70,8 @@ infrastructure.** Three mechanisms:
    [ADR-0065](0065-node-discovery-is-optional-and-only-carries-notices.md) removed it.* With a shared database every node
    reads the schemas from it. Monitoring a peer made ergo hold a lock until the peer answered, up
    to 5 seconds, and two nodes that started together waited for each other: no workflow could start
-   in that time.
+   in that time. *Ergo 3.3 no longer holds that lock. Nodes still do not monitor each other, because
+   the database has what they need.*
 
 4. **An accepted trigger is not lost.** The HTTP trigger, webhooks, retries from scratch, schedules
    and events save the workflow, with its input in the first journal entry, in one transaction

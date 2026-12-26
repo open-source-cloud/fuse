@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"ergo.services/ergo/gen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,7 +33,7 @@ type workflowInbox struct {
 func (b *workflowInbox) Send(to, message any) error {
 	switch msg := message.(type) {
 	case cluster.Publish:
-		if to != gen.Atom(actornames.PeerNoticesName) {
+		if to != actornames.PeerNoticesName {
 			return errors.New("notice for the wrong actor")
 		}
 		b.notices = append(b.notices, msg.Kind)

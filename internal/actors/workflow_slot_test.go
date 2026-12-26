@@ -50,7 +50,7 @@ func TestWorkflowHandler_ConcurrencyLimit_CountsEachCustomer(t *testing.T) {
 	require.False(t, second.enterConcurrencyLimit(slotArgs(second, "a")))
 
 	require.Len(t, waiting.sent, 2)
-	assert.Equal(t, gen.Atom(actornames.ConcurrencyQueueName), waiting.sent[0].to)
+	assert.Equal(t, actornames.ConcurrencyQueueName, waiting.sent[0].to)
 	assert.Equal(t, messaging.NewWorkflowCompletedMessage(second.workflow.ID(), "waiting-for-slot"), waiting.sent[1].message)
 
 	first.workflow.SetState(internalworkflow.StateFinished)
@@ -133,7 +133,7 @@ func TestWorkflowHandler_CancelWhileItEntersTheQueue(t *testing.T) {
 		require.NoError(t, err)
 		msg := messaging.NewCancelWorkflowMessage(handler.workflow.ID(), "test")
 		require.NoError(t, handler.HandleMessage(gen.PID{}, msg))
-		assert.Equal(t, []subwfSent{{to: gen.Atom(actornames.WorkflowSupervisorName), message: msg}}, process.sent)
+		assert.Equal(t, []subwfSent{{to: actornames.WorkflowSupervisorName, message: msg}}, process.sent)
 	})
 }
 

@@ -22,7 +22,7 @@ func sendAsyncFunctionResult(n gen.Node, wfID workflow.ID, execID workflow.ExecI
 	if n == nil {
 		return errNilNode
 	}
-	handlerName := gen.Atom(actornames.WorkflowHandlerName(wfID))
+	handlerName := actornames.WorkflowHandlerName(wfID)
 	msg := messaging.NewAsyncFunctionResultMessage(wfID, execID, output)
 	return n.Send(handlerName, msg)
 }
