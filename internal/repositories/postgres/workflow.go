@@ -412,6 +412,9 @@ func executionConditions(filter repositories.ExecutionListFilter) (where string,
 		conds = append(conds, fmt.Sprintf(cond, positions...))
 		args = append(args, values...)
 	}
+	if filter.WorkflowID != "" {
+		add("w.workflow_id = $%d", filter.WorkflowID)
+	}
 	if filter.SchemaID != "" {
 		add("w.schema_id = $%d", filter.SchemaID)
 	}

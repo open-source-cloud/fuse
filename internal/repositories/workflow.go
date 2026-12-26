@@ -40,10 +40,11 @@ const (
 
 // ExecutionListFilter defines the query parameters for listing executions.
 type ExecutionListFilter struct {
-	SchemaID string    // optional: empty lists the executions of every schema
-	Status   string    // optional filter by state
-	From     time.Time // optional: created_at >= from
-	To       time.Time // optional: created_at <= to
+	WorkflowID string    // optional: only this execution
+	SchemaID   string    // optional: empty lists the executions of every schema
+	Status     string    // optional filter by state
+	From       time.Time // optional: created_at >= from
+	To         time.Time // optional: created_at <= to
 	// Environment is optional.
 	Environment string
 	// Error lists only failed executions whose error has this text, in upper or lower case. Optional.

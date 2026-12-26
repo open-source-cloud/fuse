@@ -516,6 +516,11 @@ its steps answers 409 `WORKFLOW_UNDONE` to `from-failed`: [replay](REPLAY.md) it
 **`GET /v1/workflows/{workflowID}/trace`** has each step with its input, its output and how long it took. While
 the run has not ended, it has the steps so far.
 
+**`GET /v1/workflows/{workflowID}/snapshot`** has the threads, the runs of each node and a timeline. By default it
+also has every input and output, which the server reads into memory, so it makes one of these at a time. With
+`?data=false` they are left out, `dataOmitted` is `true`, and `error` has at most 300 characters. Use it to follow a
+run, or for a run with a lot of data.
+
 ## Workflow schema
 
 ### Upsert schema
