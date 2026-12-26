@@ -60,9 +60,9 @@ jobs:
       - name: Build as Laravel Cloud does
         run: OUTPUT=/tmp/app bash scripts/laravel-cloud-build.sh
 
-      - name: Install Tesseract
-        # The ocr package has a test that reads a scan with the real program.
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - name: Install Tesseract and FFmpeg
+        # The ocr and media packages have tests that use the real programs, and skip them without.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng ffmpeg
 
       - name: Run tests
         run: make test

@@ -110,7 +110,7 @@ Built on the sessions, memory and sub-agents of adk-go.
 - Workers behind a firewall that ask the engine for their steps
   ([#110](https://github.com/open-source-cloud/fuse/issues/110),
   [ADR-0097](adr/0097-workers-that-take-their-steps.md)).
-- Packages for browser automation, spreadsheets, documents, PDF, OCR, SQL, e-mail, WhatsApp, Telegram, MCP,
+- Packages for browser automation, spreadsheets, documents, PDF, OCR, media, SQL, e-mail, WhatsApp, Telegram, MCP,
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Agent2Agent (A2A): workflows call outside agents, and can be published as agents
   ([ADR-0063](adr/0063-agent2agent-protocol.md)).

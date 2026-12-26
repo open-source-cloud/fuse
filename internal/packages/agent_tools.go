@@ -15,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -290,8 +291,8 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	default:
 		return false
 	}
-	// ocr functions are async, and the datalab ones take an API key.
-	if strings.HasPrefix(fullID, ocr.PackageID+"/") {
+	// ocr and media functions are async, and the datalab ones take an API key.
+	if strings.HasPrefix(fullID, ocr.PackageID+"/") || strings.HasPrefix(fullID, media.PackageID+"/") {
 		return false
 	}
 	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) || isSSHFunction(fullID) {

@@ -42,12 +42,15 @@ curl -fsSL https://docs.uranus.com.br/install.sh | FUSE_VERSION=0.36.0 FUSE_INST
 
 ## What is not in the program
 
-`fuse` is one file and needs nothing else to run. Two features use another program:
+`fuse` is one file and needs nothing else to run. Three features use another program:
 
 - **Reading scans with `ocr/tesseract`** needs [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html)
   on the machine: `brew install tesseract`, or `sudo apt install tesseract-ocr`. Add the languages you
   read. The Docker image has it, with English and Portuguese. The other functions of the
   [OCR package](packages/ocr.md) do not need it.
+- **Editing video, audio and images with `media`** needs [FFmpeg](https://ffmpeg.org/download.html) on the machine:
+  `brew install ffmpeg`, or `sudo apt install ffmpeg`. The Docker image does not have it. The
+  [media package](packages/media.md) says how to add it.
 - **Browser steps** run in a separate worker, which this script does not install.
 
 Reading and writing PDF files needs nothing more.
