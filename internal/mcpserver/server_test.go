@@ -82,7 +82,7 @@ func (f *fakeAPI) handler() http.Handler {
 	r.HandleFunc("/v1/packages/{packageID:.+}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		_, _ = w.Write([]byte(`{"id":"` + mux.Vars(req)["packageID"] + `"}`))
-	}).Methods(http.MethodGet)
+	}).Methods(http.MethodGet, http.MethodDelete)
 	r.HandleFunc("/v1/workflows/{workflowID}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		w.WriteHeader(http.StatusNotFound)
@@ -175,7 +175,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{
 		"backfill_schedule", "cancel_backfill", "cancel_replay_batch", "cancel_test_run", "cancel_workflow",
-		"compare_test_runs", "create_data_model_from_sql", "delete_schema", "disable_schema", "enable_schema", "get_ai_spend", "get_data_model", "get_package", "get_replay_batch",
+		"compare_test_runs", "create_data_model_from_sql", "delete_package", "delete_schema", "disable_schema", "enable_schema", "get_ai_spend", "get_data_model", "get_package", "get_replay_batch",
 		"get_schema", "get_test_run", "get_test_set", "get_workflow", "get_workflow_result", "get_workflow_trace",
 		"list_awakeables", "list_backfills", "list_data_models", "list_data_tables", "list_packages",
 		"list_schedule_runs", "list_schedules", "list_schemas", "list_test_results", "list_test_runs",
@@ -593,4 +593,15 @@ func TestTestSetTools_CallTheAPI(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewHandler_DeletePackageCallsTheAPI(t *testing.T) {
+	api := &fakeAPI{}
+	session := connect(t, api.handler())
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "delete_package", Arguments: map[string]any{"packageId": "acme/erp"}})
+
+	require.NoError(t, err)
+	require.False(t, res.IsError, textOf(t, res))
+	assert.Equal(t, apiCall{method: http.MethodDelete, path: "/v1/packages/acme/erp", authz: testAuthz}, api.lastCall(t))
 }

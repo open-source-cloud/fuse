@@ -432,6 +432,11 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/packages/acme",
 		},
 		{
+			name:   "DeletePackage",
+			call:   func(c *fuse.Client) error { _, err := c.DeletePackage(context.Background(), "acme"); return err },
+			method: http.MethodDelete, path: "/v1/packages/acme",
+		},
+		{
 			name:   "ListPackages",
 			call:   func(c *fuse.Client) error { _, err := c.ListPackages(context.Background()); return err },
 			method: http.MethodGet, path: "/v1/packages",

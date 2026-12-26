@@ -110,11 +110,50 @@ func TestMultiNode_PackageSavedOnOneNodeWorksOnTheOthers(t *testing.T) {
 	}
 
 	savePackage(nodes[0], "one")
+	deletePackageAfter(t, sdkClient(t, client, nodes[0]), pkgID)
 	require.Equal(t, http.StatusOK, uses(nodes[1], "one"), "the other node does not know the new package")
 
 	savePackage(nodes[0], "one", "two")
 	require.Eventually(t, func() bool { return uses(nodes[1], "two") == http.StatusOK }, replicaBudget, 500*time.Millisecond,
 		"the other node keeps the old version of the package")
+}
+
+func TestMultiNode_PackageDeletedOnOneNodeIsGoneOnTheOthers(t *testing.T) {
+	// Arrange: both nodes have used the package
+	client, nodes := healthyNodes(t)
+	c := sdkClient(t, client, nodes[0])
+	pkgID := "replicas-" + uuid.NewString()[:8]
+	_, err := c.RegisterPackage(t.Context(), pkgID, fuse.Package{ID: pkgID, Functions: []fuse.Function{{
+		ID: "one", Metadata: fuse.FunctionMetadata{Transport: fuse.TransportPull},
+	}}})
+	require.NoError(t, err)
+	schema := fuse.Schema{
+		ID: pkgID, Name: pkgID,
+		Nodes: []fuse.Node{{ID: "start", Function: "fuse/pkg/debug/nil"}, {ID: "call", Function: pkgID + "/one"}},
+		Edges: []fuse.Edge{{ID: "e", From: "start", To: "call"}},
+	}
+	for _, url := range nodes {
+		_, err = sdkClient(t, client, url).UpsertSchema(t.Context(), pkgID, schema)
+		require.NoError(t, err)
+	}
+	_, err = c.DeletePackage(t.Context(), pkgID)
+	require.Error(t, err, "a workflow uses it")
+
+	// Act
+	_, err = c.DeleteSchema(t.Context(), pkgID, false)
+	require.NoError(t, err)
+	_, err = c.DeletePackage(t.Context(), pkgID)
+	require.NoError(t, err)
+
+	// Assert
+	other := sdkClient(t, client, nodes[1])
+	require.Eventually(t, func() bool {
+		_, err := other.UpsertSchema(t.Context(), pkgID, schema)
+		if err == nil {
+			_, _ = other.DeleteSchema(t.Context(), pkgID, true)
+		}
+		return err != nil
+	}, replicaBudget, 500*time.Millisecond, "the other node still has the deleted package")
 }
 
 func TestMultiNode_SavingASchemaMakesOneVersion(t *testing.T) {

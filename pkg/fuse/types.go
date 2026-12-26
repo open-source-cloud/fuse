@@ -678,6 +678,11 @@ type RegisterPackageResponse struct {
 	PackageID string `json:"packageId"`
 }
 
+// DeletePackageResponse is the result of DeletePackage.
+type DeletePackageResponse struct {
+	PackageID string `json:"packageId"`
+}
+
 // Environment scopes secrets and credentials (for example "staging" or "production").
 type Environment struct {
 	Name        string `json:"name"`

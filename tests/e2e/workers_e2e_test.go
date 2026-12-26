@@ -25,6 +25,25 @@ func sdkClient(t *testing.T, hc *http.Client, base string) *fuse.Client {
 	return c
 }
 
+// deletePackageAfter deletes a package of a test when the test ends, with the workflows that use it, so
+// that the suite leaves none on a server that stays.
+func deletePackageAfter(t *testing.T, c *fuse.Client, packageID string) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx := context.Background() // the one of the test has ended
+		assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+			_, err := c.DeletePackage(ctx, packageID)
+			var refused *fuse.APIError
+			if errors.As(err, &refused) && refused.Code == fuse.CodePackageInUse {
+				for _, schemaID := range refused.Fields {
+					_, _ = c.DeleteSchema(ctx, schemaID, true)
+				}
+			}
+			assert.NoError(collect, err)
+		}, 30*time.Second, 200*time.Millisecond, "package %s stays on the server", packageID)
+	})
+}
+
 // workerPackage registers a package of its own for a test, with one function that workers take, and a
 // workflow that gives it an input and prints what it answers.
 func workerPackage(t *testing.T, c *fuse.Client, node fuse.Node, input ...fuse.InputMapping) (packageID, schemaID string) {
@@ -43,6 +62,7 @@ func workerPackage(t *testing.T, c *fuse.Client, node fuse.Node, input ...fuse.I
 		},
 	}}})
 	require.NoError(t, err)
+	deletePackageAfter(t, c, packageID)
 
 	schemaID = "e2e-worker-" + uuid.NewString()[:8]
 	node.ID, node.Function = "greet", packageID+"/greet"

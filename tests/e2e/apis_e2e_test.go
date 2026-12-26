@@ -195,6 +195,7 @@ func TestE2E_PUT_v1_packages_roundTrip(t *testing.T) {
 	// Assert
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, putCode)
+	deletePackageAfter(t, sdkClient(t, client, base), userID)
 	getCode, _, err := GET(client, userURL)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, getCode)

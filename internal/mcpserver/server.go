@@ -354,6 +354,15 @@ func (t *tools) register(s *mcp.Server) {
 		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "delete_package",
+		Description: "Delete a package that was registered or imported. It is refused while a workflow uses it, and for " +
+			"built-in packages.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in packageRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodDelete, "/v1/packages/"+in.PackageID, nil)
+	})
+
 	t.registerDataModels(s, readOnly)
 	t.registerDataTables(s, readOnly)
 

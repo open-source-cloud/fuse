@@ -208,7 +208,14 @@ func (r *PackageRepository) Delete(id string) error {
 		return fmt.Errorf("postgres/package: delete: %w", err)
 	}
 
-	if result.RowsAffected() > 0 {
+	if result.RowsAffected() == 0 {
+		return nil
+	}
+	// A package called "logic" has the same key as the built-in fuse/pkg/logic, whose definition stays.
+	var shared bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM packages WHERE definition_ref = $1)`, packageObjectKey(id),
+	).Scan(&shared); err == nil && !shared {
 		_ = r.store.Delete(ctx, packageObjectKey(id))
 	}
 	return nil

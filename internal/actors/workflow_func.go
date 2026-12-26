@@ -2,6 +2,7 @@ package actors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/packages"
+	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -80,7 +82,16 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 	pkg, err := a.packageRegistry.Get(msgPayload.PackageID)
 	if err != nil {
 		a.Log().Error("LoadedPackage %s is not registered", msgPayload.PackageID)
-		return nil
+		if !errors.Is(err, repositories.ErrPackageNotFound) {
+			return nil
+		}
+		// The package was deleted after this step was sent here. Without an answer the workflow would
+		// wait for it forever.
+		return a.Send(actornames.WorkflowHandlerName(msgPayload.WorkflowID), messaging.NewFunctionResultMessage(
+			msgPayload.WorkflowID, msgPayload.ThreadID, msgPayload.ExecID, workflow.FunctionResult{Output: workflow.FunctionOutput{
+				Status: workflow.FunctionError,
+				Data:   map[string]any{"error": fmt.Sprintf("package %s does not exist", msgPayload.PackageID)},
+			}}))
 	}
 
 	// Restore parent trace context and create a child span for this node execution.

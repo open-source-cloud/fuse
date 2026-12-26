@@ -61,6 +61,7 @@ type API interface {
 	RegisterPackage(ctx context.Context, packageID string, pkg Package) (*RegisterPackageResponse, error)
 	GetPackage(ctx context.Context, packageID string) (*Package, error)
 	ListPackages(ctx context.Context) (*PackageList, error)
+	DeletePackage(ctx context.Context, packageID string) (*DeletePackageResponse, error)
 
 	// Workers
 	TakeWorkerTasks(ctx context.Context, req TakeWorkerTasksRequest) (*TakeWorkerTasksResponse, error)
