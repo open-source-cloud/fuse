@@ -90,7 +90,8 @@ when the result does not matter any more, for example after a cancel.
 ## Write the worker in JavaScript
 
 The [JavaScript SDK](https://github.com/open-source-cloud/fuse-sdk-js) works in Node.js and Bun, with any framework, and has a
-package with decorators for NestJS. It is not on npm yet: its README shows how to try it.
+package with decorators for NestJS. Install it with `npm install @opensourcecloud/fuse`, or
+`npm install @opensourcecloud/fuse-nestjs` for NestJS.
 
 ```ts
 const findOrder = step({
