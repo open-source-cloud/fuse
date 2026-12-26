@@ -1,8 +1,6 @@
 package services
 
 import (
-	"ergo.services/ergo/gen"
-
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -18,7 +16,7 @@ func ForwardSignal(sender workertask.Sender, store repositories.SignalRepository
 	if err != nil {
 		return false, err
 	}
-	handlerName := gen.Atom(actornames.WorkflowHandlerName(sig.WorkflowID))
+	handlerName := actornames.WorkflowHandlerName(sig.WorkflowID)
 	if store == nil {
 		return true, sender.Send(handlerName, msg)
 	}
@@ -31,7 +29,7 @@ func ForwardSignal(sender workertask.Sender, store repositories.SignalRepository
 		if releaseErr := store.Release(sig.ID); releaseErr != nil {
 			return false, releaseErr
 		}
-		_ = sender.Send(gen.Atom(actornames.PeerNoticesName), cluster.Publish{Kind: cluster.NoticeSignalStored})
+		_ = sender.Send(actornames.PeerNoticesName, cluster.Publish{Kind: cluster.NoticeSignalStored})
 		return false, nil
 	}
 	return true, nil

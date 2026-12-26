@@ -113,7 +113,7 @@ func (a *ReplayRunner) start(batch repositories.ReplayBatch, item repositories.R
 		return
 	}
 	trigger := messaging.NewTriggerWorkflowMessage(replay.SchemaID, workflow.ID(item.WorkflowID))
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), trigger); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, trigger); err != nil {
 		a.Log().Error("failed to start replay %s, it waits for recovery: %s", item.WorkflowID, err)
 	}
 }

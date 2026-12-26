@@ -106,9 +106,9 @@ func (a *SignalDispatcherActor) poll() {
 			a.Log().Error("dropping unreadable signal %s: %s", sig.Key, msgErr)
 			continue
 		}
-		sendErr := a.Send(gen.Atom(actornames.WorkflowHandlerName(sig.WorkflowID)), msg)
+		sendErr := a.Send(actornames.WorkflowHandlerName(sig.WorkflowID), msg)
 		if sendErr != nil && sig.Kind == signals.KindCancel && a.tracker.Unreadable(sig.WorkflowID.String()) {
-			sendErr = a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
+			sendErr = a.Send(actornames.WorkflowSupervisorName, msg)
 		}
 		if sendErr != nil {
 			// Not running here (yet): put it back for the next poll or another replica.

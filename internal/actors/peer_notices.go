@@ -40,7 +40,7 @@ type sendNoticesMsg struct{}
 
 // tellPeers asks for a notice to the other nodes. Without a cluster there is no actor to take it.
 func tellPeers(sender interface{ Send(to, message any) error }, kind string) {
-	_ = sender.Send(gen.Atom(actornames.PeerNoticesName), cluster.Publish{Kind: kind})
+	_ = sender.Send(actornames.PeerNoticesName, cluster.Publish{Kind: kind})
 }
 
 // heartbeatAddress is what this node writes in its heartbeat. The port is 0 unless other nodes
@@ -158,9 +158,9 @@ func (a *PeerNotices) receive(notice cluster.Notice) {
 	var err error
 	switch notice.Kind {
 	case cluster.NoticeSignalStored:
-		err = a.Send(gen.Atom(actornames.SignalDispatcherActorName), signalPollNowMsg{})
+		err = a.Send(actornames.SignalDispatcherActorName, signalPollNowMsg{})
 	case cluster.NoticePackageSaved:
-		err = a.Send(gen.Atom(actornames.PackageSyncName), packageSyncNowMsg{})
+		err = a.Send(actornames.PackageSyncName, packageSyncNowMsg{})
 	default:
 		// A newer version can send kinds this one does not know.
 		a.Log().Debug("unknown notice %q from %s", notice.Kind, notice.From)

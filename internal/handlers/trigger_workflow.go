@@ -10,6 +10,7 @@ import (
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/datamodel"
@@ -48,7 +49,7 @@ const (
 	// hold a worker and the memory of the engine. Larger data goes in as a file.
 	MaxTriggerBody = 32 << 20
 	// WorkflowSupervisorName is the name of the WorkflowSupervisor actor
-	WorkflowSupervisorName = "workflow_sup"
+	WorkflowSupervisorName = actornames.WorkflowSupervisorName
 )
 
 // NewTriggerWorkflowHandlerFactory creates a new TriggerWorkflowHandlerFactory

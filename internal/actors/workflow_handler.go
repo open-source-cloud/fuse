@@ -1095,7 +1095,7 @@ func (a *WorkflowHandler) cancelChild(childID workflow.ID, skipUndo bool) {
 	if skipUndo {
 		msg = messaging.NewCancelWithoutUndoMessage(childID, "parent cancelled")
 	}
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 		a.Log().Error("failed to cascade cancel to sub-workflow %s: %s", childID, err)
 	}
 }
@@ -1191,7 +1191,7 @@ func (a *WorkflowHandler) scheduleRetry(action *workflowactions.RetryFunctionAct
 	if isHandlerFunction(run.FunctionID) {
 		return a.SendAfter(a.PID(), startStepMsg{action: run}, action.Delay)
 	}
-	return a.SendAfter(gen.Atom(WorkflowFuncPoolName(a.workflow.ID())), a.executeFunctionMessage(run), action.Delay)
+	return a.SendAfter(WorkflowFuncPoolName(a.workflow.ID()), a.executeFunctionMessage(run), action.Delay)
 }
 
 // executeFunctionMessage builds the message that runs a function of this workflow on the pool.
@@ -1608,7 +1608,7 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 		a.workflow.State().String(),
 		a.workflow.AggregatedOutputSnapshot(),
 	)
-	sendErr := a.Send(gen.Atom(parentHandlerName), subCompletedMsg)
+	sendErr := a.Send(parentHandlerName, subCompletedMsg)
 	if sendErr == nil {
 		return
 	}
@@ -1689,7 +1689,7 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 
 	// Sub-workflows inherit the parent's environment so secret resolution stays consistent (ADR-0031).
 	triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childWorkflowID, action.Input, a.workflow.Environment())
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, triggerMsg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow: %s", err)
 		a.failUndo(action.ParentExecID, "the sub-workflow could not be started")
 		return
@@ -1812,7 +1812,7 @@ func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWork
 			return
 		}
 		triggerMsg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(action.SchemaID, childID, action.Input, a.workflow.Environment())
-		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
+		if sendErr := a.Send(actornames.WorkflowSupervisorName, triggerMsg); sendErr != nil {
 			a.Log().Error("failed to re-trigger sub-workflow %s: %s", childID, sendErr)
 			a.failUndo(action.ParentExecID, "the sub-workflow could not be started")
 			return

@@ -181,7 +181,7 @@ func (s *claimedSignals) Release(int64) error {
 type noInstanceProcess struct{ queueProcess }
 
 func (p *noInstanceProcess) Send(to any, message any) error {
-	if to != gen.Atom(actornames.WorkflowSupervisorName) {
+	if to != actornames.WorkflowSupervisorName {
 		return gen.ErrProcessUnknown
 	}
 	return p.queueProcess.Send(to, message)

@@ -70,7 +70,7 @@ func (a *EmailReceiver) Init(_ ...any) error {
 		return nil
 	}
 	a.router.send = func(msg messaging.Message) error {
-		return a.Node().Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
+		return a.Node().Send(actornames.WorkflowSupervisorName, msg)
 	}
 	a.router.logf = func(format string, args ...any) { a.Log().Warning(format, args...) }
 	a.lastSync = time.Now()

@@ -2,6 +2,7 @@ package actors
 
 import (
 	"fmt"
+
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 
 	"ergo.services/ergo/act"
@@ -23,8 +24,8 @@ func NewWorkflowFuncPoolFactory(workflowFunc *WorkflowFuncFactory) *WorkflowFunc
 }
 
 // WorkflowFuncPoolName helper func to generate a WorkflowFuncPool actor name in the context of a workflow instance
-func WorkflowFuncPoolName(workflowID workflow.ID) string {
-	return fmt.Sprintf("workflow_func_pool_%s", workflowID.String())
+func WorkflowFuncPoolName(workflowID workflow.ID) gen.Atom {
+	return gen.Atom(fmt.Sprintf("workflow_func_pool_%s", workflowID.String()))
 }
 
 // WorkflowFuncPool defines a WorkflowFuncPool actor

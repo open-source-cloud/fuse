@@ -70,7 +70,7 @@ func TestConcurrencyQueue_StartsTheNextWhenASlotIsFree(t *testing.T) {
 	require.NoError(t, slots.Release("1"))
 	require.NoError(t, queue.HandleMessage(gen.PID{}, concurrencyQueueNowMsg{}))
 	require.Len(t, process.sent, 1)
-	assert.Equal(t, gen.Atom(actornames.WorkflowSupervisorName), process.sent[0].to)
+	assert.Equal(t, actornames.WorkflowSupervisorName, process.sent[0].to)
 	assert.Equal(t, admittedWorkflow{schemaID: "orders", workflowID: "2"}, process.sent[0].message)
 }
 

@@ -173,7 +173,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 			return nil
 		}
 		handlerName := actornames.WorkflowHandlerName(cancelMsg.WorkflowID)
-		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil && !a.waitForStop(cancelMsg.WorkflowID, msg, attempt) {
+		if sendErr := a.Send(handlerName, message); sendErr != nil && !a.waitForStop(cancelMsg.WorkflowID, msg, attempt) {
 			a.cancelAbsent(cancelMsg)
 		}
 	case messaging.RetryNode:
@@ -185,7 +185,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 		// The handler may have terminated (workflow reached error state).
 		// Try to send; if the handler doesn't exist, respawn it from the persisted state.
 		handlerName := actornames.WorkflowHandlerName(retryMsg.WorkflowID)
-		if sendErr := a.Send(gen.Atom(handlerName), message); sendErr != nil && !a.waitForStop(retryMsg.WorkflowID, msg, attempt) {
+		if sendErr := a.Send(handlerName, message); sendErr != nil && !a.waitForStop(retryMsg.WorkflowID, msg, attempt) {
 			a.Log().Info("respawning workflow actor for retry of %s", retryMsg.WorkflowID)
 			wf, getErr := a.workflowRepository.Get(retryMsg.WorkflowID.String())
 			if getErr != nil {
@@ -197,7 +197,7 @@ func (a *WorkflowSupervisor) HandleMessage(from gen.PID, message any) error {
 				return nil
 			}
 			// Re-send the retry message after a short delay to let the actor initialize
-			if _, resendErr := a.SendAfter(gen.Atom(handlerName), message, 500*time.Millisecond); resendErr != nil {
+			if _, resendErr := a.SendAfter(handlerName, message, 500*time.Millisecond); resendErr != nil {
 				a.Log().Error("failed to re-send retry message to %s: %s", retryMsg.WorkflowID, resendErr)
 			}
 		}

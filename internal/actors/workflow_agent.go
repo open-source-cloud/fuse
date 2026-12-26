@@ -10,8 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"ergo.services/ergo/gen"
-
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/approval"
@@ -318,7 +316,7 @@ func (a *WorkflowHandler) startChild(w *agents.Wait, childID workflow.ID) string
 	}
 	input, _ := args["input"].(map[string]any)
 	msg := messaging.NewTriggerWorkflowWithInputAndEnvMessage(schemaID, childID, input, a.workflow.Environment())
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 		a.Log().Error("failed to trigger sub-workflow %s: %s", childID, err)
 	}
 	return ""

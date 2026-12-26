@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"ergo.services/ergo/gen"
-	"ergo.services/ergo/lib"
-	"ergo.services/ergo/testing/unit"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -21,11 +19,21 @@ type fakeHandle struct{}
 func (fakeHandle) Send(any, any) error { return nil }
 func (fakeHandle) Node() gen.Node      { return nil }
 
+// sendingNode is a node that keeps what is sent from it. Its other methods are not used here.
+type sendingNode struct {
+	gen.Node
+	to, message any
+}
+
+func (n *sendingNode) Send(to, message any) error {
+	n.to, n.message = to, message
+	return nil
+}
+
 func TestSendAsyncFunctionResult_UsesHandlerAtom(t *testing.T) {
 	t.Parallel()
 
-	events := lib.NewQueueMPSC()
-	n := unit.NewTestNode(t, events, unit.TestOptions{NodeName: "fuse@localhost"})
+	n := &sendingNode{}
 
 	wfID := workflow.ID("550e8400-e29b-41d4-a716-446655440000")
 	execID := workflow.NewExecID(1)
@@ -34,15 +42,10 @@ func TestSendAsyncFunctionResult_UsesHandlerAtom(t *testing.T) {
 	err := sendAsyncFunctionResult(n, wfID, execID, out)
 	require.NoError(t, err)
 
-	raw, popped := events.Pop()
-	require.True(t, popped)
-	ev, ok := raw.(unit.SendEvent)
-	require.True(t, ok, "expected SendEvent, got %T", raw)
-	wantAtom := gen.Atom(actornames.WorkflowHandlerName(wfID))
-	require.Equal(t, wantAtom, ev.To)
+	require.Equal(t, actornames.WorkflowHandlerName(wfID), n.to)
 
-	msg, ok := ev.Message.(messaging.Message)
-	require.True(t, ok, "expected messaging.Message, got %T", ev.Message)
+	msg, ok := n.message.(messaging.Message)
+	require.True(t, ok, "expected messaging.Message, got %T", n.message)
 	require.Equal(t, messaging.AsyncFunctionResult, msg.Type)
 }
 
