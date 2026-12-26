@@ -154,7 +154,7 @@ type (
 		MaxDiskMB int `env:"MEDIA_MAX_DISK_MB" envDefault:"4096"`
 		// MaxDuration is the longest video or audio a node makes.
 		MaxDuration time.Duration `env:"MEDIA_MAX_DURATION" envDefault:"10m"`
-		// BrowserURL is the DevTools address of the Chromium that draws animated pages (ADR-0109).
+		// BrowserURL is the DevTools address of the Chromium that draws animated pages (ADR-0111).
 		BrowserURL string `env:"MEDIA_BROWSER_URL"`
 		// BrowserToken is sent to BrowserURL as a bearer token, for hosted browsers.
 		BrowserToken string `env:"MEDIA_BROWSER_TOKEN"`
