@@ -19,11 +19,12 @@ const PackageID = "fuse/pkg/media"
 
 // Function ids
 const (
-	InfoFunctionID   = "info"
-	RenderFunctionID = "render"
-	AudioFunctionID  = "audio"
-	FrameFunctionID  = "frame"
-	ImageFunctionID  = "image"
+	InfoFunctionID    = "info"
+	RenderFunctionID  = "render"
+	AudioFunctionID   = "audio"
+	FrameFunctionID   = "frame"
+	ImageFunctionID   = "image"
+	AnimateFunctionID = "animate"
 )
 
 // Defaults of Options
@@ -36,6 +37,7 @@ const (
 	DefaultMaxMemoryMB   = 1024
 	DefaultMaxDiskMB     = 4096
 	DefaultMaxDuration   = 10 * time.Minute
+	DefaultBrowserTabs   = 2
 )
 
 // ErrTimeout is returned when a node takes longer than the limit
@@ -58,6 +60,13 @@ type Options struct {
 	MaxDiskMB int
 	// MaxDuration is the longest video or audio a node makes.
 	MaxDuration time.Duration
+	// BrowserURL is the DevTools address of the Chromium that draws animated pages. Without it,
+	// the animate function says what is missing.
+	BrowserURL string
+	// BrowserToken is sent to BrowserURL as a bearer token, for hosted browsers.
+	BrowserToken string
+	// BrowserTabs is how many tabs draw one video.
+	BrowserTabs int
 }
 
 type mediaPkg struct {
@@ -75,6 +84,7 @@ func New(opts Options) *workflow.Package {
 	setDefault(&opts.MaxMemoryMB, DefaultMaxMemoryMB)
 	setDefault(&opts.MaxDiskMB, DefaultMaxDiskMB)
 	setDefault(&opts.MaxDuration, DefaultMaxDuration)
+	setDefault(&opts.BrowserTabs, DefaultBrowserTabs)
 	m := &mediaPkg{Options: opts, slots: make(chan struct{}, opts.MaxConcurrent)}
 	return workflow.NewPackage(PackageID,
 		workflow.NewFunction(InfoFunctionID, infoMetadata(), m.async(info)),
@@ -82,6 +92,7 @@ func New(opts Options) *workflow.Package {
 		workflow.NewFunction(AudioFunctionID, audioMetadata(), m.async(audio)),
 		workflow.NewFunction(FrameFunctionID, frameMetadata(), m.async(frame)),
 		workflow.NewFunction(ImageFunctionID, imageMetadata(), m.async(makeImage)),
+		workflow.NewFunction(AnimateFunctionID, animateMetadata(), m.async(animate)),
 	).Resumable()
 }
 

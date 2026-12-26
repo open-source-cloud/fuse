@@ -139,20 +139,36 @@ func (m *movie) read(ctx context.Context, input *workflow.FunctionInput) error {
 	return m.readCaptions(ctx, input)
 }
 
-func (m *movie) readFormat(input *workflow.FunctionInput) error {
-	aspect, err := choice("aspect", input.GetStr("aspect"), shapeNames)
-	if err != nil {
-		return err
+// frameFormat is the size and the speed of a video.
+type frameFormat struct {
+	aspect             string
+	width, height, fps int
+}
+
+func frameInput(input *workflow.FunctionInput) (frameFormat, error) {
+	var f frameFormat
+	var err error
+	if f.aspect, err = choice("aspect", input.GetStr("aspect"), shapeNames); err != nil {
+		return f, err
 	}
 	side, err := optional(input, "resolution", 1080, 240, 2160)
 	if err != nil {
-		return err
+		return f, err
 	}
 	fps, err := optional(input, "fps", defaultFPS, 10, 60)
 	if err != nil {
+		return f, err
+	}
+	f.width, f.height, f.fps = even(side*shapes[f.aspect][0]), even(side*shapes[f.aspect][1]), int(fps)
+	return f, nil
+}
+
+func (m *movie) readFormat(input *workflow.FunctionInput) error {
+	f, err := frameInput(input)
+	if err != nil {
 		return err
 	}
-	m.width, m.height, m.fps = even(side*shapes[aspect][0]), even(side*shapes[aspect][1]), int(fps)
+	m.width, m.height, m.fps = f.width, f.height, f.fps
 	if m.background, err = colorOf("background", input.GetStr("background"), defaultBackground); err != nil {
 		return err
 	}
@@ -387,17 +403,21 @@ func (m *movie) drawPiece(ctx context.Context, p piece, name string) error {
 		g.filter("[%s]setpts=PTS+%s/TB,ass=%s:fontsdir=%s,setpts=PTS-STARTPTS[captioned]", out, at, captionsFile, fontsDir)
 		out = "captioned"
 	}
-	fps := strconv.Itoa(m.fps)
+	return m.runFFmpeg(ctx, g.command(out, name, m.encodeArgs(p.frames, m.fps, m.width, m.height)...)...)
+}
+
+// encodeArgs are the options of a video that phones, browsers and social networks play.
+func (j *job) encodeArgs(frames, fps, width, height int) []string {
 	args := []string{
-		"-frames:v", strconv.Itoa(p.frames), "-r", fps, "-an",
+		"-frames:v", strconv.Itoa(frames), "-r", strconv.Itoa(fps), "-an",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p",
-		"-g", strconv.Itoa(2 * m.fps), "-threads", strconv.Itoa(m.Threads),
+		"-g", strconv.Itoa(2 * fps), "-threads", strconv.Itoa(j.Threads),
 		"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
 	}
-	if m.width*m.height > fullHD {
+	if width*height > fullHD {
 		args = append(args, "-x264-params", "sync-lookahead=0:rc-lookahead=5")
 	}
-	return m.runFFmpeg(ctx, g.command(out, name, args...)...)
+	return args
 }
 
 // layer makes a stream with exactly these frames of a scene, in the shape of the video.

@@ -140,6 +140,9 @@ func provideInternalPackages(
 			MaxMemoryMB:   cfg.Media.MaxMemoryMB,
 			MaxDiskMB:     cfg.Media.MaxDiskMB,
 			MaxDuration:   cfg.Media.MaxDuration,
+			BrowserURL:    cfg.Media.BrowserURL,
+			BrowserToken:  cfg.Media.BrowserToken,
+			BrowserTabs:   cfg.Media.BrowserTabs,
 		},
 	})
 }

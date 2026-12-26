@@ -124,6 +124,7 @@ copying [`template.md`](template.md).
 | 0106 | [A key for each step, the same when it runs again](0106-step-keys.md) | Proposed | 2026-12-25 |
 | 0107 | [Resend packages over its REST API](0107-resend-over-its-rest-api.md) | Proposed | 2026-12-25 |
 | 0108 | [Media editing with the FFmpeg program](0108-media-editing-with-ffmpeg.md) | Proposed | 2026-12-26 |
+| 0109 | [Animated pages as video](0109-animated-pages-as-video.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 
