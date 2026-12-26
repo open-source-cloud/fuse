@@ -36,6 +36,10 @@ draw anything, people and agents know how to write them, and the engine only nee
   browser. Two tabs share the frames, and FFmpeg encodes them as they come, so nothing is kept in memory or on disk.
 - **The page has no network.** Every request is answered by Fuse from the files of the node, or refused. The content
   policy closes WebSocket, WebRTC and new windows, which do not go through that. Each video has its own browser context.
+- **Google Fonts are the one exception, and Fuse gets them.** A page links to them by their usual address, and `reel`
+  and the captions of `render` take the name of a family. Fuse answers for `fonts.googleapis.com` and
+  `fonts.gstatic.com` only, keeps each file for the length of the video, and stops when a font is missing: the browser
+  would draw with another one and say nothing. No font is part of the repository.
 - The video has no sound. `render` adds it, so there is one place that mixes audio.
 
 ### Consequences
@@ -45,6 +49,8 @@ draw anything, people and agents know how to write them, and the engine only nee
 - Bad: one more service to run. Without it, `animate` says what is missing and the other functions work.
 - Bad: a second of video takes from one to several seconds of work, since there is no graphics card.
 - Bad: a clip inside a page does not follow the clock.
+- Bad: `reel` needs to reach Google Fonts, unless `brand.font` is one of its files. A page could also write a little of
+  its data in the address of a font, which only Google would see.
 
 ## Pros and Cons of the Options
 
@@ -66,4 +72,4 @@ draw anything, people and agents know how to write them, and the engine only nee
 ## More Information
 
 - Usage: [docs/packages/media.md](../packages/media.md#animate)
-- `internal/packages/functions/media/animate.go`, `page.go`, `devtools.go` and `motion/`
+- `internal/packages/functions/media/animate.go`, `page.go`, `fonts.go`, `devtools.go` and `motion/`

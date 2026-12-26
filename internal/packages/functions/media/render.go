@@ -52,7 +52,7 @@ func renderMetadata() workflow.FunctionMetadata {
 		pdf.Param("ducking", "bool", "Lower the music while a voice speaks (default true)", true),
 		pdf.Param("loudness", "float64", "Loudness of the whole video in LUFS, -40 to -5 (default -14, as YouTube). 0 leaves it as it is", defaultLoudness),
 		pdf.Param("captions", "any", "Key of an .srt or .vtt file, or a list of objects with start, end and text", nil),
-		pdf.Param("captionStyle", "map", "Optional position (bottom, middle, top), size (percentage of the shorter side, default 6), color, outline, uppercase and font (key of a .ttf or .otf file)", nil),
+		pdf.Param("captionStyle", "map", "Optional position (bottom, middle, top), size (percentage of the shorter side, default 6), color, outline, uppercase and font (the name of a font of Google Fonts, or the key of a .ttf or .otf file)", nil),
 	}, logoParams...), []workflow.ParameterSchema{
 		pdf.Param("file", "string", "Key the video was written to", nil),
 		pdf.Param("duration", "float64", "Seconds", nil),

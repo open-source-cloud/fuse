@@ -4,18 +4,24 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/image/font/gofont/gobold"
 
 	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 )
@@ -114,12 +120,14 @@ requestAnimationFrame(check);
 
 func TestAnimate_GivesThePageItsFilesAndNothingElse(t *testing.T) {
 	address := startBrowser(t)
-	outside := 0
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { outside++ }))
+	var outside atomic.Int32
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.Config.ConnState = func(net.Conn, http.ConnState) { outside.Add(1) }
+	server.Start()
 	defer server.Close()
-	page := style + `<img src="files/half.png" style="position:absolute;width:50%;height:100%"><div id=a style="left:50%;width:50%;height:100%;background:#f00"></div>
+	page := style + `<link rel="preconnect" href="` + server.URL + `"><img src="files/half.png" style="position:absolute;width:50%;height:100%"><div id=a style="left:50%;width:50%;height:100%;background:#f00"></div>
 <script>fuse.ready = (async () => {
-  const tries = [fetch(fuse.data.outside), fetch('files/other.png'), new Promise((_, no) => { const s = new WebSocket(fuse.data.outside.replace('http', 'ws')); s.onerror = no; s.onopen = () => a.remove(); }), new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = no; i.src = fuse.data.outside; })];
+  const tries = [fetch(fuse.data.outside), fetch('files/other.png'), fetch('https://fonts.googleapis.com/css?family=Brand'), new Promise((_, no) => { const s = new WebSocket(fuse.data.outside.replace('http', 'ws')); s.onerror = no; s.onopen = () => a.remove(); }), new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = no; i.src = fuse.data.outside; })];
   const done = await Promise.allSettled(tries);
   if (done.every(d => d.status === 'rejected') && !document.cookie) a.style.background = '#00f';
 })()</script>`
@@ -135,14 +143,15 @@ func TestAnimate_GivesThePageItsFilesAndNothingElse(t *testing.T) {
 	path := local(t, store, "out.mp4")
 	assertColor(t, green, pixel(t, path, 0, 0.1, 0.5))
 	assertColor(t, blue, pixel(t, path, 0, 0.75, 0.5))
-	assert.Zero(t, outside)
+	assert.Zero(t, outside.Load())
 }
 
 func TestAnimate_ReelDrawsEveryKindOfScene(t *testing.T) {
 	address := startBrowser(t)
 	store := newStore(t)
 	put(t, store, "a.png", halves(t, 90, 160))
-	out := run(t, media.Options{Files: store, BrowserURL: address}, media.AnimateFunctionID, map[string]any{
+	fonts := &googleFonts{}
+	out := run(t, media.Options{Files: store, BrowserURL: address, HTTPClient: fonts.client()}, media.AnimateFunctionID, map[string]any{
 		"output": "out.mp4", "fps": 10, "resolution": 240, "files": map[string]any{"a.png": "a.png"},
 		"data": map[string]any{
 			"brand": map[string]any{"name": "Acme", "logo": "a.png"}, "locale": "pt-BR",
@@ -161,6 +170,93 @@ func TestAnimate_ReelDrawsEveryKindOfScene(t *testing.T) {
 	require.NotContains(t, out.Data, "error")
 	assert.InDelta(t, 5.4, out.Data["duration"], 0.001)
 	assert.Equal(t, []any{240, 426}, []any{out.Data["width"], out.Data["height"]})
+	assert.Equal(t, []string{"fonts.googleapis.com/css?family=Lexend:700,400,300", "fonts.gstatic.com/s/lexend/bold.ttf"}, fonts.asked())
+}
+
+// googleFonts answers as Google Fonts does, with the Go font for every family but "Nope".
+type googleFonts struct {
+	mu       sync.Mutex
+	requests []string
+	agents   []string
+	down     bool
+}
+
+func (g *googleFonts) client() *http.Client { return &http.Client{Transport: g} }
+
+func (g *googleFonts) asked() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.requests...)
+}
+
+func (g *googleFonts) RoundTrip(r *http.Request) (*http.Response, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.down {
+		return nil, errors.New("no route to host")
+	}
+	query, _ := url.QueryUnescape(r.URL.RawQuery)
+	g.requests = append(g.requests, strings.TrimSuffix(r.URL.Host+r.URL.Path+"?"+query, "?"))
+	g.agents = append(g.agents, r.UserAgent())
+	w := httptest.NewRecorder()
+	family, _, _ := strings.Cut(r.URL.Query().Get("family"), ":")
+	switch {
+	case family == "Nope":
+		w.WriteHeader(http.StatusBadRequest)
+	case family != "":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		for _, face := range []string{"400;src:url(https://fonts.gstatic.com/s/%[2]s/regular.ttf)", "700;src:url(https://fonts.gstatic.com/s/%[2]s/bold.ttf)"} {
+			_, _ = fmt.Fprintf(w, "@font-face{font-family:'%[1]s';font-weight:"+face+"}\n", family, strings.ToLower(strings.ReplaceAll(family, " ", "")))
+		}
+	default:
+		w.Header().Set("Content-Type", "font/ttf")
+		_, _ = w.Write(gobold.TTF)
+	}
+	return w.Result(), nil
+}
+
+func TestAnimate_LoadsGoogleFontsByTheirUsualAddress(t *testing.T) {
+	address := startBrowser(t)
+	// The page turns blue when the text has another width than with the font of the system.
+	page := style + `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Brand:wght@700&display=swap">
+<div id=a style="width:100%;height:100%;background:#f00"></div><span id=x style="font:700 40px monospace">illicit</span><span id=y style="font:700 40px Brand,monospace">illicit</span>
+<script>fuse.onFrame = () => { if (Math.abs(x.offsetWidth - y.offsetWidth) > 20) a.style.background = '#00f' }</script>`
+	store, fonts := newStore(t), &googleFonts{}
+
+	out := run(t, media.Options{Files: store, BrowserURL: address, BrowserTabs: 3, HTTPClient: fonts.client()}, media.AnimateFunctionID,
+		map[string]any{"html": page, "output": "out.mp4", "duration": 0.3, "fps": 10, "aspect": "1:1", "resolution": 240})
+
+	require.NotContains(t, out.Data, "error")
+	path := local(t, store, "out.mp4")
+	for frame := range 3 {
+		assertColor(t, blue, pixel(t, path, frame, 0.5, 0.9))
+	}
+	assert.Equal(t, []string{"fonts.googleapis.com/css2?family=Brand:wght@700&display=swap", "fonts.gstatic.com/s/brand/bold.ttf"}, fonts.asked())
+	assert.Contains(t, fonts.agents[0], "Chrome/")
+}
+
+func TestAnimate_SaysWhenAFontIsMissing(t *testing.T) {
+	address := startBrowser(t)
+	link := `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nope"><p>hi`
+	reel := func(font string) map[string]any {
+		return map[string]any{"data": map[string]any{"brand": map[string]any{"font": font}, "scenes": []any{"Hi"}}}
+	}
+	for name, test := range map[string]struct {
+		input map[string]any
+		down  bool
+		want  string
+	}{
+		"page":         {map[string]any{"html": link, "duration": 1}, false, "google fonts has no such font"},
+		"reel":         {reel("Nope"), false, "google fonts has no such font"},
+		"missing file": {reel("brand.woff2"), false, "brand.font: brand.woff2 is not in files"},
+		"no network":   {reel("Brand"), true, "google fonts did not answer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fonts := &googleFonts{down: test.down}
+			assert.Contains(t, fail(t, media.Options{Files: newStore(t), BrowserURL: address, HTTPClient: fonts.client()}, media.AnimateFunctionID, small(test.input)), test.want)
+		})
+	}
 }
 
 func TestAnimate_SaysWhatIsWrongWithThePage(t *testing.T) {
@@ -177,10 +273,15 @@ func TestAnimate_SaysWhatIsWrongWithThePage(t *testing.T) {
 		"reel wrong scene":    {map[string]any{"data": map[string]any{"scenes": []any{map[string]any{"type": "dance"}}}}, "scene 1 has the type dance"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			test.input["output"], test.input["fps"], test.input["resolution"] = "out.mp4", 10, 240
-			assert.Contains(t, fail(t, media.Options{Files: newStore(t), BrowserURL: address}, media.AnimateFunctionID, test.input), test.want)
+			assert.Contains(t, fail(t, media.Options{Files: newStore(t), BrowserURL: address, HTTPClient: (&googleFonts{}).client()}, media.AnimateFunctionID, small(test.input)), test.want)
 		})
 	}
+}
+
+// small makes the video of a test quick to draw.
+func small(input map[string]any) map[string]any {
+	input["output"], input["fps"], input["resolution"] = "out.mp4", 10, 240
+	return input
 }
 
 func TestAnimate_RefusesInputsItCannotUse(t *testing.T) {
@@ -308,4 +409,25 @@ func TestAnimate_StopsWithTheWorkflow(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("it went on after the workflow was cancelled")
 	}
+}
+
+func TestRender_CaptionsInAGoogleFont(t *testing.T) {
+	requireFFmpeg(t)
+	store, fonts := newStore(t, "blue.mp4"), &googleFonts{}
+	input := func(font string) map[string]any {
+		return map[string]any{
+			"scenes": []any{"blue.mp4"}, "resolution": 240, "output": "v.mp4",
+			"captions":     []any{map[string]any{"start": 0, "end": 1, "text": "IIIIII"}},
+			"captionStyle": map[string]any{"position": "middle", "size": 20, "color": "#ffff00", "font": font},
+		}
+	}
+
+	out := run(t, media.Options{Files: store, HTTPClient: fonts.client()}, media.RenderFunctionID, input("Brand Sans"))
+	missing := fail(t, media.Options{Files: store, HTTPClient: fonts.client()}, media.RenderFunctionID, input("Nope"))
+
+	require.NotContains(t, out.Data, "error")
+	assert.True(t, hasYellow(t, local(t, store, "v.mp4"), 10))
+	assert.Equal(t, []string{"fonts.googleapis.com/css?family=Brand Sans:700,400,300", "fonts.gstatic.com/s/brandsans/bold.ttf"}, fonts.asked()[:2])
+	assert.NotContains(t, fonts.agents[0], "Chrome/")
+	assert.Contains(t, missing, "captionStyle.font: google fonts has no such font")
 }

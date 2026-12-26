@@ -40,7 +40,7 @@ var (
 	errBothPages  = errors.New("give html or template, not both")
 )
 
-//go:embed motion/*.html motion/*.woff2
+//go:embed motion/*.html
 var templates embed.FS
 
 var templateNames = []string{"reel"}
@@ -49,9 +49,9 @@ func animateMetadata() workflow.FunctionMetadata {
 	return pdf.Metadata([]workflow.ParameterSchema{
 		required("output", "string", "Key to write the video to. It ends with .mp4"),
 		pdf.Param("template", "string", "A ready animation: "+strings.Join(templateNames, ", ")+" (default reel). Its texts and scenes go in data", nil),
-		pdf.Param("html", "string", "A page of your own instead of the template: its HTML, or the key of an .html file. It animates with CSS or JavaScript, and reads window.fuse", nil),
+		pdf.Param("html", "string", "A page of your own instead of the template: its HTML, or the key of an .html file. It animates with CSS or JavaScript, and reads window.fuse. Google Fonts work by their usual address", nil),
 		pdf.Param("data", "map", "What the page shows. It is window.fuse.data", nil),
-		pdf.Param("files", "map", "Files the page may use, as name and key, such as {\"photo.jpg\": \"shorts/photo.jpg\"}. The page finds them at files/<name>. It reaches nothing else", nil),
+		pdf.Param("files", "map", "Files the page may use, as name and key, such as {\"photo.jpg\": \"shorts/photo.jpg\"}. The page finds them at files/<name>. Besides Google Fonts, it reaches nothing else", nil),
 		pdf.Param("duration", "float64", "Seconds. Required for a page that does not set fuse.duration", nil),
 		pdf.Param("aspect", "string", "Shape: 9:16 (default), 16:9, 1:1 or 4:5. The shorter side of the page has 1080 CSS pixels", "9:16"),
 		pdf.Param("resolution", "int", "Pixels of the shorter side of the video, 240 to 2160 (default 1080)", 1080),
@@ -114,6 +114,7 @@ func (m *motion) read(ctx context.Context, input *workflow.FunctionInput) error 
 	shape := shapes[f.aspect]
 	m.spec.width, m.spec.height = even(pageSide*shape[0]), even(pageSide*shape[1])
 	m.spec.scale = float64(m.width) / float64(m.spec.width)
+	m.spec.fonts = newGoogleFonts(m.HTTPClient)
 	if err := m.readPage(ctx, input); err != nil {
 		return err
 	}
@@ -155,21 +156,11 @@ func (m *motion) readPage(ctx context.Context, input *workflow.FunctionInput) er
 	if !slices.Contains(templateNames, name) {
 		return fmt.Errorf("template %q: %w, use %s", name, errTemplate, strings.Join(templateNames, ", "))
 	}
-	entries, err := templates.ReadDir(strings.TrimSuffix(templateDir, "/"))
+	data, err := templates.ReadFile(templateDir + name + ".html")
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		data, err := templates.ReadFile(templateDir + e.Name())
-		if err != nil {
-			return err
-		}
-		if e.Name() == name+".html" {
-			m.spec.assets[""] = newAsset(e.Name(), data)
-		} else if path.Ext(e.Name()) == ".woff2" {
-			m.spec.assets[e.Name()] = newAsset(e.Name(), data)
-		}
-	}
+	m.spec.assets[""] = newAsset("page.html", data)
 	return nil
 }
 

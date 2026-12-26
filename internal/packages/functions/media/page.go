@@ -13,10 +13,12 @@ import (
 
 const (
 	// pageAddress is where the browser thinks the page is. The name can never exist, and every
-	// request is answered here, so a page reaches no network.
+	// request is answered here, so a page reaches no network. Fonts of Google Fonts are the one thing
+	// that Fuse gets for it.
 	pageAddress = "https://motion.invalid/"
 	// pagePolicy closes what requests do not go through: new windows, web sockets and WebRTC.
-	pagePolicy = "sandbox allow-scripts allow-same-origin; default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; webrtc 'block'"
+	pagePolicy = "sandbox allow-scripts allow-same-origin; default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; " +
+		"style-src 'self' data: blob: 'unsafe-inline' https://" + fontStyles + "; font-src 'self' data: blob: https://" + fontFiles + "; webrtc 'block'"
 
 	loadTimeout  = time.Minute
 	frameTimeout = 30 * time.Second
@@ -45,6 +47,7 @@ type pageSpec struct {
 	scale         float64
 	config        map[string]any   // window.fuse
 	assets        map[string]asset // by path, and the page itself is ""
+	fonts         *googleFonts
 }
 
 // page is one tab of the browser.
@@ -53,6 +56,7 @@ type page struct {
 	target  string
 	session string
 	assets  map[string]asset
+	fonts   *googleFonts
 	ctx     context.Context
 	fail    context.CancelCauseFunc
 	seconds float64 // the length the page asked for, or 0
@@ -60,7 +64,7 @@ type page struct {
 
 // openPage opens a tab, loads the page and waits until it is ready for its first frame.
 func openPage(ctx context.Context, d *devtools, space string, spec pageSpec) (*page, error) {
-	p := &page{browser: d, assets: spec.assets}
+	p := &page{browser: d, assets: spec.assets, fonts: spec.fonts}
 	p.ctx, p.fail = context.WithCancelCause(ctx)
 	if err := p.open(space, spec); err != nil {
 		p.close()
@@ -133,13 +137,10 @@ func (p *page) event(method string, params json.RawMessage) {
 	}
 }
 
-// answer gives the tab one of the files of the page, and refuses everything else.
+// answer gives the tab one of the files of the page or a font, and refuses everything else.
 func (p *page) answer(id, address string) {
-	name, ours := strings.CutPrefix(address, pageAddress)
-	name, _, _ = strings.Cut(name, "?")
-	name, _, _ = strings.Cut(name, "#")
-	file, known := p.assets[name]
-	if !ours || !known {
+	file, known := p.file(address)
+	if !known {
 		_, _ = p.browser.send(p.ctx, p.session, "Fetch.failRequest", map[string]any{"requestId": id, "errorReason": "BlockedByClient"})
 		return
 	}
@@ -149,8 +150,26 @@ func (p *page) answer(id, address string) {
 			header("Content-Type", file.contentType),
 			header("Content-Security-Policy", pagePolicy),
 			header("X-DNS-Prefetch-Control", "off"),
+			header("Access-Control-Allow-Origin", "*"),
 		},
 	})
+}
+
+func (p *page) file(address string) (asset, bool) {
+	if fromGoogleFonts(address) {
+		font, err := p.fonts.get(p.ctx, address, browserAgent)
+		if err != nil {
+			// The browser would use another font and say nothing.
+			p.fail(err)
+			return asset{}, false
+		}
+		return font.asset(), true
+	}
+	name, ours := strings.CutPrefix(address, pageAddress)
+	name, _, _ = strings.Cut(name, "?")
+	name, _, _ = strings.Cut(name, "#")
+	file, known := p.assets[name]
+	return file, ours && known
 }
 
 func header(name, value string) map[string]any { return map[string]any{"name": name, "value": value} }

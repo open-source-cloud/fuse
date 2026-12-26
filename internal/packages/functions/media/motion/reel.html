@@ -6,7 +6,6 @@
 -->
 <meta charset="utf-8">
 <style>
-  @font-face { font-family: Reel; src: url(lexend-700.woff2); font-weight: 700 }
   html, body { margin: 0; background: #000 }
   canvas { display: block; width: 100vw; height: 100vh }
 </style>
@@ -14,7 +13,7 @@
 <script>
 'use strict';
 const { data, files, width: W, height: H, fps } = fuse;
-const brand = { background: '#120d1f', text: '#ffffff', accent: '#5dddfa', ...data.brand };
+const brand = { background: '#120d1f', text: '#ffffff', accent: '#5dddfa', font: 'Lexend', ...data.brand };
 const SCENES = (data.scenes || []).map(s => (typeof s === 'string' ? { type: 'text', text: s } : s));
 if (!SCENES.length) throw new Error('data.scenes needs at least one scene');
 
@@ -60,7 +59,10 @@ const noShadow = () => { x.shadowColor = 'transparent'; x.shadowBlur = x.shadowO
 const saved = draw => { x.save(); draw(); x.restore(); };
 
 // ---------------------------------------------------------------- letters
-const font = size => `700 ${size}px Own, Reel, sans-serif`;
+// brand.font is one of the files, or the name of a font of Google Fonts.
+const family = files[brand.font] ? 'Own' : brand.font;
+let weight = 700; // or the boldest the font has, since the browser would smear a lighter one
+const font = size => `${weight} ${size}px "${family}", sans-serif`;
 const spacing = -0.02;
 const layouts = new Map();
 // *Words between stars* get the accent color.
@@ -539,9 +541,22 @@ function frame(t) {
   screen2d.globalAlpha = 1; screen2d.globalCompositeOperation = 'source-over';
 }
 
+async function loadFont() {
+  if (files[brand.font]) document.fonts.add(await new FontFace(family, `url(${files[brand.font]})`).load());
+  else {
+    if (!/^[a-z0-9 ]+$/i.test(family)) throw new Error(`brand.font: ${family} is not in files`);
+    await new Promise((done, fail) => {
+      const styles = document.createElement('link');
+      Object.assign(styles, { rel: 'stylesheet', href: `https://fonts.googleapis.com/css?family=${encodeURIComponent(family)}:700,400,300`, onload: done, onerror: () => fail(new Error(`brand.font: Google Fonts did not give ${family}`)) });
+      document.head.append(styles);
+    });
+  }
+  weight = Math.max(...[...document.fonts].map(face => parseInt(face.weight) || 400));
+  await document.fonts.load(font(100), JSON.stringify(data)); // only the parts with these letters
+}
+
 fuse.ready = (async () => {
-  await document.fonts.load(font(100));
-  if (brand.font) document.fonts.add(await new FontFace('Own', `url(${files[brand.font] ?? brand.font})`).load());
+  await loadFont();
   await Promise.all(Object.entries(files).filter(([name]) => name !== brand.font).map(async ([name, address]) => {
     const image = new Image();
     image.src = address;

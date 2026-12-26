@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
@@ -67,6 +68,8 @@ type Options struct {
 	BrowserToken string
 	// BrowserTabs is how many tabs draw one video.
 	BrowserTabs int
+	// HTTPClient gets fonts from Google Fonts. The default is http.DefaultClient.
+	HTTPClient *http.Client
 }
 
 type mediaPkg struct {
@@ -85,6 +88,9 @@ func New(opts Options) *workflow.Package {
 	setDefault(&opts.MaxDiskMB, DefaultMaxDiskMB)
 	setDefault(&opts.MaxDuration, DefaultMaxDuration)
 	setDefault(&opts.BrowserTabs, DefaultBrowserTabs)
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = http.DefaultClient
+	}
 	m := &mediaPkg{Options: opts, slots: make(chan struct{}, opts.MaxConcurrent)}
 	return workflow.NewPackage(PackageID,
 		workflow.NewFunction(InfoFunctionID, infoMetadata(), m.async(info)),

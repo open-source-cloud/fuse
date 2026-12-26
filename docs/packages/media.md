@@ -75,7 +75,7 @@ A scene is the key of a file, or an object:
 | `ducking` | `true` | Lowers the music while a voice speaks |
 | `loudness` | `-14` | Loudness of the whole video in LUFS. `0` leaves it as it is |
 | `captions` | | Key of an `.srt` or `.vtt` file, or a list of `{"start": 0, "end": 2.5, "text": "..."}` |
-| `captionStyle` | | `position` (`bottom`, `middle`, `top`), `size` (percentage of the shorter side), `color`, `outline`, `uppercase` and `font` (key of a `.ttf` or `.otf` file) |
+| `captionStyle` | | `position` (`bottom`, `middle`, `top`), `size` (percentage of the shorter side), `color`, `outline`, `uppercase` and `font`: the name of a font of [Google Fonts](https://fonts.google.com), or the key of a `.ttf` or `.otf` file |
 | `logo` | | Image to put over a corner |
 | `logoPosition` | `top-right` | `top-right`, `top-left`, `bottom-right` or `bottom-left` |
 | `logoWidth` | `15` | Percentage of the width of the picture |
@@ -85,8 +85,9 @@ each one in the video.
 
 The video is H.264 with AAC sound, which phones, browsers and social networks play. Captions become part of the
 picture, and in an upright video they stay above the bottom fifth, where apps put their buttons. Use `caption` in the
-scenes or `captions`: with both, both are shown. Give a font of your own for text the included one does not have, such
-as Chinese.
+scenes or `captions`: with both, both are shown. For text the included font does not have, name one
+that has it in `captionStyle.font`. Chinese, Japanese and Korean need a font file, because Google Fonts sends those in
+small parts, which captions cannot use.
 
 ## `animate`
 
@@ -139,7 +140,7 @@ color. `seconds` changes the length of any scene.
 | `bars` | `title`, `bars` (`label`, `value`, `highlight`), `prefix`, `suffix`, `decimals` |
 | `end` | `name`, `logo`, `tagline`. Only as the last scene |
 
-`brand` takes `name`, `logo`, `background`, `text`, `accent`, `soft` (the color of cards, a white that goes with the background when you leave it out) and `font` (a file in `files`).
+`brand` takes `name`, `logo`, `background`, `text`, `accent`, `soft` (the color of cards, a white that goes with the background when you leave it out) and `font`: the name of a font of [Google Fonts](https://fonts.google.com), such as `Poppins` (default `Lexend`), or a file in `files`.
 `locale`, such as `pt-BR`, is how numbers are written.
 
 ### A page of your own
@@ -158,8 +159,19 @@ canvas: its clock moves only when Fuse asks for the next frame.
 </script>
 ```
 
-`fuse` also has `files`, `width`, `height`, `fps` and `time`. The page finds its files at `files/<name>` and reaches
-nothing else: put libraries such as GSAP or three.js in `files`. A video inside the page does not follow the clock, so
+Fonts of [Google Fonts](https://fonts.google.com) work by their usual address, with nothing to download first:
+
+```html
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700">
+<style>h1 { font: 700 90px Caveat }</style>
+```
+
+Fuse gets them for the page, so the server must reach `fonts.googleapis.com` and `fonts.gstatic.com`. When a font does
+not exist or does not arrive, the function fails and says which. For text on a canvas, wait for the font with
+`document.fonts.load`, as above.
+
+`fuse` also has `files`, `width`, `height`, `fps` and `time`. The page finds its files at `files/<name>` and, besides
+those fonts, reaches nothing else: put libraries such as GSAP or three.js in `files`. A video inside the page does not follow the clock, so
 use its frames as images, or put it in `render`.
 
 ### The browser

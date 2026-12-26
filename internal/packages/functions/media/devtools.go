@@ -19,6 +19,8 @@ const (
 	dialTimeout = 30 * time.Second
 	// maxMessage is the largest answer of the browser, which is one frame in base64.
 	maxMessage = 64 << 20
+	// writeTimeout is for a command on its way to the browser, with a file of the page in it.
+	writeTimeout = 30 * time.Second
 )
 
 var (
@@ -193,7 +195,13 @@ func (d *devtools) send(ctx context.Context, session, method string, params any)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.conn.Write(ctx, websocket.MessageText, data); err != nil {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	// The connection closes when the context of a write ends, and the other tabs still use it.
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	if err := d.conn.Write(writeCtx, websocket.MessageText, data); err != nil {
 		return nil, fmt.Errorf("%s: %w", method, errors.Join(ErrBrowserGone, ctx.Err()))
 	}
 	return answer, nil
