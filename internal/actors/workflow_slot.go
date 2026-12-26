@@ -7,7 +7,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -130,7 +129,7 @@ func (a *WorkflowHandler) releaseSlot() {
 }
 
 func (a *WorkflowHandler) notifyQueue() {
-	if err := a.Send(gen.Atom(actornames.ConcurrencyQueueName), concurrencyQueueNowMsg{}); err != nil {
+	if err := a.Send(actornames.ConcurrencyQueueName, concurrencyQueueNowMsg{}); err != nil {
 		a.Log().Error("failed to notify the concurrency queue: %s", err)
 	}
 }
@@ -151,7 +150,7 @@ func (a *WorkflowHandler) handleMsgWhileWaiting(msg messaging.Message) {
 		a.cancelWorkflow(false)
 	default:
 		// It was admitted meanwhile, so the cancel is for the next instance.
-		if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+		if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 			a.Log().Error("failed to pass on the cancel of workflow %s: %s", a.workflow.ID(), err)
 		}
 	}

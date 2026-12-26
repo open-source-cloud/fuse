@@ -76,6 +76,9 @@ func (h *RollbackSchemaHandler) HandlePost(from gen.PID, w http.ResponseWriter, 
 		if errors.Is(err, repositories.ErrGraphNotFound) {
 			return h.SendNotFound(w, "schema not found", EmptyFields)
 		}
+		if isInvalidSchema(err) {
+			return h.SendBadRequest(w, err, []string{"version"})
+		}
 		return h.SendInternalError(w, err)
 	}
 

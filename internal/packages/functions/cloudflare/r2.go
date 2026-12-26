@@ -30,7 +30,7 @@ func (k *kit) r2() *workflow.Package {
 		cloud.Param(inputToken, typeString, "Cloudflare API token with R2 permission. Map it from a credential", nil),
 		cloud.Param("accessKeyId", typeString, "Access key id of an R2 token, with secretAccessKey instead of apiToken", nil),
 		cloud.Param("secretAccessKey", typeString, "Secret access key of an R2 token. Map it from a credential", nil),
-		cloud.Param("jurisdiction", typeString, "Jurisdiction of the bucket, when it was created with one: eu, us or fedramp", nil),
+		cloud.Param("jurisdiction", typeString, "Jurisdiction of the bucket, when it was created with one: eu, us or fedramp", nil).OneOf("eu", "us", "fedramp"),
 	}
 	open := func(ctx context.Context, input *workflow.FunctionInput) (cloud.Storage, error) {
 		return k.openR2(ctx, input)

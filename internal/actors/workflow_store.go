@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"ergo.services/ergo/gen"
-
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -74,7 +72,7 @@ func (a *WorkflowHandler) leave(err error) {
 // it knows which steps to undo.
 func (a *WorkflowHandler) failAgain(id workflow.ID, reason string) {
 	msg := admittedWorkflow{schemaID: a.workflow.Schema().ID, workflowID: id, failure: reason}
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 		a.Log().Error("failed to ask for the end of workflow %s: %s", id, err)
 	}
 }
@@ -103,13 +101,18 @@ func (a *WorkflowHandler) persistJournal() {
 // workflow goes on.
 func (a *WorkflowHandler) storeOrLog(what string, write func() error) {
 	err := a.store(write)
-	switch {
-	case err == nil:
-	case errors.Is(err, errOwnedElsewhere), errors.Is(err, errEngineStops):
-		a.leave(err)
-	default:
+	if err != nil && !a.leaves(err) {
 		a.Log().Error("failed to store the %s of workflow %s: %s", what, a.workflow.ID(), err)
 	}
+}
+
+// leaves stops this instance when err says that the workflow goes on elsewhere or later.
+func (a *WorkflowHandler) leaves(err error) bool {
+	if !errors.Is(err, errOwnedElsewhere) && !errors.Is(err, errEngineStops) {
+		return false
+	}
+	a.leave(err)
+	return true
 }
 
 // store makes a write, again and again while the storage does not answer. Before each try it makes sure

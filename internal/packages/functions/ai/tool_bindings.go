@@ -42,6 +42,8 @@ type toolBinding struct {
 
 // boundTool is a resolved binding, ready to run.
 type boundTool struct {
+	name    string         // as the node wrote it, may be empty
+	written map[string]any // bound inputs as the node wrote them, with references
 	values  map[string]any // bound inputs; resolved references are secrets.SecretValue
 	secrets []string       // resolved reference values, removed from what goes back to the model
 }
@@ -126,7 +128,7 @@ func (e *agentExecutor) loadBoundTools(ctx context.Context) error {
 }
 
 func (e *agentExecutor) resolveBinding(ctx context.Context, b toolBinding) (boundTool, error) {
-	bt := boundTool{values: make(map[string]any, len(b.Bind))}
+	bt := boundTool{name: b.Name, written: b.Bind, values: make(map[string]any, len(b.Bind))}
 	for name, v := range b.Bind {
 		s, ok := v.(string)
 		if !ok || (!secrets.HasSecretRef(s) && !secrets.HasCredentialRef(s)) {

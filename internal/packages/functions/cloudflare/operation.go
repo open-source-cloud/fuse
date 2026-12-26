@@ -78,6 +78,12 @@ func codeParam(name, typ, description string) param {
 	return param{ParameterSchema: cloud.Param(name, typ, description, nil), in: inCode}
 }
 
+// oneOf lists the only values that the API takes.
+func (p param) oneOf(values ...string) param {
+	p.ParameterSchema = p.OneOf(values...)
+	return p
+}
+
 func (p param) needed() param {
 	p.Required = true
 	return p

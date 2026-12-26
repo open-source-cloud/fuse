@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/cluster"
 	"github.com/open-source-cloud/fuse/internal/repositories"
@@ -28,7 +27,7 @@ const (
 
 // tellPeers asks for a notice to the other nodes. Without a cluster there is no actor to take it.
 func tellPeers(sender signalSender, kind string) {
-	_ = sender.Send(gen.Atom(actornames.PeerNoticesName), cluster.Publish{Kind: kind})
+	_ = sender.Send(actornames.PeerNoticesName, cluster.Publish{Kind: kind})
 }
 
 // deliverSignal hands a signal to the workflow it is for (#103). Without a signal store

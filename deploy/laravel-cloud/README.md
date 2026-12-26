@@ -45,6 +45,9 @@ static `./app` binary. A plain `go build ./cmd/fuse` fails on a fresh clone with
 image. The PDF functions work, and `ocr/datalab` covers scans
 ([OCR package](../../docs/packages/ocr.md)).
 
+The [media package](../../docs/packages/media.md) needs FFmpeg. Turn on the
+[FFmpeg add-on](https://cloud.laravel.com/docs/build-add-ons) in the build configuration of the environment and deploy again.
+
 ## Environment variables
 
 | Variable | Value | Why |

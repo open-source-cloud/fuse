@@ -60,12 +60,39 @@ func TestResume_RunsOnlyTheLoop_WhenAStepOfAnItemEndedAndStartedNothing(t *testi
 	assert.Equal(t, loop.FunctionExecID, run.FunctionExecID)
 }
 
-func TestThreads_ANewIDIsAboveAllOthers(t *testing.T) {
+func TestThreads_ADynamicIDIsAboveTheGraphAndFree(t *testing.T) {
+	const lastStatic = 7
 	threads := newThreads()
-	threads.New(7, workflow.NewExecID(7))
 	threads.New(3, workflow.NewExecID(3))
 
-	assert.Equal(t, uint16(8), threads.AllocateDynamicID())
+	first, ok := threads.AllocateDynamicID(lastStatic)
+	require.True(t, ok)
+	assert.Equal(t, uint16(lastStatic+1), first)
+
+	threads.New(first, workflow.NewExecID(first))
+	for range 3 * 4096 { // more iterations than there are IDs
+		id, ok := threads.AllocateDynamicID(lastStatic)
+		require.True(t, ok)
+		require.Greater(t, id, first, "taken, or it belongs to a node that did not start yet")
+		execID := workflow.NewExecID(id)
+		require.Equal(t, id, execID.Thread(), "the exec ID names the thread")
+		threads.New(id, execID)
+		threads.Remove(id)
+	}
+}
+
+func TestThreads_NoIDIsLeft(t *testing.T) {
+	const lastStatic = 4095 - 2
+	threads := newThreads()
+	for range 2 {
+		id, ok := threads.AllocateDynamicID(lastStatic)
+		require.True(t, ok)
+		threads.New(id, workflow.NewExecID(id))
+	}
+
+	_, ok := threads.AllocateDynamicID(lastStatic)
+
+	assert.False(t, ok)
 }
 
 func TestHandleNodeFailure_WaitsLongerBeforeEachTry(t *testing.T) {

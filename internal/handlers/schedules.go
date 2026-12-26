@@ -238,7 +238,7 @@ func (h *scheduleHandler) sendChanged(w http.ResponseWriter, info *services.Sche
 
 // wakeScheduler makes the change take effect now. Without it the scheduler sees it at its next check.
 func (h *Handler) wakeScheduler() {
-	if err := h.Send(gen.Atom(actornames.CronSchedulerName), messaging.NewScheduleChangedMessage()); err != nil {
+	if err := h.Send(actornames.CronSchedulerName, messaging.NewScheduleChangedMessage()); err != nil {
 		h.Log().Warning("failed to wake the cron scheduler: %s", err)
 	}
 }

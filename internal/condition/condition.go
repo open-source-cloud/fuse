@@ -14,6 +14,7 @@ import (
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/conf"
+	"github.com/expr-lang/expr/vm"
 	"github.com/expr-lang/expr/vm/runtime"
 )
 
@@ -44,6 +45,12 @@ func EvalBool(code string, env map[string]any) (bool, error) {
 	return value, nil
 }
 
+// CheckBool compiles code, which must return true or false, without running it. env has the names it can use.
+func CheckBool(code string, env map[string]any) error {
+	_, err := compile(code, env, func() error { return nil }, expr.AsBool())
+	return err
+}
+
 func eval(code string, env map[string]any, timeout time.Duration, opts ...expr.Option) (any, error) {
 	var deadline time.Time
 	step := func() error {
@@ -52,12 +59,9 @@ func eval(code string, env map[string]any, timeout time.Duration, opts ...expr.O
 		}
 		return nil
 	}
-	opts = append([]expr.Option{expr.Env(env)}, append(opts, LoopSteps(step), expr.DisableBuiltin("uniq"),
-		expr.Function("uniq", func(args ...any) (any, error) { return uniq(args[0], step) }, new(func(any) []any)),
-	)...)
-	program, err := expr.Compile(code, opts...)
+	program, err := compile(code, env, step, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to compile expression %q: %w", code, err)
+		return nil, err
 	}
 	deadline = time.Now().Add(timeout)
 	result, err := expr.Run(program, env)
@@ -69,6 +73,17 @@ func eval(code string, env map[string]any, timeout time.Duration, opts ...expr.O
 		return nil, fmt.Errorf("failed to evaluate expression %q: %w", code, err)
 	}
 	return result, nil
+}
+
+func compile(code string, env map[string]any, step func() error, opts ...expr.Option) (*vm.Program, error) {
+	opts = append([]expr.Option{expr.Env(env)}, append(opts, LoopSteps(step), expr.DisableBuiltin("uniq"),
+		expr.Function("uniq", func(args ...any) (any, error) { return uniq(args[0], step) }, new(func(any) []any)),
+	)...)
+	program, err := expr.Compile(code, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile expression %q: %w", code, err)
+	}
+	return program, nil
 }
 
 // LoopSteps is an expr option that calls step on every pass of map, filter, reduce and the other

@@ -39,7 +39,7 @@ const (
 
 var csvParams = []workflow.ParameterSchema{
 	param("delimiter", "string", "Field delimiter: , (default), ; or \\t", ","),
-	param("encoding", "string", "Text encoding: utf-8 (default), latin1 (ISO-8859-1) or windows-1252", "utf-8"),
+	param("encoding", "string", "Text encoding: utf-8 (default), latin1 (ISO-8859-1) or windows-1252", "utf-8").OneOf("utf-8", "latin1", "windows-1252"),
 }
 
 func csvReadMetadata() workflow.FunctionMetadata {
@@ -48,7 +48,7 @@ func csvReadMetadata() workflow.FunctionMetadata {
 		param("content", "string", "Inline CSV text, used when file is not set", nil),
 		headerParam,
 		param("limit", "int", "Maximum rows to read (default 10000). With output file: default every row", nil),
-		param("output", "string", "values (default) returns the rows. file writes them to a file and returns rowsFile, for sets of rows too large to pass between nodes. It needs a header", "values"),
+		param("output", "string", "values (default) returns the rows. file writes them to a file and returns rowsFile, for sets of rows too large to pass between nodes. It needs a header", "values").OneOf("values", "file"),
 		param("rowsKey", "string", "With output file: key to keep the file of rows under. Default: a temporary file, deleted with the execution", nil),
 	}
 	output := slices.Concat(readOutput, []workflow.ParameterSchema{

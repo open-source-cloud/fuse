@@ -187,10 +187,17 @@ const WebhookFormatPubSub = "pubsub"
 
 // EventConfig defines event trigger parameters
 type EventConfig struct {
-	// EventType is the event name to listen for (e.g., "workflow.completed", "order.created")
+	// EventType is the event to listen for: "workflow.completed", "workflow.failed",
+	// "workflow.cancelled", or "workflow.ended" for any of the three.
 	EventType string `json:"eventType" validate:"required"`
-	// Filter is an optional expr-lang expression to filter matching events
+	// Workflows are the ids of the workflows to follow. Empty follows all the others, and the input
+	// then says which one ended and not what it gave (ADR-0113).
+	Workflows []string `json:"workflows,omitempty" validate:"omitempty,max=100,dive,required"`
+	// Filter is an optional expr-lang expression over the fields of the event
 	Filter string `json:"filter,omitempty"`
+	// Environment is the secret and credential environment for the runs. Empty means the engine's
+	// default environment.
+	Environment string `json:"environment,omitempty"`
 }
 
 // QueueConfig defines queue trigger parameters (ADR-0041). Each message starts one workflow

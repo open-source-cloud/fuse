@@ -27,7 +27,8 @@ type (
 		FindByID(id string, opts PackageOptions) (*workflow.Package, error)
 		Save(pkg *workflow.Package) (*workflow.Package, error)
 		RegisterInternalPackages() error
-		// LoadChanged registers the packages saved since the last call, by any replica.
+		// LoadChanged registers the packages saved since the last call, by any replica, and forgets the
+		// deleted ones.
 		LoadChanged() error
 	}
 	// DefaultPackageService is the default implementation of the PackageService interface
@@ -112,8 +113,8 @@ func (s *DefaultPackageService) Save(pkg *workflow.Package) (*workflow.Package, 
 	return pkg, nil
 }
 
-// LoadChanged registers the packages saved since the last call, by any replica. Built-in packages
-// are left out: their functions are in code.
+// LoadChanged registers the packages saved since the last call, by any replica, and forgets the deleted
+// ones. Built-in packages are left out: their functions are in code.
 func (s *DefaultPackageService) LoadChanged() error {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
@@ -137,7 +138,26 @@ func (s *DefaultPackageService) LoadChanged() error {
 		s.packageRegistry.Register(pkg)
 		s.loaded[id] = at
 	}
-	return errors.Join(failed...)
+	return errors.Join(append(failed, s.forgetDeleted(updated))...)
+}
+
+// forgetDeleted unregisters the packages that are not stored any more. One that is saved in this moment
+// may be forgotten too: the registry loads it again on its next use.
+func (s *DefaultPackageService) forgetDeleted(stored map[string]time.Time) error {
+	registered, err := s.packageRegistry.List()
+	if err != nil {
+		return err
+	}
+	for _, pkg := range registered {
+		if _, ok := stored[pkg.ID]; !ok && !packages.IsReservedID(pkg.ID) {
+			s.packageRegistry.Unregister(pkg.ID)
+		}
+	}
+	maps.DeleteFunc(s.loaded, func(id string, _ time.Time) bool {
+		_, ok := stored[id]
+		return !ok
+	})
+	return nil
 }
 
 // RegisterInternalPackages registers the internal packages to the registry (always) and the

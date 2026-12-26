@@ -24,7 +24,7 @@ func pivotMetadata() workflow.FunctionMetadata {
 		required("groupBy", "[]string", "Fields that identify a row of the result"),
 		required("column", typeString, "Field whose values become the names of the new columns, e.g. month"),
 		param("field", typeString, "Field to compute in each cell. Not needed for count", nil),
-		param("op", typeString, "What to compute: sum (default), count, countDistinct, avg, min, max, first, last or list", opSum),
+		param("op", typeString, "What to compute: sum (default), count, countDistinct, avg, min, max, first, last or list", opSum).OneOf(opSum, opCount, opCountDistinct, opAvg, opMin, opMax, opFirst, opLast, opList),
 	}, []workflow.ParameterSchema{
 		param("columns", "[]string", "The new columns, in order of first appearance", nil),
 	})
@@ -206,7 +206,7 @@ func unpivotItems(r *run) (map[string]any, error) {
 func fillMetadata() workflow.FunctionMetadata {
 	return largeMetadata([]workflow.ParameterSchema{
 		required("fields", "[]string", "Fields to fill where they are missing, null or empty text"),
-		param("method", typeString, "value (default) writes value, previous repeats the last value before it, mean writes the average of the field", fillValue),
+		param("method", typeString, "value (default) writes value, previous repeats the last value before it, mean writes the average of the field", fillValue).OneOf(fillValue, fillPrevious, fillMean),
 		param("value", typeAny, "What to write with method value", nil),
 		param("groupBy", "[]string", "With previous and mean: fields that form the groups the value is taken from", nil),
 	}, []workflow.ParameterSchema{

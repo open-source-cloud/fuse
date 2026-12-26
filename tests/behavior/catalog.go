@@ -75,7 +75,7 @@ var catalog = []area{
 		{text: "Limits, priorities and joined events count across replicas",
 			tests: []string{"TestMultiNode_ConcurrencyLimitCountsAcrossNodes", "TestMultiNode_PriorityDecidesWhoStartsFirst", "TestMultiNode_DebounceJoinsEventsOfAllNodes"}},
 		{text: "An answer, a cancel or a retry works on any replica",
-			tests: []string{"TestMultiNode_AwakeableResolvedOnNonOwnerNode", "TestMultiNode_CancelOnNonOwnerNode", "TestMultiNode_RetryOnNonOwnerNode"}},
+			tests: []string{"TestMultiNode_AwakeableResolvedOnNonOwnerNode", "TestMultiNode_AnswerByKeyOnNonOwnerNode", "TestMultiNode_CancelOnNonOwnerNode", "TestMultiNode_RetryOnNonOwnerNode"}},
 		{text: "A replica that the others cannot reach, with the database still there", missing: "needs a network that can be cut between containers"},
 	}},
 	{"How work comes in and goes out", []promise{

@@ -33,7 +33,7 @@ func domainOperations() []operation {
 		body("openTracking", typeBool, "open_tracking", "Count opened e-mails"),
 		body("clickTracking", typeBool, "click_tracking", "Count clicked links"),
 		body("trackingSubdomain", typeString, "tracking_subdomain", "Subdomain of the tracked links"),
-		body("tls", typeString, "tls", "opportunistic (default), or enforced to send only over TLS"),
+		body("tls", typeString, "tls", "opportunistic (default), or enforced to send only over TLS").oneOf("opportunistic", "enforced"),
 		body("capabilities", typeMap, "capabilities", "{\"sending\": \"enabled\", \"receiving\": \"disabled\"}"),
 	}
 	details := []output{
@@ -43,7 +43,7 @@ func domainOperations() []operation {
 	}
 	create := post("create", "/domains", "domain", append([]param{
 		body("name", typeString, "name", "The domain, such as mail.example.com").needed(),
-		body("region", typeString, "region", "us-east-1 (default), eu-west-1, sa-east-1 (São Paulo) or ap-northeast-1. It cannot change later"),
+		body("region", typeString, "region", "us-east-1 (default), eu-west-1, sa-east-1 (São Paulo) or ap-northeast-1. It cannot change later").oneOf("us-east-1", "eu-west-1", "sa-east-1", "ap-northeast-1"),
 		body("customReturnPath", typeString, "custom_return_path", "Subdomain for bounces. Default: send"),
 	}, changes...)...)
 	create.outputs = details
@@ -74,7 +74,7 @@ func webhookOperations() []operation {
 		get("get", "/webhooks/{webhookId}", []param{webhook}, idOutput("webhook"), out("endpoint", typeString, "endpoint", "Address"),
 			out("events", typeStrings, "events", "Events"), out("status", typeString, "status", "enabled or disabled")),
 		list("list", "/webhooks"),
-		patch("update", "/webhooks/{webhookId}", "webhook", webhook, endpoint, events, body("status", typeString, "status", "enabled or disabled")),
+		patch("update", "/webhooks/{webhookId}", "webhook", webhook, endpoint, events, body("status", typeString, "status", "enabled or disabled").oneOf("enabled", "disabled")),
 		remove("delete", "/webhooks/{webhookId}", "webhook", webhook),
 	}
 }
@@ -140,7 +140,7 @@ func apiOperations() []operation {
 			id: "request", run: callAPI,
 			params: []param{
 				code("path", typeString, "Path of the call, such as /logs").needed(),
-				code("method", typeString, "GET (default), POST, PUT, PATCH or DELETE"),
+				code("method", typeString, "GET (default), POST, PUT, PATCH or DELETE").oneOf(http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete),
 				code("query", typeMap, "Query parameters"),
 				code("body", typeAny, "JSON body, with the field names of Resend"),
 			},

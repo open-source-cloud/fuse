@@ -82,3 +82,34 @@ func TestHasLargeImage(t *testing.T) {
 		})
 	}
 }
+
+func TestLayoutText_ReadsTheLeftColumnFirst(t *testing.T) {
+	// The file stores the right column before the left one, as some gazettes do.
+	var content strings.Builder
+	want := make([]string, 0, 12)
+	for _, column := range []struct {
+		name string
+		x    int
+	}{{"right", 105}, {"left", 5}} {
+		for line := range 6 {
+			fmt.Fprintf(&content, "BT /F 5 Tf %d %d Td (%s column with line %d) Tj ET\n", column.x, 150-10*line, column.name, line)
+		}
+	}
+	for _, name := range []string{"left", "right"} {
+		for line := range 6 {
+			want = append(want, fmt.Sprintf("%s column with line %d", name, line))
+		}
+	}
+
+	err := engine.Read(context.Background(), onePage(content.String()), "", func(_ context.Context, doc *pdf.Document) error {
+		stored, err := doc.Text(0)
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(stored, "right"), "the file does have the right column first")
+		layout, err := doc.Layout(0)
+		require.NoError(t, err)
+
+		assert.Equal(t, strings.Join(want, "\n"), layout.Text())
+		return nil
+	})
+	require.NoError(t, err)
+}

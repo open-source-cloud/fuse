@@ -42,7 +42,7 @@ cluster:
   # -- If true with mode: standalone, helm render fails (peer list assumes StatefulSet DNS; Deployments use random pod names).
   # Ergo clustering is configured when mode: cluster regardless of this flag.
   enabled: false
-  # -- Peer discovery: static (Helm-generated CLUSTER_PEER_NODES) or etcd (BYO registrar for dynamic peers / HPA).
+  # -- Peer discovery: static (Helm-generated CLUSTER_PEER_NODES) or etcd (BYO registrar for dynamic peers / HPA, etcd 3.6 or newer).
   discoveryMode: static
   # -- etcd logical cluster name (ergo registrar key prefix); required for discoveryMode=etcd
   etcd:

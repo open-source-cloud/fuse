@@ -32,15 +32,17 @@ type (
 	RegisterPackageHandler struct {
 		Handler
 		packageService services.PackageService
+		packageRemover services.PackageRemover
 	}
 )
 
 // NewRegisterPackageHandler creates a new register package handler factory
-func NewRegisterPackageHandler(packageService services.PackageService) *RegisterPackageHandlerFactory {
+func NewRegisterPackageHandler(packageService services.PackageService, packageRemover services.PackageRemover) *RegisterPackageHandlerFactory {
 	return &RegisterPackageHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
 			return &RegisterPackageHandler{
 				packageService: packageService,
+				packageRemover: packageRemover,
 			}
 		},
 	}
@@ -141,4 +143,43 @@ func (h *RegisterPackageHandler) HandleGet(from gen.PID, w http.ResponseWriter, 
 	// Convert to DTO
 	pkgDTO := dtos.ToPackageDTO(pkg)
 	return h.SendJSON(w, http.StatusOK, pkgDTO)
+}
+
+// HandleDelete handles the DELETE request for the package endpoint (DELETE /packages/:packageID)
+// @Summary Delete a package
+// @Description Built-in packages cannot be deleted. A package is also kept, with 409, while a saved workflow has
+// @Description a step of it, or a workflow with open executions has one in any of its versions.
+// @Tags packages
+// @Produce json
+// @Param packageID path string true "Package ID"
+// @Success 200 {object} dtos.DeletePackageResponse
+// @Failure 400 {object} dtos.BadRequestError
+// @Failure 404 {object} dtos.NotFoundError
+// @Failure 409 {object} dtos.ErrorResponse
+// @Failure 500 {object} dtos.InternalServerErrorResponse
+// @Security BearerAuth
+// @Router /v1/packages/{packageID} [delete]
+func (h *RegisterPackageHandler) HandleDelete(_ gen.PID, w http.ResponseWriter, r *http.Request) error {
+	packageID, err := h.GetPathParam(r, "packageID")
+	if err != nil {
+		return h.SendBadRequest(w, err, []string{"packageID is required"})
+	}
+
+	err = h.packageRemover.Delete(packageID)
+	var inUse *services.PackageInUseError
+	switch {
+	case errors.As(err, &inUse):
+		return h.SendJSON(w, http.StatusConflict, dtos.ErrorResponse{Message: inUse.Error(), Code: PackageInUse, Fields: inUse.UsedBy})
+	case errors.Is(err, packages.ErrReservedPackageID):
+		return h.SendBadRequest(w, err, []string{"packageID"})
+	case errors.Is(err, repositories.ErrPackageNotFound):
+		return h.SendNotFound(w, fmt.Sprintf("package %s not found", packageID), []string{"packageID"})
+	case err != nil:
+		h.Log().Error("failed to delete package %s: %s", packageID, err)
+		return h.SendInternalError(w, err)
+	}
+
+	h.Log().Info("deleted package %s", packageID)
+	tellPeers(h, cluster.NoticePackageSaved)
+	return h.SendJSON(w, http.StatusOK, dtos.DeletePackageResponse{PackageID: packageID})
 }

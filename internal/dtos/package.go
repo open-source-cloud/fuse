@@ -11,6 +11,11 @@ type RegisterPackageResponse struct {
 	PackageID string `json:"packageId" example:"my-package"`
 }
 
+// DeletePackageResponse is the answer after a package was deleted.
+type DeletePackageResponse struct {
+	PackageID string `json:"packageId" example:"my-package"`
+}
+
 // PackageListResponse represents a paginated list of packages
 type PackageListResponse struct {
 	Metadata PaginationMetadata `json:"metadata"`

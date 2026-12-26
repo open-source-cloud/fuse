@@ -104,7 +104,7 @@ func (a *ConcurrencyQueue) closeDebounces() {
 	closed, err := a.debounces.Close(resolveNodeID(a.config))
 	for _, wf := range closed {
 		msg := admittedWorkflow{schemaID: wf.SchemaID, workflowID: workflow.ID(wf.WorkflowID)}
-		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); sendErr != nil {
+		if sendErr := a.Send(actornames.WorkflowSupervisorName, msg); sendErr != nil {
 			a.Log().Error("failed to start workflow %s after its debounce: %s", wf.WorkflowID, sendErr)
 		}
 	}
@@ -151,7 +151,7 @@ func (a *ConcurrencyQueue) admit(schemaID string) {
 		ids, err := a.slots.Admit(resolveNodeID(a.config), schemaID, limit)
 		for _, id := range ids {
 			msg := admittedWorkflow{schemaID: schemaID, workflowID: workflow.ID(id)}
-			if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); sendErr != nil {
+			if sendErr := a.Send(actornames.WorkflowSupervisorName, msg); sendErr != nil {
 				a.Log().Error("failed to start workflow %s from the queue: %s", id, sendErr)
 			}
 		}

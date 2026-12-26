@@ -46,6 +46,7 @@ const (
 	ProblemConditionIgnored  = "condition_ignored"
 	ProblemInvalidCondition  = "invalid_condition"
 	ProblemInvalidLoop       = "invalid_loop"
+	ProblemInvalidWait       = "invalid_wait"
 	ProblemInvalidTrigger    = "invalid_trigger"
 	ProblemUnknownSchema     = "unknown_schema"
 )
@@ -124,6 +125,7 @@ func CheckSchema(schemaID string, raw []byte, lookups SchemaLookups) ([]SchemaPr
 	c.checkRequiredInputs()
 	c.checkUndoInputs()
 	c.checkConditions()
+	c.checkWaits()
 	c.checkLoops()
 	c.checkTrigger()
 	if err := c.checkSubWorkflows(); err != nil {

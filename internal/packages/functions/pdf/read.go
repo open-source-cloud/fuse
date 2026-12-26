@@ -37,7 +37,9 @@ func textParams() []workflow.ParameterSchema {
 }
 
 func toTextMetadata() workflow.FunctionMetadata {
-	return branchOnOCR(Metadata(textParams(), []workflow.ParameterSchema{
+	params := append(textParams(), Param("columns", "bool",
+		"Read the columns of a page one after the other, by their position. Without it the text comes in the order the file stores it, which can have the right column first", false))
+	return branchOnOCR(Metadata(params, []workflow.ParameterSchema{
 		Param("text", "string", "The text of the pages", nil),
 		Param("pages", "[]any", "Pages: page and text", nil),
 		pageCountOutput, withoutTextOutput, withImagesOutput, needsOCROutput, sizeOutput, textFileOutput,
@@ -75,11 +77,12 @@ func (p *pdfPkg) info(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult
 
 func (p *pdfPkg) toText(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	out := map[string]any{}
+	columns := BoolInput(execInfo.Input, "columns")
 	err := p.read(execInfo, func(ctx context.Context, doc *pdfengine.Document, pages []int) error {
 		scans := newScanList()
 		texts := make([]PageText, 0, len(pages))
 		for _, page := range pages {
-			text, err := doc.Text(page)
+			text, err := pageText(doc, page, columns)
 			if err != nil {
 				return err
 			}
@@ -93,6 +96,17 @@ func (p *pdfPkg) toText(execInfo *workflow.ExecutionInfo) (workflow.FunctionResu
 		return TextResult(ctx, p.files, execInfo.Input, "text", texts, out)
 	})
 	return result(out, err)
+}
+
+func pageText(doc *pdfengine.Document, page int, columns bool) (string, error) {
+	if !columns {
+		return doc.Text(page)
+	}
+	layout, err := doc.Layout(page)
+	if err != nil {
+		return "", err
+	}
+	return layout.Text(), nil
 }
 
 func (p *pdfPkg) toMarkdown(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {

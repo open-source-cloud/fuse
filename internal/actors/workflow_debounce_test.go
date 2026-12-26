@@ -47,7 +47,7 @@ func TestWorkflowHandler_Debounce_TheLatestEventTakesThePlaceOfTheOthers(t *test
 
 	waits := func(h *WorkflowHandler) []subwfSent {
 		return []subwfSent{
-			{to: gen.Atom(actornames.ConcurrencyQueueName), message: debounceWaitsMsg{}},
+			{to: actornames.ConcurrencyQueueName, message: debounceWaitsMsg{}},
 			{to: h.Parent(), message: messaging.NewWorkflowCompletedMessage(h.workflow.ID(), "waiting-for-debounce")},
 		}
 	}
@@ -55,7 +55,7 @@ func TestWorkflowHandler_Debounce_TheLatestEventTakesThePlaceOfTheOthers(t *test
 	assert.Equal(t, waits(other), otherProcess.sent)
 	require.Len(t, secondProcess.sent, 3)
 	assert.Equal(t, subwfSent{
-		to:      gen.Atom(actornames.WorkflowSupervisorName),
+		to:      actornames.WorkflowSupervisorName,
 		message: admittedWorkflow{schemaID: first.workflow.Schema().ID, workflowID: first.workflow.ID(), cancel: true},
 	}, secondProcess.sent[0])
 	assert.Equal(t, waits(second), secondProcess.sent[1:])

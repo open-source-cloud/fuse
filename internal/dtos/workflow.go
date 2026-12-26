@@ -162,6 +162,10 @@ type AwakeableDTO struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	// DeadlineAt is left out when the wait has no timeout
 	DeadlineAt *time.Time `json:"deadlineAt,omitempty"`
+	// Key is what the answer is found by, when the wait has one
+	Key string `json:"key,omitempty" example:"order:123"`
+	// Filter is the expression that an answer has to pass, when the wait has one
+	Filter string `json:"filter,omitempty" example:"data.status == \"paid\""`
 }
 
 // AwakeableListResponse lists the pending awakeables of a workflow, oldest first
@@ -179,6 +183,25 @@ type ResolveAwakeableResponse struct {
 	WorkflowID  string `json:"workflowId" example:"550e8400-e29b-41d4-a716-446655440000"`
 	AwakeableID string `json:"awakeableId" example:"awk-123"`
 	Status      string `json:"status" example:"resolved"`
+}
+
+// ResolveByKeyRequest is the request body for the ResolveByKeyHandler
+type ResolveByKeyRequest struct {
+	// Key is the key that system/wait got, as text or a number
+	Key any `json:"key" swaggertype:"string" example:"order:123"`
+	// Data is what the wait returns
+	Data map[string]any `json:"data"`
+	// Environment is the one the workflows run in. Empty means the default of the server
+	Environment string `json:"environment,omitempty" example:"production"`
+	// All resolves every wait for the key, and not only the one that began last
+	All bool `json:"all,omitempty"`
+	// IdempotencyKey makes a repeated request answer the same waits, and no other
+	IdempotencyKey string `json:"idempotencyKey,omitempty" example:"message-987"`
+}
+
+// ResolveByKeyResponse lists what a ResolveByKeyRequest resolved
+type ResolveByKeyResponse struct {
+	Items []ResolveAwakeableResponse `json:"items"`
 }
 
 // RetryNodeRequest is the request body for retrying a specific failed node

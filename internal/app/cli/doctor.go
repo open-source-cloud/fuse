@@ -107,7 +107,7 @@ func diagnose(ctx context.Context, flag string) []check {
 	t, keyErr := withKey(store, server)
 	checks = append(checks, check{"Server", checkOK, t.String() + serverReason(flag), ""})
 	if t.loopback() {
-		checks = append(checks, checkTesseract())
+		checks = append(checks, checkTesseract(), checkFFmpeg())
 	}
 
 	reached := checkEngine(ctx, t)
@@ -151,12 +151,22 @@ func checkSavedServers(store *cliconfig.Store, cfg *cliconfig.Config) check {
 	return c
 }
 
-// checkTesseract looks for the one program an engine on this computer runs that is not inside fuse.
+// checkTesseract and checkFFmpeg look for the programs an engine on this computer runs that are not
+// inside fuse.
 func checkTesseract() check {
 	if _, err := exec.LookPath(config.Instance().OCR.TesseractPath); err != nil {
 		return check{"Tesseract", checkWarning, "not installed, so ocr/tesseract nodes fail on this computer", "Install tesseract only if you use OCR"}
 	}
 	return check{"Tesseract", checkOK, "installed, for ocr/tesseract nodes", ""}
+}
+
+func checkFFmpeg() check {
+	for _, program := range []string{config.Instance().Media.FFmpegPath, config.Instance().Media.FFprobePath} {
+		if _, err := exec.LookPath(program); err != nil {
+			return check{"FFmpeg", checkWarning, program + " is not installed, so media nodes fail on this computer", "Install ffmpeg only if you edit video, audio or images"}
+		}
+	}
+	return check{"FFmpeg", checkOK, "installed, for media nodes", ""}
 }
 
 func checkEngine(ctx context.Context, t target) check {

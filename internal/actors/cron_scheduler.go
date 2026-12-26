@@ -56,7 +56,7 @@ type CronScheduler struct {
 func (a *CronScheduler) Init(_ ...any) error {
 	a.engine.log = a.Log()
 	a.engine.send = func(msg messaging.Message) error {
-		return a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg)
+		return a.Send(actornames.WorkflowSupervisorName, msg)
 	}
 	a.step(true)
 	a.Log().Info("cron scheduler started with %d schedules", len(a.engine.entries))

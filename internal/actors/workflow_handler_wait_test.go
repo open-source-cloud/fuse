@@ -140,7 +140,7 @@ func TestWorkflowHandler_Wait_ResolvedStepIgnoresItsTimeout(t *testing.T) {
 	handler, process, action := fixture.start(t, "1h")
 	awakeable := fixture.onlyPending(t)
 	require.Len(t, process.timers, 1)
-	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}))
+	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}, ""))
 
 	// Act: the timeout message was already in the mailbox when the answer arrived.
 	require.NoError(t, handler.handleMsgAwakeableResolved(resolvedMessage(awakeable, map[string]any{"approved": true})))
@@ -157,7 +157,7 @@ func TestWorkflowHandler_Wait_AnswerThatBeatsTheTimeoutWins(t *testing.T) {
 	fixture := newWaitFixture(t)
 	handler, _, action := fixture.start(t, "1h")
 	awakeable := fixture.onlyPending(t)
-	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}))
+	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}, ""))
 
 	// Act
 	require.NoError(t, handler.handleMsgTimeout(messaging.NewTimeoutMessage(action.FunctionExecID.String())))
@@ -231,7 +231,7 @@ func TestWorkflowHandler_Wait_RestartDeliversAnswerGivenWhileDown(t *testing.T) 
 	fixture := newWaitFixture(t)
 	fixture.start(t, "1h")
 	awakeable := fixture.onlyPending(t)
-	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}))
+	require.NoError(t, fixture.awakeableRepo.Resolve(awakeable.ID, map[string]any{"approved": true}, ""))
 
 	// Act: the restart delivers the answer, then the stored signal arrives as well.
 	handler, _ := fixture.restart(t)

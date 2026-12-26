@@ -3,7 +3,6 @@ package packages
 import (
 	"context"
 
-	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -55,9 +54,10 @@ func (r storeRefResolver) ResolveRefs(ctx context.Context, environment, s string
 }
 
 // agentOptions builds the ai package options from the engine services.
-func agentOptions(store secrets.SecretStore, runs agents.Store, live *agents.Live) ai.Options {
-	if store == nil {
-		return ai.Options{Agents: runs, Live: live}
+func agentOptions(o InternalOptions) ai.Options {
+	opts := ai.Options{Agents: o.Agents, Live: o.Live, Workflows: o.AgentWorkflows}
+	if o.Secrets != nil {
+		opts.Refs, opts.MCP = storeRefResolver{store: o.Secrets}, agentMCPClient{}
 	}
-	return ai.Options{Agents: runs, Live: live, Refs: storeRefResolver{store: store}, MCP: agentMCPClient{}}
+	return opts
 }

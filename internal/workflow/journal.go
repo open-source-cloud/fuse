@@ -96,11 +96,12 @@ type Journal struct {
 	entries       []JournalEntry
 	seq           uint64
 	lastPersisted uint64
+	failures      map[string]int // failed tries by execution id
 }
 
 // NewJournal creates a new empty Journal
 func NewJournal() *Journal {
-	return &Journal{entries: make([]JournalEntry, 0, 32)}
+	return &Journal{entries: make([]JournalEntry, 0, 32), failures: map[string]int{}}
 }
 
 // Append adds a new entry to the journal, auto-assigning sequence and timestamp
@@ -111,6 +112,19 @@ func (j *Journal) Append(entry JournalEntry) {
 	entry.Sequence = j.seq
 	entry.Timestamp = time.Now()
 	j.entries = append(j.entries, entry)
+	j.countFailure(&entry)
+}
+
+func (j *Journal) countFailure(entry *JournalEntry) {
+	if entry.Type == JournalStepFailed || entry.Type == JournalUndoRetrying {
+		j.failures[entry.ExecID]++
+	}
+}
+
+func (j *Journal) failedTries(execID string) int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.failures[execID]
 }
 
 // Entries returns a copy of all journal entries
@@ -127,6 +141,10 @@ func (j *Journal) LoadFrom(entries []JournalEntry) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.entries = entries
+	j.failures = map[string]int{}
+	for i := range entries {
+		j.countFailure(&entries[i])
+	}
 	if len(entries) > 0 {
 		j.seq = entries[len(entries)-1].Sequence
 	}

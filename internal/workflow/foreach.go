@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -8,6 +9,8 @@ import (
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
+
+var errTooManyIterations = errors.New("too many iterations of the loop run at the same time")
 
 // StartForEachIteration creates a new dynamic execution thread for a single
 // ForEach iteration and returns the RunFunctionAction that dispatches the first
@@ -29,9 +32,8 @@ import (
 // The whole body runs on the iteration's own thread, and its nodes read the outputs of their own
 // iteration ("loop.item" included).
 //
-// Limitations (Phase 4.1):
-//   - One path is followed at a time: conditions and onError edges are fine, parallel forks inside
-//     the loop body are not supported.
+// One path is followed at a time: conditions and onError edges are fine, and a step that starts two
+// branches fails the workflow. EndForEachIteration has to be called when the iteration ends.
 func (w *Workflow) StartForEachIteration(loopExecID workflow.ExecID, index int, nodeID string, iterInput map[string]any) (*workflowactions.RunFunctionAction, uint16, error) {
 	forEachNode, err := w.graph.FindNode(nodeID)
 	if err != nil {
@@ -43,9 +45,12 @@ func (w *Workflow) StartForEachIteration(loopExecID workflow.ExecID, index int, 
 		return nil, 0, fmt.Errorf("foreach node %q has no output edge named \"each\"", nodeID)
 	}
 
+	dynamicThreadID, ok := w.threads.AllocateDynamicID(w.graph.lastThread)
+	if !ok {
+		return nil, 0, errTooManyIterations
+	}
 	iterNode := eachEdge.To()
 	args, inputErr := w.forEachIterationArgs(nodeID, eachEdge, iterInput)
-	dynamicThreadID := w.threads.AllocateDynamicID()
 
 	// Use the dynamic thread ID in the ExecID so that async result messages can
 	// be routed back to the correct thread.
@@ -135,6 +140,15 @@ func (w *Workflow) LastResultForThread(threadID uint16) any {
 		return nil
 	}
 	return entry.Result.Output.Data
+}
+
+// EndForEachIteration returns the result of an iteration that ended and frees its thread, so that a loop
+// of any length only keeps the threads that run.
+func (w *Workflow) EndForEachIteration(threadID uint16) any {
+	result := w.LastResultForThread(threadID)
+	w.threads.Remove(threadID)
+	delete(w.stepKeys.iterations, threadID)
+	return result
 }
 
 // findNamedOutputEdge returns the first output edge of node whose condition name

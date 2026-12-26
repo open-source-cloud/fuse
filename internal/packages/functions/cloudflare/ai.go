@@ -302,7 +302,7 @@ func agentMemoryOperations() []operation {
 			id: "recall", method: http.MethodPost, path: profile + "/recall",
 			params: with(
 				bodyParam("query", typeString, "query", "What to look for").needed(),
-				bodyParam("responseLength", typeString, "responseLength", "Length of the answer: short, medium or long"),
+				bodyParam("responseLength", typeString, "responseLength", "Length of the answer: short, medium or long").oneOf("short", "medium", "long"),
 			),
 			outputs: []output{
 				out("answer", typeString, "result.answer", "Answer written from the memories"),
@@ -313,7 +313,7 @@ func agentMemoryOperations() []operation {
 		{
 			id: "list", method: http.MethodGet, path: profile + "/memories",
 			params: with(
-				queryParam("type", typeString, "type", "Only this type: fact, event, instruction or task"),
+				queryParam("type", typeString, "type", "Only this type: fact, event, instruction or task").oneOf("fact", "event", "instruction", "task"),
 				queryParam("sessionId", typeString, "session_id", "Only this conversation"),
 				queryParam("limit", typeInt, "per_page", "Memories per page"),
 				queryParam("cursor", typeString, "cursor", "cursor of the previous page"),

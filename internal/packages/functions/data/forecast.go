@@ -40,8 +40,8 @@ func forecastMetadata() workflow.FunctionMetadata {
 	return statMetadata([]workflow.ParameterSchema{
 		required("date", typeString, "Field with the date of the item"),
 		param("field", typeString, "Field with the numbers to forecast. Not needed with op count", nil),
-		param("every", typeString, "Length of a period: month (default), week (from Monday) or day", everyMonth),
-		param("op", typeString, "How the items of a period become one number: sum (default), count, avg, or last for balances", forecastSum),
+		param("every", typeString, "Length of a period: month (default), week (from Monday) or day", everyMonth).OneOf(everyMonth, everyWeek, everyDay),
+		param("op", typeString, "How the items of a period become one number: sum (default), count, avg, or last for balances", forecastSum).OneOf(forecastSum, forecastCount, forecastAvg, forecastLast),
 		param("periods", typeInt, "How many periods to forecast", 3),
 		param("groupBy", "[]string", "Make one forecast for each value of these fields, e.g. product", nil),
 		param("level", typeInt, "How often the real number should fall between low and high, in percent: from 50 to 99", 80),

@@ -8,7 +8,7 @@ import (
 	"ergo.services/ergo/gen"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
-	"github.com/open-source-cloud/fuse/internal/signals"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 )
 
@@ -44,7 +44,8 @@ func NewResolveAwakeableHandlerFactory(awakeableRepo repositories.AwakeableRepos
 
 // HandlePost handles the resolve awakeable endpoint (POST /v1/awakeables/{awakeableID}/resolve)
 // @Summary Resolve awakeable
-// @Description Completes a pending awakeable with payload data and resumes the workflow
+// @Description Completes a pending awakeable with payload data and resumes the workflow. Data that the filter of the
+// @Description wait does not accept is refused, and the wait goes on
 // @Tags workflows
 // @Accept json
 // @Produce json
@@ -76,7 +77,11 @@ func (h *ResolveAwakeableHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r
 		return h.SendBadRequest(w, fmt.Errorf("awakeable is not pending: %s", awakeable.Status), EmptyFields)
 	}
 
-	if err := h.awakeableRepo.Resolve(awakeableID, req.Data); err != nil {
+	if err := awakeable.Accepts(req.Data); err != nil {
+		return h.SendBadRequest(w, err, []string{"data"})
+	}
+
+	if err := h.awakeableRepo.Resolve(awakeableID, req.Data, ""); err != nil {
 		if errors.Is(err, repositories.ErrAwakeableNotFound) {
 			return h.SendBadRequest(w, errors.New("awakeable is not pending"), EmptyFields)
 		}
@@ -84,11 +89,7 @@ func (h *ResolveAwakeableHandler) HandlePost(_ gen.PID, w http.ResponseWriter, r
 	}
 
 	// Send resolution message to the workflow handler
-	sig, err := signals.NewAwakeableResolved(awakeable.WorkflowID, awakeableID, awakeable.ExecID, awakeable.ThreadID, req.Data)
-	if err != nil {
-		return h.SendInternalError(w, err)
-	}
-	if _, err := deliverSignal(h, h.signalStore, sig); err != nil {
+	if err := services.NewAwakeableResolver(h.awakeableRepo, h.signalStore).Tell(h, awakeable, req.Data); err != nil {
 		h.Log().Error("failed to deliver awakeable resolved signal: %s", err)
 	}
 

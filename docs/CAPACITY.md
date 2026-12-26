@@ -1,8 +1,97 @@
 # How many workflows a replica can run
 
-Most of these numbers come from containers on one 4 CPU machine. Two sections come from a cloud with four
-replicas: the highest rates of v0.35.0, and four hours with faults of v0.38.0. Use them to compare one replica with more and to find what
+On a cloud, v0.38.0 held 400 workflows of three steps per second with one replica, 1,200 with four and 2,000 with
+ten, for 35 to 45 seconds each. In four hours of changing load it ran 5.3 million workflows and lost none. Those tests are
+in the [first section](#highest-rate-on-a-cloud-with-v0380).
+
+Most of the other numbers come from containers on one 4 CPU machine. Use them to compare one replica with more and to find what
 limits a deployment. They do not say what your server will do: run the test there, as described at the end.
+
+## Highest rate on a cloud with v0.38.0
+
+Measured on 2026-12-26 with the engine of v0.38.0 on Laravel Cloud. The replicas, the MySQL 8.4 database and the load
+generator run apart, over the network, and the replicas have no network between them. Each replica has 1 vCPU and 2 GB,
+and up to 25 database connections. The workflow has 3 steps in a row that do no real work, so this is the
+cost of the engine. A step that calls an API or a model adds its own time.
+
+The generator sends at a fixed rate, whether the engine keeps up or not. Each rate was held for 35 to 45 seconds and ran once.
+
+| Replicas | Database | Rate that holds | A queue grows at | First limit |
+| --- | --- | --- | --- | --- |
+| 1 | 1 vCPU, 4 GB | 400 per second | 500 per second | CPU of the replica |
+| 2 | 1 vCPU, 4 GB | 500 per second | 650 per second | Database CPU, up to 89% |
+| 4 | 4 vCPU, 16 GB | 1,200 per second | 1,500 per second | Not isolated; CPU of the replicas at 67% |
+| 10 | 4 vCPU, 16 GB | 2,000 per second | 2,500 per second | Database |
+
+| Replicas | Sent per second | Accepted per second | Ended per second | Open at the end | Median time | p95 time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 400 | 400 | 398 | 67 | 0.5 s | 0.8 s |
+| 1 | 500 | 428 | 374 | 2,419 | 5.0 s | 12.6 s |
+| 2 | 500 | 500 | 497 | 113 | 0.4 s | 0.5 s |
+| 2 | 650 | 639 | 592 | 2,105 | 1.8 s | 7.4 s |
+| 2 | 1,000 | 646 | 597 | 1,970 | 6.7 s | 8.6 s |
+| 4 | 1,200 | 1,198 | 1,188 | 402 | 0.5 s | 0.7 s |
+| 4 | 1,500 | 1,467 | 1,442 | 1,004 | 1.7 s | 2.8 s |
+| 10 | 2,000 | 1,996 | 1,977 | 655 | 0.6 s | 0.8 s |
+| 10 | 2,500 | 2,001 | 1,864 | 4,797 | 1.7 s | 4.7 s |
+
+One replica refused 1,225 triggers when 500 per second arrived, with a `500` or a `503`. None of the refused was stored.
+All 640,667 accepted runs ended once, with 3 steps and no gap in the history.
+
+**Do not read this as a gain over v0.35.0 alone.** The [test of v0.35.0](#result-with-v0350-on-a-cloud-with-1-2-and-4-replicas) held 40
+per second with one replica and 120 with four, but its databases had 2 and 4 GB, its rates lasted 75 seconds and another
+program sent the load. The [comparison on one machine](#result-with-v0380) is the one to use between versions.
+
+### Four hours of changing load, with 2 to 10 replicas
+
+The same workflow, with the 16 GB database. The platform added a replica when the CPU went over 50% and removed it
+when it fell, between 2 and 10. The load had 8 cycles of 30 minutes. Each goes from 100 per second up to a peak in four
+minutes, stays there for two minutes, and goes back. Then come sudden jumps from 100 per second to as much as 2,500.
+
+| What was counted | Result |
+| --- | --- |
+| Workflows accepted | 5,333,480 |
+| Finished, with 3 steps and no gap in the history | All of them |
+| Lost, left open, or ended twice | 0 |
+| Triggers refused | 10 of 5,333,490 |
+| Size of the database | About 9 KB for each run |
+
+Of the 10 refused triggers, 5 had started a workflow and only the answer was lost. An `idempotencyKey` makes
+such a trigger safe to send again.
+
+| Peak, for 2 minutes | Accepted per second | Replicas | Median time | p95 time | Held |
+| --- | --- | --- | --- | --- | --- |
+| 800 per second | 800 | 4 | 0.3 s | 1.5 s | Yes |
+| 1,000 per second | 1,000 | 4 to 5 | 0.4 s | 3.2 s | Yes |
+| 1,200 per second | 1,200 | 5 to 6 | 0.4 s | 3.2 s | Yes |
+| 1,400 per second | 1,400 | 6 to 7 | 0.4 s | 1.8 s | Yes |
+| 1,600 per second | 1,005 | 6 to 8 | 8.3 s | 49.6 s | No |
+| 1,800 per second | 1,798 | 7 to 9 | 0.4 s | 3.3 s | Yes |
+| 2,000 per second | 1,723 | 9 | 0.5 s | 5.2 s | For about 90 seconds |
+| 2,400 per second | 1,866 | 9 to 10 | 3.4 s | 16.6 s | No |
+
+The generator keeps a limited number of requests open. When a peak did not hold it reached that limit of 3,000, so
+part of the load was never sent: 267,343 triggers in the whole test. They are not in the count of refused ones.
+
+- **The database is the limit at these rates.** In the four hours its CPU was at 94% to 100% in the peaks from 1,600 per second on, while the
+  replicas used about half of theirs or less. More replicas do not help there. A larger database might, which was not tested.
+- **On MySQL, one query of v0.38.0 made peaks worse.** Every 5 seconds each replica looks for workflows without an owner, and
+  MySQL could read the whole table for it. The slowest one took 224 seconds. The fix comes after v0.38.0
+  ([#325](https://github.com/open-source-cloud/fuse/pull/325)). Two peaks ran again with it, once, with about 7 million runs stored:
+
+  | Peak, for 2 minutes | Accepted per second before | With the fix | Median time with the fix | p95 time with the fix | Replicas |
+  | --- | --- | --- | --- | --- | --- |
+  | 1,600 per second | 1,005 | 1,600 | 0.4 s | 1.1 s | 8 |
+  | 2,000 per second | 1,723 | 1,999 | 0.4 s | 1.8 s | 8 to 10 |
+
+  All 710,331 runs of that test ended once. Without the fix a peak of 1,800 also held, so one run shows that it helps and not how
+  much. A peak of 2,400 was not repeated.
+- **The p95 comes mostly from one slow moment per minute.** At the start of every minute the database answered slowly for
+  about 2.5 seconds, also to a query that did not come from Fuse. Runs waited and went on. The cause is outside Fuse and was
+  not found.
+- **Adding a replica takes about a minute.** A jump from 100 to 1,000 per second on 3 replicas was accepted at 921 per second,
+  and the queue was gone seconds after it.
+- **Plan for half of these rates**, and test with your own workflows.
 
 ## Result with v0.38.0
 
@@ -101,8 +190,8 @@ updated once.
 - **The test program flagged 182 runs as working without the database.** They ran in the 3 seconds between the return
   of the database and the moment the program noticed it: the database had already stored runs of those seconds,
   with its own time.
-- **This was not a search for the highest rate.** 40 per second is less than half of what four replicas held in the test of
-  v0.35.0 below.
+- **This was not a search for the highest rate.** That test is in the
+  [first section](#highest-rate-on-a-cloud-with-v0380).
 
 The containers above and the cloud differ in one more thing: a cloud can have a proxy in front of the database that keeps
 connections open while the database is stopped. Queries then fail after some seconds, and Fuse waits in the same way.
@@ -173,7 +262,7 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 Measured on 2026-12-25 with the engine of commit `119a23d`, a release candidate of v0.35.0, on Laravel
 Cloud. The replicas, the MySQL database, the bucket and the load generator run apart, over the network. Each
 replica has 1 vCPU and 2 GB and up to 10 database connections, and no network to the other replicas.
-The workflow is the one with 3 steps in a row. The highest rate of v0.38.0 was not measured on a cloud.
+The workflow is the one with 3 steps in a row.
 
 | Replicas | Database | Highest rate without a growing queue | A queue grows at | First limit |
 | --- | --- | --- | --- | --- |

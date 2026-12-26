@@ -55,7 +55,7 @@ func param(name, typ, description string, def any) workflow.ParameterSchema {
 }
 
 var pageParams = []workflow.ParameterSchema{
-	param("pageSize", "string", "a4 or letter", "a4"),
+	param("pageSize", "string", "a4 or letter", "a4").OneOf("a4", "letter"),
 	param("landscape", "bool", "Turn the page sideways", false),
 	param("header", "string", "Text at the top of each page", nil),
 }

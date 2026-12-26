@@ -194,7 +194,7 @@ func doctorStatus(t *testing.T, args ...string) (map[string]string, error) {
 	require.NoError(t, json.Unmarshal([]byte(stdout), &checks))
 	status := map[string]string{}
 	for _, c := range checks {
-		if c.Name != "Tesseract" { // depends on the computer
+		if c.Name != "Tesseract" && c.Name != "FFmpeg" { // depend on the computer
 			status[c.Name] = c.Status
 		}
 	}

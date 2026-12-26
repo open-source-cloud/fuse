@@ -124,3 +124,19 @@ func (s withFallback) Resolve(ctx context.Context, scope secrets.Scope, name str
 	}
 	return value, err
 }
+
+type managedWithFallback struct {
+	secrets.ManagedSecretStore
+	next secrets.SecretStore
+}
+
+// WithManagedFallback is WithFallback for a store that Fuse writes to. Set, List and Delete only reach
+// store, so a deleted name that next also has is read from next again.
+func WithManagedFallback(store secrets.ManagedSecretStore, next secrets.SecretStore) secrets.ManagedSecretStore {
+	return managedWithFallback{ManagedSecretStore: store, next: next}
+}
+
+// Resolve returns the value of the first store that has it.
+func (s managedWithFallback) Resolve(ctx context.Context, scope secrets.Scope, name string) (secrets.SecretValue, error) {
+	return WithFallback(s.ManagedSecretStore, s.next).Resolve(ctx, scope, name)
+}

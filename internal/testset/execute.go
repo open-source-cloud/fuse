@@ -249,6 +249,8 @@ func (e *execution) act(action workflowactions.Action) error {
 		return nil
 	case *workflowactions.RetryFunctionAction:
 		return e.step(&a.RunFunctionAction, a.Delay)
+	case *workflowactions.FailAction:
+		return errors.New(a.Reason)
 	default:
 		return fmt.Errorf("a test cannot run the action %s", action.Type())
 	}
@@ -454,7 +456,7 @@ func (e *execution) endIteration(threadID uint16) error {
 	}
 	delete(e.loopOf, threadID)
 	state := e.loops[loop]
-	next, done := state.RecordCompletion(threadID, e.workflow.LastResultForThread(threadID))
+	next, done := state.RecordCompletion(threadID, e.workflow.EndForEachIteration(threadID))
 	if done {
 		delete(e.loops, loop)
 		e.workflow.CompleteForEach(state.ExecID, state.Results)

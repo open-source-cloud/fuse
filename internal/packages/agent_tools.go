@@ -15,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -31,10 +32,12 @@ import (
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
 var interceptedOrAsyncFunctionIDs = map[string]struct{}{
+	system.StartFullFunctionID:                           {}, // begins a workflow, and does nothing for a model
 	system.SleepFullFunctionID:                           {}, // intercepted by WorkflowHandler
 	system.WaitFullFunctionID:                            {}, // intercepted
 	system.SubWorkflowFullFunctionID:                     {}, // intercepted
 	system.ForEachFullFunctionID:                         {}, // intercepted
+	system.ResumeFullFunctionID:                          {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID:        {}, // async (delivers via Finish)
 	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which
@@ -128,14 +131,14 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 					params = append(params, p)
 				}
 			}
-			tools = append(tools, ai.ToolDescriptor{
+			tools = append(tools, withOutputs(ai.ToolDescriptor{
 				FunctionID:  fullID,
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
 				OptIn:       isOptInTool(fullID, fn),
 				Repeatable:  fn.Metadata.Repeatable,
-			})
+			}, fn))
 		}
 	}
 	return tools
@@ -236,13 +239,13 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 			params = append(params, p)
 		}
 	}
-	return ai.ToolDescriptor{
+	return withOutputs(ai.ToolDescriptor{
 		FunctionID:  functionID,
 		MangledName: ai.MangleToolName(functionID),
 		Description: fmt.Sprintf("FUSE function %s", functionID),
 		Parameters:  ai.ParameterSchemaToJSONSchema(params),
 		Repeatable:  fn.Metadata.Repeatable,
-	}, nil
+	}, fn), nil
 }
 
 func (a *AgentToolRegistry) findFunction(functionID string) (*LoadedFunction, error) {
@@ -290,8 +293,8 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	default:
 		return false
 	}
-	// ocr functions are async, and the datalab ones take an API key.
-	if strings.HasPrefix(fullID, ocr.PackageID+"/") {
+	// ocr and media functions are async, and the datalab ones take an API key.
+	if strings.HasPrefix(fullID, ocr.PackageID+"/") || strings.HasPrefix(fullID, media.PackageID+"/") {
 		return false
 	}
 	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) || isSSHFunction(fullID) {
@@ -311,7 +314,7 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
-	if isCloudFunction(fullID) || isCloudflareFunction(fullID) || isGoogleDriveFunction(fullID) || isResendFunction(fullID) {
+	if isCloudFunction(fullID) || isCloudflareFunction(fullID) || isGoogleDriveFunction(fullID) || isResendFunction(fullID) || isHiggsfieldFunction(fullID) || isElevenLabsFunction(fullID) {
 		return false
 	}
 	// Every whatsapp function takes the access token (or app secret) as input, which a model

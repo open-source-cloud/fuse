@@ -56,7 +56,7 @@ func datalabParams(extra ...workflow.ParameterSchema) []workflow.ParameterSchema
 
 func datalabMetadata() workflow.FunctionMetadata {
 	return pdf.Metadata(datalabParams(
-		pdf.Param("mode", "string", "lite, fast, balanced (default) or accurate", "balanced"),
+		pdf.Param("mode", "string", "lite, fast, balanced (default) or accurate", "balanced").OneOf("lite", "fast", "balanced", "accurate"),
 		pdf.OutputParam, pdf.PageMarkersParam,
 	), []workflow.ParameterSchema{
 		pdf.Param("markdown", "string", "The pages as Markdown", nil),
@@ -73,7 +73,7 @@ func datalabMetadata() workflow.FunctionMetadata {
 func datalabExtractMetadata() workflow.FunctionMetadata {
 	return pdf.Metadata(datalabParams(
 		workflow.ParameterSchema{Name: "schema", Type: "map[string]any", Required: true, Description: "JSON Schema of the data to extract"},
-		pdf.Param("mode", "string", "fast, balanced (default) or accurate", "balanced"),
+		pdf.Param("mode", "string", "fast, balanced (default) or accurate", "balanced").OneOf("fast", "balanced", "accurate"),
 	), []workflow.ParameterSchema{
 		pdf.Param("data", "map[string]any", "The extracted data", nil),
 		pdf.Param("pageCount", "int", "Pages Datalab read", nil),

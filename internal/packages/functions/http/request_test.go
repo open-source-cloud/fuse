@@ -78,3 +78,51 @@ func TestRequestFunction_SendsTheKeyOfTheStep(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestFunction_ReadsTheAnswer(t *testing.T) {
+	tests := []struct {
+		name, contentType string
+		body              string
+		asText            bool
+		wantJSON          any
+		wantText          any
+		wantError         string
+	}{
+		{name: "object", contentType: "application/json", body: `{"a":1}`, wantJSON: map[string]any{"a": 1.0}},
+		{name: "list", contentType: "application/json; charset=utf-8", body: `[{"a":1},{"a":2}]`,
+			wantJSON: []any{map[string]any{"a": 1.0}, map[string]any{"a": 2.0}}},
+		{name: "single value", contentType: "application/json", body: `7`, wantJSON: 7.0},
+		{name: "a JSON format of its own", contentType: "application/problem+json", body: `{"title":"no"}`, wantJSON: map[string]any{"title": "no"}},
+		{name: "says JSON and is not", contentType: "application/json", body: `oops`, wantJSON: map[string]any{}},
+		{name: "not JSON", contentType: "text/plain", body: `[1]`, wantJSON: map[string]any{}},
+		{name: "text", contentType: "text/csv", body: "a;b", asText: true, wantJSON: map[string]any{}, wantText: "a;b"},
+		{name: "text in another charset", contentType: "text/plain; charset=iso-8859-1", body: "S\xe3o Paulo", asText: true,
+			wantJSON: map[string]any{}, wantText: "São Paulo"},
+		{name: "empty text", contentType: "text/plain", asText: true, wantJSON: map[string]any{}, wantText: ""},
+		{name: "binary as text", contentType: "application/octet-stream", body: "\x00\x01\x02", asText: true, wantError: "not text"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tt.contentType)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+			input, err := workflow.NewFunctionInputWith(map[string]any{"host": srv.URL, "path": "/", "method": "GET", "asText": tt.asText})
+			require.NoError(t, err)
+
+			result, _ := fusehttp.RequestFunction(workflow.NewExecutionInfo("wf", workflow.NewExecID(1), "development", input))
+
+			data := result.Output.Data
+			if tt.wantError != "" {
+				require.Equal(t, workflow.FunctionError, result.Output.Status)
+				require.Contains(t, data["error"], tt.wantError)
+				return
+			}
+			require.Equal(t, workflow.FunctionSuccess, result.Output.Status)
+			require.Equal(t, tt.wantJSON, data["json"])
+			require.Equal(t, tt.wantText, data["text"])
+			require.Equal(t, tt.asText, data["body"] == nil, "the body comes once")
+		})
+	}
+}

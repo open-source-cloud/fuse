@@ -30,7 +30,7 @@ var (
 
 func tableParams() []workflow.ParameterSchema {
 	return []workflow.ParameterSchema{
-		param("driver", "string", false, "Database engine: postgres (default) or mysql", DriverPostgres),
+		param("driver", "string", false, "Database engine: postgres (default) or mysql", DriverPostgres).OneOf(DriverPostgres, DriverMySQL),
 		param("dsn", "string", true, "Connection string. Map it from a credential, never type it in the schema", nil),
 		param("table", "string", true, "Name of the table, e.g. products or sales.products", nil),
 		param("dataModel", "string", true, "Data model of a row, e.g. product or product@2", nil),
@@ -42,7 +42,7 @@ func tableParams() []workflow.ParameterSchema {
 
 func createTableMetadata() workflow.FunctionMetadata {
 	return metadata(append(tableParams(),
-		param("onChange", "string", false, "When the table exists without some fields of the model: fail (default) or add the columns", onChangeFail),
+		param("onChange", "string", false, "When the table exists without some fields of the model: fail (default) or add the columns", onChangeFail).OneOf(onChangeFail, onChangeAdd),
 		param("dryRun", "bool", false, "Only return the statements", false),
 	), []workflow.ParameterSchema{
 		param("created", "bool", false, "True when the table did not exist", nil),

@@ -144,7 +144,11 @@ func (s spec) metadata() workflow.FunctionMetadata {
 		)
 	}
 	for _, f := range s.fields {
-		params = append(params, workflow.ParameterSchema{Name: f.input, Type: f.typ, Required: f.required, Description: f.description})
+		p := workflow.ParameterSchema{Name: f.input, Type: f.typ, Required: f.required, Description: f.description}
+		if f == parseMode {
+			p = p.OneOf("MarkdownV2", "HTML", "Markdown")
+		}
+		params = append(params, p)
 	}
 	return metadataWith(append(params, timeoutParam()), s.output)
 }

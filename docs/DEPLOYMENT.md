@@ -87,7 +87,9 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
 ```
 
-You must run a reachable **etcd** cluster yourself; the chart does not deploy etcd. Secure etcd with TLS and ACLs in production.
+You must run a reachable **etcd** cluster yourself, version **3.6 or newer**; the chart does not deploy etcd. Fuse does not start with an older etcd, and says so in the error. Secure etcd with TLS and ACLs in production.
+
+A node that dies without shutting down keeps its name in etcd until its lease ends (`CLUSTER_ETCD_LEASE_TTL_SEC`, 10 seconds by default). Until then, a node that starts with the same name stops with `unable to register node: resource is taken`, so it needs a restart policy. Kubernetes has one by default.
 
 ### Without Helm
 
@@ -183,8 +185,10 @@ With the read-only ones, you create and rotate values in the external service, a
 value is kept in memory for `SECRETS_CACHE_TTL` (`30s`), so a rotated secret reaches new runs within
 that time. When the service cannot be reached and the value is not in memory, the workflow step that needs it fails.
 
-A name that the external service does not have is looked up in the `FUSE_SECRET_<NAME>` variables, so you
-can move secrets one by one. When both have it, the external service wins.
+With every driver, a name that the chosen place does not have is looked up in the `FUSE_SECRET_<NAME>`
+variables, in the environment `FUSE_ENVIRONMENT`. So you can move secrets one by one. When both have it, the
+chosen place wins. A secret deleted there is read from its variable again: remove the variable too. An error,
+such as a wrong `SECRETS_ENCRYPTION_KEY`, does not use the variable.
 
 With an external service, the names of environments, secrets and credentials may only have letters,
 digits and `_ . @ + = -`. Any other name is refused before the service is asked, so a workflow cannot

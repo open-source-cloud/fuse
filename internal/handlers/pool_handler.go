@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"maps"
 	"net/http"
 	"sync/atomic"
@@ -29,11 +30,14 @@ func (h *poolHandler) Init(process gen.MetaProcess) error {
 
 func (h *poolHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := &pendingReply{ResponseWriter: w}
-	h.WebHandler.ServeHTTP(p, r)
+	h.WebHandler.ServeHTTP(p, r.WithContext(context.WithValue(r.Context(), pendingReplyKey{}, p)))
 	if reply := p.reply.Load(); reply != nil && !p.answered {
 		reply.sendTo(w)
 	}
 }
+
+// pendingReplyKey finds the pendingReply of a request, because the web handler wraps the response.
+type pendingReplyKey struct{}
 
 // pendingReply is the response the web handler sees. Only the goroutine of the request writes to it.
 type pendingReply struct {
@@ -56,7 +60,7 @@ func (s *replySwapper) Send(to any, message any) error {
 	if !ok {
 		return s.MetaProcess.Send(to, message)
 	}
-	pending, ok := request.Response.(*pendingReply)
+	pending, ok := request.Request.Context().Value(pendingReplyKey{}).(*pendingReply)
 	if !ok {
 		return s.MetaProcess.Send(to, message)
 	}

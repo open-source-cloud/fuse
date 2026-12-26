@@ -87,3 +87,31 @@ func TestMultiNode_AwakeableResolvedOnNonOwnerNode(t *testing.T) {
 		other, owner, statusOf(resp))
 	require.Equal(t, "finished", resp.Status)
 }
+
+// TestMultiNode_AnswerByKeyOnNonOwnerNode has a workflow wait for a phone number on the first node, and a
+// second workflow bring the message of that number on another one.
+func TestMultiNode_AnswerByKeyOnNonOwnerNode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping multi-node e2e in short mode")
+	}
+	nodes := multiNodeURLs(t)
+	client := NewHTTPClient()
+	for _, n := range nodes {
+		require.NoError(t, WaitForHealth(client, n), "node %s should be healthy", n)
+	}
+	owner, other := nodes[0], nodes[1]
+	dir := WorkflowsDirForTests(t)
+	UpsertSchema(t, client, owner, dir, "ask-and-wait-example")
+	UpsertSchema(t, client, owner, dir, "message-received-example")
+	phone := fmt.Sprintf("55%d", time.Now().UnixNano())
+
+	waiting := triggerWith(t, client, owner, "ask-and-wait-example", map[string]any{"phone": phone})
+	_, err := WaitForWorkflowStatus(client, owner, waiting, "sleeping", DefaultStatusTimeout)
+	require.NoError(t, err, "workflow should wait for the customer")
+	triggerWith(t, client, other, "message-received-example",
+		map[string]any{"from": phone, "message": map[string]any{"text": "yes"}})
+
+	resp, err := WaitForWorkflowTerminal(client, owner, waiting, signalResolveBudget)
+	require.NoError(t, err, "the message received on %s never reached the workflow on %s (%q)", other, owner, statusOf(resp))
+	require.Equal(t, "finished", resp.Status)
+}

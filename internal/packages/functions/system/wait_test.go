@@ -15,7 +15,7 @@ func TestWaitFunctionMetadata_Transport(t *testing.T) {
 func TestWaitFunctionMetadata_InputParameters(t *testing.T) {
 	meta := WaitFunctionMetadata()
 
-	assert.Len(t, meta.Input.Parameters, 2)
+	assert.Len(t, meta.Input.Parameters, 3)
 
 	timeoutParam := meta.Input.Parameters[0]
 	assert.Equal(t, "timeout", timeoutParam.Name)

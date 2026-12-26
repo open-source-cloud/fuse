@@ -38,7 +38,7 @@ var (
 	// ErrDownloadTarget is returned when it is not clear if the body goes to a file or to the output
 	ErrDownloadTarget = errors.New("set file to save the download, or asText to get it as text, not both")
 	// ErrNotText is returned when a body asked for as text is a binary file
-	ErrNotText = errors.New("download: the body is not text")
+	ErrNotText = errors.New("the body is not text")
 	// ErrTooManyRedirects is returned when a download is redirected over and over
 	ErrTooManyRedirects = errors.New("too many redirects")
 )
@@ -166,11 +166,11 @@ func decodeText(body []byte, contentType string) (string, error) {
 	}
 	reader, err := charset.NewReader(bytes.NewReader(body), contentType)
 	if err != nil {
-		return "", fmt.Errorf("download: %w", err)
+		return "", fmt.Errorf("read the body as text: %w", err)
 	}
 	text, err := io.ReadAll(reader)
 	if err != nil {
-		return "", fmt.Errorf("download: %w", err)
+		return "", fmt.Errorf("read the body as text: %w", err)
 	}
 	return string(text), nil
 }

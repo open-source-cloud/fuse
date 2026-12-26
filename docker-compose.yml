@@ -299,7 +299,7 @@ services:
       start_period: 5s
 
   etcd:
-    image: quay.io/coreos/etcd:v3.5.21
+    image: quay.io/coreos/etcd:v3.6.4
     container_name: fuse-etcd
     profiles: ["infra", "ha", "e2e", "e2e-mysql", "load"]
     ports:
@@ -416,6 +416,27 @@ services:
       - "${AZURE_EMULATOR_PORT:-4577}:4577"
     environment:
       FLOCI_AZ_STORAGE_MODE: memory
+    networks:
+      - fuse-network
+
+  # ─── Browser that draws animated pages (media package) ──────────────────
+  # Whoever reaches the port controls the browser, so it is open to this machine only.
+
+  media-browser:
+    image: chromedp/headless-shell:160.0.8195.45
+    container_name: fuse-media-browser
+    profiles: ["media"]
+    # The image emulates a graphics card, which draws five times slower than none.
+    command: ["--disable-gpu"]
+    init: true
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:${MEDIA_BROWSER_PORT:-9222}:9222"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9223"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
     networks:
       - fuse-network
 

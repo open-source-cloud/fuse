@@ -69,6 +69,24 @@ func BodySize(pages []*PageLayout) float64 {
 	return body
 }
 
+// Text writes the page as plain text, one line for each line of a column, in the order a person
+// reads it. The order in the file can be another one, such as the right column first.
+func (l *PageLayout) Text() string {
+	var b strings.Builder
+	for _, block := range l.blocks {
+		for _, r := range block {
+			for i, cell := range r.cells {
+				if i > 0 {
+					b.WriteByte(' ')
+				}
+				b.WriteString(strings.ReplaceAll(cell.text(), "\u00ad", "-"))
+			}
+			b.WriteByte('\n')
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // Markdown writes the page. body is the document's text size, from BodySize.
 func (l *PageLayout) Markdown(body float64) string {
 	var parts []string

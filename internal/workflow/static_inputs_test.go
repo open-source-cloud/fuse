@@ -73,6 +73,7 @@ func TestGraphSchema_CheckStaticInputs_AgentToolConfig(t *testing.T) {
 	assert.NoError(t, agent(InputMapping{Source: SourceFlow, Variable: "a.question", MapTo: "input"}).CheckStaticInputs())
 	assert.ErrorIs(t, agent(InputMapping{Source: SourceFlow, Variable: "trigger.bindings", MapTo: "toolBindings"}).CheckStaticInputs(), ErrAgentToolConfigNotStatic)
 	assert.ErrorIs(t, agent(InputMapping{Source: SourceFlow, Variable: "trigger.servers", MapTo: "mcpServers"}).CheckStaticInputs(), ErrAgentToolConfigNotStatic)
+	assert.ErrorIs(t, agent(InputMapping{Source: SourceFlow, Variable: "trigger.workflows", MapTo: "workflows"}).CheckStaticInputs(), ErrAgentToolConfigNotStatic)
 }
 
 func TestGraphSchema_CheckStaticInputs_SSHConnection(t *testing.T) {

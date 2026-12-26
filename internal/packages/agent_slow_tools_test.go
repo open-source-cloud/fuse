@@ -10,6 +10,7 @@ import (
 	approvaldomain "github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -19,7 +20,7 @@ import (
 func slowToolsRegistry(t *testing.T) *AgentToolRegistry {
 	t.Helper()
 	reg := newTestRegistry(t)
-	for _, pkg := range []*workflow.Package{approval.New(approval.Options{}), ocr.New(ocr.Options{}), fiscal.New(nil, nil, nil)} {
+	for _, pkg := range []*workflow.Package{approval.New(approval.Options{}), ocr.New(ocr.Options{}), media.New(media.Options{}), fiscal.New(nil, nil, nil)} {
 		reg.Register(pkg)
 	}
 	return NewAgentToolRegistry(reg)

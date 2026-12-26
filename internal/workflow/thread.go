@@ -16,13 +16,15 @@ const (
 	ThreadFinished State = "finished"
 )
 
+// maxThreadID is the highest thread that an ExecID can name: it has 12 bits for it.
+const maxThreadID = 0xFFF
+
 type (
 	threads struct {
 		threads map[uint16]*thread
 		mu      *sync.RWMutex
-		// maxID is the highest thread ID assigned so far (static or dynamic).
-		// Used to seed AllocateDynamicID so it never collides with static threads.
-		maxID uint16
+		// lastDynamic is the last ID that AllocateDynamicID gave.
+		lastDynamic uint16
 	}
 
 	thread struct {
@@ -55,26 +57,34 @@ func (t *threads) New(threadID uint16, execID workflow.ExecID) *thread {
 	defer t.mu.Unlock()
 	createdThread := newThread(threadID, execID)
 	t.threads[threadID] = createdThread
-	if threadID > t.maxID {
-		t.maxID = threadID
-	}
 	return createdThread
 }
 
-// AllocateDynamicID allocates a fresh thread ID that does not conflict with any
-// existing (static or dynamic) thread in the map. It should be called when
-// spawning a new execution thread at runtime (e.g. a ForEach iteration thread).
-func (t *threads) AllocateDynamicID() uint16 {
+// AllocateDynamicID returns an ID above lastStatic, the highest one of the graph, that no thread has,
+// for a thread that starts at run time, such as a ForEach iteration. The ID of a removed thread is given
+// again only after all the others. It returns false when every ID is taken.
+func (t *threads) AllocateDynamicID(lastStatic uint16) (uint16, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	candidate := t.maxID
-	for {
+	candidate := max(t.lastDynamic, lastStatic)
+	for range maxThreadID - int(lastStatic) {
+		if candidate == maxThreadID {
+			candidate = lastStatic
+		}
 		candidate++
 		if _, exists := t.threads[candidate]; !exists {
-			t.maxID = candidate
-			return candidate
+			t.lastDynamic = candidate
+			return candidate, true
 		}
 	}
+	return 0, false
+}
+
+// Remove forgets a thread that ended and that nothing follows.
+func (t *threads) Remove(threadID uint16) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.threads, threadID)
 }
 
 func (t *threads) Get(threadID uint16) *thread {

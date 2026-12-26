@@ -21,13 +21,16 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/elevenlabs"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gdrive"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/higgsfield"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	pdfpkg "github.com/open-source-cloud/fuse/internal/packages/functions/pdf"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/resend"
@@ -93,12 +96,16 @@ type InternalOptions struct {
 	PDF pdf.Options
 	// OCR configures the ocr package. Its Files and Engine are filled in here.
 	OCR ocr.Options
+	// Media configures the media package (ADR-0108). Its Files are filled in here.
+	Media media.Options
 	// Approvals stores the requests of the approval package (ADR-0046)
 	Approvals approval.Store
 	// Agents keeps ai/agent runs so they survive a restart (ADR-0070)
 	Agents agents.Store
 	// Live shows the answers of conversations while they are written (ADR-0072)
 	Live *agents.Live
+	// AgentWorkflows keeps the workflows that agents write (ADR-0112)
+	AgentWorkflows ai.WorkflowStore
 	// DataModels finds the saved data models (ADR-0060)
 	DataModels *datamodel.Registry
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
@@ -123,7 +130,7 @@ func NewInternalWithOptions(
 	if r, ok := registry.(WorkerTasksUser); ok && opts.WorkerTasks != nil {
 		r.UseWorkerTasks(opts.WorkerTasks)
 	}
-	opts.OCR.Files, opts.OCR.Engine = store, engine
+	opts.OCR.Files, opts.OCR.Engine, opts.Media.Files = store, engine, store
 	return &DefaultInternalPackages{
 		providers:   providers,
 		tools:       NewAgentToolRegistry(registry),
@@ -131,10 +138,11 @@ func NewInternalWithOptions(
 		files:       store,
 		pdf:         engine,
 		ocr:         opts.OCR,
+		media:       opts.Media,
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets, opts.Agents, opts.Live),
+		agent:       agentOptions(opts),
 		approvals:   opts.Approvals,
 		dataModels:  opts.DataModels,
 		a2a:         opts.A2A,
@@ -150,6 +158,7 @@ type DefaultInternalPackages struct {
 	files       *files.Store
 	pdf         *pdf.Engine
 	ocr         ocr.Options
+	media       media.Options
 	cloud       cloud.Options
 	ssh         ssh.Options
 	credentials whatsapp.CredentialSaver
@@ -181,6 +190,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		data.NewAnalysis(p.files),
 		pdfpkg.New(p.files, p.pdf),
 		ocr.New(p.ocr),
+		media.New(p.media),
 		fiscal.New(p.files, p.providers, p.usage),
 		document.New(p.files),
 		aws.New(p.files, p.cloud),
@@ -189,7 +199,9 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
+		higgsfield.New(higgsfield.Options{Files: p.files}),
 		cfbrowser.New(p.files, cfbrowser.Options{}),
+		elevenlabs.New(elevenlabs.Options{Files: p.files}),
 		emailPkg,
 		telegram.New(p.files),
 		whatsappPkg,

@@ -9,9 +9,16 @@ Package id: `fuse/pkg/http`
 
 ## request
 
-Inputs: `host`, `path`, `method`, `body` (text), `headers`, `timeout` (seconds, default 10) and `idempotencyHeader`.
-Output: `status`, `headers`, `body` and `json`. Any answer of the server is a success, also `404` or `500`, so check
-`status` with a condition.
+Inputs: `host`, `path`, `method`, `body` (text), `headers`, `timeout` (seconds, default 10), `asText` and
+`idempotencyHeader`. Output: `status`, `headers`, `json`, and `body` or `text`. Any answer of the server is a success,
+also `404` or `500`, so check `status` with a condition.
+
+`json` is the parsed body when the response says it is JSON. It is an object, a list or a single value, as the service
+sent it, so a list goes straight into the `items` of `system/foreach`. For any other answer it is an empty object.
+
+`body` is the raw body, which the next nodes and the API see in base64. For an answer in text, such as a CSV, set
+`asText` to `true`: the body then comes in `text`, in UTF-8, whatever the charset of the service. A binary body fails
+the node.
 
 A step can run twice, for example when a server stops in the middle of it. So that a payment is made once, requests with
 `POST` and `PATCH` carry the header `Idempotency-Key`. Its value is the same each time that step of that run is repeated.

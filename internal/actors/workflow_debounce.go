@@ -1,8 +1,6 @@
 package actors
 
 import (
-	"ergo.services/ergo/gen"
-
 	"github.com/open-source-cloud/fuse/internal/actors/actornames"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -50,7 +48,7 @@ func (a *WorkflowHandler) enterDebounce(args WorkflowHandlerInitArgs) bool {
 			a.endReplaced(workflow.ID(replaced))
 		}
 		a.waitsIn = a.debounces
-		if err := a.Send(gen.Atom(actornames.ConcurrencyQueueName), debounceWaitsMsg{}); err != nil {
+		if err := a.Send(actornames.ConcurrencyQueueName, debounceWaitsMsg{}); err != nil {
 			a.Log().Error("failed to notify the concurrency queue: %s", err)
 		}
 		a.stopInstance(args.workflowID, "waiting-for-debounce")
@@ -87,7 +85,7 @@ func (a *WorkflowHandler) debounceRequest() repositories.DebounceRequest {
 // the claim sweep or the recovery starts that workflow, which then finds that it was joined.
 func (a *WorkflowHandler) endReplaced(id workflow.ID) {
 	msg := admittedWorkflow{schemaID: a.workflow.Schema().ID, workflowID: id, cancel: true}
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), msg); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, msg); err != nil {
 		a.Log().Error("failed to end workflow %s, which was joined into %s: %s", id, a.workflow.ID(), err)
 	}
 }

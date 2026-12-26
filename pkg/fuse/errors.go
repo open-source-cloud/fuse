@@ -24,6 +24,8 @@ const (
 	CodeWorkflowDisabled = "WORKFLOW_DISABLED"
 	// CodeWorkflowInUse is a 409 for deleting a workflow that others start. Fields has their IDs.
 	CodeWorkflowInUse = "WORKFLOW_IN_USE"
+	// CodePackageInUse is a 409 for deleting a package that workflows need. Fields has their IDs.
+	CodePackageInUse = "PACKAGE_IN_USE"
 	// CodeLeaseLost is a 409 for a step that the worker does not have any more.
 	CodeLeaseLost = "LEASE_LOST"
 )

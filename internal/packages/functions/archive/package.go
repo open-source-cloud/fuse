@@ -65,7 +65,7 @@ func zipReadMetadata() workflow.FunctionMetadata {
 			{Name: "file", Type: "string", Description: "File key of the ZIP"},
 			{Name: "contentBase64", Type: "string", Description: "Inline ZIP in base64, used when file is not set"},
 			{Name: "match", Type: "string", Description: "Which files to read, by name without folder: *.xml. Case is ignored", Default: "*"},
-			{Name: "encoding", Type: "string", Description: "Text encoding: utf-8 (default), latin1 (ISO-8859-1) or windows-1252", Default: "utf-8"},
+			{Name: "encoding", Type: "string", Validations: []string{"in=utf-8,latin1,windows-1252"}, Description: "Text encoding: utf-8 (default), latin1 (ISO-8859-1) or windows-1252", Default: "utf-8"},
 		}},
 		Output: workflow.OutputMetadata{Parameters: []workflow.ParameterSchema{
 			{Name: "entries", Type: "[]any", Description: "The files read, in the order of the ZIP: name (with folder), size in bytes and text"},

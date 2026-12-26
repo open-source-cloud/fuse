@@ -302,7 +302,7 @@ func vectorizeOperations() []operation {
 				bodyParam("topK", typeInt, "topK", "Matches to return (default 5)"),
 				bodyParam("filter", typeMap, "filter", "Filter on indexed metadata"),
 				bodyParam("returnValues", typeBool, "returnValues", "Return the values of each match (default false)"),
-				bodyParam("returnMetadata", typeString, "returnMetadata", "Metadata to return: none, indexed or all (default none)"),
+				bodyParam("returnMetadata", typeString, "returnMetadata", "Metadata to return: none, indexed or all (default none)").oneOf("none", "indexed", "all"),
 			},
 			outputs: []output{
 				out("matches", typeList, "result.matches", "Matches, best first: id, score, metadata, namespace, values"),

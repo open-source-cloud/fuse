@@ -219,6 +219,18 @@ func TestCheckSchema_Problems(t *testing.T) {
 				`,{"id":"e2","from":"loop","to":"wait","conditional":{"name":"each","value":"each"}},{"id":"e3","from":"wait","to":"rand"},{"id":"e4","from":"wait","to":"end"}`, ""),
 			want: []string{"warning invalid_loop edges[1].to", "warning invalid_loop nodes[2]"},
 		},
+		// Waits
+		{
+			name: "wait for a key",
+			schema: schemaOf(nilNode+`,{"id":"wait","function":"system/wait"}`, `{"id":"e1","from":"start","to":"wait","input":[`+
+				`{"source":"schema","value":"order:1","mapTo":"key"},{"source":"schema","value":"data.paid and data.total > 10","mapTo":"filter"}]}`, ""),
+		},
+		{
+			name: "wait with an empty key and a filter that cannot be read",
+			schema: schemaOf(nilNode+`,{"id":"wait","function":"system/wait"}`, `{"id":"e1","from":"start","to":"wait","input":[`+
+				`{"source":"schema","value":" ","mapTo":"key"},{"source":"schema","value":"paid ==","mapTo":"filter"}]}`, ""),
+			want: []string{"warning invalid_wait edges[0].input[0].value", "warning invalid_wait edges[0].input[1].value"},
+		},
 		// Undo
 		{name: "undo", schema: withUndo(`{"function":"fuse/pkg/http/request","input":[` +
 			`{"source":"schema","value":"https://example.com","mapTo":"host"},{"source":"flow","variable":"sum.sum","mapTo":"path"}]}`)},
@@ -240,7 +252,11 @@ func TestCheckSchema_Problems(t *testing.T) {
 		{name: "cron with an unknown timezone", schema: withTrigger(`{"type":"cron","cron":{"expression":"* * * * *","timezone":"Mars/Base"}}`), want: []string{"warning invalid_trigger triggerConfig.cron"}},
 		{name: "trigger without its settings", schema: withTrigger(`{"type":"email"}`), want: []string{"warning invalid_trigger triggerConfig.email"}},
 		{name: "webhook path", schema: withTrigger(`{"type":"webhook","webhook":{"path":"orders"}}`), want: []string{"warning invalid_trigger triggerConfig.webhook.path"}},
-		{name: "event filter", schema: withTrigger(`{"type":"event","event":{"eventType":"x","filter":"total >"}}`), want: []string{"warning invalid_trigger triggerConfig.event.filter"}},
+		{name: "event filter", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.ended","filter":"total >"}}`), want: []string{"warning invalid_trigger triggerConfig.event.filter"}},
+		{name: "event of a saved workflow", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.failed","workflows":["saved"]}}`)},
+		{name: "event the engine does not have", schema: withTrigger(`{"type":"event","event":{"eventType":"order.paid"}}`), want: []string{"warning invalid_trigger triggerConfig.event.eventType"}},
+		{name: "event of itself and of a workflow that is not saved", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.ended","workflows":["s","lost"]}}`),
+			want: []string{"warning invalid_trigger triggerConfig.event.workflows", "warning unknown_schema triggerConfig.event.workflows[1]"}},
 		{
 			name: "queue settings", schema: withTrigger(`{"type":"queue","queue":{"driver":"pubsub"}}`),
 			want: []string{"warning invalid_trigger triggerConfig.queue.project", "warning invalid_trigger triggerConfig.queue.subscription"},

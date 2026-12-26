@@ -23,6 +23,8 @@ type (
 		nodes map[string]*Node
 		// edges are the edges from schema, but in a map for faster lookup
 		edges map[string]*Edge
+		// lastThread is the highest thread ID that calculateThreads gave
+		lastThread uint16
 		// disabled is set when the schema is turned off. It is not part of the schema.
 		disabled *Disabled
 	}
@@ -326,6 +328,7 @@ func (g *Graph) calculateThreads() {
 
 	// Begin traversal from the trigger/root node, assigning thread 0.
 	walk(g.trigger, 0, []uint16{0}, map[string]bool{})
+	g.lastThread = threadCounter
 
 	// PHASE 2: Stabilize parentThreads at all join nodes
 	// For every join node (node with >1 input edge), recompute parentThreads from finalized parent.node.thread values

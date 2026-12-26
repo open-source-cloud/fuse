@@ -45,7 +45,7 @@ func contactOperations() []operation {
 				code("content", typeString, "The CSV as text, used when file is not set"),
 				code("contentBase64", typeString, "The CSV as base64, used when file and content are not set"),
 				body("columns", typeMap, "column_map", "Which column has what: {\"email\": \"E-mail\", \"first_name\": \"Nome\", \"properties\": {\"plan\": {\"column\": \"Plano\", \"type\": \"string\"}}}"),
-				body("onConflict", typeString, "on_conflict", "upsert (default) updates a contact that exists, skip leaves it"),
+				body("onConflict", typeString, "on_conflict", "upsert (default) updates a contact that exists, skip leaves it").oneOf("upsert", "skip"),
 				segments, topics,
 			},
 			run: importContacts, outputs: []output{idOutput("import. Give it to get-import to follow it")},
@@ -53,7 +53,7 @@ func contactOperations() []operation {
 		get("get-import", "/contacts/imports/{importId}", []param{path("importId", "Id of the import")},
 			idOutput("import"), out("status", typeString, "status", "queued, in_progress, completed or failed"),
 			out("counts", typeMap, "counts", "total, created, updated, skipped and failed"), out("completedAt", typeString, "completed_at", "When it ended")),
-		list("list-imports", "/contacts/imports", query("status", typeString, "status", "queued, in_progress, completed or failed")),
+		list("list-imports", "/contacts/imports", query("status", typeString, "status", "queued, in_progress, completed or failed").oneOf("queued", "in_progress", "completed", "failed")),
 		post("add-to-segment", "/contacts/{contact}/segments/{segmentId}", "contact", contact, path("segmentId", "Id of the segment")),
 		remove("remove-from-segment", "/contacts/{contact}/segments/{segmentId}", "contact", contact, path("segmentId", "Id of the segment")),
 		list("list-segments", "/contacts/{contact}/segments", contact),
@@ -163,7 +163,7 @@ func contactPropertyOperations() []operation {
 	return []operation{
 		post("create", "/contact-properties", "property",
 			body("key", typeString, "key", "Name of the property").needed(),
-			body("type", typeString, "type", "string, number or boolean").needed(), fallback),
+			body("type", typeString, "type", "string, number or boolean").oneOf("string", "number", "boolean").needed(), fallback),
 		get("get", "/contact-properties/{propertyId}", []param{property}, idOutput("property"), out("key", typeString, "key", "Name of the property"),
 			out("type", typeString, "type", "Its type"), out("fallback", typeAny, "fallback_value", "Value for contacts that have none")),
 		list("list", "/contact-properties"),
@@ -214,7 +214,7 @@ func suppressionOperations() []operation {
 		get("get", "/suppressions/{suppression}", []param{suppression}, idOutput("suppression"), out("email", typeString, "email", "E-mail address"),
 			out("origin", typeString, "origin", "bounce, complaint or manual"), out("sourceId", typeString, "source_id", "E-mail that caused it"),
 			out("createdAt", typeString, "created_at", "When it was added")),
-		list("list", "/suppressions", query("origin", typeString, "origin", "bounce, complaint or manual")),
+		list("list", "/suppressions", query("origin", typeString, "origin", "bounce, complaint or manual").oneOf("bounce", "complaint", "manual")),
 	}
 }
 

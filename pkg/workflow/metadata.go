@@ -1,6 +1,10 @@
 package workflow
 
-import "github.com/open-source-cloud/fuse/pkg/transport"
+import (
+	"strings"
+
+	"github.com/open-source-cloud/fuse/pkg/transport"
+)
 
 // FunctionMetadata defines the metadata structure for a Function
 type FunctionMetadata struct {
@@ -82,4 +86,11 @@ type ParameterSchema struct {
 	Validations []string `json:"validations"` // A list of validations to apply (e.g., min, max, regex, etc.)
 	Description string   `json:"description"` // Optional description of the field
 	Default     any      `json:"default"`     // Default value if any
+}
+
+// OneOf returns the parameter with the list of the only values it takes. The list tells people and tools
+// what to write. Each function still checks its own input.
+func (p ParameterSchema) OneOf(values ...string) ParameterSchema {
+	p.Validations = []string{"in=" + strings.Join(values, ",")}
+	return p
 }

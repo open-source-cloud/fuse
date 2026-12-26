@@ -98,7 +98,7 @@ func (e *engine) register(router *mux.Router) {
 	})
 	handle("/v1/awakeables/{id}/resolve", func(vars map[string]string, body map[string]any) any {
 		data, _ := body["data"].(map[string]any)
-		assert.NoError(e.t, e.awakeables.Resolve(vars["id"], data))
+		assert.NoError(e.t, e.awakeables.Resolve(vars["id"], data, ""))
 		e.onResolve(data)
 		return map[string]any{}
 	})

@@ -17,6 +17,8 @@ type (
 		Register(pkg *workflow.Package)
 		Get(pkgID string) (*LoadedPackage, error)
 		Has(pkgID string) bool
+		// Unregister forgets a package that was deleted. One with functions in code stays.
+		Unregister(pkgID string)
 		List() ([]*LoadedPackage, error)
 		// SetLoader sets where Get looks for a package that is not registered.
 		SetLoader(load Loader)
@@ -102,6 +104,22 @@ func (r *MemoryRegistry) Register(pkg *workflow.Package) {
 func isCodeBacked(fn *LoadedFunction) bool {
 	_, ok := fn.Transport.(*transport.InternalFunctionTransport)
 	return ok
+}
+
+// Unregister forgets a package that was deleted. One with functions in code stays.
+func (r *MemoryRegistry) Unregister(pkgID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pkg, ok := r.packages[pkgID]
+	if !ok {
+		return
+	}
+	for _, fn := range pkg.Functions {
+		if isCodeBacked(fn) {
+			return
+		}
+	}
+	delete(r.packages, pkgID)
 }
 
 // SetLoader sets where Get looks for a package that is not registered.

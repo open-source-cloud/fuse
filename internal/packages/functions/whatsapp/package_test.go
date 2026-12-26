@@ -132,6 +132,7 @@ func TestSendText_PostsMessageWithBearer(t *testing.T) {
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "wamid.ABC", out.Data["messageId"])
+	assert.Equal(t, "5541999990000", out.Data["waId"])
 	key := "POST /" + phoneID + "/messages"
 	assert.Equal(t, "Bearer "+token, g.req(key).header.Get("Authorization"))
 	body := g.json(t, key)

@@ -159,7 +159,7 @@ func (a *WorkflowClaimActor) sweep() {
 	a.Log().Info("claimed %d workflow(s)", len(claimed))
 	for _, cw := range claimed {
 		triggerMsg := messaging.NewTriggerWorkflowMessage(cw.SchemaID, workflow.ID(cw.WorkflowID))
-		if sendErr := a.Send(gen.Atom(actornames.WorkflowSupervisorName), triggerMsg); sendErr != nil {
+		if sendErr := a.Send(actornames.WorkflowSupervisorName, triggerMsg); sendErr != nil {
 			a.Log().Error("failed to send trigger for claimed workflow %s: %s", cw.WorkflowID, sendErr)
 		}
 	}

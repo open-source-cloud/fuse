@@ -95,6 +95,7 @@ connect a database: see [Docker](https://docs.uranus.com.br/fuse/deploy/docker/)
 - **AI steps**: chat, agents with tools, and data extraction, from the provider you choose.
 - **Work with files and data**: PDF, OCR, Excel, SQL, SFTP, Google Drive, cloud storage and
   Brazilian invoices.
+- **Make videos, audio and images**: put clips, narration, music and captions together, and turn animated pages into video.
 - **Automatic starts**: by schedule, webhook, queue, e-mail or event.
 
 ## Documentation
@@ -108,6 +109,7 @@ Everything is at **[docs.uranus.com.br](https://docs.uranus.com.br/fuse/)**, in 
 | Describe your data and map SQL rows to it | [Data models](docs/DATA-MODELS.md) |
 | Keep rows in a table of your database and query them over HTTP or GraphQL | [Data tables](docs/DATA-TABLES.md) |
 | Keep workflows in Git and publish them with a merge | [Workflows in Git](docs/WORKFLOWS-IN-GIT.md) |
+| Ask a person something and go on when they answer | [Wait for an answer](docs/WAITING-FOR-ANSWERS.md) |
 | Run steps in your own program, also behind a firewall | [Workers](docs/WORKERS.md) |
 | Call it from your code | [HTTP API](docs/API.md), [Go SDK](https://docs.uranus.com.br/fuse/guides/go-sdk/) and [JavaScript SDK](https://github.com/open-source-cloud/fuse-sdk-js) |
 | Connect Claude or another AI agent | [Agents and MCP](https://docs.uranus.com.br/fuse/agents/) |

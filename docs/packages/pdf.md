@@ -15,7 +15,7 @@ For scanned pages, which hold no text, use the [OCR package](ocr.md).
 | Function | What it does | Output |
 | --- | --- | --- |
 | `info` | Counts pages and finds the ones that need OCR | `pageCount`, `pagesWithoutText`, `pagesWithImages`, `needsOcr`, `metadata` |
-| `to-text` | Reads the plain text, in the order the file stores it | `text`, `pages` |
+| `to-text` | Reads the plain text, in the order the file stores it, or by columns with `columns` | `text`, `pages` |
 | `to-markdown` | Reads the text as Markdown | `markdown`, `pages` |
 | `to-images` | Draws pages as gray PNG files | `images` (`page`, `file`, `width`, `height`, `dpi`), `count` |
 | `extract-pages` | Makes a PDF with some of the pages | `file` or `contentBase64`, `pageCount`, `size` |
@@ -31,6 +31,7 @@ For scanned pages, which hold no text, use the [OCR package](ocr.md).
 | `pages` | Pages to use, from 1: `1-3,7`, or `5-` for page 5 to the end. Default all |
 | `output` | Key to write the result to |
 | `pageMarkers` | For `to-text` and `to-markdown`: write a line `{N}` and 48 dashes before each page, with N from 0 |
+| `columns` | For `to-text`: read the columns of a page one after the other, by their position. Use it when a page comes with the right column first. Default `false` |
 
 `to-images` also takes `dpi` (36 to 600, default 150) and `prefix`. `merge` takes `files`, a list
 of up to 100 keys, and has no password input.

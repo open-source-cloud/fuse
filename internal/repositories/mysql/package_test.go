@@ -67,3 +67,15 @@ func TestPackageRepository_UpdatedAt_ChangesWithEachSave(t *testing.T) {
 	require.Contains(t, first, "acme/tools")
 	assert.True(t, second["acme/tools"].After(first["acme/tools"]))
 }
+
+func TestPackageRepository_Delete_KeepsTheDefinitionOfABuiltInPackage(t *testing.T) {
+	repo := mysql.NewPackageRepository(openTestDB(t), objectstore.NewMemoryObjectStore())
+	for _, id := range []string{"logic", "fuse/pkg/logic"} {
+		require.NoError(t, repo.Save(pkgwf.NewPackage(id, pkgwf.NewFunction("sum", pkgwf.FunctionMetadata{Transport: transport.HTTP}, nil))))
+	}
+
+	require.NoError(t, repo.Delete("logic"))
+
+	_, err := repo.FindByID("fuse/pkg/logic")
+	assert.NoError(t, err)
+}

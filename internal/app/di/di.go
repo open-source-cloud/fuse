@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/open-source-cloud/fuse/internal/agents"
+	"github.com/open-source-cloud/fuse/internal/agentworkflows"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -19,7 +20,9 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ssh"
@@ -61,6 +64,8 @@ var PackageModule = fx.Module(
 	fx.Provide(
 		packages.NewPackageRegistry,
 		func() *agents.Live { return &agents.Live{} },
+		agentworkflows.NewStore,
+		func(s *agentworkflows.Store) ai.WorkflowStore { return s },
 		provideInternalPackages,
 		providePackageRegistration,
 	),
@@ -92,22 +97,24 @@ func provideInternalPackages(
 	approvals repositories.ApprovalRepository,
 	agentRuns repositories.AgentRepository,
 	live *agents.Live,
+	agentWorkflows *agentworkflows.Store,
 	dataModels *datamodel.Registry,
 	workerTasks *services.WorkerTaskService,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
-		ObjectStore:   objects,
-		MaxFileSize:   int64(cfg.Files.MaxSizeMB) << 20,
-		MaxStreamSize: int64(cfg.Files.MaxStreamSizeMB) << 20,
-		Credentials:   credentials,
-		Secrets:       secretStore,
-		Approvals:     approvals,
-		Agents:        agentRuns,
-		Live:          live,
-		DataModels:    dataModels,
-		WorkerTasks:   workerTasks,
-		PublicURL:     cfg.Server.PublicURL,
+		ObjectStore:    objects,
+		MaxFileSize:    int64(cfg.Files.MaxSizeMB) << 20,
+		MaxStreamSize:  int64(cfg.Files.MaxStreamSizeMB) << 20,
+		Credentials:    credentials,
+		Secrets:        secretStore,
+		Approvals:      approvals,
+		Agents:         agentRuns,
+		Live:           live,
+		AgentWorkflows: agentWorkflows,
+		DataModels:     dataModels,
+		WorkerTasks:    workerTasks,
+		PublicURL:      cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,
@@ -129,6 +136,19 @@ func provideInternalPackages(
 			TesseractPath: cfg.OCR.TesseractPath,
 			Timeout:       cfg.OCR.Timeout,
 			MaxConcurrent: cfg.OCR.MaxConcurrent,
+		},
+		Media: media.Options{
+			FFmpegPath:    cfg.Media.FFmpegPath,
+			FFprobePath:   cfg.Media.FFprobePath,
+			Timeout:       cfg.Media.Timeout,
+			MaxConcurrent: cfg.Media.MaxConcurrent,
+			Threads:       cfg.Media.Threads,
+			MaxMemoryMB:   cfg.Media.MaxMemoryMB,
+			MaxDiskMB:     cfg.Media.MaxDiskMB,
+			MaxDuration:   cfg.Media.MaxDuration,
+			BrowserURL:    cfg.Media.BrowserURL,
+			BrowserToken:  cfg.Media.BrowserToken,
+			BrowserTabs:   cfg.Media.BrowserTabs,
 		},
 	})
 }

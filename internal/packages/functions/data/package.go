@@ -100,7 +100,7 @@ const (
 
 var (
 	valuesParam  = param("values", typeObject, "Extra values the expressions can read as values.NAME", nil)
-	onErrorParam = param("onError", typeString, "What to do with an item that fails: fail (default) stops the node, skip leaves the item out and lists it in errors", onErrorFail)
+	onErrorParam = param("onError", typeString, "What to do with an item that fails: fail (default) stops the node, skip leaves the item out and lists it in errors", onErrorFail).OneOf(onErrorFail, onErrorSkip)
 	itemsOutput  = param("items", typeList, "The resulting list", nil)
 	countOutput  = param("count", typeInt, "Number of items in the resulting list", nil)
 	errorsOutput = []workflow.ParameterSchema{

@@ -82,7 +82,7 @@ func (a *OpenRunWatch) look() {
 		a.Log().Error("failed to list the open workflows of this node: %s", err)
 		return
 	}
-	if err := a.Send(gen.Atom(actornames.WorkflowSupervisorName), openRunsMsg{ids: ids}); err != nil {
+	if err := a.Send(actornames.WorkflowSupervisorName, openRunsMsg{ids: ids}); err != nil {
 		a.Log().Error("failed to tell the open workflows of this node: %s", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/expr-lang/expr"
+	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/typeschema"
@@ -290,6 +291,29 @@ func (c *schemaChecker) checkConditions() {
 	}
 }
 
+// checkWaits warns about the key and the filter of a wait that fail its step.
+func (c *schemaChecker) checkWaits() {
+	for _, edge := range c.edges {
+		function := c.nodes[edge.To].Function
+		for i, mapping := range edge.Input {
+			if mapping.Source != SourceSchema {
+				continue
+			}
+			var err error
+			switch {
+			case mapping.MapTo == "key" && (function == system.WaitFullFunctionID || function == system.ResumeFullFunctionID):
+				_, err = WaitKey(mapping.Value)
+			case mapping.MapTo == "filter" && function == system.WaitFullFunctionID:
+				filter, _ := mapping.Value.(string)
+				err = CheckWaitFilter(filter)
+			}
+			if err != nil {
+				c.warn(ProblemInvalidWait, fmt.Sprintf("%s.input[%d].value", edge.path, i), "the step fails: %s", err)
+			}
+		}
+	}
+}
+
 func (c *schemaChecker) checkCondition(edge checkedEdge, source *packages.FunctionMetadata, path string) {
 	switch edge.Conditional.Type {
 	case ConditionDefault:
@@ -360,7 +384,8 @@ func (c *schemaChecker) checkLoops() {
 	}
 }
 
-// checkLoopForks warns about a node in a loop that starts parallel branches.
+// checkLoopForks warns about a node in a loop that always starts parallel branches, where the run fails:
+// an iteration has one thread.
 func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 	body := c.walk(each.To, func(e checkedEdge) (string, string) {
 		if e.From == loopID {
@@ -375,14 +400,14 @@ func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 			continue
 		}
 		conditional := c.functions[node.ID].Output.ConditionalOutput
-		always := 0
+		always := map[string]bool{}
 		for _, edge := range c.edges {
 			if edge.From == node.ID && !edge.OnError && (edge.Conditional == nil || !conditional) {
-				always++
+				always[edge.To] = true
 			}
 		}
-		if always > 1 {
-			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "starts %d branches inside the loop %q; parallel branches inside a loop are not supported", always, loopID)
+		if len(always) > 1 {
+			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "the run fails here: it starts %d branches inside the loop %q, which can only follow one; put them in a workflow of their own and run it with %s", len(always), loopID, system.SubWorkflowFullFunctionID)
 		}
 	}
 }
@@ -406,10 +431,8 @@ func (c *schemaChecker) checkTrigger() {
 			c.warn(ProblemInvalidTrigger, "triggerConfig.webhook.path", "must start with \"/\"; no request reaches %q", trigger.Webhook.Path)
 		}
 	case TriggerEvent:
-		if missing = trigger.Event == nil; !missing && trigger.Event.Filter != "" {
-			if _, err := expr.Compile(trigger.Event.Filter, expr.AllowUndefinedVariables(), expr.AsBool()); err != nil {
-				c.warn(ProblemInvalidTrigger, "triggerConfig.event.filter", "the filter fails, so no event starts the workflow: %s", err)
-			}
+		if missing = trigger.Event == nil; !missing {
+			c.checkEventTrigger(trigger.Event)
 		}
 	case TriggerQueue:
 		if missing = trigger.Queue == nil; !missing {
@@ -420,6 +443,24 @@ func (c *schemaChecker) checkTrigger() {
 	}
 	if missing {
 		c.warn(ProblemInvalidTrigger, "triggerConfig."+string(trigger.Type), "is missing, so the trigger %q never starts the workflow", string(trigger.Type))
+	}
+}
+
+// runEndEvents are the events that start a workflow.
+var runEndEvents = []string{events.EventWorkflowCompleted, events.EventWorkflowFailed, events.EventWorkflowCancelled, events.EventWorkflowEnded}
+
+func (c *schemaChecker) checkEventTrigger(event *EventConfig) {
+	if event.EventType != "" && !slices.Contains(runEndEvents, event.EventType) {
+		c.warn(ProblemInvalidTrigger, "triggerConfig.event.eventType", "the engine has no event %q, so nothing starts the workflow; use one of %s", event.EventType, strings.Join(runEndEvents, ", "))
+	}
+	if slices.Contains(event.Workflows, c.schema.ID) {
+		c.warn(ProblemInvalidTrigger, "triggerConfig.event.workflows", "names this workflow, and the end of a workflow never starts the same one")
+	}
+	if event.Filter == "" {
+		return
+	}
+	if _, err := expr.Compile(event.Filter, expr.AllowUndefinedVariables(), expr.AsBool()); err != nil {
+		c.warn(ProblemInvalidTrigger, "triggerConfig.event.filter", "the filter fails, so no event starts the workflow: %s", err)
 	}
 }
 
@@ -444,6 +485,9 @@ func (c *schemaChecker) checkSubWorkflows() error {
 	if c.lookups.SchemaExists == nil {
 		return nil
 	}
+	if err := c.checkFollowedWorkflows(); err != nil {
+		return err
+	}
 	for _, edge := range slices.Concat(c.edges, c.undos) {
 		for i, mapping := range edge.Input {
 			for _, schemaID := range startedSchemas(c.nodes[edge.To].Function, mapping) {
@@ -458,6 +502,27 @@ func (c *schemaChecker) checkSubWorkflows() error {
 					c.warn(ProblemUnknownSchema, fmt.Sprintf("%s.input[%d].value", edge.path, i), "workflow schema %q is not saved; save it before this workflow runs", schemaID)
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// checkFollowedWorkflows warns about workflows that an event trigger follows and that are not saved.
+func (c *schemaChecker) checkFollowedWorkflows() error {
+	trigger := c.schema.TriggerConfig
+	if trigger == nil || trigger.Type != TriggerEvent || trigger.Event == nil {
+		return nil
+	}
+	for i, schemaID := range trigger.Event.Workflows {
+		if schemaID == c.schema.ID {
+			continue
+		}
+		exists, err := c.lookups.SchemaExists(schemaID)
+		if err != nil {
+			return fmt.Errorf("look up schema %q: %w", schemaID, err)
+		}
+		if !exists {
+			c.warn(ProblemUnknownSchema, fmt.Sprintf("triggerConfig.event.workflows[%d]", i), "workflow schema %q is not saved, so its end never starts this one", schemaID)
 		}
 	}
 	return nil

@@ -255,13 +255,15 @@ func (c *Client) SetDefaultHeader(key, value string) {
 	c.DefaultHeaders[key] = value
 }
 
-// IsJSON checks if the response is a JSON response.
+// IsJSON checks if the response is a JSON response, also of a type of its own such as application/problem+json.
 func (rs *Response) IsJSON() bool {
 	val, ok := rs.Headers["Content-Type"]
 	if !ok {
 		return false
 	}
-	return strings.Contains(val, "application/json")
+	mediaType, _, _ := strings.Cut(strings.ToLower(val), ";")
+	mediaType = strings.TrimSpace(mediaType)
+	return strings.Contains(mediaType, "application/json") || strings.HasSuffix(mediaType, "+json")
 }
 
 func defaultCheckRedirect(followRedirects bool) func(req *http.Request, via []*http.Request) error {

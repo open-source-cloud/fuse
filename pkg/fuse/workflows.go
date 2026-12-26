@@ -195,6 +195,16 @@ func (c *Client) ResolveAwakeable(ctx context.Context, awakeableID string, data 
 	return &out, nil
 }
 
+// ResolveByKey resumes the workflow that waits for a key (POST /v1/awakeables/resolve). It fails with a
+// 404 when no workflow waits for it.
+func (c *Client) ResolveByKey(ctx context.Context, req ResolveByKeyRequest) (*ResolveByKeyResponse, error) {
+	var out ResolveByKeyResponse
+	if err := c.do(ctx, http.MethodPost, pathEscape("v1", "awakeables", "resolve"), nil, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListApprovals returns the human approvals a workflow asked for, oldest first
 // (GET /v1/workflows/{workflowID}/approvals).
 func (c *Client) ListApprovals(ctx context.Context, workflowID string) (*ApprovalList, error) {

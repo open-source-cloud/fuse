@@ -28,7 +28,7 @@ func joinMetadata() workflow.FunctionMetadata {
 		param("leftFile", typeObject, "Instead of left: the rowsFile output of an earlier node, of any size", nil),
 		param("rightFile", typeObject, "Instead of right: the rowsFile output of an earlier node. This side is held in memory, so give the smaller one", nil),
 		required("on", typeList, "Fields that match the two lists: a field name, or {left, right} when the names differ. The text \"1\" and the number 1 do not match: use convert first"),
-		param("type", typeString, "Which items to return: inner (default, matches only), left (every left item), right (every right item), full (every item) or anti (left items without a match)", joinInner),
+		param("type", typeString, "Which items to return: inner (default, matches only), left (every left item), right (every right item), full (every item) or anti (left items without a match)", joinInner).OneOf(joinInner, joinLeft, joinRight, joinFull, joinAnti),
 		param("rightPrefix", typeString, "Added to the name of right fields that also exist on the left", defaultRightPrefix),
 		largeOutput[0], largeOutput[1],
 	}, []workflow.ParameterSchema{
@@ -430,7 +430,7 @@ func mergeMetadata() workflow.FunctionMetadata {
 		param("first", typeObject, "First object", nil),
 		param("second", typeObject, "Second object. Its fields win over those of the first", nil),
 		param("objects", typeList, "Instead of first and second: a list of objects, where later ones win", nil),
-		param("mode", typeString, "deep (default) also merges objects inside objects, shallow replaces them. Lists are always replaced", mergeDeep),
+		param("mode", typeString, "deep (default) also merges objects inside objects, shallow replaces them. Lists are always replaced", mergeDeep).OneOf(mergeDeep, mergeShallow),
 		param("skipNull", typeBool, "Ignore null fields, so they do not erase an earlier value", false),
 	}, []workflow.ParameterSchema{param("result", typeObject, "The merged object", nil)})
 }

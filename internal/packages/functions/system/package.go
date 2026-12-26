@@ -17,6 +17,8 @@ func New() *workflow.Package {
 		workflow.NewFunction(SubWorkflowFunctionID, SubWorkflowFunctionMetadata(), SubWorkflowFunction),
 		workflow.NewFunction(ForEachFunctionID, ForEachFunctionMetadata(), ForEachFunction),
 		workflow.NewFunction(RespondFunctionID, RespondFunctionMetadata(), RespondFunction),
+		workflow.NewFunction(ResumeFunctionID, ResumeFunctionMetadata(), ResumeFunction),
+		workflow.NewFunction(StartFunctionID, StartFunctionMetadata(), StartFunction),
 	)
 }
 

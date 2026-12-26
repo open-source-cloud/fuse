@@ -1,0 +1,570 @@
+<!doctype html>
+<!--
+  "reel": one continuous shot through a map of scenes. A dot travels from scene to scene, writes the
+  texts, opens the cards, and ends as the full stop of the brand. docs/packages/media.md says what
+  goes in fuse.data. Everything is drawn from the time alone, so any frame can be drawn on its own.
+-->
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #000 }
+  canvas { display: block; width: 100vw; height: 100vh }
+</style>
+<canvas id="film"></canvas>
+<script>
+'use strict';
+const { data, files, width: W, height: H, fps } = fuse;
+const brand = { background: '#120d1f', text: '#ffffff', accent: '#5dddfa', font: 'Lexend', ...data.brand };
+const SCENES = (data.scenes || []).map(s => (typeof s === 'string' ? { type: 'text', text: s } : s));
+if (!SCENES.length) throw new Error('data.scenes needs at least one scene');
+
+// ---------------------------------------------------------------- numbers
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
+const mix = (a, b, k) => a + (b - a) * k;
+const part = (t, a, b) => clamp((t - a) / (b - a));
+const ease = {
+  in: k => k ** 3,
+  out: k => (k >= 1 ? 1 : 1 - 2 ** (-10 * k)),
+  outSoft: k => 1 - (1 - k) ** 3,
+  both: k => (k < 0.5 ? 4 * k ** 3 : 1 - 4 * (1 - k) ** 3),
+  slow: k => k * k * (3 - 2 * k),
+};
+const spring = (t, speed = 2.4, damping = 0.55) => {
+  if (t <= 0) return 0;
+  const w = TAU * speed, d = w * Math.sqrt(1 - damping ** 2);
+  return 1 - Math.exp(-damping * w * t) * (Math.cos(d * t) + ((damping * w) / d) * Math.sin(d * t));
+};
+const noise = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const alpha = (hex, a) => `rgba(${rgb(hex)},${a})`;
+const light = hex => { const [r, g, b] = rgb(hex); return (r * 0.299 + g * 0.587 + b * 0.114) / 255 > 0.6; };
+const day = light(brand.background);
+const ink = day ? brand.text : brand.background;
+// Cards without a color of their own take a white that goes with the background.
+const white = `#${rgb(brand.background).map(v => Math.round(mix(255, v, 0.1)).toString(16).padStart(2, '0')).join('')}`;
+brand.soft ??= data.brand?.background ? (day ? '#ffffff' : white) : '#f8ddfc';
+
+// ---------------------------------------------------------------- canvas
+const ratio = window.devicePixelRatio;
+const film = document.getElementById('film');
+film.width = Math.round(W * ratio);
+film.height = Math.round(H * ratio);
+const screen2d = film.getContext('2d', { alpha: false });
+const sheet = new OffscreenCanvas(film.width, film.height);
+const x = sheet.getContext('2d', { alpha: false });
+const circle = (cx, cy, r) => { x.beginPath(); x.arc(cx, cy, Math.max(r, 0), 0, TAU); };
+const box = (bx, by, w, h, r) => { x.beginPath(); x.roundRect(bx, by, w, h, Math.min(r, w / 2, h / 2)); };
+const shadow = (size, a = 0.5) => { x.shadowColor = `rgba(6,2,14,${day ? a * 0.4 : a})`; x.shadowBlur = size * ratio; x.shadowOffsetY = size * 0.5 * ratio; };
+const noShadow = () => { x.shadowColor = 'transparent'; x.shadowBlur = x.shadowOffsetY = 0; };
+const saved = draw => { x.save(); draw(); x.restore(); };
+
+// ---------------------------------------------------------------- letters
+// brand.font is one of the files, or the name of a font of Google Fonts.
+const family = files[brand.font] ? 'Own' : brand.font;
+let weight = 700; // or the boldest the font has, since the browser would smear a lighter one
+const font = size => `${weight} ${size}px "${family}", sans-serif`;
+const spacing = -0.02;
+const layouts = new Map();
+// *Words between stars* get the accent color.
+function layout(text, size) {
+  const key = size + text;
+  if (layouts.has(key)) return layouts.get(key);
+  const letters = [];
+  let marked = false, plain = '';
+  for (const ch of text) {
+    if (ch === '*') { marked = !marked; continue; }
+    letters.push({ ch, marked });
+    plain += ch;
+  }
+  x.font = font(size);
+  x.letterSpacing = `${spacing * size}px`;
+  let at = 0;
+  letters.forEach(l => { l.x = x.measureText(plain.slice(0, at)).width; at += l.ch.length; });
+  const made = { letters, width: x.measureText(plain).width };
+  x.letterSpacing = '0px';
+  layouts.set(key, made);
+  return made;
+}
+const fit = (texts, width, most) => Math.min(most, ...texts.map(t => (width / layout(t, 100).width) * 100));
+
+// Letters come up from under their line. when(letter, i) is the second each one starts.
+function letters(text, px, py, size, color, t, when) {
+  const { letters: list, width } = layout(text, size);
+  saved(() => {
+    x.beginPath();
+    x.rect(px - size * 0.2, py - size * 1.05, width + size * 0.4, size * 1.36);
+    x.clip();
+    x.font = font(size);
+    list.forEach((l, i) => {
+      const k = ease.out(part(t, when(l, i), when(l, i) + 0.6));
+      if (k <= 0 || l.ch === ' ') return;
+      saved(() => {
+        x.translate(px + l.x, py + (1 - k) * size * 1.25);
+        x.rotate((1 - k) * 0.35);
+        x.fillStyle = l.marked ? brand.accent : color;
+        x.fillText(l.ch, 0, 0);
+      });
+    });
+  });
+  return width;
+}
+const rise = (text, px, py, size, color, t, from, step = 0.022) => letters(text, px, py, size, color, t, (_, i) => from + i * step);
+function wrap(text, size, width) {
+  const lines = [''];
+  for (const word of String(text).split(/\s+/)) {
+    const longer = lines.at(-1) ? `${lines.at(-1)} ${word}` : word;
+    if (lines.at(-1) && layout(longer, size).width > width) lines.push(word);
+    else lines[lines.length - 1] = longer;
+  }
+  return lines;
+}
+
+// ---------------------------------------------------------------- pictures
+const pictures = {};
+const picture = name => pictures[name] || (() => { throw new Error(`there is no image called ${name} in files`); })();
+function cover(name, w, h, zoom = 1) {
+  const image = picture(name), k = Math.max(w / image.width, h / image.height) * zoom;
+  x.drawImage(image, (w - image.width * k) / 2, (h - image.height * k) / 2, image.width * k, image.height * k);
+}
+
+// ---------------------------------------------------------------- when and where
+const beat = 60 / (data.bpm || 120);
+const usual = {
+  text: s => linesOf(s).length * beat + 1.6,
+  list: s => 1.4 + (s.items || []).length * beat,
+  images: s => 1 + (s.images || []).length * beat * 1.6,
+  phone: s => 1.6 + (s.images || []).length * 1.1,
+  number: () => 3,
+  bars: s => 2 + (s.bars || []).length * beat * 0.5,
+  end: () => 5,
+};
+const linesOf = s => (Array.isArray(s.lines) ? s.lines : String(s.text ?? '').split('\n')).filter(Boolean);
+const portrait = H >= W;
+const margin = portrait ? 96 : 130;
+const cellW = W * 1.3, cellH = H * 1.18;
+const shown = SCENES.filter(s => s.type !== 'end');
+// The number of columns that shows every scene the largest when the camera goes up at the end.
+const above = c => Math.min(W / (c * cellW), H / (Math.ceil(shown.length / c) * cellH));
+const columns = shown.map((_, i) => i + 1).reduce((best, c) => (above(c) > above(best) * 1.01 ? c : best), 1);
+let clock = 0;
+SCENES.forEach((s, i) => {
+  if (!usual[s.type]) throw new Error(`scene ${i + 1} has the type ${s.type}, and the types are ${Object.keys(usual).join(', ')}`);
+  if (s.type === 'end' && i !== SCENES.length - 1) throw new Error('the end must be the last scene');
+  // A scene starts on a beat of the music, unless the length was given.
+  const length = s.seconds ? Number(s.seconds) : Math.ceil(usual[s.type](s) / beat) * beat;
+  s.from = clock;
+  s.to = clock += length;
+  const row = Math.floor(i / columns), step = i % columns;
+  const missing = (Math.floor((shown.length - 1) / columns) === row ? columns * (row + 1) - shown.length : 0) / 2;
+  s.x = (row % 2 ? columns - 1 - step - missing : step + missing) * cellW;
+  s.y = row * cellH;
+});
+fuse.duration = clock;
+
+// The part of the screen that the buttons of social networks leave free.
+const area = portrait
+  ? { x: -W / 2 + margin, y: -H / 2 + H * 0.13, w: W - margin * 2, h: H * 0.7 }
+  : { x: -W / 2 + margin, y: -H / 2 + 110, w: W - margin * 2, h: H - 220 };
+// split gives the title its place and returns what is left.
+function split(s) {
+  if (!s.title) return { ...area };
+  if (!portrait) {
+    const size = fit(wrap(s.title, 100, area.w * 0.42), area.w * 0.4, 110);
+    s.head = { size, lines: wrap(s.title, size, area.w * 0.42), x: area.x };
+    s.head.y = -((s.head.lines.length - 1) * size * 1.15) / 2 + size * 0.35;
+    return { x: area.x + area.w * 0.48, y: area.y, w: area.w * 0.52, h: area.h };
+  }
+  const lines = wrap(s.title, 120, area.w), size = fit(lines, area.w, 120);
+  s.head = { size, lines, x: area.x, y: area.y + size };
+  const used = size * (lines.length * 1.15 + 0.65);
+  return { x: area.x, y: area.y + used, w: area.w, h: area.h - used };
+}
+function heading(s, t) {
+  if (s.head) s.head.lines.forEach((line, i) => rise(line, s.head.x, s.head.y + i * s.head.size * 1.15, s.head.size, brand.text, t, 0.12 + i * 0.12));
+}
+
+// ---------------------------------------------------------------- scenes
+// Each kind has plan (once), draw(s, t) with t from the start of the scene, and dot(s, t): where the
+// dot is, or null while something hides it. Coordinates start at the middle of the scene.
+const DOT = 26;
+const kinds = {
+  text: {
+    plan(s) {
+      s.rows = linesOf(s);
+      s.stop = !/[?!:…]$/.test(s.rows.at(-1).replaceAll('*', ''));
+      if (s.stop) s.rows[s.rows.length - 1] = s.rows.at(-1).replace(/\.(\*?)$/, '$1');
+      s.size = fit(s.rows, W - margin * 2 - (s.stop ? 70 : 0), portrait ? 172 : 190);
+      const high = s.size * 1.16;
+      s.places = s.rows.map((row, i) => ({ x: -W / 2 + margin, y: (i - (s.rows.length - 1) / 2) * high + s.size * 0.35, w: layout(row, s.size).width, from: 0.12 + i * beat }));
+      if (!portrait) { const w = Math.max(...s.places.map(p => p.w)); s.places.forEach(p => { p.x = -w / 2; }); }
+      s.write = Math.min(beat * 0.72, 0.42);
+    },
+    draw(s, t) {
+      s.rows.forEach((row, i) => {
+        const p = s.places[i];
+        letters(row, p.x, p.y, s.size, brand.text, t, l => p.from + s.write * unslow(l.x / p.w) - 0.03);
+      });
+    },
+    dot(s, t) {
+      const r = DOT, high = s.size * 0.36;
+      let i = 0;
+      while (i < s.places.length - 1 && t > s.places[i + 1].from - 0.16) i++;
+      const p = s.places[i], last = i === s.places.length - 1, before = s.places[i - 1];
+      const k = ease.slow(part(t, p.from, p.from + s.write));
+      if (before && t < p.from) { // over to the start of the next line
+        const j = part(t, p.from - 0.16, p.from);
+        return { x: mix(before.x + before.w, p.x, ease.slow(j)), y: mix(before.y, p.y, j) - high - Math.sin(j * Math.PI) * 60, r };
+      }
+      const at = { x: p.x + k * p.w, y: p.y - high, r };
+      if (last && s.stop) { // the dot falls and is the full stop
+        const j = part(t, p.from + s.write, p.from + s.write + 0.16), land = t - p.from - s.write - 0.16;
+        at.x += j * (r + s.size * 0.04);
+        at.y = mix(p.y - high, p.y - r, j * j);
+        const hit = land > 0 ? Math.exp(-land * 8) * Math.cos(land * 26) : 0;
+        at.sx = 1 + 0.6 * hit; at.sy = 1 - 0.5 * hit;
+      } else if (last) at.y = mix(at.y, p.y + s.size * 0.62, ease.both(part(t, p.from + s.write, p.from + s.write + 0.4)));
+      return at;
+    },
+  },
+
+  list: {
+    plan(s) {
+      const place = split(s), n = Math.max((s.items || []).length, 1);
+      s.row = Math.min(place.h / n, 230);
+      s.w = place.w; s.h = s.row * n; s.cx = place.x + place.w / 2; s.cy = portrait ? place.y + s.h / 2 : 0;
+      s.text = fit(s.items.map(String), s.w - 240, 60);
+    },
+    draw(s, t) {
+      heading(s, t);
+      const k = spring(t, 2.5, 0.55);
+      if (k <= 0) return;
+      saved(() => {
+        x.translate(s.cx, s.cy); x.scale(k, k * (1 + 0.12 * (1 - clamp(k)))); x.rotate((1 - k) * -0.25);
+        shadow(70); x.fillStyle = brand.soft; box(-s.w / 2, -s.h / 2, s.w, s.h, 48); x.fill(); noShadow();
+        s.items.forEach((item, i) => {
+          const from = 0.35 + i * beat, y = -s.h / 2 + (i + 0.5) * s.row, pop = spring(t - from, 3.2, 0.5);
+          if (i) { x.fillStyle = alpha(ink, 0.13); x.fillRect(-s.w / 2 + 56, y - s.row / 2 - 2, (s.w - 112) * ease.out(part(t, 0.2 + i * 0.1, 0.9 + i * 0.1)), 4); }
+          if (pop <= 0) return;
+          saved(() => { x.translate(-s.w / 2 + 102, y); x.scale(pop, pop); x.fillStyle = ink; circle(0, 0, 42); x.fill(); x.fillStyle = brand.soft; x.font = font(42); x.textAlign = 'center'; x.fillText(i + 1, 0, 15); });
+          rise(String(item), -s.w / 2 + 180, y + s.text * 0.34, s.text, ink, t, from + 0.04, 0.014);
+        });
+      });
+    },
+    dot: (s, t) => beside(s, t),
+  },
+
+  images: {
+    plan(s) {
+      const place = split(s), w = Math.min(place.w * 0.76, place.h * 0.72);
+      s.w = w; s.h = Math.min(w * 1.32, place.h * 0.94); s.cx = place.x + place.w / 2; s.cy = portrait ? place.y + place.h / 2 : 0;
+      s.gap = Math.max((s.to - s.from - 1) / s.images.length, 0.4);
+    },
+    draw(s, t) {
+      heading(s, t);
+      s.images.forEach((name, i) => {
+        const from = i * s.gap, k = spring(t - from, 2.2, 0.62);
+        if (k <= 0) return;
+        const side = i % 2 ? 1 : -1;
+        let px = i ? mix(side * W, 0, k) : 0, py = i ? mix(260, 0, k) : 0, turn = mix(i ? side * 0.5 : 0, [0, 0.035, -0.02][i % 3], k), size = i ? 1 : mix(0.1, 1, k);
+        for (let j = i + 1; j < s.images.length; j++) { // each new picture pushes the ones below
+          const push = spring(t - j * s.gap, 2.1, 0.6), away = (j - i) % 2 ? -side : side;
+          px += push * away * (j === i + 1 ? 130 : 40); py -= push * 44; turn += push * away * (j === i + 1 ? 0.1 : 0.03); size *= 1 - 0.07 * push;
+        }
+        saved(() => {
+          x.translate(s.cx + px, s.cy + py); x.rotate(turn); x.scale(size, size);
+          shadow(60); x.fillStyle = brand.background; box(-s.w / 2, -s.h / 2, s.w, s.h, 44); x.fill(); noShadow(); x.clip();
+          x.translate(-s.w / 2, -s.h / 2);
+          tiles(s.w, s.h, part(t, from + 0.04, from + 0.6), i);
+          cover(name, s.w, s.h, 1.14 - 0.1 * ease.slow(part(t, from, from + 4)));
+        });
+      });
+    },
+    dot: (s, t) => (t < 0.05 ? { x: s.cx, y: s.cy, r: DOT } : null),
+  },
+
+  phone: {
+    plan(s) {
+      const place = split(s);
+      s.h = Math.min(place.h * 1.02, (place.w * 0.86) * 1.9); s.w = s.h / 1.9; s.cx = place.x + place.w / 2; s.cy = portrait ? place.y + place.h / 2 + 20 : 0;
+      s.first = 0.9; s.gap = Math.max((s.to - s.from - s.first) / s.images.length, 0.5);
+    },
+    draw(s, t) {
+      heading(s, t);
+      const come = spring(t, 2, 0.6), front = ease.both(part(t, 0.35, 0.95)), flat = [0.8, 0.36, -0.56, 0.6];
+      if (come <= 0) return;
+      const m = flat.map((v, i) => mix(v, [1, 0, 0, 1][i], front)), size = mix(0.72, 1, ease.outSoft(front));
+      saved(() => {
+        x.translate(s.cx, s.cy + (1 - come) * -H * 0.7);
+        x.transform(m[0] * size, m[1] * size, m[2] * size, m[3] * size, 0, 0);
+        x.translate(-s.w / 2, -s.h / 2);
+        const edge = s.w * 0.034, round = s.w * 0.12;
+        shadow(80, 0.6); x.fillStyle = '#07040d'; box(-edge, -edge, s.w + edge * 2, s.h + edge * 2, round + edge); x.fill(); noShadow();
+        x.strokeStyle = 'rgba(255,255,255,.22)'; x.lineWidth = 4; x.stroke();
+        box(0, 0, s.w, s.h, round); x.clip();
+        const at = Math.max(t - s.first, 0), i = Math.min(Math.floor(at / s.gap), s.images.length - 1), k = i ? ease.both(part(at, i * s.gap, i * s.gap + 0.32)) : 1;
+        const screen = (j, y) => saved(() => { x.translate(0, y); box(0, 0, s.w, s.h, 0); x.clip(); cover(s.images[j], s.w, s.h, 1 + 0.06 * part(at, (j - 1) * s.gap, (j + 1.4) * s.gap)); });
+        if (k < 1) screen(i - 1, -s.h * k);
+        screen(i, s.h * (1 - k));
+        const words = [s.captions?.[i] ?? (s.captions ? '' : s.caption)].flat().filter(Boolean).join(' ');
+        if (!words) return;
+        const g = x.createLinearGradient(0, s.h * 0.5, 0, s.h);
+        g.addColorStop(0, 'rgba(10,4,16,0)'); g.addColorStop(1, 'rgba(10,4,16,.8)');
+        x.fillStyle = g; x.fillRect(0, 0, s.w, s.h);
+        const textSize = s.w * 0.098, lines = wrap(words, textSize, s.w * 0.86), from = s.first + (s.captions ? i * s.gap + 0.18 : 0.1);
+        lines.forEach((line, j) => rise(line, (s.w - layout(line, textSize).width) / 2, s.h * 0.9 - (lines.length - 1 - j) * textSize * 1.2, textSize, '#ffffff', t, from + j * 0.16, 0.014));
+      });
+    },
+    dot: (s, t) => (t < 0.05 ? { x: s.cx, y: s.cy, r: DOT } : null),
+  },
+
+  number: {
+    plan(s) {
+      s.place = split(s);
+      s.cx = s.place.x + s.place.w / 2; s.cy = portrait ? s.place.y + s.place.h * 0.42 : -40;
+      s.r = Math.min(s.place.w * 0.48, s.place.h * 0.4);
+      s.write = n => `${s.prefix ?? ''}${new Intl.NumberFormat(data.locale || 'en', { minimumFractionDigits: s.decimals ?? 0, maximumFractionDigits: s.decimals ?? 0 }).format(n)}${s.suffix ?? ''}`;
+      s.size = fit([s.write(Number(s.value))], s.r * 1.62, 260);
+      s.words = s.label ? wrap(s.label, 58, s.place.w) : [];
+    },
+    draw(s, t) {
+      heading(s, t);
+      const k = ease.outSoft(part(t, 0.1, 1.5)), come = spring(t, 2.4, 0.55), hit = t > 1.5 ? Math.exp(-(t - 1.5) * 7) * 0.07 : 0;
+      x.lineCap = 'round'; x.lineWidth = 26;
+      x.strokeStyle = alpha(brand.text, 0.12 * clamp(come)); circle(s.cx, s.cy, s.r * come); x.stroke();
+      if (k > 0) { x.strokeStyle = brand.accent; x.beginPath(); x.arc(s.cx, s.cy, s.r * come, -TAU / 4, -TAU / 4 + TAU * k * (s.percent ? s.percent / 100 : 1)); x.stroke(); }
+      const now = s.write(Number(s.value) * k), w = layout(now, s.size).width;
+      saved(() => { x.translate(s.cx, s.cy + s.size * 0.35); x.scale(1 + hit, 1 + hit); rise(now, -w / 2, 0, s.size, brand.text, t, 0.05, 0.03); });
+      s.words.forEach((line, i) => rise(line, s.cx - layout(line, 58).width / 2, s.cy + s.r + 120 + i * 70, 58, brand.text, t, 0.5 + i * 0.12, 0.014));
+    },
+    dot(s, t) {
+      const k = ease.outSoft(part(t, 0.1, 1.5)), a = -TAU / 4 + TAU * k * (s.percent ? s.percent / 100 : 1), r = s.r * mix(0.2, 1, clamp(spring(t, 2.4, 0.55)));
+      return { x: s.cx + Math.cos(a) * r, y: s.cy + Math.sin(a) * r, r: DOT * 1.2 };
+    },
+  },
+
+  bars: {
+    plan(s) {
+      s.place = split(s);
+      s.top = Math.max(...s.bars.map(b => Number(b.value)));
+      s.floor = s.place.y + s.place.h - 90; s.high = s.place.h - 210;
+      s.step = s.place.w / s.bars.length; s.w = Math.min(s.step * 0.7, 190);
+      s.names = fit(s.bars.map(b => String(b.label ?? ' ')), s.step * 0.94, 46);
+      s.format = n => `${s.prefix ?? ''}${new Intl.NumberFormat(data.locale || 'en', { maximumFractionDigits: s.decimals ?? 0 }).format(n)}${s.suffix ?? ''}`;
+      s.values = fit(s.bars.map(b => s.format(Number(b.value))), s.step * 0.94, 60);
+    },
+    draw(s, t) {
+      heading(s, t);
+      s.bars.forEach((b, i) => {
+        const from = 0.15 + i * beat * 0.5, k = spring(t - from, 1.7, 0.6), cx = s.place.x + s.step * (i + 0.5), h = (Number(b.value) / s.top) * s.high * k, best = b.highlight ?? Number(b.value) === s.top;
+        if (k <= 0) return;
+        x.fillStyle = best ? brand.accent : alpha(day ? brand.text : brand.soft, day ? 0.25 : 0.9); box(cx - s.w / 2, s.floor - h, s.w, h, 28); x.fill();
+        const value = s.format(Number(b.value) * clamp(ease.outSoft(part(t, from, from + 0.9))));
+        rise(value, cx - layout(value, s.values).width / 2, s.floor - h - 28, s.values, brand.text, t, from + 0.1, 0.02);
+        if (b.label) rise(String(b.label), cx - layout(String(b.label), s.names).width / 2, s.floor + 70, s.names, alpha(brand.text, 0.75), t, from + 0.1, 0.014);
+      });
+    },
+    dot: (s, t) => beside(s, t, s.place.x + s.place.w / 2, s.floor),
+  },
+};
+const unslow = k => { let a = 0, b = 1; for (let i = 0; i < 18; i++) { const m = (a + b) / 2; if (ease.slow(m) < k) a = m; else b = m; } return (a + b) / 2; };
+// Beside the title, after it opened what is below.
+function beside(s, t, cx = s.cx, cy = s.cy) {
+  if (!s.head) return t < 0.05 ? { x: cx, y: cy, r: DOT } : null;
+  const line = s.head.lines.at(-1), k = ease.both(part(t, 0.08, 0.5));
+  const end = { x: s.head.x + layout(line, s.head.size).width + DOT + s.head.size * 0.05, y: s.head.y + (s.head.lines.length - 1) * s.head.size * 1.15 - DOT };
+  return { x: mix(cx, end.x, k), y: mix(cy, end.y, k) - Math.sin(k * Math.PI) * 120, r: DOT };
+}
+// A picture appears in tiles.
+function tiles(w, h, k, seed) {
+  if (k >= 1) return;
+  const n = 6, m = 8;
+  x.beginPath();
+  for (let i = 0; i < n * m; i++) {
+    const u = i % n, v = Math.floor(i / n), g = ease.outSoft(clamp((k * 2 - (noise(i + seed * 50) * 0.55 + ((u + v) / (n + m)) * 0.45)) * 2));
+    if (g > 0) x.rect((u + (1 - g) / 2) * (w / n) - 0.5, (v + (1 - g) / 2) * (h / m) - 0.5, (w / n) * g + 1, (h / m) * g + 1);
+  }
+  x.clip();
+}
+
+// ---------------------------------------------------------------- the way from scene to scene
+const GO = 0.34; // the dot leaves this long before the next scene and arrives as it starts
+const last = shown.at(-1), end = SCENES.at(-1).type === 'end' ? SCENES.at(-1) : null;
+const inScene = (s, t) => { const d = kinds[s.type].dot(s, t); return d && { ...d, x: s.x + d.x, y: s.y + d.y }; };
+const between = (a, b, sideways, k) => { // a curve that leaves and arrives along the way
+  const u = 1 - k, c = sideways ? [[mix(a.x, b.x, 0.55), a.y], [mix(a.x, b.x, 0.45), b.y]] : [[a.x, mix(a.y, b.y, 0.55)], [b.x, mix(a.y, b.y, 0.45)]];
+  return { x: u ** 3 * a.x + 3 * u * u * k * c[0][0] + 3 * u * k * k * c[1][0] + k ** 3 * b.x, y: u ** 3 * a.y + 3 * u * u * k * c[0][1] + 3 * u * k * k * c[1][1] + k ** 3 * b.y };
+};
+const trips = [];
+function plan() {
+  shown.forEach(s => kinds[s.type].plan(s));
+  shown.forEach((s, i) => {
+    const next = shown[i + 1];
+    if (!next) return;
+    const leave = next.from - GO, hidden = { x: s.x + (s.cx ?? 0), y: s.y + (s.cy ?? 0) };
+    trips.push({ from: leave, to: next.from + 0.02, a: inScene(s, leave - s.from) || hidden, b: inScene(next, 0.02) || { x: next.x + (next.cx ?? 0), y: next.y + (next.cy ?? 0) }, sideways: s.y === next.y });
+  });
+}
+function dotAt(t) {
+  const trip = trips.find(p => t >= p.from && t < p.to);
+  if (trip) return { ...between(trip.a, trip.b, trip.sideways, ease.both(part(t, trip.from, trip.to))), r: DOT };
+  if (t < 0.14) { const k = part(t, 0, 0.14), to = inScene(shown[0], 0.14); return to && { ...to, y: to.y - (1 - k * k) * H * 0.5, sx: 0.7, sy: 1.6 }; }
+  const s = shown.findLast(q => t >= q.from) || shown[0];
+  return inScene(s, t - s.from);
+}
+
+// ---------------------------------------------------------------- camera
+const mapW = columns * cellW, mapH = Math.ceil(shown.length / columns) * cellH;
+const far = { x: ((columns - 1) * cellW) / 2, y: ((Math.ceil(shown.length / columns) - 1) * cellH) / 2, zoom: Math.min(W / mapW, H / mapH) * 0.94 };
+function camera(t) {
+  const s = shown.findLast(q => t >= q.from - GO / 2) || shown[0], life = part(t, s.from - 0.2, s.to);
+  let cx = s.x, cy = s.y, zoom = mix(1, 1.045, life), turn = 0;
+  const trip = trips.find(p => t > p.from - 0.12 && t < p.to + 0.3);
+  if (trip) { // follow the dot from a little further away
+    const k = ease.slow(part(t, trip.from - 0.12, trip.to + 0.3)), a = shown[trips.indexOf(trip)], b = shown[trips.indexOf(trip) + 1], up = Math.sin(k * Math.PI);
+    cx = mix(a.x, b.x, ease.both(k)); cy = mix(a.y, b.y, ease.both(k));
+    zoom = mix(mix(1.045, 1, k), 0.66, up); turn = up * 0.07 * (trips.indexOf(trip) % 2 ? 1 : -1);
+  }
+  if (end && t > end.from - 0.1) { // the whole way, seen from above
+    const k = ease.both(part(t, end.from - 0.1, end.from + 1.15)), z = Math.exp(mix(Math.log(zoom), Math.log(far.zoom), k)), u = (1 / z - 1 / zoom) / (1 / far.zoom - 1 / zoom || 1);
+    cx = mix(cx, far.x, clamp(u)); cy = mix(cy, far.y, clamp(u)); turn = Math.sin(k * Math.PI) * -0.05; zoom = z * (1 + 0.03 * part(t, end.from + 1, end.from + 2));
+  }
+  return { x: cx + (Math.sin(t * 0.9) * 5) / zoom, y: cy + (Math.cos(t * 0.7) * 6) / zoom, zoom, turn };
+}
+const look = (c, depth = 1) => { x.setTransform(ratio, 0, 0, ratio, film.width / 2, film.height / 2); x.rotate(c.turn); x.scale(c.zoom, c.zoom); x.translate(-c.x * depth, -c.y * depth); };
+
+// ---------------------------------------------------------------- one picture
+// The lights behind everything: the background color, brighter, and a little of the accent.
+const lit = `#${rgb(brand.background).map(v => Math.round(clamp(v * 2.6 + 14, 0, 255)).toString(16).padStart(2, '0')).join('')}`;
+const glows = day ? [brand.accent, brand.soft, brand.accent, brand.soft] : [lit, lit, brand.accent, lit];
+function background(c) {
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = brand.background; x.fillRect(0, 0, film.width, film.height);
+  look(c, 0.5);
+  const span = Math.max(W, H) * 0.85;
+  for (let gx = Math.floor((c.x * 0.5 - W / c.zoom) / span); gx * span < c.x * 0.5 + W / c.zoom; gx++)
+    for (let gy = Math.floor((c.y * 0.5 - H / c.zoom) / span); gy * span < c.y * 0.5 + H / c.zoom; gy++) {
+      const n = gx * 7 + gy * 13, px = (gx + noise(n)) * span, py = (gy + noise(n + 5)) * span, r = span * 0.9, g = x.createRadialGradient(px, py, 0, px, py, r), color = glows[Math.abs(n) % 4];
+      g.addColorStop(0, alpha(color, day ? 0.2 : color === lit ? 0.75 : 0.16)); g.addColorStop(1, alpha(color, 0));
+      x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+  const gap = c.zoom > 0.45 ? 120 : 480, dot = Math.min(4 / c.zoom, 7);
+  x.fillStyle = alpha(brand.text, 0.14);
+  for (let gx = Math.floor((c.x * 0.5 - (W / c.zoom) * 0.7) / gap) * gap; gx < c.x * 0.5 + (W / c.zoom) * 0.7; gx += gap)
+    for (let gy = Math.floor((c.y * 0.5 - (H / c.zoom) * 0.7) / gap) * gap; gy < c.y * 0.5 + (H / c.zoom) * 0.7; gy += gap) x.fillRect(gx, gy, dot, dot);
+}
+function world(t) {
+  const c = camera(t);
+  background(c);
+  look(c);
+  x.lineCap = 'round'; x.lineWidth = Math.max(12, 5 / c.zoom); x.strokeStyle = day ? alpha(brand.text, 0.8) : brand.soft;
+  for (const p of trips) {
+    // The line follows the dot and is gone when the scene can be read. The view from above has all of it.
+    const k = ease.both(part(t, p.from, p.to)), tail = end && t > end.from ? 1 - ease.both(part(t, end.from, end.from + 0.9)) : ease.both(part(t, p.to - 0.12, p.to + 0.3));
+    if (k <= tail) continue;
+    x.globalAlpha = end ? mix(1, 0.3, part(t, end.from, end.from + 0.6)) : 1; // it passes behind texts there
+    x.beginPath();
+    for (let i = 0; i <= 40; i++) { const q = between(p.a, p.b, p.sideways, mix(tail, k, i / 40)); if (i) x.lineTo(q.x, q.y); else x.moveTo(q.x, q.y); }
+    x.stroke();
+  }
+  x.globalAlpha = 1;
+  for (const s of shown) {
+    if (t < s.from - 0.05) continue;
+    const hit = part(t, s.from, s.from + 0.8);
+    saved(() => {
+      x.translate(s.x, s.y);
+      if (hit > 0 && hit < 1 && s.type !== 'text') for (let i = 0; i < 2; i++) { // the dot arrives
+        const k = ease.outSoft(clamp(hit * 1.2 - i * 0.12));
+        x.globalAlpha = 1 - k; x.strokeStyle = i ? brand.soft : brand.accent; x.lineWidth = 16 * (1 - k) + 2; circle(s.cx ?? 0, s.cy ?? 0, 60 + k * (760 - i * 160)); x.stroke(); x.globalAlpha = 1;
+      }
+      kinds[s.type].draw(s, t - s.from);
+    });
+  }
+  const d = dotAt(Math.min(t, end ? end.from : t));
+  if (d) {
+    const pulse = 1 + 0.1 * Math.exp(-((t % beat) / beat) * 5), g = x.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r * 4);
+    g.addColorStop(0, alpha(brand.accent, 0.22)); g.addColorStop(1, alpha(brand.accent, 0));
+    x.fillStyle = g; x.fillRect(d.x - d.r * 4, d.y - d.r * 4, d.r * 8, d.r * 8);
+    x.fillStyle = brand.accent; x.beginPath(); x.ellipse(d.x, d.y, d.r * (d.sx ?? 1) * pulse, d.r * (d.sy ?? 1) * pulse, 0, 0, TAU); x.fill();
+  }
+  if (end) closing(t - end.from, c, d);
+}
+// The dot fills the screen and shrinks to the full stop of the brand.
+function closing(t, c, d) {
+  if (t < 1.5) return;
+  const whole = Math.hypot(W, H), at = d || { x: last.x + (last.cx ?? 0), y: last.y + (last.cy ?? 0) };
+  x.setTransform(ratio, 0, 0, ratio, film.width / 2, film.height / 2);
+  const start = { x: (at.x - c.x) * c.zoom, y: (at.y - c.y) * c.zoom }, grow = ease.in(part(t, 1.5, 1.92));
+  if (t < 1.96) { x.fillStyle = brand.accent; circle(start.x, start.y, mix(DOT * c.zoom, whole, grow)); x.fill(); return; }
+  x.fillStyle = brand.background; x.fillRect(-W / 2, -H / 2, W, H);
+  for (const [gx, gy, color] of [[-W * 0.3, -H * 0.2, lit], [W * 0.35, H * 0.25, brand.accent]]) { const g = x.createRadialGradient(gx, gy, 0, gx, gy, H * 0.6); g.addColorStop(0, alpha(color, color === lit && !day ? 0.7 : 0.12)); g.addColorStop(1, alpha(color, 0)); x.fillStyle = g; x.fillRect(-W / 2, -H / 2, W, H); }
+  const slow = 1 + 0.03 * part(t, 2, end.to - end.from), logo = end.logo || brand.logo, name = String(end.name ?? brand.name ?? ''), from = 2.05;
+  x.scale(slow, slow);
+  const size = name ? fit([name], W - margin * 2 - 90, portrait ? 210 : 230) : 0, w = name ? layout(name, size).width : 0, line = end.tagline ? wrap(end.tagline, 58, W - margin * 2) : [];
+  const picH = logo ? Math.min(H * 0.24, 360) : 0, total = picH + (name ? size * 0.75 : 0) + (logo && name ? 90 : 0) + line.length * 76 + (line.length ? 50 : 0);
+  let y = -total / 2;
+  if (logo) {
+    const image = picture(logo), k = spring(t - from, 2.2, 0.55), scale = Math.min(picH / image.height, (W * 0.6) / image.width);
+    saved(() => { x.translate(0, y + picH / 2); x.scale(k * scale, k * scale); x.rotate((1 - k) * -0.3); x.drawImage(image, -image.width / 2, -image.height / 2); });
+    y += picH + 90;
+  }
+  const r = name ? size * 0.09 : 0, left = -(w + r * 2 + size * 0.06) / 2, base = y + size * 0.72;
+  if (name) { rise(name, left, base, size, brand.text, t, from, 0.045); y = base; }
+  line.forEach((words, i) => rise(words, -layout(words, 58).width / 2, y + 110 + i * 76, 58, day ? brand.text : brand.soft, t, from + 0.6 + i * 0.12, 0.014));
+  const shrink = ease.out(part(t, 1.96, 2.7)), stop = name ? { x: left + w + size * 0.06 + r, y: base - r, r } : { x: 0, y: H, r: 0 };
+  x.fillStyle = brand.accent; circle(mix(start.x, stop.x, shrink), mix(start.y, stop.y, shrink), mix(whole, stop.r, shrink)); x.fill();
+}
+
+// ---------------------------------------------------------------- one frame
+// Several moments while the shutter is open make the blur of a camera. Fast moments get more.
+function moments(t) {
+  const a = camera(t), b = camera(t + 0.01), speed = (Math.hypot(b.x - a.x, b.y - a.y) * a.zoom + Math.abs(Math.log(b.zoom / a.zoom)) * W * 0.8) * (100 / fps);
+  const from = dotAt(t), to = dotAt(t + 0.01), jump = from && to ? Math.hypot(to.x - from.x - (b.x - a.x), to.y - from.y - (b.y - a.y)) * a.zoom * (100 / fps) : 0;
+  return Math.round(clamp(Math.max(speed, jump) / 14, 5, 24));
+}
+const grain = [0, 1, 2, 3].map(n => {
+  const tile = new OffscreenCanvas(256, 256), g = tile.getContext('2d'), pixels = g.createImageData(256, 256);
+  for (let i = 0; i < 65536; i++) { const v = noise(i * 1.37 + n * 911) * 255; pixels.data.set([v, v, v, 255], i * 4); }
+  g.putImageData(pixels, 0, 0);
+  return tile;
+});
+function frame(t) {
+  const n = moments(t);
+  for (let i = 0; i < n; i++) {
+    world(Math.min(t + ((i / n) * 0.55) / fps, fuse.duration));
+    screen2d.globalAlpha = 1 / (i + 1);
+    screen2d.drawImage(sheet, 0, 0);
+  }
+  const f = Math.round(t * fps);
+  screen2d.globalAlpha = 0.045; screen2d.globalCompositeOperation = 'overlay';
+  screen2d.fillStyle = screen2d.createPattern(grain[f % 4], 'repeat');
+  screen2d.fillRect(0, 0, film.width, film.height);
+  screen2d.globalAlpha = 1; screen2d.globalCompositeOperation = 'source-over';
+}
+
+async function loadFont() {
+  if (files[brand.font]) document.fonts.add(await new FontFace(family, `url(${files[brand.font]})`).load());
+  else {
+    if (!/^[a-z0-9 ]+$/i.test(family)) throw new Error(`brand.font: ${family} is not in files`);
+    await new Promise((done, fail) => {
+      const styles = document.createElement('link');
+      Object.assign(styles, { rel: 'stylesheet', href: `https://fonts.googleapis.com/css?family=${encodeURIComponent(family)}:700,400,300`, onload: done, onerror: () => fail(new Error(`brand.font: Google Fonts did not give ${family}`)) });
+      document.head.append(styles);
+    });
+  }
+  weight = Math.max(...[...document.fonts].map(face => parseInt(face.weight) || 400));
+  await document.fonts.load(font(100), JSON.stringify(data)); // only the parts with these letters
+}
+
+fuse.ready = (async () => {
+  await loadFont();
+  await Promise.all(Object.entries(files).filter(([name]) => name !== brand.font).map(async ([name, address]) => {
+    const image = new Image();
+    image.src = address;
+    await image.decode().catch(() => { throw new Error(`${name} is not an image the page can show`); });
+    pictures[name] = image;
+  }));
+  plan();
+  if (!data.duration && fuse.duration < clock) fuse.duration = clock;
+  fuse.onFrame = frame;
+})();
+</script>
