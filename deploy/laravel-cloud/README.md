@@ -115,7 +115,7 @@ make e2e-multinode
 A second environment of the same application can make the videos, so the engine stays small. It has
 [Scale-to-Zero](https://cloud.laravel.com/docs/scale-to-zero) on: it wakes up with the first request of the engine, stays
 awake while the engine asks about a video, and sleeps some minutes later. Asleep, it has no cost of compute. With one Flex
-CPU, a second of vertical Full HD video took about 7 seconds in all.
+CPU, a second of vertical Full HD video took 7 to 10 seconds in all.
 
 | Setting of the new environment | Value |
 | --- | --- |
