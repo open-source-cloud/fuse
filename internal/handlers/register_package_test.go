@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"ergo.services/ergo/gen"
@@ -11,9 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-source-cloud/fuse/internal/cluster"
+	"github.com/open-source-cloud/fuse/internal/mocks"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
+	"github.com/open-source-cloud/fuse/pkg/transport"
+	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
 type stubRemover struct{ err error }
@@ -55,4 +59,38 @@ func TestRegisterPackageHandler_HandleDelete(t *testing.T) {
 			assert.Empty(t, process.sent)
 		})
 	}
+}
+
+func TestOldVersionWithADeletedPackage_IsNotBroughtBack(t *testing.T) {
+	// Arrange: version 1 uses the package, version 2 does not
+	registry := packages.NewPackageRegistry()
+	graphs := newTestGraphService(t)
+	registry.Register(workflow.NewPackage("acme/erp", workflow.NewFunction("find", workflow.FunctionMetadata{Transport: transport.Pull}, nil)))
+	for _, function := range []string{"acme/erp/find", "fuse/pkg/debug/nil"} {
+		schema := mocks.SmallTestGraphSchema()
+		schema.Nodes[len(schema.Nodes)-1].Function = function
+		_, err := graphs.Upsert(schema.ID, schema)
+		require.NoError(t, err)
+	}
+	registry.Unregister("acme/erp")
+
+	rollback, activate := &RollbackSchemaHandler{graphService: graphs}, &ActivateSchemaVersionHandler{graphService: graphs}
+	rollback.Process, activate.Process = &recordingProcess{}, &recordingProcess{}
+	for name, handle := range map[string]func(gen.PID, http.ResponseWriter, *http.Request) error{
+		"rollback": rollback.HandlePost, "activate": activate.HandlePost,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := mux.SetURLVars(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"version":1}`)),
+				map[string]string{"schemaID": mocks.SmallTestGraphSchema().ID, "version": "1"})
+
+			require.NoError(t, handle(gen.PID{}, w, r))
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, decodeError(t, w).Message, "acme/erp/find")
+		})
+	}
+	history, err := graphs.GetVersionHistory(mocks.SmallTestGraphSchema().ID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, history.ActiveVersion)
 }

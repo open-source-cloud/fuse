@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-source-cloud/fuse/pkg/fuse"
 )
 
 const replicaBudget = 20 * time.Second

@@ -772,8 +772,8 @@ The answer is `409` with `PACKAGE_IN_USE`, and nothing changes, while:
 - a workflow with executions that did not end has it in any of its versions, also when the workflow was
   deleted. Wait for them, or cancel them.
 
-Change or [delete](#delete-a-workflow) those workflows first. After that, a past execution of an old version
-that used the package can still be read, but not replayed, and rolling back to such a version is refused.
+Change or [delete](#delete-a-workflow) those workflows first. After that, past executions that
+used the package can still be read. A rollback to a version that uses it, or activating one, answers `400`.
 
 ### Import a package from OpenAPI
 
