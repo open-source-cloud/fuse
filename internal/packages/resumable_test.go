@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/higgsfield"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
@@ -29,6 +30,7 @@ func TestMapToRegistryPackage_Resumable(t *testing.T) {
 		{aiPkg, ai.AgentFunctionID, true},
 		{ocr.New(ocr.Options{}), ocr.TesseractFunctionID, true},
 		{media.New(media.Options{}), media.RenderFunctionID, true},
+		{higgsfield.New(higgsfield.Options{}), higgsfield.GenerateFunctionID, true},
 		{logic.New(), logic.TimerFunctionID, true},
 		{data.New(nil, nil), data.SortFunctionID, true},
 		{data.NewStats(nil), data.DescribeFunctionID, true},
