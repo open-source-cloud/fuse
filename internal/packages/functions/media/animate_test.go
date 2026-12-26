@@ -40,7 +40,13 @@ func startBrowser(t *testing.T) string {
 	if program == "" {
 		t.Skip("there is no Chromium: set FUSE_TEST_BROWSER to its path")
 	}
-	cmd := exec.Command(program, "--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--user-data-dir="+t.TempDir(), "about:blank")
+	// Not t.TempDir: the processes of the browser may still write for a moment after it is killed.
+	profile, err := os.MkdirTemp("", "fuse-browser-")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		assert.Eventually(t, func() bool { return os.RemoveAll(profile) == nil }, 10*time.Second, 50*time.Millisecond)
+	})
+	cmd := exec.Command(program, "--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--user-data-dir="+profile, "about:blank")
 	stderr, err := cmd.StderrPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
