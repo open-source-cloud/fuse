@@ -41,6 +41,7 @@ func TestInternalPackages_FixedValues(t *testing.T) {
 		"fuse/pkg/email/send security":                   {"starttls", "tls", "none"},
 		"fuse/pkg/telegram/send-message parseMode":       {"MarkdownV2", "HTML", "Markdown"},
 		"fuse/pkg/resend/contact-properties/create type": {"string", "number", "boolean"},
+		"fuse/pkg/media/render fit":                      {"crop", "pad", "blur"},
 	} {
 		assert.Equal(t, want, lists[name], name)
 	}
