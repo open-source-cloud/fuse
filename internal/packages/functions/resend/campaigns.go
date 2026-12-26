@@ -116,9 +116,9 @@ func broadcastOperations() []operation {
 		post("duplicate", "/broadcasts/{broadcastId}/duplicate", "new broadcast", broadcast),
 		remove("delete", "/broadcasts/{broadcastId}", "broadcast", broadcast),
 		list("list-recipients", "/broadcasts/{broadcastId}/recipients", broadcast,
-			query("type", typeString, "type", "sent, delivered, opened, clicked, bounced, complained, unsubscribed or suppressed").needed(),
+			query("type", typeString, "type", "sent, delivered, opened, clicked, bounced, complained, unsubscribed or suppressed").oneOf("sent", "delivered", "opened", "clicked", "bounced", "complained", "unsubscribed", "suppressed").needed(),
 			query("email", typeString, "email", "Only this address"),
-			query("bounceType", typeString, "bounce_type", "permanent, transient or undetermined")),
+			query("bounceType", typeString, "bounce_type", "permanent, transient or undetermined").oneOf("permanent", "transient", "undetermined")),
 		list("list-clicked-links", "/broadcasts/{broadcastId}/clicked-links", broadcast),
 	}
 }
@@ -129,13 +129,13 @@ func automationOperations() []operation {
 	name := body("name", typeString, "name", "Name of the automation")
 	steps := body("steps", typeList, "steps", "Steps, as {key, type, config}. The first has the type trigger")
 	connections := body("connections", typeList, "connections", "What follows what, as {from, to, type}")
-	status := body("status", typeString, "status", "enabled or disabled (default)")
+	status := body("status", typeString, "status", "enabled or disabled (default)").oneOf("enabled", "disabled")
 	return []operation{
 		post("create", "/automations", "automation", name.needed(), steps.needed(), connections.needed(), status),
 		get("get", "/automations/{automationId}", []param{automation}, idOutput("automation"), out("name", typeString, "name", "Name"),
 			out("status", typeString, "status", "enabled, disabled or draining"), out("steps", typeList, "steps", "Steps"),
 			out("connections", typeList, "connections", "What follows what")),
-		list("list", "/automations", query("status", typeString, "status", "enabled, disabled or draining")),
+		list("list", "/automations", query("status", typeString, "status", "enabled, disabled or draining").oneOf("enabled", "disabled", "draining")),
 		patch("update", "/automations/{automationId}", "automation", automation, name, status, steps, connections),
 		withOutputs(post("stop", "/automations/{automationId}/stop", "automation", automation,
 			body("drain", typeBool, "drain", "true lets the runs in progress finish. Otherwise they are cancelled")),

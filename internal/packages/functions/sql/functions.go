@@ -50,7 +50,7 @@ func param(name, typ string, required bool, description string, def any) workflo
 
 func commonParams() []workflow.ParameterSchema {
 	return []workflow.ParameterSchema{
-		param("driver", "string", false, "Database engine: postgres (default) or mysql", DriverPostgres),
+		param("driver", "string", false, "Database engine: postgres (default) or mysql", DriverPostgres).OneOf(DriverPostgres, DriverMySQL),
 		param("dsn", "string", true, "Connection string. Map it from a credential, never type it in the schema", nil),
 		param("sql", "string", true, "SQL with placeholders: $1, $2 on postgres, ? on mysql", nil),
 		param("args", "[]any", false, "Values bound to the placeholders, in order", nil),
@@ -72,7 +72,7 @@ func metadata(params, output []workflow.ParameterSchema) workflow.FunctionMetada
 func queryMetadata() workflow.FunctionMetadata {
 	params := append(commonParams(),
 		param("limit", "int", false, "Maximum rows returned (default 1000). With output file: default every row", nil),
-		param("output", "string", false, "values (default) returns the rows. file writes them to a file and returns rowsFile, for sets of rows too large to pass between nodes", "values"),
+		param("output", "string", false, "values (default) returns the rows. file writes them to a file and returns rowsFile, for sets of rows too large to pass between nodes", "values").OneOf("values", "file"),
 		param("file", "string", false, "With output file: key to keep the file under. Default: a temporary file, deleted with the execution", nil),
 		param("dataModel", "string", false, "Data model each row becomes, e.g. customer or customer@2. Name columns after its fields, with dots for nested ones: city AS \"address.city\"", nil))
 	return metadata(params, []workflow.ParameterSchema{

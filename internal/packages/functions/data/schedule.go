@@ -26,7 +26,7 @@ func scheduleMetadata() workflow.FunctionMetadata {
 		required("start", typeString, "When the plan begins, as 2026-12-26T08:00:00-03:00"),
 		required("machines", typeList, "The names of the machines or people, or {name, from} when one is free only later"),
 		required("duration", typeString, "Field with how long a job takes"),
-		param("unit", typeString, "Unit of duration and setup: hours (default) or minutes", unitHours),
+		param("unit", typeString, "Unit of duration and setup: hours (default) or minutes", unitHours).OneOf(unitHours, unitMinutes),
 		param("due", typeString, "Field with when a job must be ready. A date without a time is the end of that day", nil),
 		param("priority", typeString, "Field with how much a late hour of this job counts. Default 1", nil),
 		param("allowed", typeString, "Field with the machine, or list of machines, that can do the job. Empty means any", nil),

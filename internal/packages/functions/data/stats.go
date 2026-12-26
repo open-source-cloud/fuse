@@ -314,7 +314,7 @@ func histogram(r *run) (map[string]any, error) {
 func correlationMetadata() workflow.FunctionMetadata {
 	return statMetadata([]workflow.ParameterSchema{
 		required("fields", "[]string", "Two or more fields with numbers"),
-		param("method", typeString, "pearson (default) looks for a straight line, spearman only for the same order", methodPearson),
+		param("method", typeString, "pearson (default) looks for a straight line, spearman only for the same order", methodPearson).OneOf(methodPearson, methodSpearman),
 	}, []workflow.ParameterSchema{
 		param("pairs", typeList, "Each pair of fields, as {a, b, value}, strongest first. value goes from -1 to 1, and is null when a field never changes", nil),
 		param("count", typeInt, "Number of items used", nil),
@@ -744,7 +744,7 @@ func tTest(r *run) (map[string]any, error) {
 func outliersMetadata() workflow.FunctionMetadata {
 	return largeMetadata([]workflow.ParameterSchema{
 		required("field", typeString, "Field with the numbers to check"),
-		param("method", typeString, "iqr (default) compares with the middle half of the values, zscore with the mean and the standard deviation", methodIQR),
+		param("method", typeString, "iqr (default) compares with the middle half of the values, zscore with the mean and the standard deviation", methodIQR).OneOf(methodIQR, methodZScore),
 		param("factor", "float64", "How far is too far. Default 1.5 for iqr, 3 for zscore", nil),
 	}, []workflow.ParameterSchema{
 		param("low", "float64", "Items below this are returned", nil),

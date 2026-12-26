@@ -124,6 +124,7 @@ copying [`template.md`](template.md).
 | 0106 | [A key for each step, the same when it runs again](0106-step-keys.md) | Proposed | 2026-12-25 |
 | 0107 | [Resend packages over its REST API](0107-resend-over-its-rest-api.md) | Proposed | 2026-12-25 |
 | 0109 | [Wait for an answer by a key](0109-wait-for-an-answer-by-key.md) | Proposed | 2026-12-26 |
+| 0110 | [Workflow builders in the SDKs, with literal names from the engine](0110-workflow-builders-in-the-sdks.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 

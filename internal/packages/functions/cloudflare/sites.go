@@ -130,7 +130,7 @@ func urlScannerOperations() []operation {
 			id: "scan", method: http.MethodPost, path: scanner + "/scan",
 			params: []param{
 				bodyParam("url", typeString, "url", "Address to scan").needed(),
-				bodyParam("visibility", typeString, "visibility", "Unlisted, or Public to show the scan in Cloudflare's public listings (default Unlisted)"),
+				bodyParam("visibility", typeString, "visibility", "Unlisted, or Public to show the scan in Cloudflare's public listings (default Unlisted)").oneOf("Unlisted", "Public"),
 				bodyParam("country", typeString, "country", "Country to scan from, as two letters"),
 			},
 			payload: func(c *call) (payload, error) {
@@ -178,7 +178,7 @@ func urlScannerOperations() []operation {
 		},
 		{
 			id: "screenshot", method: http.MethodGet, path: scanner + "/screenshots/{scanId}.png", binary: true,
-			params: []param{scan, queryParam("resolution", typeString, "resolution", "desktop, mobile or tablet (default desktop)")},
+			params: []param{scan, queryParam("resolution", typeString, "resolution", "desktop, mobile or tablet (default desktop)").oneOf("desktop", "mobile", "tablet")},
 		},
 		{
 			id: "search", method: http.MethodGet, path: scanner + "/search",

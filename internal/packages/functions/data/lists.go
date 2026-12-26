@@ -21,7 +21,7 @@ const (
 func sortMetadata() workflow.FunctionMetadata {
 	return largeMetadata([]workflow.ParameterSchema{
 		param("by", typeList, "Fields to sort by, first one first: a field name, or {field, order} with order asc (default) or desc. Not needed when the items are plain values", nil),
-		param("order", typeString, "asc (default) or desc, for the fields in by that do not set their own", orderAsc),
+		param("order", typeString, "asc (default) or desc, for the fields in by that do not set their own", orderAsc).OneOf(orderAsc, orderDesc),
 	}, nil)
 }
 
@@ -192,7 +192,7 @@ func compareKeys(a, b sortKey, desc bool) int {
 func uniqueMetadata() workflow.FunctionMetadata {
 	return largeMetadata([]workflow.ParameterSchema{
 		param("by", "[]string", "Fields that make an item the same as another. Default: the whole item", nil),
-		param("keep", typeString, "Which of the repeated items stays: first (default) or last", keepFirst),
+		param("keep", typeString, "Which of the repeated items stays: first (default) or last", keepFirst).OneOf(keepFirst, keepLast),
 	}, []workflow.ParameterSchema{
 		param("duplicates", typeList, "Items left out. Not returned with rowsFile or output file", nil),
 		param("duplicateCount", typeInt, "Number of items left out", nil),

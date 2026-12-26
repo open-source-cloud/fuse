@@ -753,6 +753,9 @@ Returns `{ "metadata": { "total", "page", "size" }, "items": [ ... ] }`.
 
 Request/response shapes follow handler and Swagger definitions; see `/docs` for the full package document model.
 
+`validations` of a parameter describe its values for people and tools. `["in=asc,desc"]` lists the only values it takes, and
+the SDKs make types from it. The engine does not check them: the function does.
+
 ### Import a package from OpenAPI
 
 **`POST /v1/packages/openapi`**

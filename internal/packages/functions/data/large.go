@@ -221,7 +221,7 @@ var (
 		param("rowsFile", typeObject, "Instead of items: the rowsFile output of an earlier node, for sets of rows too large to pass as values", nil),
 	}
 	largeOutput = []workflow.ParameterSchema{
-		param("output", typeString, "values (default) returns items. file writes them to a file and returns rowsFile", "values"),
+		param("output", typeString, "values (default) returns items. file writes them to a file and returns rowsFile", "values").OneOf("values", "file"),
 		param("file", typeString, "With output file: key to keep the file under. Default: a temporary file, deleted with the execution", nil),
 	}
 	rowsFileOutput = param("rowsFile", typeObject, "With output file: the reference to the rows, for the next node", nil)

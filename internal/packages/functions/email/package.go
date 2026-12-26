@@ -82,7 +82,7 @@ func metadataWith(params, output []workflow.ParameterSchema) workflow.FunctionMe
 
 func sendMetadata() workflow.FunctionMetadata {
 	return metadataWith([]workflow.ParameterSchema{
-		p("driver", "string", "smtp (default), resend or cloudflare", DriverSMTP),
+		p("driver", "string", "smtp (default), resend or cloudflare", DriverSMTP).OneOf(DriverSMTP, DriverResend, DriverCloudflare),
 		{Name: "from", Type: "string", Required: true, Description: "Sender, e.g. Loja <pedidos@loja.com.br>"},
 		{Name: "to", Type: "any", Required: true, Description: "Recipients: a list, or a comma separated string"},
 		p("cc", "any", "Cc recipients", nil),
@@ -95,7 +95,7 @@ func sendMetadata() workflow.FunctionMetadata {
 		p("headers", "map", "Extra headers, e.g. In-Reply-To", nil),
 		p("host", "string", "smtp: server host", nil),
 		p("port", "int", "smtp: port (587 with starttls, 465 with tls)", nil),
-		p("security", "string", "smtp: starttls (default), tls or none", "starttls"),
+		p("security", "string", "smtp: starttls (default), tls or none", "starttls").OneOf("starttls", "tls", "none"),
 		p("username", "string", "smtp: user. Map it from a credential", nil),
 		p("password", "string", "smtp: password. Map it from a credential", nil),
 		p("apiKey", "string", "resend: API key. Map it from a credential", nil),
