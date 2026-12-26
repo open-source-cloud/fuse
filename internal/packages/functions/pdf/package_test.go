@@ -108,6 +108,16 @@ func TestToText_EncryptedInline(t *testing.T) {
 	assert.Contains(t, out["text"], "Example Trading")
 }
 
+func TestToText_ByColumns(t *testing.T) {
+	store := newStore(t, "columns.pdf")
+
+	out := succeed(t, store, pdf.ToTextFunctionID, map[string]any{"file": "columns.pdf", "columns": true})
+
+	text, _ := out["text"].(string)
+	assert.True(t, strings.HasPrefix(text, "Official Gazette of the City of Example\nORDER No. 1 OF 22 DECEMBER 2026\n"), text)
+	assert.Less(t, strings.Index(text, "ORDER No. 3"), strings.Index(text, "ORDER No. 4"))
+}
+
 func TestToImages(t *testing.T) {
 	store := newStore(t, "report.pdf")
 
