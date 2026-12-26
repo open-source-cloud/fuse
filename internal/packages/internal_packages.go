@@ -21,6 +21,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/document"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/elevenlabs"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/email"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
@@ -190,6 +191,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
 		cfbrowser.New(p.files, cfbrowser.Options{}),
+		elevenlabs.New(elevenlabs.Options{Files: p.files}),
 		emailPkg,
 		telegram.New(p.files),
 		whatsappPkg,

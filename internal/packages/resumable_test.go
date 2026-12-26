@@ -6,6 +6,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/elevenlabs"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
@@ -31,6 +32,7 @@ func TestMapToRegistryPackage_Resumable(t *testing.T) {
 		{data.New(nil, nil), data.SortFunctionID, true},
 		{data.NewStats(nil), data.DescribeFunctionID, true},
 		{fiscal.New(nil, nil, nil), fiscal.ReadAnyXMLFunctionID, true},
+		{elevenlabs.New(elevenlabs.Options{}), elevenlabs.SpeechFunctionID, true},
 		{approval.New(approval.Options{}), "request", false},
 	}
 	for _, tt := range tests {
