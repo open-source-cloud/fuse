@@ -33,7 +33,7 @@ type logo struct {
 
 var logoParams = []workflow.ParameterSchema{
 	pdf.Param("logo", "string", "Key of an image to put over a corner. A PNG or WebP may have transparent parts", nil),
-	pdf.Param("logoPosition", "string", "top-right (default), top-left, bottom-right or bottom-left", "top-right"),
+	pdf.Param("logoPosition", "string", "top-right (default), top-left, bottom-right or bottom-left", "top-right").OneOf(cornerNames...),
 	pdf.Param("logoWidth", "float64", "Width of the logo as a percentage of the picture, 1 to 100 (default 15)", 15),
 }
 
@@ -118,7 +118,7 @@ func imageMetadata() workflow.FunctionMetadata {
 		required("output", "string", "Key to write to. It ends with .png, .jpg or .webp, which decides the format"),
 		pdf.Param("width", "int", "Width in pixels. With only one of width and height, the image keeps its shape", nil),
 		pdf.Param("height", "int", "Height in pixels", nil),
-		pdf.Param("fit", "string", "With both sides: crop fills the frame and cuts the rest (default), pad shows the whole image over background, blur shows it over a blurred copy", fitCrop),
+		pdf.Param("fit", "string", "With both sides: crop fills the frame and cuts the rest (default), pad shows the whole image over background, blur shows it over a blurred copy", fitCrop).OneOf(fits...),
 		pdf.Param("background", "string", "Color behind the image, such as #ffffff (default #000000). Transparent parts show it", defaultBackground),
 		pdf.Param("quality", "int", "Of .jpg and .webp, 1 to 100 (default 90)", 90),
 	}, logoParams...), []workflow.ParameterSchema{

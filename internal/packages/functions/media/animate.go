@@ -48,12 +48,12 @@ var templateNames = []string{"reel"}
 func animateMetadata() workflow.FunctionMetadata {
 	return pdf.Metadata([]workflow.ParameterSchema{
 		required("output", "string", "Key to write the video to. It ends with .mp4"),
-		pdf.Param("template", "string", "A ready animation: "+strings.Join(templateNames, ", ")+" (default reel). Its texts and scenes go in data", nil),
+		pdf.Param("template", "string", "A ready animation: "+strings.Join(templateNames, ", ")+" (default reel). Its texts and scenes go in data", nil).OneOf(templateNames...),
 		pdf.Param("html", "string", "A page of your own instead of the template: its HTML, or the key of an .html file. It animates with CSS or JavaScript, and reads window.fuse. Google Fonts work by their usual address", nil),
 		pdf.Param("data", "map", "What the page shows. It is window.fuse.data", nil),
 		pdf.Param("files", "map", "Files the page may use, as name and key, such as {\"photo.jpg\": \"shorts/photo.jpg\"}. The page finds them at files/<name>. Besides Google Fonts, it reaches nothing else", nil),
 		pdf.Param("duration", "float64", "Seconds. Required for a page that does not set fuse.duration", nil),
-		pdf.Param("aspect", "string", "Shape: 9:16 (default), 16:9, 1:1 or 4:5. The shorter side of the page has 1080 CSS pixels", "9:16"),
+		pdf.Param("aspect", "string", "Shape: 9:16 (default), 16:9, 1:1 or 4:5. The shorter side of the page has 1080 CSS pixels", "9:16").OneOf(shapeNames...),
 		pdf.Param("resolution", "int", "Pixels of the shorter side of the video, 240 to 2160 (default 1080)", 1080),
 		pdf.Param("fps", "int", "Frames per second, 10 to 60 (default 30)", defaultFPS),
 		pdf.Param("blur", "int", "Pictures in each frame, 1 to 16 (default 1). With 4 or more, fast movement gets the blur of a camera, and the work takes as many times longer. The templates have it already", 1),

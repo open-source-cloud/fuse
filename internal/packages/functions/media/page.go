@@ -82,7 +82,8 @@ func (p *page) open(space string, spec pageSpec) error {
 	var target struct {
 		ID string `json:"targetId"`
 	}
-	if err := d.call(p.ctx, "", "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": space}, &target); err != nil {
+	// Chrome does not draw a tab that is behind another one, so each has its own window.
+	if err := d.call(p.ctx, "", "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": space, "newWindow": true}, &target); err != nil {
 		return err
 	}
 	p.target = target.ID
