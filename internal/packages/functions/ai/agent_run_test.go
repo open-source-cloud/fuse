@@ -66,6 +66,7 @@ type agentLife struct {
 	model  *turnModel
 	tools  ToolRegistry // the fast tools of countingTools when nil
 	input  map[string]any
+	wfs    WorkflowStore
 	execID workflow.ExecID
 	sends  atomic.Int32
 	reads  atomic.Int32
@@ -90,7 +91,7 @@ func (l *agentLife) process(t *testing.T, store agents.Store) <-chan workflow.Fu
 	if l.tools != nil {
 		tools = l.tools
 	}
-	fn := makeAgentFunction(llm.NewStaticRegistry(map[string]llm.Provider{"stub": l.model}, "stub"), tools, NopUsageRecorder{}, Options{Agents: store, Refs: fixedRefs{}})
+	fn := makeAgentFunction(llm.NewStaticRegistry(map[string]llm.Provider{"stub": l.model}, "stub"), tools, NopUsageRecorder{}, Options{Agents: store, Refs: fixedRefs{}, Workflows: l.wfs})
 	input, err := workflow.NewFunctionInputWith(l.input)
 	require.NoError(t, err)
 	done := make(chan workflow.FunctionOutput, 1)

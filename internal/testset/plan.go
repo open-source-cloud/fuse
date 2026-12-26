@@ -258,7 +258,7 @@ var slowTools = map[string]bool{
 	"fuse/pkg/logic/timer":         true,
 }
 
-var errAgentTools = errors.New("in a test, an agent can only use tools without effects: list them in allowedTools, without mcpServers, toolBindings and agents, or give the step a mock")
+var errAgentTools = errors.New("in a test, an agent can only use tools without effects: list them in allowedTools, without mcpServers, toolBindings, agents and workflows, or give the step a mock")
 
 // checkAgent refuses an agent that could act on the outside world through a tool. Without allowedTools
 // an agent gets every tool of the engine.
@@ -267,6 +267,9 @@ func checkAgent(args map[string]any) error {
 		if !isEmptyList(args[name]) {
 			return errAgentTools
 		}
+	}
+	if args["workflows"] != nil {
+		return errAgentTools
 	}
 	input, err := workflow.NewFunctionInputWith(args)
 	if err != nil {

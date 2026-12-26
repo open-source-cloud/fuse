@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/open-source-cloud/fuse/internal/agents"
+	"github.com/open-source-cloud/fuse/internal/agentworkflows"
 	"github.com/open-source-cloud/fuse/internal/llm"
 	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -62,6 +63,7 @@ var PackageModule = fx.Module(
 	fx.Provide(
 		packages.NewPackageRegistry,
 		func() *agents.Live { return &agents.Live{} },
+		agentworkflows.NewStore,
 		provideInternalPackages,
 		providePackageRegistration,
 	),
@@ -93,22 +95,24 @@ func provideInternalPackages(
 	approvals repositories.ApprovalRepository,
 	agentRuns repositories.AgentRepository,
 	live *agents.Live,
+	agentWorkflows *agentworkflows.Store,
 	dataModels *datamodel.Registry,
 	workerTasks *services.WorkerTaskService,
 	cfg *config.Config,
 ) packages.InternalPackages {
 	return packages.NewInternalWithOptions(providers, registry, fuseMetrics, packages.InternalOptions{
-		ObjectStore:   objects,
-		MaxFileSize:   int64(cfg.Files.MaxSizeMB) << 20,
-		MaxStreamSize: int64(cfg.Files.MaxStreamSizeMB) << 20,
-		Credentials:   credentials,
-		Secrets:       secretStore,
-		Approvals:     approvals,
-		Agents:        agentRuns,
-		Live:          live,
-		DataModels:    dataModels,
-		WorkerTasks:   workerTasks,
-		PublicURL:     cfg.Server.PublicURL,
+		ObjectStore:    objects,
+		MaxFileSize:    int64(cfg.Files.MaxSizeMB) << 20,
+		MaxStreamSize:  int64(cfg.Files.MaxStreamSizeMB) << 20,
+		Credentials:    credentials,
+		Secrets:        secretStore,
+		Approvals:      approvals,
+		Agents:         agentRuns,
+		Live:           live,
+		AgentWorkflows: agentWorkflows,
+		DataModels:     dataModels,
+		WorkerTasks:    workerTasks,
+		PublicURL:      cfg.Server.PublicURL,
 		Cloud: cloud.Options{
 			AllowAmbientCredentials: cfg.Cloud.AllowAmbientCredentials,
 			MaxObjectBytes:          cfg.Cloud.MaxObjectBytes,

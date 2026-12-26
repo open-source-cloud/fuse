@@ -417,6 +417,34 @@ func TestAgentWait_SubWorkflowThatCannotRun(t *testing.T) {
 	})
 }
 
+func TestAgentWait_AWorkflowTheAgentWrote(t *testing.T) {
+	start := func(t *testing.T) (*agentFlow, agents.Wait) {
+		f := startAgentFlow(t)
+		w := childWait(subwfChildSchemaID)
+		w.FunctionID = system.AgentWorkflowFullFunctionID
+		w = f.ask(t, w)
+		f.stop(t)
+		require.Len(t, f.triggered(), 1)
+		assert.Equal(t, "staging", f.triggered()[0].Environment)
+		return f, w
+	}
+	t.Run("ends well", func(t *testing.T) {
+		f, w := start(t)
+		f.deliver(t, messaging.NewSubWorkflowCompletedMessage(f.handler.workflow.ID(), 0, w.ExecID, "child-1", "finished", map[string]any{"c1": 1}))
+		_, data := f.outcome(t, w)
+		assert.Equal(t, map[string]any{"runId": "child-1", "status": "finished", "output": map[string]any{"c1": 1.0}}, data)
+	})
+	t.Run("a failed run is a result, with the reason", func(t *testing.T) {
+		f, w := start(t)
+		reason := "no such host"
+		require.NoError(t, f.handler.traceRepo.Save(&internalworkflow.ExecutionTrace{WorkflowID: "child-1", Error: &reason}))
+		f.deliver(t, messaging.NewSubWorkflowCompletedMessage(f.handler.workflow.ID(), 0, w.ExecID, "child-1", "error", nil))
+		call, data := f.outcome(t, w)
+		assert.Equal(t, agents.CallSucceeded, call.Status)
+		assert.Equal(t, map[string]any{"runId": "child-1", "status": "error", "error": reason}, data)
+	})
+}
+
 func askWait(schemaID string) agents.Wait {
 	w := childWait(schemaID)
 	w.FunctionID = system.AskAgentFullFunctionID

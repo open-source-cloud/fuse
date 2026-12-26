@@ -30,6 +30,10 @@ type ToolRegistry interface {
 	// model sees. It fails when the function cannot be a tool even with those bindings, for
 	// example when an input that carries a credential is left for the model to fill.
 	BoundTool(functionID string, bound []string) (ToolDescriptor, error)
+	// WorkflowSteps returns the functions that a workflow written by an agent may use although its node
+	// does not offer them as tools: the ones that choose, repeat, wait or compute, and have no effect
+	// outside (ADR-0112).
+	WorkflowSteps() []ToolDescriptor
 }
 
 // ToolDescriptor describes one function exposed to the model as a tool.
@@ -51,6 +55,18 @@ type ToolDescriptor struct {
 	Slow bool
 	// Restartable slow tools may be started again with the same execution id after a restart.
 	Restartable bool
+	// Outputs are the JSON Schemas of what the function returns, by name.
+	Outputs map[string]any
+	// Branches are the conditions of the edges a function chooses between.
+	Branches []WorkflowBranch
+	// OpenInputs is true for a function that also takes inputs it does not declare.
+	OpenInputs bool
+}
+
+// WorkflowBranch is a condition an edge can have after a function that chooses.
+type WorkflowBranch struct {
+	Name  string
+	Value any
 }
 
 // toolNameSeparator replaces "/" in tool names because most providers restrict

@@ -152,7 +152,7 @@ func (a *WorkflowHandler) runWait(w *agents.Wait, every time.Duration) {
 		a.finishWait(w, workflow.NewFunctionSuccessOutput(map[string]any{"slept": true}))
 	case system.WaitFullFunctionID:
 		a.runEventWait(w)
-	case system.SubWorkflowFullFunctionID, system.AskAgentFullFunctionID:
+	case system.SubWorkflowFullFunctionID, system.AskAgentFullFunctionID, system.AgentWorkflowFullFunctionID:
 		a.runChildWait(w, every)
 	default:
 		a.runFunctionWait(w)
@@ -358,6 +358,9 @@ func (a *WorkflowHandler) startedBy(id workflow.ID) (*internalworkflow.SubWorkfl
 
 // childOutput is what the agent reads about a workflow that ended.
 func (a *WorkflowHandler) childOutput(w *agents.Wait, state string, output map[string]any) workflow.FunctionOutput {
+	if w.FunctionID == system.AgentWorkflowFullFunctionID {
+		return a.ownWorkflowOutput(w.Reference, state, output)
+	}
 	if state != internalworkflow.StateFinished.String() {
 		if w.FunctionID == system.AskAgentFullFunctionID {
 			return failedOutput(fmt.Sprintf("the other agent gave no answer: its workflow %s ended with state %s", w.Reference, state))
@@ -373,6 +376,20 @@ func (a *WorkflowHandler) childOutput(w *agents.Wait, state string, output map[s
 	}
 	schema := child.Graph().Schema()
 	return workflow.NewFunctionSuccessOutput(map[string]any{"answer": schema.Answer(output)})
+}
+
+// ownWorkflowOutput is what an agent reads about a run of a workflow it wrote. A failed run is a result
+// too: the agent looks at its steps and corrects the workflow.
+func (a *WorkflowHandler) ownWorkflowOutput(runID, state string, output map[string]any) workflow.FunctionOutput {
+	result := map[string]any{"runId": runID, "status": state}
+	if state == internalworkflow.StateFinished.String() {
+		result["output"] = output
+		return workflow.NewFunctionSuccessOutput(result)
+	}
+	if trace, err := a.traceRepo.FindByWorkflowID(runID); err == nil && trace.Error != nil {
+		result["error"] = *trace.Error
+	}
+	return workflow.NewFunctionSuccessOutput(result)
 }
 
 // --- Functions and approvals ---

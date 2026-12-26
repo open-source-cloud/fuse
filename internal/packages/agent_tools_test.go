@@ -6,6 +6,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/debug"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -281,6 +282,29 @@ func TestCSVReadTool_CannotWriteFiles(t *testing.T) {
 	exists, err := store.Exists(t.Context(), "important.csv")
 	require.NoError(t, err)
 	assert.False(t, exists)
+}
+
+func TestWorkflowSteps(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	reg.Register(debug.New())
+	reg.Register(http.New(nil))
+	reg.Register(data.New(nil, nil))
+	steps := toolIDSet(NewAgentToolRegistry(reg).WorkflowSteps())
+
+	for _, id := range []string{"fuse/pkg/debug/nil", "fuse/pkg/logic/if", system.ForEachFullFunctionID, system.SleepFullFunctionID, "fuse/pkg/data/map"} {
+		assert.Contains(t, steps, id)
+	}
+	for id := range steps {
+		_, isFlow := flowSteps[id]
+		assert.True(t, isFlow || isDataTool(id), "%s may act outside, so it must come from the tools of the agent", id)
+	}
+	assert.True(t, steps["fuse/pkg/logic/if"].OpenInputs)
+	assert.Equal(t, []ai.WorkflowBranch{{Name: "done", Value: "done"}, {Name: "each", Value: "each"}}, steps[system.ForEachFullFunctionID].Branches)
+	assert.Contains(t, steps[system.ForEachFullFunctionID].Outputs, "results")
+	for _, name := range fileInputs {
+		assert.NotContains(t, steps["fuse/pkg/data/map"].Parameters["properties"], name)
+	}
 }
 
 func TestDataTools_CannotUseFiles(t *testing.T) {

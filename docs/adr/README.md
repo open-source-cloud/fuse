@@ -127,6 +127,7 @@ copying [`template.md`](template.md).
 | 0109 | [Wait for an answer by a key](0109-wait-for-an-answer-by-key.md) | Proposed | 2026-12-26 |
 | 0110 | [Workflow builders in the SDKs, with literal names from the engine](0110-workflow-builders-in-the-sdks.md) | Proposed | 2026-12-26 |
 | 0111 | [Animated pages as video](0111-animated-pages-as-video.md) | Proposed | 2026-12-26 |
+| 0112 | [Agents write workflows](0112-agents-write-workflows.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 
