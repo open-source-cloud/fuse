@@ -506,7 +506,7 @@ func (a *WorkflowHandler) turnOnWorkflow(w *agents.Wait, output workflow.Functio
 	}
 	if ap.Status == approval.StatusApproved {
 		// The schedule would be seen a little later without this, which could miss its first start.
-		if err := a.Send(gen.Atom(actornames.CronSchedulerName), messaging.NewScheduleChangedMessage()); err != nil {
+		if err := a.Send(actornames.CronSchedulerName, messaging.NewScheduleChangedMessage()); err != nil {
 			a.Log().Warning("failed to tell the scheduler about a new schedule: %s", err)
 		}
 	}

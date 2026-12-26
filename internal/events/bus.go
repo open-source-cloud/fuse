@@ -8,6 +8,8 @@ type EventBus interface {
 	Subscribe(eventType string, handler EventHandler) (SubscriptionID, error)
 	// Unsubscribe removes a subscription
 	Unsubscribe(id SubscriptionID) error
+	// HasSubscribers reports whether anyone listens for the given type
+	HasSubscribers(eventType string) bool
 	// Close stops the event bus and cleans up resources
 	Close() error
 }

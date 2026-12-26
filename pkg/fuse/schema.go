@@ -381,6 +381,8 @@ type EmailTrigger struct {
 
 // EventTrigger runs a schema when an engine event of EventType happens.
 type EventTrigger struct {
-	EventType string `json:"eventType"`
-	Filter    string `json:"filter,omitempty"`
+	EventType   string   `json:"eventType"`
+	Workflows   []string `json:"workflows,omitempty"`
+	Filter      string   `json:"filter,omitempty"`
+	Environment string   `json:"environment,omitempty"`
 }

@@ -12,13 +12,14 @@ func TestNew_CreatesPackageWithAllFunctions(t *testing.T) {
 
 	require.NotNil(t, pkg)
 	assert.Equal(t, PackageID, pkg.ID)
-	assert.Len(t, pkg.Functions, 6)
+	assert.Len(t, pkg.Functions, 7)
 	assert.Equal(t, SleepFunctionID, pkg.Functions[0].ID)
 	assert.Equal(t, WaitFunctionID, pkg.Functions[1].ID)
 	assert.Equal(t, SubWorkflowFunctionID, pkg.Functions[2].ID)
 	assert.Equal(t, ForEachFunctionID, pkg.Functions[3].ID)
 	assert.Equal(t, RespondFunctionID, pkg.Functions[4].ID)
 	assert.Equal(t, ResumeFunctionID, pkg.Functions[5].ID)
+	assert.Equal(t, StartFunctionID, pkg.Functions[6].ID)
 }
 
 func TestSleepFunctionMetadata(t *testing.T) {
@@ -45,4 +46,5 @@ func TestFullFunctionIDs(t *testing.T) {
 	assert.Equal(t, "system/wait", WaitFullFunctionID)
 	assert.Equal(t, "system/subworkflow", SubWorkflowFullFunctionID)
 	assert.Equal(t, "system/foreach", ForEachFullFunctionID)
+	assert.Equal(t, "system/start", StartFullFunctionID)
 }

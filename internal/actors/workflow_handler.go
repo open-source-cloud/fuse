@@ -816,15 +816,27 @@ func (a *WorkflowHandler) publishLifecycleEvent() {
 		return
 	}
 
-	if err := a.eventBus.Publish(events.Event{
+	a.publishRunEnd(eventType)
+	a.publishRunEnd(events.EventWorkflowEnded)
+}
+
+// publishRunEnd tells the workflows that follow this one that its run ended. A run that is retried ends
+// again at a later place in the journal, so that end counts as another event.
+func (a *WorkflowHandler) publishRunEnd(eventType string) {
+	if !a.eventBus.HasSubscribers(eventType) {
+		return
+	}
+	// A workflow that another replica started does not have its metadata in memory.
+	metadata, err := a.workflowRepository.FindRunMetadata(a.workflow.ID().String())
+	if err != nil {
+		a.Log().Warning("the event of the end of %s goes without the metadata of the run: %s", a.workflow.ID(), err)
+	}
+	event := events.Event{
 		Type:   eventType,
-		Source: a.workflow.ID().String(),
-		Data: map[string]any{
-			"workflowId": a.workflow.ID().String(),
-			"schemaId":   a.workflow.Graph().ID(),
-			"status":     a.workflow.State().String(),
-		},
-	}); err != nil {
+		Source: fmt.Sprintf("%s:%d", a.workflow.ID(), a.workflow.Journal().LastSequence()),
+		Data:   runEndEvent(a.workflow, metadata, a.failedNode, a.failReason),
+	}
+	if err := a.eventBus.Publish(event); err != nil {
 		a.Log().Error("failed to publish lifecycle event for %s: %s", a.workflow.ID(), err)
 	}
 }

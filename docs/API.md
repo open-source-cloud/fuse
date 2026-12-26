@@ -375,6 +375,10 @@ sent again. A body over 32 MiB gets a `413` with the code `PAYLOAD_TOO_LARGE`.
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
 when the trigger node is `start`. Webhook, event, cron and message triggers fill the same input.
 
+A workflow without a `triggerConfig` starts only here, from the console or from another workflow. When no
+other function fits as its first step, use `system/start`, which does nothing. An
+[`input` contract](WORKFLOW-APIS.md) says what to send, and a console can show it as a form.
+
 ```json
 {
   "schemaID": "my-workflow-schema"
@@ -956,6 +960,18 @@ happens to missed runs and how to get the date a run stands for.
 
 A schema without a cron trigger answers `404`. While its workflow is
 [turned off](#turn-a-workflow-off-and-on), a schedule shows that as its `error` and has no next runs.
+
+## After another workflow
+
+A schema with an `event` trigger starts when the run of another workflow ends, whatever started that run.
+[Start after another workflow](triggers/workflow-ends.md) has the fields and what the workflow gets.
+
+```json
+"triggerConfig": {
+  "type": "event",
+  "event": { "eventType": "workflow.failed", "workflows": ["import-orders"] }
+}
+```
 
 ## Async function result
 

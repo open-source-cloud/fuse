@@ -252,7 +252,11 @@ func TestCheckSchema_Problems(t *testing.T) {
 		{name: "cron with an unknown timezone", schema: withTrigger(`{"type":"cron","cron":{"expression":"* * * * *","timezone":"Mars/Base"}}`), want: []string{"warning invalid_trigger triggerConfig.cron"}},
 		{name: "trigger without its settings", schema: withTrigger(`{"type":"email"}`), want: []string{"warning invalid_trigger triggerConfig.email"}},
 		{name: "webhook path", schema: withTrigger(`{"type":"webhook","webhook":{"path":"orders"}}`), want: []string{"warning invalid_trigger triggerConfig.webhook.path"}},
-		{name: "event filter", schema: withTrigger(`{"type":"event","event":{"eventType":"x","filter":"total >"}}`), want: []string{"warning invalid_trigger triggerConfig.event.filter"}},
+		{name: "event filter", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.ended","filter":"total >"}}`), want: []string{"warning invalid_trigger triggerConfig.event.filter"}},
+		{name: "event of a saved workflow", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.failed","workflows":["saved"]}}`)},
+		{name: "event the engine does not have", schema: withTrigger(`{"type":"event","event":{"eventType":"order.paid"}}`), want: []string{"warning invalid_trigger triggerConfig.event.eventType"}},
+		{name: "event of itself and of a workflow that is not saved", schema: withTrigger(`{"type":"event","event":{"eventType":"workflow.ended","workflows":["s","lost"]}}`),
+			want: []string{"warning invalid_trigger triggerConfig.event.workflows", "warning unknown_schema triggerConfig.event.workflows[1]"}},
 		{
 			name: "queue settings", schema: withTrigger(`{"type":"queue","queue":{"driver":"pubsub"}}`),
 			want: []string{"warning invalid_trigger triggerConfig.queue.project", "warning invalid_trigger triggerConfig.queue.subscription"},

@@ -32,6 +32,7 @@ import (
 // routed away from the agent goroutine rather than returned inline. The whole
 // ai package is excluded separately in ListTools (all ai/* nodes are async).
 var interceptedOrAsyncFunctionIDs = map[string]struct{}{
+	system.StartFullFunctionID:                           {}, // begins a workflow, and does nothing for a model
 	system.SleepFullFunctionID:                           {}, // intercepted by WorkflowHandler
 	system.WaitFullFunctionID:                            {}, // intercepted
 	system.SubWorkflowFullFunctionID:                     {}, // intercepted
