@@ -188,7 +188,7 @@ func (d *driver) one(i int, follow bool) {
 	d.mu.Lock()
 	p.answers[i] = append(p.answers[i], took)
 	if err != nil || status != http.StatusOK {
-		why := strconv.Itoa(status)
+		why := strconv.Itoa(status) + " " + string(answer[:min(len(answer), 90)])
 		if err != nil {
 			why = err.Error()
 			why = why[max(0, len(why)-60):]
