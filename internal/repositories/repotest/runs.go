@@ -48,6 +48,7 @@ func Runs(t *testing.T, workflows repositories.WorkflowRepository, traces reposi
 		want   []string
 	}{
 		"all":                    {want: []string{unnamed, other, acmeFailed, acme}},
+		"one execution":          {filter: repositories.ExecutionListFilter{WorkflowID: other}, want: []string{other}},
 		"environment":            {filter: repositories.ExecutionListFilter{Environment: "staging"}, want: []string{acme}},
 		"one value":              {filter: repositories.ExecutionListFilter{Metadata: map[string]string{"client": "acme"}}, want: []string{acmeFailed, acme}},
 		"two values":             {filter: repositories.ExecutionListFilter{Metadata: map[string]string{"client": "o'neil 100%", "product": "billing"}}, want: []string{other}},

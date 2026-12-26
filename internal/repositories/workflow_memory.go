@@ -142,6 +142,9 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 
 	matching := make([]ExecutionListItem, 0, len(m.workflows))
 	for id, wf := range m.workflows {
+		if filter.WorkflowID != "" && id != filter.WorkflowID {
+			continue
+		}
 		if filter.SchemaID != "" && wf.Graph().ID() != filter.SchemaID {
 			continue
 		}

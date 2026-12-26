@@ -234,6 +234,17 @@ func (c *Client) GetWorkflowSnapshot(ctx context.Context, workflowID string) (*E
 	return &out, nil
 }
 
+// GetWorkflowSnapshotWithoutData returns the same view without the inputs and outputs of the steps
+// (GET /v1/workflows/{workflowID}/snapshot?data=false). Use it to follow a run, or for a large one.
+func (c *Client) GetWorkflowSnapshotWithoutData(ctx context.Context, workflowID string) (*ExecutionSnapshot, error) {
+	var out ExecutionSnapshot
+	query := url.Values{"data": {"false"}}
+	if err := c.do(ctx, http.MethodGet, pathEscape("v1", "workflows", workflowID, "snapshot"), query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListWorkflows lists the workflow executions of every schema, newest first (GET /v1/workflows).
 func (c *Client) ListWorkflows(ctx context.Context, opts ListWorkflowsOptions) (*ExecutionList, error) {
 	q := executionsQuery(opts.ListExecutionsOptions)
