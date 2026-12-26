@@ -25,6 +25,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gcp"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/gdrive"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/higgsfield"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
@@ -189,6 +190,7 @@ func (p *DefaultInternalPackages) List() []*workflow.Package {
 		sftp.New(p.files, p.ssh.Conn),
 		ssh.New(p.files, p.ssh),
 		gdrive.New(p.files, gdrive.Options{}),
+		higgsfield.New(higgsfield.Options{Files: p.files}),
 		cfbrowser.New(p.files, cfbrowser.Options{}),
 		emailPkg,
 		telegram.New(p.files),
