@@ -80,6 +80,14 @@ func RequestFunctionMetadata() workflow.FunctionMetadata {
 					Description: "The timeout of the request",
 					Default:     10,
 				},
+				{
+					Name:        "asText",
+					Type:        "bool",
+					Required:    false,
+					Validations: nil,
+					Description: "Return the body in the output text, in UTF-8, instead of in body. A binary answer fails the node",
+					Default:     false,
+				},
 				transport.IdempotencyHeaderParameter(),
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -92,9 +100,9 @@ func RequestFunctionMetadata() workflow.FunctionMetadata {
 				{
 					Name:        "body",
 					Type:        "[]byte",
-					Required:    true,
+					Required:    false,
 					Validations: nil,
-					Description: "The raw body of the response",
+					Description: "The raw body of the response. Empty with asText",
 					Default:     nil,
 				},
 				{
@@ -114,11 +122,19 @@ func RequestFunctionMetadata() workflow.FunctionMetadata {
 					Default:     map[string]string{},
 				},
 				{
-					Name:        "json",
-					Type:        "map[string]any",
+					Name:        "text",
+					Type:        "string",
 					Required:    false,
 					Validations: nil,
-					Description: "The JSON body of the response parsed as map[string]any, if the body is not valid JSON, the value will be nil",
+					Description: "The body as text in UTF-8, only with asText",
+					Default:     nil,
+				},
+				{
+					Name:        "json",
+					Type:        "any",
+					Required:    false,
+					Validations: nil,
+					Description: "The parsed body when the response says it is JSON: an object, a list or a single value. An empty object when it is not JSON",
 					Default:     nil,
 				},
 			},
@@ -151,20 +167,31 @@ func RequestFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult,
 	}
 
 	// if the response is a JSON response and the body is not empty, we need to unmarshal the body
-	jsonBody := map[string]any{}
+	var jsonBody any = map[string]any{}
 	if response.IsJSON() && len(response.Body) > 0 {
-		err := json.Unmarshal(response.Body, &jsonBody)
-		if err != nil {
+		var parsed any
+		if err := json.Unmarshal(response.Body, &parsed); err != nil {
 			log.Warn().Msg("the HTTP response is not the JSON it says it is")
+		} else {
+			jsonBody = parsed
 		}
 	}
 
-	return workflow.NewFunctionResult(workflow.FunctionSuccess, map[string]any{
-		"body":    response.Body,
+	output := map[string]any{
 		"status":  response.StatusCode,
 		"headers": response.Headers,
 		"json":    jsonBody,
-	}), nil
+	}
+	if asText, _ := input.Get("asText").(bool); asText {
+		text, err := decodeText(response.Body, response.Headers["Content-Type"])
+		if err != nil {
+			return workflow.NewFunctionResultError(err)
+		}
+		output["text"] = text
+	} else {
+		output["body"] = response.Body
+	}
+	return workflow.NewFunctionResult(workflow.FunctionSuccess, output), nil
 }
 
 // addStepKey sends the key of the step with a request that would do its work again when repeated.

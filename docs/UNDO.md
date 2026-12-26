@@ -50,7 +50,7 @@ gets its final state, and only then do the [failure notice](FAILURE-NOTICES.md) 
 | `timeout` | The limit of one try. By default 5 minutes. A sub-workflow has none unless you set it. |
 | `evenIfFailed` | Also undo the step when it failed, or when nobody knows how it ended. Off by default. |
 
-`undo` does not go on `system/sleep`, `system/wait` and `system/foreach`: put it on the steps that do
+`undo` does not go on `system/sleep`, `system/wait`, `system/resume` and `system/foreach`: put it on the steps that do
 something. Those three, `system/respond`, an approval and an AI agent cannot be the function that undoes.
 Saving such a workflow fails, and `POST /v1/schemas/{schemaID}/validate` says where.
 

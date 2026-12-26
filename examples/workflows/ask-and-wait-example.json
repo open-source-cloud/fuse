@@ -1,0 +1,81 @@
+{
+  "id": "ask-and-wait-example",
+  "name": "Ask a customer and wait for the answer",
+  "nodes": [
+    {
+      "id": "start",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "answer",
+      "function": "system/wait"
+    },
+    {
+      "id": "order-confirmed",
+      "function": "fuse/pkg/data/transform"
+    },
+    {
+      "id": "no-answer",
+      "function": "fuse/pkg/data/transform"
+    }
+  ],
+  "edges": [
+    {
+      "id": "wait-for-the-customer",
+      "from": "start",
+      "to": "answer",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "start.phone",
+          "mapTo": "key"
+        },
+        {
+          "source": "schema",
+          "value": "lower(data.text) in [\"yes\", \"no\"]",
+          "mapTo": "filter"
+        },
+        {
+          "source": "schema",
+          "value": "24h",
+          "mapTo": "timeout"
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "from": "answer",
+      "to": "order-confirmed",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "answer.data",
+          "mapTo": "data"
+        },
+        {
+          "source": "schema",
+          "value": "\"The customer said \" + data.text",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "too-late",
+      "from": "answer",
+      "to": "no-answer",
+      "onError": true,
+      "input": [
+        {
+          "source": "flow",
+          "variable": "start.phone",
+          "mapTo": "data"
+        },
+        {
+          "source": "schema",
+          "value": "\"No answer from \" + string(data)",
+          "mapTo": "expression"
+        }
+      ]
+    }
+  ]
+}

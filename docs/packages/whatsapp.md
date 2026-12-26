@@ -49,7 +49,9 @@ is what Meta sends. The payload is the trigger input: messages are under
 ## Functions
 
 Send functions take `token` and `phoneNumberId` (map both from the credential), `to` (phone with
-country code), optional `replyTo` (a wamid), `apiVersion` and `timeout`. They return `messageId`.
+country code), optional `replyTo` (a wamid), `apiVersion` and `timeout`. They return `messageId` and
+`waId`, the number as WhatsApp writes it in the `from` of the answers.
+To have a workflow go on when the customer answers, see [Wait for an answer](../WAITING-FOR-ANSWERS.md#whatsapp).
 
 | Function | What it sends | Main inputs |
 | --- | --- | --- |

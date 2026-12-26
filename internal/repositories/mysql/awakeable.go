@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
@@ -28,8 +30,8 @@ func awakeableResultKey(id string) string {
 	return fmt.Sprintf("awakeables/%s/result.json", id)
 }
 
-const awakeableColumns = `awakeable_id, workflow_id, exec_id, thread_id, status,
-	timeout_ns, deadline_at, result_ref, created_at`
+const awakeableColumns = `a.awakeable_id, a.workflow_id, a.exec_id, a.thread_id, a.status,
+	a.timeout_ns, a.deadline_at, a.result_ref, a.created_at, COALESCE(a.wait_key, ''), COALESCE(a.filter, '')`
 
 // Save stores an awakeable.
 func (r *AwakeableRepository) Save(awakeable *workflow.Awakeable) error {
@@ -59,8 +61,8 @@ func (r *AwakeableRepository) Save(awakeable *workflow.Awakeable) error {
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO awakeables (
 			awakeable_id, workflow_id, exec_id, thread_id,
-			status, timeout_ns, deadline_at, result_ref, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6)) AS new
+			status, timeout_ns, deadline_at, result_ref, created_at, wait_key, filter, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NOW(6)) AS new
 		ON DUPLICATE KEY UPDATE
 			status = new.status,
 			timeout_ns = new.timeout_ns,
@@ -70,7 +72,7 @@ func (r *AwakeableRepository) Save(awakeable *workflow.Awakeable) error {
 	`,
 		awakeable.ID, awakeable.WorkflowID.String(), awakeable.ExecID.String(),
 		awakeable.ThreadID, string(awakeable.Status),
-		timeoutNs, deadlineAt, resultRef, awakeable.CreatedAt.UTC(),
+		timeoutNs, deadlineAt, resultRef, awakeable.CreatedAt.UTC(), awakeable.Key, awakeable.Filter,
 	)
 	if err != nil {
 		return fmt.Errorf("mysql/awakeable: save: %w", err)
@@ -83,7 +85,7 @@ func (r *AwakeableRepository) FindByID(id string) (*workflow.Awakeable, error) {
 	ctx := context.Background()
 
 	a, resultRef, err := scanAwakeable(r.db.QueryRowContext(ctx,
-		`SELECT `+awakeableColumns+` FROM awakeables WHERE awakeable_id = ?`, id))
+		`SELECT `+awakeableColumns+` FROM awakeables a WHERE a.awakeable_id = ?`, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, repositories.ErrAwakeableNotFound
@@ -103,13 +105,34 @@ func (r *AwakeableRepository) FindByID(id string) (*workflow.Awakeable, error) {
 
 // FindPending retrieves all pending awakeables for a given workflow.
 func (r *AwakeableRepository) FindPending(workflowID string) ([]*workflow.Awakeable, error) {
-	ctx := context.Background()
-
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+awakeableColumns+` FROM awakeables WHERE workflow_id = ? AND status = 'pending' ORDER BY id`,
+	return r.query("find pending", "",
+		`SELECT `+awakeableColumns+` FROM awakeables a WHERE a.workflow_id = ? AND a.status = 'pending' ORDER BY a.id`,
 		workflowID)
+}
+
+// FindWaiting returns the awakeables with a key that can still be resolved, newest first.
+func (r *AwakeableRepository) FindWaiting(environment, key string) ([]*workflow.Awakeable, error) {
+	return r.query("find waiting", environment, `
+		SELECT `+awakeableColumns+` FROM awakeables a JOIN workflows w ON w.workflow_id = a.workflow_id
+		WHERE a.wait_key = ? AND a.status = 'pending' AND w.environment = ?
+			AND w.state NOT IN ('finished', 'error', 'cancelled')
+			AND (a.deadline_at IS NULL OR a.deadline_at > ?)
+		ORDER BY a.id DESC`, key, environment, time.Now().UTC())
+}
+
+// FindResolvedBy returns the awakeables with a key that resolvedBy resolved, newest first.
+func (r *AwakeableRepository) FindResolvedBy(environment, key, resolvedBy string) ([]*workflow.Awakeable, error) {
+	return r.query("find resolved", environment, `
+		SELECT `+awakeableColumns+` FROM awakeables a JOIN workflows w ON w.workflow_id = a.workflow_id
+		WHERE a.wait_key = ? AND a.status = 'resolved' AND a.resolved_by = ? AND w.environment = ?
+		ORDER BY a.id DESC`, key, resolvedBy, environment)
+}
+
+// query lists awakeables. Only a search by environment knows their environment.
+func (r *AwakeableRepository) query(what, environment, query string, args ...any) ([]*workflow.Awakeable, error) {
+	rows, err := r.db.QueryContext(context.Background(), query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("mysql/awakeable: find pending: %w", err)
+		return nil, fmt.Errorf("mysql/awakeable: %s: %w", what, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -119,25 +142,28 @@ func (r *AwakeableRepository) FindPending(workflowID string) ([]*workflow.Awakea
 		if err != nil {
 			return nil, fmt.Errorf("mysql/awakeable: scan row: %w", err)
 		}
+		a.Environment = environment
 		result = append(result, a)
 	}
 	return result, rows.Err()
 }
 
 // Resolve resolves an awakeable with the given result data.
-func (r *AwakeableRepository) Resolve(id string, result map[string]any) error {
+func (r *AwakeableRepository) Resolve(id string, result map[string]any, resolvedBy string) error {
 	ctx := context.Background()
 
-	key, err := putJSON(ctx, r.store, awakeableResultKey(id), result)
+	// A file of its own: of two answers that arrive together, the one that loses must not replace the
+	// result of the other.
+	key, err := putJSON(ctx, r.store, fmt.Sprintf("awakeables/%s/result-%s.json", id, uuid.NewString()), result)
 	if err != nil {
 		return fmt.Errorf("mysql/awakeable: put result: %w", err)
 	}
 
 	// Only a pending awakeable can be resolved.
 	res, err := r.db.ExecContext(ctx, `
-		UPDATE awakeables SET status = 'resolved', result_ref = ?, updated_at = NOW(6)
+		UPDATE awakeables SET status = 'resolved', result_ref = ?, resolved_by = NULLIF(?, ''), updated_at = NOW(6)
 		WHERE awakeable_id = ? AND status = 'pending'
-	`, key, id)
+	`, key, resolvedBy, id)
 	if err != nil {
 		return fmt.Errorf("mysql/awakeable: resolve: %w", err)
 	}
@@ -178,7 +204,7 @@ func scanAwakeable(row rowScanner) (*workflow.Awakeable, *string, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &wfID, &execID, &a.ThreadID, &status,
-		&timeoutNs, &deadlineAt, &resultRef, &a.CreatedAt,
+		&timeoutNs, &deadlineAt, &resultRef, &a.CreatedAt, &a.Key, &a.Filter,
 	); err != nil {
 		return nil, nil, err
 	}

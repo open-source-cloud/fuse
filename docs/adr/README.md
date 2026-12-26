@@ -123,6 +123,7 @@ copying [`template.md`](template.md).
 | 0105 | [No step starts before what came before it is stored](0105-no-step-before-the-commit.md) | Proposed | 2026-12-25 |
 | 0106 | [A key for each step, the same when it runs again](0106-step-keys.md) | Proposed | 2026-12-25 |
 | 0107 | [Resend packages over its REST API](0107-resend-over-its-rest-api.md) | Proposed | 2026-12-25 |
+| 0109 | [Wait for an answer by a key](0109-wait-for-an-answer-by-key.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 

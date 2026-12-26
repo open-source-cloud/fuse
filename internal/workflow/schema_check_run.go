@@ -290,6 +290,29 @@ func (c *schemaChecker) checkConditions() {
 	}
 }
 
+// checkWaits warns about the key and the filter of a wait that fail its step.
+func (c *schemaChecker) checkWaits() {
+	for _, edge := range c.edges {
+		function := c.nodes[edge.To].Function
+		for i, mapping := range edge.Input {
+			if mapping.Source != SourceSchema {
+				continue
+			}
+			var err error
+			switch {
+			case mapping.MapTo == "key" && (function == system.WaitFullFunctionID || function == system.ResumeFullFunctionID):
+				_, err = WaitKey(mapping.Value)
+			case mapping.MapTo == "filter" && function == system.WaitFullFunctionID:
+				filter, _ := mapping.Value.(string)
+				err = CheckWaitFilter(filter)
+			}
+			if err != nil {
+				c.warn(ProblemInvalidWait, fmt.Sprintf("%s.input[%d].value", edge.path, i), "the step fails: %s", err)
+			}
+		}
+	}
+}
+
 func (c *schemaChecker) checkCondition(edge checkedEdge, source *packages.FunctionMetadata, path string) {
 	switch edge.Conditional.Type {
 	case ConditionDefault:
@@ -360,7 +383,8 @@ func (c *schemaChecker) checkLoops() {
 	}
 }
 
-// checkLoopForks warns about a node in a loop that starts parallel branches.
+// checkLoopForks warns about a node in a loop that always starts parallel branches, where the run fails:
+// an iteration has one thread.
 func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 	body := c.walk(each.To, func(e checkedEdge) (string, string) {
 		if e.From == loopID {
@@ -375,14 +399,14 @@ func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 			continue
 		}
 		conditional := c.functions[node.ID].Output.ConditionalOutput
-		always := 0
+		always := map[string]bool{}
 		for _, edge := range c.edges {
 			if edge.From == node.ID && !edge.OnError && (edge.Conditional == nil || !conditional) {
-				always++
+				always[edge.To] = true
 			}
 		}
-		if always > 1 {
-			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "starts %d branches inside the loop %q; parallel branches inside a loop are not supported", always, loopID)
+		if len(always) > 1 {
+			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "the run fails here: it starts %d branches inside the loop %q, which can only follow one; put them in a workflow of their own and run it with %s", len(always), loopID, system.SubWorkflowFullFunctionID)
 		}
 	}
 }

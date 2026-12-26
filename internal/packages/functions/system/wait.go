@@ -15,7 +15,8 @@ func WaitFunctionMetadata() workflow.FunctionMetadata {
 		Input: workflow.InputMetadata{
 			Parameters: []workflow.ParameterSchema{
 				{Name: "timeout", Type: "string", Required: false, Description: "Max wait time (e.g., '30s', '24h'). 0 = no timeout"},
-				{Name: "filter", Type: "string", Required: false, Description: "Optional expression to match incoming events"},
+				{Name: "filter", Type: "string", Required: false, Description: "Expression over data, such as data.order == 7. Other answers are refused and the wait goes on"},
+				{Name: "key", Type: "any", Required: false, Description: "What the answer is found by, such as 'phone:5541999999999', for system/resume and the API. Text or a number"},
 			},
 		},
 		Output: workflow.OutputMetadata{

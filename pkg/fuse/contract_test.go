@@ -149,6 +149,8 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.Awakeable{}, dtos.AwakeableDTO{}},
 		{fuse.AwakeableList{}, dtos.AwakeableListResponse{}},
 		{fuse.ResolveAwakeableResponse{}, dtos.ResolveAwakeableResponse{}},
+		{fuse.ResolveByKeyRequest{}, dtos.ResolveByKeyRequest{}},
+		{fuse.ResolveByKeyResponse{}, dtos.ResolveByKeyResponse{}},
 		{fuse.ApprovalList{}, dtos.ApprovalListResponse{}},
 		{fuse.Approval{}, dtos.ApprovalDTO{}},
 		{fuse.ApprovalRecipient{}, dtos.ApprovalRecipientDTO{}},

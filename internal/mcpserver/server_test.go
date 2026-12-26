@@ -180,7 +180,7 @@ func TestNewHandler_ListsEngineTools(t *testing.T) {
 		"list_awakeables", "list_backfills", "list_data_models", "list_data_tables", "list_packages",
 		"list_schedule_runs", "list_schedules", "list_schemas", "list_test_results", "list_test_runs",
 		"list_test_sets", "list_workflows", "pause_schedule", "query_data_table", "replay_workflow",
-		"replay_workflows", "resolve_awakeable", "resume_schedule", "retry_workflow", "run_test_set",
+		"replay_workflows", "resolve_awakeable", "resolve_by_key", "resume_schedule", "retry_workflow", "run_test_set",
 		"save_test_examples", "save_test_set", "trigger_workflow", "upsert_data_model", "upsert_data_table",
 		"upsert_schema", "validate_schema",
 	}, names)

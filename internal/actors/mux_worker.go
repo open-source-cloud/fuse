@@ -608,6 +608,16 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
+				Name:    handlers.ResolveByKeyHandlerName,
+				Pattern: "/v1/awakeables/resolve",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ResolveByKeyHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
 				Name:    handlers.WorkflowTraceHandlerName,
 				Pattern: "/v1/workflows/{workflowID}/trace",
 				Methods: []string{"GET"},

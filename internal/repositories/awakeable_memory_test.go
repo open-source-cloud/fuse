@@ -56,7 +56,7 @@ func TestMemoryAwakeableRepository_FindPending(t *testing.T) {
 	_ = repo.Save(newTestAwakeable("awk-3", otherWfID))
 
 	// Resolve one to make sure it's not returned
-	_ = repo.Resolve("awk-2", map[string]any{"done": true})
+	_ = repo.Resolve("awk-2", map[string]any{"done": true}, "")
 
 	pending, err := repo.FindPending(wfID.String())
 	require.NoError(t, err)
@@ -69,7 +69,7 @@ func TestMemoryAwakeableRepository_Resolve(t *testing.T) {
 	wfID := pkgworkflow.NewID()
 	_ = repo.Save(newTestAwakeable("awk-1", wfID))
 
-	err := repo.Resolve("awk-1", map[string]any{"approved": true})
+	err := repo.Resolve("awk-1", map[string]any{"approved": true}, "")
 	require.NoError(t, err)
 
 	found, err := repo.FindByID("awk-1")
@@ -81,7 +81,7 @@ func TestMemoryAwakeableRepository_Resolve(t *testing.T) {
 func TestMemoryAwakeableRepository_Resolve_NotFound(t *testing.T) {
 	repo := NewMemoryAwakeableRepository()
 
-	err := repo.Resolve("nonexistent", map[string]any{})
+	err := repo.Resolve("nonexistent", map[string]any{}, "")
 
 	assert.ErrorIs(t, err, ErrAwakeableNotFound)
 }
