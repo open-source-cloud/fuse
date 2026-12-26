@@ -87,6 +87,10 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		if offered, bound, err = t.slow.prepare(offered); err != nil {
 			return w, err
 		}
+	case system.TurnOnWorkflowFullFunctionID:
+		if offered, bound, err = t.slow.prepare(offered); err != nil {
+			return w, err
+		}
 	}
 	if w.Input, err = json.Marshal(offered); err != nil {
 		return w, fmt.Errorf("encode arguments: %w", err)

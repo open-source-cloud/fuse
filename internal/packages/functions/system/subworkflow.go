@@ -19,6 +19,10 @@ const AskAgentFullFunctionID = PackageID + "/ask-agent"
 // It is not a function a node can use either.
 const AgentWorkflowFullFunctionID = PackageID + "/agent-workflow"
 
+// TurnOnWorkflowFullFunctionID names the calls with which an agent asks a person to turn on a workflow it
+// wrote (ADR-0112). It is not a function a node can use: the engine runs it as an approval.
+const TurnOnWorkflowFullFunctionID = PackageID + "/turn-on-workflow"
+
 // RunsWorkflow reports whether a function runs another workflow.
 func RunsWorkflow(functionID string) bool {
 	switch functionID {

@@ -11,7 +11,7 @@ model turn for each step, and nothing is left of it afterwards. People want to s
 build it: write a workflow, run it, look at why it failed, correct it and run it again.
 
 A model writes that workflow, and what it reads (a page, an e-mail, a row) may try to steer it. What may such a
-workflow do, and who decides?
+workflow do, who decides, and who may let it start by itself?
 
 ## Decision Drivers
 
@@ -41,13 +41,33 @@ sequence of tool calls it could make one by one.
   the function and the bound inputs, as references, and takes them out again when the agent reads the workflow.
 - A reference to a secret or a credential in the text of the model is refused, and so is every source but `schema` and
   `flow`.
-- The document of the model is decoded into the few fields it may have, and any other field is refused. So it has no
-  schedule, webhook, notice, chat or undo, nor whatever the engine gets later.
+- The document of the model is decoded into the few fields it may have, and any other field is refused. So it cannot
+  write a schedule, webhook, notice, chat or undo, nor whatever the engine gets later.
 - These rules are checked when a workflow is saved **and again when it runs**: the node may offer less by then.
 
-**It only runs when the agent runs it.** To give it a schedule or a webhook, a person edits it like any workflow. From
-then on it is theirs: the agent wrote a digest of its version in the metadata, and refuses to change, run or delete one
-that does not match.
+**It only runs when the agent runs it, until a person says otherwise.** Two ways lead to a schedule or a webhook:
+
+- *The agent asks and a person approves.* With `turnOn` in the input `workflows`, the agent has two more tools:
+  `workflow_turn_on` asks for a schedule or a webhook, and `workflow_turn_off` takes it away.
+- *A person edits the workflow.* From then on it is theirs: the engine wrote a digest of the version of the agent in the
+  metadata, and the agent cannot change, run or delete one that does not match.
+
+**The request is an approval** ([ADR-0046](0046-human-approval.md)), run as a slow tool. The model only says which workflow,
+the trigger and why:
+
+- The author writes who is asked and with which account. The model does not see it and cannot choose it.
+- The engine writes the question from the saved workflow: when it starts, the next starts, each step and each input.
+  Texts of the model are in quotes on one line, so they cannot pass for the engine. Nothing is cut: a workflow that does
+  not fit in the question is refused.
+- The approval is for that version, by its digest. If the workflow changed before the answer, nothing is turned on. When
+  the agent saves a new version of a workflow that is on, that turns it off, and it has to ask again.
+- Only the stored answer of a person counts. An API key cannot give it, and neither can a message to the run.
+- The model chooses the expression, the timezone and the input of a schedule. `minInterval` (1 hour by default) is the
+  shortest time between two starts. A run is skipped while the one before is still going.
+- The engine chooses the address of a webhook, from the id of the workflow. Callers need an API key of the engine or, with
+  `webhookToken`, the token the author chose. There is no open webhook.
+- Runs that start by themselves are in the environment of the agent, and send failure notices again.
+- One run of an agent asks at most 5 times.
 
 **Limits.** 20 workflows for each owner, 50 nodes and 200 edges, no circles, 10 iterations of a loop at a time,
 `maxRuns` runs in one run of the agent (20 by default), `timeout` for each run (10 minutes by default), and the 8 levels
@@ -68,6 +88,10 @@ version with the input of an earlier run. Failure notices are off for these work
 - Bad: scale. An agent that is misled can call a tool it has a thousand times where it could call it a hundred. The
   limits above and a short `allowedTools` are the answer. A tool that must not be called often should not be given.
 - Bad: tools of MCP servers, other agents and AI functions cannot be steps yet.
+- Bad: a workflow that is on keeps what the node could do when it was approved. Taking a tool away from the node does not
+  stop it. A person turns it off, or takes away the credential.
+- Bad: what a webhook receives comes from outside, and no agent looks at it before the steps use it. The question says so.
+- Neutral: turning off needs no approval, so an agent that is misled can stop a workflow that is on.
 - Bad: an approval the agent is told to ask for is not enforced, neither in its tool calls nor in its workflows.
 - Neutral: the workflows stay until the agent or a person deletes them.
 
@@ -88,6 +112,7 @@ version with the input of an earlier run. Failure notices are off for these work
 ## More Information
 
 - Usage: [docs/AI-AGENTS.md](../AI-AGENTS.md#agents-that-write-workflows)
-- `internal/packages/functions/ai/write_workflows.go` and `workflow_doc.go`, `internal/agentworkflows`
-- Later: a schedule or a webhook that the agent asks for and a person approves, AI functions and MCP tools as steps,
+- `write_workflows.go`, `workflow_doc.go`, `turn_on_workflow.go` and `turn_on_question.go` in
+  `internal/packages/functions/ai`, `internal/agentworkflows`, `turnOnWorkflow` in `internal/actors/workflow_agent.go`
+- Later: AI functions and MCP tools as steps,
   replay from a step, and an age after which unused workflows are deleted.

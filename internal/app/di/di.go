@@ -20,6 +20,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/metrics"
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
@@ -64,6 +65,7 @@ var PackageModule = fx.Module(
 		packages.NewPackageRegistry,
 		func() *agents.Live { return &agents.Live{} },
 		agentworkflows.NewStore,
+		func(s *agentworkflows.Store) ai.WorkflowStore { return s },
 		provideInternalPackages,
 		providePackageRegistration,
 	),

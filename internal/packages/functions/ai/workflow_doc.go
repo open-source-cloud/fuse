@@ -87,8 +87,11 @@ type (
 		Edges    []workflowEdge    `json:"edges"`
 		Metadata map[string]string `json:"metadata"`
 		Timeout  map[string]any    `json:"timeout"`
-		// OnFailure has an empty list: the agent handles a failed run, so nobody gets a notice of it.
-		OnFailure *storedNotices `json:"onFailure"`
+		// OnFailure has an empty list: the agent handles a failed run, so nobody gets a notice of it. A
+		// workflow that was turned on has none, and then the engine sends its usual notices.
+		OnFailure *storedNotices `json:"onFailure,omitempty"`
+		// Trigger is there only after a person approved it.
+		Trigger *storedTrigger `json:"triggerConfig,omitempty"`
 	}
 	storedNotices struct {
 		Notify []any `json:"notify"`
@@ -386,8 +389,14 @@ func (w *workflowWriter) encode(id string, doc *workflowDoc) ([]byte, error) {
 		Timeout:   map[string]any{"total": w.config.timeout.String()},
 		OnFailure: &storedNotices{Notify: []any{}},
 	}
-	stored.Metadata[metadataDigest] = stored.digest()
-	return json.Marshal(stored)
+	return stored.sign()
+}
+
+// sign adds the digest and returns the schema to save.
+func (s storedSchema) sign() ([]byte, error) {
+	s.Metadata = maps.Clone(s.Metadata)
+	s.Metadata[metadataDigest] = s.digest()
+	return json.Marshal(s)
 }
 
 // digest covers everything but itself. Empty values count as missing ones, since the engine leaves
@@ -407,12 +416,20 @@ func (s storedSchema) digest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// decodeStored reads a saved schema. It returns errTakenOver when it is not as an agent saved it, so an
-// agent never writes over the work of a person, nor runs it.
-func decodeStored(schema []byte) (*workflowDoc, error) {
+// readStored reads a saved schema. It returns errTakenOver when it is not as the engine saved it for an
+// agent, so an agent never writes over the work of a person, nor runs it.
+func readStored(schema []byte) (*storedSchema, error) {
 	var stored storedSchema
 	if err := decodeStrict(schema, &stored); err != nil || stored.Metadata[metadataDigest] != stored.digest() {
 		return nil, errTakenOver
+	}
+	return &stored, nil
+}
+
+func decodeStored(schema []byte) (*workflowDoc, error) {
+	stored, err := readStored(schema)
+	if err != nil {
+		return nil, err
 	}
 	return &workflowDoc{Name: stored.Name, Description: stored.Metadata[metadataDescription], Nodes: stored.Nodes, Edges: stored.Edges}, nil
 }

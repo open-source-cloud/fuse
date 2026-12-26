@@ -1,6 +1,7 @@
 package agentworkflows
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,25 @@ func TestStore_KeepsSchemas(t *testing.T) {
 	found, err = s.Find("agent-1-a")
 	require.NoError(t, err)
 	assert.Nil(t, found)
+}
+
+func TestStore_KeepsATriggerAsTheEngineWroteIt(t *testing.T) {
+	for name, trigger := range map[string]string{
+		"schedule": `{"type":"cron","cron":{"expression":"0 8 * * *","timezone":"UTC","input":{"a":1},"environment":"staging","overlap":"skip"}}`,
+		"webhook":  `{"type":"webhook","webhook":{"path":"/agent-1-a","environment":"staging","auth":{"type":"bearer","token":"{{secret:T}}"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore()
+			schema := strings.Replace(schemaJSON, `"onFailure":{"notify":[]}`, `"triggerConfig":`+trigger, 1)
+			problems, err := s.Check("agent-1-a", []byte(schema))
+			require.NoError(t, err)
+			require.Empty(t, problems)
+			require.NoError(t, s.Save("agent-1-a", []byte(schema), ""))
+			found, err := s.Find("agent-1-a")
+			require.NoError(t, err)
+			assert.JSONEq(t, schema, string(found))
+		})
+	}
 }
 
 func TestStore_CheckTellsErrorsFromWarnings(t *testing.T) {

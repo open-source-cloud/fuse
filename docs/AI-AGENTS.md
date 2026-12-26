@@ -213,16 +213,54 @@ What it cannot do:
   plus the ones that only choose, repeat, wait or compute (`if`, `foreach`, `sleep`, and the data, statistics and
   analysis packages). Always write `allowedTools`: without it, the agent and its workflows get every common tool.
 - **See or choose a credential.** A step uses a binding by its name, and the engine fills in the bound inputs.
-- **Make a workflow start by itself.** No schedule, webhook or chat. To put one to work, a person edits it.
+- **Make a workflow start by itself.** A person approves that first, as below, or edits the workflow.
 - **Change a workflow that a person edited.** From the first edit it is yours, and the agent leaves it alone.
 
 An owner has up to 20 workflows, of up to 50 nodes each. The owner is the `memory` of the node or, without one,
 its `conversation`, so a person does not see what an agent wrote for another. The ids start with `agent-`, and
-each version says which run wrote it. The runs send no failure notices.
+each version says which run wrote it. The runs that the agent starts send no failure notices.
 
 A workflow can call a tool many more times than the agent would, for example once for each item of a long list.
 Do not give the agent a tool that must not be called often. The reasons are in
 [ADR-0112](adr/0112-agents-write-workflows.md).
+
+### Let it start by itself, after a person approves
+
+With `turnOn`, the agent can ask for a schedule or a webhook for a workflow it wrote. The people you name get an e-mail
+or a WhatsApp message with a link. The workflow is turned on only when one of them approves:
+
+```json
+{ "source": "schema", "mapTo": "workflows", "value": {
+  "turnOn": {
+    "approval": {
+      "approvers": ["ana@example.com"],
+      "language": "en",
+      "emailDriver": "resend",
+      "emailFrom": "fuse@example.com",
+      "emailApiKey": "{{credential:resend.apiKey}}"
+    },
+    "minInterval": "1h",
+    "webhookToken": "{{secret:ORDERS_HOOK}}"
+  }
+} }
+```
+
+| Field | What it does |
+| --- | --- |
+| `approval` | Who decides and how they are asked: the inputs of `fuse/pkg/approval/request`, without `title`, `message` and `onReject`. `approvers` is required, and the engine needs `PUBLIC_URL` |
+| `minInterval` | The shortest time between two starts of a schedule. `1h` by default, `1m` at least |
+| `webhookToken` | What callers of a webhook send as `Authorization: Bearer`. It must be a reference to a secret or a credential. Without it, they send an API key with the `write` scope |
+
+The question is written by the engine: when the workflow starts, what each step does and with which values, and the
+reason the agent gave, in quotes. The agent waits for the answer as it does for any slow tool, for up to `expiresIn`
+(72 hours by default).
+
+- The approval is for the version the person saw. When the agent saves a new one, the workflow is off again and the
+  agent has to ask again.
+- `workflow_turn_off` needs no approval. You can turn a workflow off too, as any other.
+- The address of a webhook is `/v1/hooks/` and the id of the workflow. The body of the request is the input of the run.
+- These runs use the environment of the agent, and send failure notices as other workflows do.
+- A workflow that is on goes on with the tools it was approved with, also after you take one away from the agent.
 
 ## When the engine restarts
 

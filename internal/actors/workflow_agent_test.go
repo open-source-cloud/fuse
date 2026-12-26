@@ -2,7 +2,11 @@ package actors
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/events"
 	"github.com/open-source-cloud/fuse/internal/messaging"
 	"github.com/open-source-cloud/fuse/internal/metrics"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -561,4 +566,92 @@ func TestAgentWait_Approval(t *testing.T) {
 	assert.Equal(t, false, data["approved"])
 	assert.Equal(t, "too expensive", data["comment"])
 	assert.Equal(t, 1, f.timesWoken())
+}
+
+// savedWorkflows holds the workflow an agent wrote, and fails as often as asked.
+type savedWorkflows struct {
+	ai.WorkflowStore
+	schema   []byte
+	failures int
+	comments []string
+}
+
+func (s *savedWorkflows) Find(string) ([]byte, error)                        { return s.schema, nil }
+func (s *savedWorkflows) Check(string, []byte) ([]ai.WorkflowProblem, error) { return nil, nil }
+func (s *savedWorkflows) Save(_ string, schema []byte, comment string) error {
+	if s.failures > 0 {
+		s.failures--
+		return errors.New("the database is away")
+	}
+	s.schema, s.comments = schema, append(s.comments, comment)
+	return nil
+}
+
+func TestAgentWait_TurnOnAWorkflow(t *testing.T) {
+	const written = `{"id":"agent-1-a","name":"a","nodes":[],"edges":[],"timeout":{},"metadata":{"agentDigest":"DIGEST"}}`
+	digest := sha256.Sum256([]byte(`{"edges":[],"id":"agent-1-a","metadata":{},"name":"a","nodes":[],"timeout":{}}`))
+	sum := hex.EncodeToString(digest[:])
+	ask := func(t *testing.T) (*agentFlow, *savedWorkflows, agents.Wait) {
+		f := startAgentFlow(t)
+		store := &savedWorkflows{schema: []byte(strings.Replace(written, "DIGEST", sum, 1))}
+		f.handler.agentWorkflows = store
+		w := f.ask(t, agents.Wait{
+			FunctionID: system.TurnOnWorkflowFullFunctionID, Restartable: true, Bound: []byte(`{"approvers":["ana@example.com"]}`),
+			Input: []byte(`{"title":"Turn on a","turnOn":{"schemaId":"agent-1-a","digest":"` + sum +
+				`","trigger":{"type":"cron","cron":{"expression":"0 8 * * *","timezone":"UTC","environment":"staging","overlap":"skip"}}}}`),
+		})
+		f.stop(t)
+		started := lastStarted(f)
+		assert.Equal(t, approval.RequestFullFunctionID, started.FunctionID, "it is asked as an approval")
+		assert.Equal(t, "continue", started.Input["onReject"])
+		return f, store, w
+	}
+	create := func(t *testing.T, f *agentFlow, w agents.Wait) {
+		now := time.Now()
+		_, err := f.approvals.Create(&approval.Approval{
+			ID: "a-1", WorkflowID: f.handler.workflow.ID(), ExecID: w.ExecID, Title: "Turn on a",
+			Status: approval.StatusPending, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+			Recipients: []approval.Recipient{{Channel: approval.ChannelEmail, Address: "ana@example.com"}},
+		})
+		require.NoError(t, err)
+		f.result(t, w.ExecID, workflow.NewFunctionResultAsync())
+		require.Equal(t, internalworkflow.StateSleeping, f.handler.workflow.State())
+	}
+	approved := workflow.NewFunctionSuccessOutput(map[string]any{"approved": true})
+	answer := func(t *testing.T, f *agentFlow, w agents.Wait) {
+		f.deliver(t, messaging.NewAsyncFunctionResultMessage(f.handler.workflow.ID(), w.ExecID, approved))
+	}
+
+	t.Run("approved, with the store away at first", func(t *testing.T) {
+		f, store, w := ask(t)
+		create(t, f, w)
+		ok, err := f.approvals.Decide("a-1", 0, approval.StatusApproved, "go", time.Now())
+		require.NoError(t, err)
+		require.True(t, ok)
+		store.failures = 1
+		answer(t, f, w)
+		assert.Equal(t, 1, f.timesWoken(), "the agent waits until it is on")
+		f.deliver(t, f.process.timers[len(f.process.timers)-1].message)
+
+		_, data := f.outcome(t, w)
+		assert.Equal(t, map[string]any{"turnedOn": true, "decision": "approved", "comment": "go"}, data)
+		assert.Contains(t, string(store.schema), `"expression":"0 8 * * *"`)
+		assert.Equal(t, []string{"Turned on by the approval a-1"}, store.comments)
+		assert.Equal(t, 2, f.timesWoken())
+	})
+	t.Run("a message without a stored answer turns nothing on", func(t *testing.T) {
+		f, store, w := ask(t)
+		create(t, f, w)
+		answer(t, f, w)
+		call, _ := f.outcome(t, w)
+		assert.Equal(t, agents.CallFailed, call.Status)
+		assert.Empty(t, store.comments)
+	})
+	t.Run("nobody could be asked", func(t *testing.T) {
+		f, store, w := ask(t)
+		f.result(t, w.ExecID, workflow.FunctionResult{Output: failedOutput("PUBLIC_URL is not set")})
+		call, _ := f.outcome(t, w)
+		assert.Equal(t, "PUBLIC_URL is not set", call.Error)
+		assert.Empty(t, store.comments)
+	})
 }

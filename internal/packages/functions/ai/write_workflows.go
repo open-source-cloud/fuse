@@ -34,6 +34,10 @@ const (
 	toolWorkflowRuns   = "workflow_runs"
 	toolWorkflowResult = "workflow_run_details"
 	toolWorkflowDelete = "workflow_delete"
+
+	// Only with turnOn in the workflows input.
+	toolWorkflowTurnOn  = "workflow_turn_on"
+	toolWorkflowTurnOff = "workflow_turn_off"
 )
 
 const (
@@ -112,6 +116,7 @@ type (
 type workflowsConfig struct {
 	timeout time.Duration
 	maxRuns int
+	turnOn  *turnOnConfig // nil when nobody can be asked to turn a workflow on
 }
 
 // parseWorkflowsConfig reads the workflows input. It returns nil when the agent may not write workflows.
@@ -140,8 +145,13 @@ func parseWorkflowsConfig(input *workflow.FunctionInput) (*workflowsConfig, erro
 				return nil, fmt.Errorf("workflows.maxRuns must be 1 to %d", maxWorkflowRuns)
 			}
 			c.maxRuns = n
+		case "turnOn":
+			var err error
+			if c.turnOn, err = parseTurnOnConfig(value); err != nil {
+				return nil, err
+			}
 		default:
-			return nil, fmt.Errorf("workflows has no field %q; the fields are timeout and maxRuns", name)
+			return nil, fmt.Errorf("workflows has no field %q; the fields are timeout, maxRuns and turnOn", name)
 		}
 	}
 	return c, nil
@@ -158,6 +168,7 @@ type workflowWriter struct {
 	steps       map[string]workflowStep
 	secrets     []string // resolved credentials of the node, never shown to the model
 	runs        int      // started by this run of the agent, restarts included
+	turnOns     int      // approvals asked for, counted the same way
 }
 
 // ownerPrefix separates the workflows of each agent, environment and owner. The owner is the memory of
@@ -177,7 +188,7 @@ func ownerPrefix(environment, schemaID, memoryID, conversationID string) string 
 
 // addWorkflowTools offers the tools for workflows. It runs once the tools of the node are known,
 // because they are what a workflow may use.
-func (e *agentExecutor) addWorkflowTools() error {
+func (e *agentExecutor) addWorkflowTools(ctx context.Context) error {
 	w := e.workflows
 	if w == nil {
 		return nil
@@ -194,7 +205,11 @@ func (e *agentExecutor) addWorkflowTools() error {
 			w.runs++
 		}
 	}
-	tools := []*agentTool{
+	turnOn, err := e.addTurnOnTools(ctx)
+	if err != nil {
+		return err
+	}
+	tools := slices.Concat([]*agentTool{
 		w.tool(toolWorkflowSteps, "List the functions a workflow of yours can use. Name some in functions to read their inputs and outputs. Do this before you write a workflow.",
 			map[string]any{"functions": map[string]any{"type": jsonTypeArray, "items": textType, "description": "Functions to describe"}}, nil, w.describeSteps),
 		w.tool(toolWorkflowSave, workflowGuide, workflowParameters(), []string{"name", "nodes", "edges"}, w.save),
@@ -205,7 +220,7 @@ func (e *agentExecutor) addWorkflowTools() error {
 			map[string]any{"runId": textType}, []string{"runId"}, w.runDetails),
 		w.tool(toolWorkflowDelete, "Delete a workflow you wrote.", nameParameter, nameRequired, w.remove),
 		w.runTool(),
-	}
+	}, turnOn)
 	for _, t := range tools {
 		if e.findTool(t.name) != nil {
 			return fmt.Errorf("workflows: the name %s is already used by a tool", t.name)
@@ -290,7 +305,8 @@ func (w *workflowWriter) save(args map[string]any) (map[string]any, error) {
 		return notSaved(problems), nil
 	}
 	id := w.prefix + doc.Name
-	if err := w.mayWrite(id); err != nil {
+	before, err := w.mayWrite(id)
+	if err != nil {
 		return nil, err
 	}
 	schema, err := w.encode(id, doc)
@@ -303,11 +319,10 @@ func (w *workflowWriter) save(args map[string]any) (map[string]any, error) {
 	}
 	var refused, warnings []string
 	for _, p := range found {
-		text := strings.TrimPrefix(p.Path+": "+p.Message, ": ")
 		if p.Error {
-			refused = append(refused, text)
+			refused = append(refused, p.text())
 		} else {
-			warnings = append(warnings, text)
+			warnings = append(warnings, p.text())
 		}
 	}
 	if len(refused) > 0 {
@@ -317,11 +332,16 @@ func (w *workflowWriter) save(args map[string]any) (map[string]any, error) {
 		return nil, fmt.Errorf("save the workflow: %w", err)
 	}
 	result := map[string]any{"saved": true, "name": doc.Name, "workflowId": id}
+	if before != nil && before.Trigger != nil {
+		result["turnedOff"] = "it does not start by itself anymore: the approval was for the version before, so ask again"
+	}
 	if len(warnings) > 0 {
 		result["warnings"] = toList(warnings)
 	}
 	return result, nil
 }
+
+func (p WorkflowProblem) text() string { return strings.TrimPrefix(p.Path+": "+p.Message, ": ") }
 
 func notSaved(problems []string) map[string]any {
 	return map[string]any{"saved": false, "problems": toList(problems)}
@@ -336,23 +356,23 @@ func toList(texts []string) []any {
 }
 
 // mayWrite refuses to replace a workflow that a person changed, and one more than an owner may have.
-func (w *workflowWriter) mayWrite(id string) error {
+// It returns the version saved before, or nil.
+func (w *workflowWriter) mayWrite(id string) (*storedSchema, error) {
 	stored, err := w.store.Find(id)
 	if err != nil {
-		return fmt.Errorf("read the workflow: %w", err)
+		return nil, fmt.Errorf("read the workflow: %w", err)
 	}
 	if stored != nil {
-		_, err := decodeStored(stored)
-		return err
+		return readStored(stored)
 	}
 	own, err := w.store.List(w.prefix)
 	if err != nil {
-		return fmt.Errorf("list the workflows: %w", err)
+		return nil, fmt.Errorf("list the workflows: %w", err)
 	}
 	if len(own) >= maxOwnWorkflows {
-		return fmt.Errorf("you already have %d workflows, the most you can have: change or delete one", len(own))
+		return nil, fmt.Errorf("you already have %d workflows, the most you can have: change or delete one", len(own))
 	}
-	return nil
+	return nil, nil
 }
 
 func (w *workflowWriter) list(map[string]any) (map[string]any, error) {
@@ -391,11 +411,23 @@ func (w *workflowWriter) find(args map[string]any) (id string, doc *workflowDoc,
 }
 
 func (w *workflowWriter) read(args map[string]any) (map[string]any, error) {
-	_, doc, err := w.find(args)
+	id, doc, err := w.find(args)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"name": doc.Name, "description": doc.Description, "nodes": doc.Nodes, "edges": doc.Edges}, nil
+	result := map[string]any{"name": doc.Name, "description": doc.Description, "nodes": doc.Nodes, "edges": doc.Edges}
+	stored, err := w.readStored(id)
+	if err != nil {
+		return nil, err
+	}
+	switch trigger := stored.Trigger; {
+	case trigger == nil:
+	case trigger.Cron != nil:
+		result["startsOn"] = map[string]any{"schedule": trigger.Cron}
+	case trigger.Webhook != nil:
+		result["startsOn"] = map[string]any{"webhook": "POST " + webhookPrefix + trigger.Webhook.Path}
+	}
+	return result, nil
 }
 
 func (w *workflowWriter) remove(args map[string]any) (map[string]any, error) {
