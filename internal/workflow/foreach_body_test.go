@@ -109,3 +109,61 @@ func TestForEachBody_ErrorEdgeStaysInTheIteration(t *testing.T) {
 	assert.Equal(t, a.ThreadID, recovery.ThreadID)
 	assert.Equal(t, map[string]any{"error": "boom", "item": "a"}, recovery.Args)
 }
+
+// newForkingLoop builds trigger → loop, whose body is a → {b, c}. The two edges lead to targets.
+func newForkingLoop(t *testing.T, targets [2]string) *Workflow {
+	t.Helper()
+	graph, err := NewGraph(&GraphSchema{
+		ID: "fork", Name: "fork",
+		Nodes: []*NodeSchema{
+			{ID: "trigger", Function: "fn/nil"}, {ID: "loop", Function: "system/foreach"},
+			{ID: "a", Function: "fn/a"}, {ID: "b", Function: "fn/b"}, {ID: "c", Function: "fn/c"},
+		},
+		Edges: []*EdgeSchema{
+			{ID: "e1", From: "trigger", To: "loop"},
+			{ID: "e2", From: "loop", To: "a", Conditional: &EdgeCondition{Name: "each", Value: "each"}},
+			{ID: "e3", From: "a", To: targets[0]},
+			{ID: "e4", From: "a", To: targets[1]},
+		},
+	})
+	require.NoError(t, err)
+	custom := packages.FunctionInputMetadata{CustomParameters: true}
+	for _, id := range []string{"trigger", "loop", "a", "b", "c"} {
+		require.NoError(t, graph.UpdateNodeMetadata(id, &packages.FunctionMetadata{Input: custom}))
+	}
+	wf := New(workflow.NewID(), graph, "default")
+	wf.Trigger()
+	return wf
+}
+
+func TestForEachBody_TwoBranchesFailTheWorkflow(t *testing.T) {
+	wf := newForkingLoop(t, [2]string{"b", "c"})
+	step := startIteration(t, wf, "a")
+	wf.SetResultFor(step.FunctionExecID, &workflow.FunctionResult{Output: workflow.NewFunctionSuccessOutput(nil)})
+
+	fail, ok := wf.Next(step.ThreadID).(*workflowactions.FailAction)
+
+	require.True(t, ok)
+	assert.Equal(t, "a", fail.NodeID)
+	assert.Contains(t, fail.Reason, "system/subworkflow", "it says what to do")
+}
+
+func TestForEachBody_TwoEdgesToTheSameStepGoOn(t *testing.T) {
+	wf := newForkingLoop(t, [2]string{"b", "b"})
+
+	next := finish(t, wf, startIteration(t, wf, "a"), nil)
+
+	assert.Equal(t, "fn/b", next.FunctionID)
+}
+
+func TestForEachBody_ALoopMayHaveMoreItemsThanThreads(t *testing.T) {
+	wf := newLoopBodyWorkflow(t)
+
+	for range 2 * maxThreadID {
+		step := startIteration(t, wf, "a")
+		require.True(t, wf.IsCurrentExec(step.FunctionExecID), "its result will find the iteration")
+		wf.SetResultFor(step.FunctionExecID, &workflow.FunctionResult{Output: workflow.NewFunctionSuccessOutput(map[string]any{"value": 1})})
+		require.Equal(t, map[string]any{"value": 1}, wf.EndForEachIteration(step.ThreadID))
+		require.False(t, wf.IsCurrentExec(step.FunctionExecID))
+	}
+}

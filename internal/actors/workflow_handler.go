@@ -1165,6 +1165,9 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		a.handleSleepAction(action.(*workflowactions.SleepAction))
 	case workflowactions.ActionWaitForEvent:
 		a.handleWaitForEventAction(action.(*workflowactions.WaitForEventAction))
+	case workflowactions.ActionFail:
+		fail := action.(*workflowactions.FailAction)
+		a.completeWithError(fail.NodeID, fail.Reason)
 	case workflowactions.ActionRetryFunction:
 		retryAction := action.(*workflowactions.RetryFunctionAction)
 		a.Log().Info("scheduling retry attempt %d for exec %s in %s",
@@ -1894,9 +1897,12 @@ func (a *WorkflowHandler) handleSystemForEach(action *workflowactions.RunFunctio
 func (a *WorkflowHandler) spawnForEachBatches(state *internalworkflow.ForEachState, batchIndexes ...int) {
 	starts := make([]*workflowactions.RunFunctionAction, 0, len(batchIndexes))
 	for _, index := range batchIndexes {
-		if start := a.startForEachBatch(state, index); start != nil {
-			starts = append(starts, start)
+		start, err := a.startForEachBatch(state, index)
+		if err != nil {
+			a.completeWithError(state.NodeID, fmt.Sprintf("iteration %d of the loop cannot start: %s", index, err))
+			return
 		}
+		starts = append(starts, start)
 	}
 	a.persistJournal()
 	for _, start := range starts {
@@ -1913,7 +1919,7 @@ func (a *WorkflowHandler) spawnForEachBatches(state *internalworkflow.ForEachSta
 }
 
 // startForEachBatch creates a new iteration thread for batch at batchIndex and returns its first step.
-func (a *WorkflowHandler) startForEachBatch(state *internalworkflow.ForEachState, batchIndex int) *workflowactions.RunFunctionAction {
+func (a *WorkflowHandler) startForEachBatch(state *internalworkflow.ForEachState, batchIndex int) (*workflowactions.RunFunctionAction, error) {
 	batch := state.GetBatch(batchIndex)
 	isLast := batchIndex == state.TotalBatches-1
 
@@ -1936,13 +1942,12 @@ func (a *WorkflowHandler) startForEachBatch(state *internalworkflow.ForEachState
 
 	runAction, iterThreadID, err := a.workflow.StartForEachIteration(state.ExecID, batchIndex, state.NodeID, iterInput)
 	if err != nil {
-		a.Log().Error("foreach: failed to start iteration %d: %s", batchIndex, err)
-		return nil
+		return nil, err
 	}
 
 	state.StartBatch(iterThreadID, batchIndex)
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
-	return runAction
+	return runAction, nil
 }
 
 func (a *WorkflowHandler) handleStartStep(msg startStepMsg) {
@@ -1973,7 +1978,7 @@ func (a *WorkflowHandler) handleForEachIterationComplete(threadID uint16) bool {
 		return true
 	}
 
-	iterResult := a.workflow.LastResultForThread(threadID)
+	iterResult := a.workflow.EndForEachIteration(threadID)
 	nextBatch, allDone := state.RecordCompletion(threadID, iterResult)
 
 	a.workflow.Journal().Append(internalworkflow.JournalEntry{

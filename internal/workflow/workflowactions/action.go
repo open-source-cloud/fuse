@@ -24,6 +24,8 @@ const (
 	ActionRunSubWorkflow ActionType = "workflow:subworkflow:run"
 	// ActionForEach iterate over a collection of items
 	ActionForEach ActionType = "workflow:foreach"
+	// ActionFail end the workflow in error
+	ActionFail ActionType = "workflow:fail"
 )
 
 type (
@@ -93,6 +95,12 @@ type (
 		BatchSize   int
 		Concurrency int
 	}
+
+	// FailAction ends the workflow in error because of what follows a step
+	FailAction struct {
+		NodeID string
+		Reason string
+	}
 )
 
 // Type returns the type for a NoopAction action
@@ -133,4 +141,9 @@ func (a *RunSubWorkflowAction) Type() ActionType {
 // Type returns the type for a ForEachAction action
 func (a *ForEachAction) Type() ActionType {
 	return ActionForEach
+}
+
+// Type returns the type for a FailAction action
+func (a *FailAction) Type() ActionType {
+	return ActionFail
 }

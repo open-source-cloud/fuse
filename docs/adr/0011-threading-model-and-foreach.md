@@ -49,7 +49,9 @@ belongs to and routes back to the correct path.
 thread allocation**: each iteration/batch gets a fresh thread via `threads.AllocateDynamicID()`,
 runs the loop body down the node's `each` edge, and records its result in `ForEachState`. Up to
 a configured concurrency run in parallel; when all complete, a `each → done` phase transition
-emits the aggregated `results` down the `done` edge. Merge of parallel branch outputs at a join
+emits the aggregated `results` down the `done` edge. An iteration gives its thread back when it ends, so
+a loop can have any number of items. It has one thread, so a step of the body that starts two
+branches ends the workflow in error: parallel work for each item goes in a sub-workflow. Merge of parallel branch outputs at a join
 uses the strategies in [ADR-0012](0012-join-merge-strategies.md).
 
 ### Consequences

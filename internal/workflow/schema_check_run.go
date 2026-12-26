@@ -360,7 +360,8 @@ func (c *schemaChecker) checkLoops() {
 	}
 }
 
-// checkLoopForks warns about a node in a loop that starts parallel branches.
+// checkLoopForks warns about a node in a loop that always starts parallel branches, where the run fails:
+// an iteration has one thread.
 func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 	body := c.walk(each.To, func(e checkedEdge) (string, string) {
 		if e.From == loopID {
@@ -375,14 +376,14 @@ func (c *schemaChecker) checkLoopForks(loopID string, each checkedEdge) {
 			continue
 		}
 		conditional := c.functions[node.ID].Output.ConditionalOutput
-		always := 0
+		always := map[string]bool{}
 		for _, edge := range c.edges {
 			if edge.From == node.ID && !edge.OnError && (edge.Conditional == nil || !conditional) {
-				always++
+				always[edge.To] = true
 			}
 		}
-		if always > 1 {
-			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "starts %d branches inside the loop %q; parallel branches inside a loop are not supported", always, loopID)
+		if len(always) > 1 {
+			c.warn(ProblemInvalidLoop, fmt.Sprintf("nodes[%d]", i), "the run fails here: it starts %d branches inside the loop %q, which can only follow one; put them in a workflow of their own and run it with %s", len(always), loopID, system.SubWorkflowFullFunctionID)
 		}
 	}
 }
