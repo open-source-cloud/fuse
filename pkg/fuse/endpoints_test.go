@@ -199,6 +199,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodGet, path: "/v1/workflows/wf-1/snapshot",
 		},
 		{
+			name: "GetWorkflowSnapshotWithoutData",
+			call: func(c *fuse.Client) error {
+				_, err := c.GetWorkflowSnapshotWithoutData(context.Background(), "wf-1")
+				return err
+			},
+			method: http.MethodGet, path: "/v1/workflows/wf-1/snapshot", query: "data=false",
+		},
+		{
 			name: "ListWorkflows",
 			call: func(c *fuse.Client) error {
 				_, err := c.ListWorkflows(context.Background(), fuse.ListWorkflowsOptions{

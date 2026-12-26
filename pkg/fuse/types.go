@@ -377,6 +377,8 @@ type ExecutionSnapshot struct {
 	NodeRuns          []SnapshotNodeRun `json:"nodeRuns"`
 	AggregatedOutputs map[string]any    `json:"aggregatedOutputs"`
 	Timeline          []SnapshotEvent   `json:"timeline"`
+	// DataOmitted is true when the inputs and outputs were left out because the request asked for it.
+	DataOmitted bool `json:"dataOmitted,omitempty"`
 }
 
 // SnapshotThread is the state of one execution thread.
