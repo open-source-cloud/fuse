@@ -22,6 +22,9 @@ const (
 	// videoColors turns any picture into the colors of HD video. Without it, FFmpeg uses the ones
 	// of old television for images, and they look off.
 	videoColors = "out_color_matrix=bt709:out_range=tv"
+	// fullHD is the pixels of a frame above which x264 looks at fewer frames ahead. With its usual
+	// number, a vertical 4K video does not fit in the memory limit.
+	fullHD = 1920 * 1080
 )
 
 // shapes are the sizes of a video, as width and height for each pixel of the shorter side.
@@ -36,7 +39,7 @@ func renderMetadata() workflow.FunctionMetadata {
 		required("scenes", "[]any", "The pictures in order, up to 100. Each is a file key, or an object with file (a video or an image) and optional start (second of the clip), duration (seconds; default the voice, the rest of the clip, or 4 for an image), voice (key of a narration for this scene), caption (text shown while the scene speaks), volume of the clip (0 to 2, default 1), fit (crop, pad or blur) and motion of an image (none, zoom-in or zoom-out)"),
 		required("output", "string", "Key to write the video to. It ends with .mp4"),
 		pdf.Param("aspect", "string", "Shape: 9:16 (default), 16:9, 1:1 or 4:5", "9:16"),
-		pdf.Param("resolution", "int", "Pixels of the shorter side, 240 to 2160 (default 1080)", 1080),
+		pdf.Param("resolution", "int", "Pixels of the shorter side, 240 to 2160 (default 1080). Above 1440, the server needs MEDIA_MAX_MEMORY_MB of 2048", 1080),
 		pdf.Param("fps", "int", "Frames per second, 10 to 60 (default 30)", defaultFPS),
 		pdf.Param("fit", "string", "How pictures of another shape fill the frame: crop cuts the sides (default), pad shows background, blur shows a blurred copy", fitCrop),
 		pdf.Param("motion", "string", "How images move: none (default), zoom-in or zoom-out", motionNone),
@@ -385,12 +388,16 @@ func (m *movie) drawPiece(ctx context.Context, p piece, name string) error {
 		out = "captioned"
 	}
 	fps := strconv.Itoa(m.fps)
-	return m.runFFmpeg(ctx, g.command(out, name,
+	args := []string{
 		"-frames:v", strconv.Itoa(p.frames), "-r", fps, "-an",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p",
-		"-g", strconv.Itoa(2*m.fps), "-threads", strconv.Itoa(m.Threads),
+		"-g", strconv.Itoa(2 * m.fps), "-threads", strconv.Itoa(m.Threads),
 		"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
-	)...)
+	}
+	if m.width*m.height > fullHD {
+		args = append(args, "-x264-params", "sync-lookahead=0:rc-lookahead=5")
+	}
+	return m.runFFmpeg(ctx, g.command(out, name, args...)...)
 }
 
 // layer makes a stream with exactly these frames of a scene, in the shape of the video.
@@ -438,7 +445,8 @@ func (m *movie) shape(g *graph, s scene, name string) string {
 		g.filter("[%s]scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2%s,format=yuv420p[%[1]sfg]", near, m.width, m.height, colors)
 		return fmt.Sprintf("split[%s][%s];[%[1]sbg][%[2]sfg]overlay=(W-w)/2:(H-h)/2", far, near)
 	default:
-		return fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase%s,crop=%[1]d:%[2]d", m.width, m.height, colors)
+		// Cut first: a wide clip scaled to the height of a tall video needs three times the memory.
+		return fmt.Sprintf("crop='min(iw,ih*%[1]d/%[2]d)':'min(ih,iw*%[2]d/%[1]d)',scale=%[1]d:%[2]d%[3]s", m.width, m.height, colors)
 	}
 }
 

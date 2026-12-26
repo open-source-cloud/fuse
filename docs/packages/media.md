@@ -61,7 +61,7 @@ A scene is the key of a file, or an object:
 | `scenes` | | Up to 100 scenes, in order |
 | `output` | | Key to write to. It ends with `.mp4` |
 | `aspect` | `9:16` | `9:16`, `16:9`, `1:1` or `4:5` |
-| `resolution` | `1080` | Pixels of the shorter side, 240 to 2160 |
+| `resolution` | `1080` | Pixels of the shorter side, 240 to 2160. Above 1440, set `MEDIA_MAX_MEMORY_MB` to 2048 |
 | `fps` | `30` | Frames per second, 10 to 60 |
 | `fit` | `crop` | How a picture of another shape fills the frame: `crop` cuts the sides, `pad` shows `background`, `blur` shows a blurred copy |
 | `motion` | `none` | How images move: `none`, `zoom-in` or `zoom-out` |
@@ -124,7 +124,7 @@ Takes `file`. Returns `kind` (`video`, `audio` or `image`), `duration`, `width`,
 | `MEDIA_MAX_CONCURRENT` | `1` | Nodes that work at the same time. The others wait for their turn |
 | `MEDIA_TIMEOUT` | `30m` | Time limit for one node, without the wait |
 | `MEDIA_THREADS` | `2` | Threads that encode a video |
-| `MEDIA_MAX_MEMORY_MB` | `1024` | Memory FFmpeg may use. Linux only |
+| `MEDIA_MAX_MEMORY_MB` | `1024` | Memory FFmpeg may use. Enough for videos up to 1440p; 4K needs 2048. Linux only |
 | `MEDIA_MAX_DISK_MB` | `4096` | Temporary files of one node |
 | `MEDIA_MAX_DURATION` | `10m` | Longest video or audio a node makes |
 

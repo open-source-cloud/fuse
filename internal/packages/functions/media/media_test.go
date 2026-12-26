@@ -671,7 +671,7 @@ func TestInfo_RefusesFilesThatNameOtherFiles(t *testing.T) {
 func TestRender_StopsAtItsLimits(t *testing.T) {
 	requireFFmpeg(t)
 	store := newStore(t, "red.mp4", "blue.mp4")
-	input := map[string]any{"scenes": []any{"red.mp4", "blue.mp4"}, "output": "v.mp4", "resolution": 2160}
+	input := map[string]any{"scenes": []any{"red.mp4", "blue.mp4"}, "output": "v.mp4", "resolution": 1440}
 	tests := []struct {
 		name string
 		opts media.Options
@@ -697,6 +697,19 @@ func TestRender_StopsAtItsLimits(t *testing.T) {
 			assert.False(t, exists)
 		})
 	}
+}
+
+func TestRender_LargestSizeOfTheDefaultMemory(t *testing.T) {
+	requireFFmpeg(t)
+	store := newStore(t, "red.mp4", "blue.mp4")
+
+	out := run(t, media.Options{Files: store}, media.RenderFunctionID, map[string]any{
+		"scenes": []any{"red.mp4", "blue.mp4"}, "output": "v.mp4", "resolution": 1440, "fit": "blur", "transition": "fade",
+	})
+
+	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
+	assert.Equal(t, 1440, out.Data["width"])
+	assert.Equal(t, 2560, out.Data["height"])
 }
 
 func TestFunctions_WithoutFFmpeg(t *testing.T) {
