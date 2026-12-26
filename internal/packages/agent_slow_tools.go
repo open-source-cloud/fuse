@@ -77,6 +77,11 @@ var slowTools = map[string]slowTool{
 		},
 		restartable: true,
 	},
+	media.PackageID + "/" + media.AnimateFunctionID: {
+		description: "Make an animated MP4 without sound from the texts, images and numbers in data, or from an HTML page.",
+		inputs:      []string{"output", "template", "html", "data", "files", "duration", "aspect", "resolution", "fps", "blur"},
+		restartable: true,
+	},
 	media.PackageID + "/" + media.AudioFunctionID: {
 		description: "Join, cut and convert sounds, or take the sound of a video.",
 		inputs:      []string{"files", "output", "loudness", "channels", "sampleRate"},

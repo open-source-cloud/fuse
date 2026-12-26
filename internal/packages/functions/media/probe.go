@@ -82,7 +82,7 @@ func (j *job) probe(ctx context.Context, name string) (*source, error) {
 	args = append(args,
 		"-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate,color_space,duration,sample_rate,channels:stream_disposition=attached_pic:stream_side_data=rotation",
 		"-of", "json", name)
-	if err := j.run(ctx, j.ffprobe, args, stdout, log); err != nil {
+	if err := j.run(ctx, j.ffprobe, args, nil, stdout, log); err != nil {
 		if errors.Is(err, ErrMemory) || ctx.Err() != nil {
 			return nil, err
 		}

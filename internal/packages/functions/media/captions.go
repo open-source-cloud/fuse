@@ -219,25 +219,33 @@ func wrap(words []string, letters int) []string {
 	return lines
 }
 
-// useFont puts the font of the captions in the folder: the workflow's own, or Go Bold (BSD
-// license), so that captions look the same on every server.
+// useFont puts the font of the captions in the folder: a file of the workflow, a font of Google
+// Fonts, or Go Bold (BSD license), so that captions look the same on every server.
 func (j *job) useFont(ctx context.Context, style *captionStyle) error {
 	if err := os.MkdirAll(j.path(fontsDir), 0o700); err != nil {
 		return err
 	}
-	data := gobold.TTF
-	if style.Font != "" {
-		var err error
-		if data, err = j.Files.Get(ctx, style.Font); err != nil {
-			return fmt.Errorf("captionStyle.font: %w", err)
-		}
+	data, bold, err := j.captionFont(ctx, style.Font)
+	if err != nil {
+		return fmt.Errorf("captionStyle.font: %w", err)
 	}
 	family, err := fontFamily(data)
 	if err != nil {
 		return err
 	}
-	style.family, style.bold = family, style.Font == ""
+	style.family, style.bold = family, bold
 	return os.WriteFile(j.path(fontsDir+"/captions.ttf"), data, 0o600)
+}
+
+func (j *job) captionFont(ctx context.Context, font string) (data []byte, bold bool, err error) {
+	switch {
+	case font == "":
+		return gobold.TTF, true, nil
+	case fontName.MatchString(font): // the key of a file has a dot
+		return newGoogleFonts(j.HTTPClient).trueType(ctx, font)
+	}
+	data, err = j.Files.Get(ctx, font)
+	return data, false, err
 }
 
 func fontFamily(data []byte) (string, error) {

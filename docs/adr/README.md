@@ -126,6 +126,7 @@ copying [`template.md`](template.md).
 | 0109 | [Wait for an answer by a key](0109-wait-for-an-answer-by-key.md) | Proposed | 2026-12-26 |
 | 0110 | [Workflow builders in the SDKs, with literal names from the engine](0110-workflow-builders-in-the-sdks.md) | Proposed | 2026-12-26 |
 | 0108 | [Media editing with the FFmpeg program](0108-media-editing-with-ffmpeg.md) | Proposed | 2026-12-26 |
+| 0109 | [Animated pages as video](0109-animated-pages-as-video.md) | Proposed | 2026-12-26 |
 
 ### Proposed backlog (not yet implemented)
 

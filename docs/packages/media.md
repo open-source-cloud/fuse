@@ -12,6 +12,7 @@ it wants, such as scenes, music and captions, and never writes FFmpeg arguments.
 | `audio` | Joins, cuts and converts audio, or takes the sound out of a video |
 | `frame` | Takes one image from a video, for a cover |
 | `image` | Resizes, converts and puts a logo on an image |
+| `animate` | Turns an animated web page, or a ready template, into a video |
 
 FFmpeg is a separate program, and the functions say so when it is missing.
 
@@ -74,7 +75,7 @@ A scene is the key of a file, or an object:
 | `ducking` | `true` | Lowers the music while a voice speaks |
 | `loudness` | `-14` | Loudness of the whole video in LUFS. `0` leaves it as it is |
 | `captions` | | Key of an `.srt` or `.vtt` file, or a list of `{"start": 0, "end": 2.5, "text": "..."}` |
-| `captionStyle` | | `position` (`bottom`, `middle`, `top`), `size` (percentage of the shorter side), `color`, `outline`, `uppercase` and `font` (key of a `.ttf` or `.otf` file) |
+| `captionStyle` | | `position` (`bottom`, `middle`, `top`), `size` (percentage of the shorter side), `color`, `outline`, `uppercase` and `font`: the name of a font of [Google Fonts](https://fonts.google.com), or the key of a `.ttf` or `.otf` file |
 | `logo` | | Image to put over a corner |
 | `logoPosition` | `top-right` | `top-right`, `top-left`, `bottom-right` or `bottom-left` |
 | `logoWidth` | `15` | Percentage of the width of the picture |
@@ -84,8 +85,109 @@ each one in the video.
 
 The video is H.264 with AAC sound, which phones, browsers and social networks play. Captions become part of the
 picture, and in an upright video they stay above the bottom fifth, where apps put their buttons. Use `caption` in the
-scenes or `captions`: with both, both are shown. Give a font of your own for text the included one does not have, such
-as Chinese.
+scenes or `captions`: with both, both are shown. For text the included font does not have, name one
+that has it in `captionStyle.font`. Chinese, Japanese and Korean need a font file, because Google Fonts sends those in
+small parts, which captions cannot use.
+
+## `animate`
+
+Films an animated page, one frame at a time, so the movement is smooth on a slow machine too. The result has no sound:
+use it as a scene of `render`, which adds narration and music. It needs a browser, see [below](#the-browser).
+
+```json
+{
+  "data": {
+    "brand": {"name": "Acme", "background": "#10233f", "text": "#ffffff", "accent": "#ffd34d", "soft": "#e8eefc"},
+    "bpm": 100,
+    "scenes": [
+      {"type": "text", "text": "Your shop\nnever *sleeps*."},
+      {"type": "list", "title": "Every night", "items": ["Counts the stock", "Orders what is missing", "Tells you what sold"]},
+      {"type": "phone", "title": "On your phone", "images": ["home.png", "report.png"], "captions": ["Today", "This month"]},
+      {"type": "bars", "title": "Orders", "bars": [{"label": "Mon", "value": 12}, {"label": "Tue", "value": 31}]},
+      {"type": "end", "tagline": "Open while you rest", "logo": "logo.png"}
+    ]
+  },
+  "files": {"home.png": "shorts/home.png", "report.png": "shorts/report.png", "logo.png": "brand/logo.png"},
+  "output": "shorts/motion.mp4"
+}
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `output` | | Key to write to. It ends with `.mp4` |
+| `template` | `reel` | A ready animation. Its texts and scenes go in `data` |
+| `html` | | A page of your own instead: its HTML, or the key of an `.html` file |
+| `data` | | What the page shows. The page reads it as `fuse.data` |
+| `files` | | Images, fonts and other files of the page, as name and key |
+| `duration` | the one the page sets | Seconds |
+| `aspect`, `resolution`, `fps` | `9:16`, `1080`, `30` | As in `render` |
+| `blur` | `1` | Pictures in each frame, 1 to 16. From 4 on, fast movement has the blur of a camera, and the work takes as many times longer. `reel` has it already |
+
+Output: `file`, `duration`, `width`, `height` and `size`.
+
+### The `reel` template
+
+One continuous shot through the scenes, on the beat of `bpm` (default 120). Words between `*stars*` get the accent
+color. `seconds` changes the length of any scene.
+
+| `type` | Fields |
+| --- | --- |
+| `text` | `text`, with a line break between lines. A text alone, instead of an object, is the same |
+| `list` | `title`, `items` |
+| `images` | `title`, `images` (names in `files`) |
+| `phone` | `title`, `images`, and `captions` (one for each image) or `caption` |
+| `number` | `title`, `value`, `prefix`, `suffix`, `decimals`, `label`, and `percent` for how much of the ring to fill |
+| `bars` | `title`, `bars` (`label`, `value`, `highlight`), `prefix`, `suffix`, `decimals` |
+| `end` | `name`, `logo`, `tagline`. Only as the last scene |
+
+`brand` takes `name`, `logo`, `background`, `text`, `accent`, `soft` (the color of cards, a white that goes with the background when you leave it out) and `font`: the name of a font of [Google Fonts](https://fonts.google.com), such as `Poppins` (default `Lexend`), or a file in `files`.
+`locale`, such as `pt-BR`, is how numbers are written.
+
+### A page of your own
+
+The page is 1080 CSS pixels on its shorter side. Animate it with CSS, with `requestAnimationFrame`, or by drawing on a
+canvas: its clock moves only when Fuse asks for the next frame.
+
+```html
+<h1 id="title"></h1>
+<img src="files/photo.jpg">
+<script>
+  document.getElementById('title').textContent = fuse.data.title;
+  fuse.duration = 6;                    // seconds, if the input does not say
+  fuse.ready = document.fonts.load('700 90px Brand'); // a promise to wait for
+  fuse.onFrame = seconds => draw(seconds);            // called for every frame
+</script>
+```
+
+Fonts of [Google Fonts](https://fonts.google.com) work by their usual address, with nothing to download first:
+
+```html
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700">
+<style>h1 { font: 700 90px Caveat }</style>
+```
+
+Fuse gets them for the page, so the server must reach `fonts.googleapis.com` and `fonts.gstatic.com`. When a font does
+not exist or does not arrive, the function fails and says which. For text on a canvas, wait for the font with
+`document.fonts.load`, as above.
+
+`fuse` also has `files`, `width`, `height`, `fps` and `time`. The page finds its files at `files/<name>` and, besides
+those fonts, reaches nothing else: put libraries such as GSAP or three.js in `files`. A video inside the page does not follow the clock, so
+use its frames as images, or put it in `render`.
+
+### The browser
+
+`animate` draws in a Chromium that runs apart from Fuse. Set `MEDIA_BROWSER_URL` to its address:
+
+| Where | Address |
+| --- | --- |
+| Docker Compose | `make media-up` starts one at `http://localhost:9222` |
+| Kubernetes, or another machine | The address of a [`chromedp/headless-shell`](https://hub.docker.com/r/chromedp/headless-shell) container started with `--disable-gpu`, port 9222 |
+| [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/) | `wss://api.cloudflare.com/client/v4/accounts/<account id>/browser-run/devtools/browser?keep_alive=600000`, with an API token in `MEDIA_BROWSER_TOKEN` |
+
+Whoever reaches that port controls the browser, so never publish it.
+
+On four cores without a graphics card, a second of the `reel` in Full HD at 30 frames takes about 3 seconds. The
+container emulates a graphics card unless it gets `--disable-gpu`, and then takes about 17.
 
 ## `audio`
 
@@ -127,6 +229,9 @@ Takes `file`. Returns `kind` (`video`, `audio` or `image`), `duration`, `width`,
 | `MEDIA_MAX_MEMORY_MB` | `1024` | Memory FFmpeg may use. Enough for videos up to 1440p; 4K needs 2048. Linux only |
 | `MEDIA_MAX_DISK_MB` | `4096` | Temporary files of one node |
 | `MEDIA_MAX_DURATION` | `10m` | Longest video or audio a node makes |
+| `MEDIA_BROWSER_URL` | | Browser of `animate` |
+| `MEDIA_BROWSER_TOKEN` | | Sent to that browser as a bearer token |
+| `MEDIA_BROWSER_TABS` | `2` | Tabs that draw one video at the same time |
 
 FFmpeg runs on the same machine as the engine, with a lower priority. A video is encoded in parts with at most two
 clips open, so more scenes take more time but not more memory. For many videos a day, give Fuse a machine
@@ -137,6 +242,9 @@ with more CPUs, and raise `MEDIA_THREADS`.
 FFmpeg gets no shell and none of the engine's environment variables. It only opens files copied from the object store
 into a folder of its own, which is deleted at the end, and only in the formats listed here. A playlist or an SVG that
 names other files or addresses is refused.
+
+A page of `animate` runs in the browser with no network, no cookies and no storage of other pages. It gets only the
+files the node lists, and the tab closes at the end.
 
 ## Limits
 

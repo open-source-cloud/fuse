@@ -1,4 +1,4 @@
-.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dkb-media dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test e2e-measured test-reports test-race fuzz mutation coverage behavior cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dkb-media dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test e2e-measured test-reports test-race fuzz mutation coverage behavior cloud-up cloud-down test-cloud media-up media-down migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -202,6 +202,13 @@ upgrade-image:
 upgrade-test: test-reports
 	FUSE_IMAGE_1=$(UPGRADE_IMAGE) FUSE_IMAGE_2=$(UPGRADE_IMAGE) FUSE_IMAGE_MIGRATE=$(UPGRADE_IMAGE) $(MAKE) rehearsal-up
 	E2E_UPGRADE_FROM=$(UPGRADE_IMAGE) $(FAULTS_TEST) -run TestUpgrade
+
+# The browser of media/animate. Start Fuse with MEDIA_BROWSER_URL=http://localhost:9222.
+media-up:
+	docker compose --profile media up -d --wait
+
+media-down:
+	docker compose --profile media down
 
 # The cloud packages and queue triggers against emulators of AWS, GCP and Azure (ADR-0062).
 cloud-up:

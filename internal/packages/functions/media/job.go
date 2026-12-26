@@ -140,14 +140,22 @@ func (j *job) runFFmpeg(ctx context.Context, args ...string) error {
 // runWithLog runs ffmpeg and returns what it wrote to its log.
 func (j *job) runWithLog(ctx context.Context, level string, args ...string) (string, error) {
 	log := &cappedBuffer{limit: 64 << 10}
-	argv := append([]string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", level, "-y", "-filter_threads", "1", "-filter_complex_threads", "1"}, args...)
-	err := j.run(ctx, j.ffmpeg, argv, io.Discard, log)
+	err := j.run(ctx, j.ffmpeg, ffmpegArgs(level, args), nil, io.Discard, log)
 	return log.String(), err
+}
+
+// pipeFFmpeg runs ffmpeg with a stream as its standard input.
+func (j *job) pipeFFmpeg(ctx context.Context, stdin io.Reader, args ...string) error {
+	return j.run(ctx, j.ffmpeg, ffmpegArgs("error", args), stdin, io.Discard, &cappedBuffer{limit: 64 << 10})
+}
+
+func ffmpegArgs(level string, args []string) []string {
+	return append([]string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", level, "-y", "-filter_threads", "1", "-filter_complex_threads", "1"}, args...)
 }
 
 // run starts a program in the folder of the job, without a shell and without the environment of
 // the engine, and with its memory and the size of its files limited.
-func (j *job) run(ctx context.Context, program string, argv []string, stdout io.Writer, log *cappedBuffer) error {
+func (j *job) run(ctx context.Context, program string, argv []string, stdin io.Reader, stdout io.Writer, log *cappedBuffer) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	log.onWrite = func(written []byte) {
@@ -158,7 +166,7 @@ func (j *job) run(ctx context.Context, program string, argv []string, stdout io.
 	}
 	cmd := exec.CommandContext(ctx, program, argv...) //nolint:gosec // G204: the program comes from the server config, and the arguments are built from checked numbers, names of a fixed list and files of the job
 	cmd.Dir, cmd.Env = j.dir, j.env()
-	cmd.Stdout, cmd.Stderr = stdout, log
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, log
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", filepath.Base(program), err)
