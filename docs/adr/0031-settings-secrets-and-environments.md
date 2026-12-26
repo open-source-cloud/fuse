@@ -163,7 +163,8 @@ drivers with the smallest, most incremental change and gives B and C a stable se
   `gcp-secret-manager` and `azure-key-vault`, with the official SDKs and the identity of the machine. A
   credential is one JSON secret there, since each secret is billed and rotated alone, except in Parameter
   Store. Names that are missing in an external service fall back to `FUSE_SECRET_*`, so a running
-  installation can move its secrets one by one; an error does not fall back.
+  installation can move its secrets one by one; an error does not fall back. Since v0.39.0 the `postgres` and
+  `mysql` drivers do the same, so turning one on does not stop workflows that read `FUSE_SECRET_*`.
   An error of the service is not a missing secret: the lookup fails with the reason. A cloud KMS holds keys,
   not secrets, so it is not a backend here. Setup: [docs/DEPLOYMENT.md](../DEPLOYMENT.md#secrets).
 - Supersedes [ADR-0008](0008-settings-environments-and-secrets-management.md) (which recorded the
