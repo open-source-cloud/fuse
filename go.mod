@@ -92,6 +92,7 @@ require (
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
 	gonum.org/v1/gonum v0.18.0
@@ -293,7 +294,6 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect

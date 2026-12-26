@@ -67,6 +67,7 @@ type (
 		Files       FilesConfig
 		PDF         PDFConfig
 		OCR         OCRConfig
+		Media       MediaConfig
 		Workers     PackageWorkersConfig
 		WorkerTasks WorkerTasksConfig
 		Signals     SignalsConfig
@@ -134,6 +135,25 @@ type (
 		Timeout time.Duration `env:"OCR_TIMEOUT" envDefault:"30m"`
 		// MaxConcurrent caps the Tesseract processes running at the same time. Each uses one CPU.
 		MaxConcurrent int `env:"OCR_MAX_CONCURRENT" envDefault:"2"`
+	}
+
+	// MediaConfig configures the media package (ADR-0108).
+	MediaConfig struct {
+		// FFmpegPath and FFprobePath are the programs the media functions run, looked up in PATH.
+		FFmpegPath  string `env:"MEDIA_FFMPEG_PATH" envDefault:"ffmpeg"`
+		FFprobePath string `env:"MEDIA_FFPROBE_PATH" envDefault:"ffprobe"`
+		// Timeout bounds the work of one node, without the wait for its turn.
+		Timeout time.Duration `env:"MEDIA_TIMEOUT" envDefault:"30m"`
+		// MaxConcurrent caps the media nodes working at the same time.
+		MaxConcurrent int `env:"MEDIA_MAX_CONCURRENT" envDefault:"1"`
+		// Threads is how many threads encode a video.
+		Threads int `env:"MEDIA_THREADS" envDefault:"2"`
+		// MaxMemoryMB caps the memory of FFmpeg, on Linux.
+		MaxMemoryMB int `env:"MEDIA_MAX_MEMORY_MB" envDefault:"1024"`
+		// MaxDiskMB caps the temporary files of one node.
+		MaxDiskMB int `env:"MEDIA_MAX_DISK_MB" envDefault:"4096"`
+		// MaxDuration is the longest video or audio a node makes.
+		MaxDuration time.Duration `env:"MEDIA_MAX_DURATION" envDefault:"10m"`
 	}
 
 	// EmailConfig configures the built-in SMTP receiver that feeds e-mail

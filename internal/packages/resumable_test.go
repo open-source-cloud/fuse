@@ -8,6 +8,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/data"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ func TestMapToRegistryPackage_Resumable(t *testing.T) {
 		{aiPkg, ai.DecideFunctionID, true},
 		{aiPkg, ai.AgentFunctionID, true},
 		{ocr.New(ocr.Options{}), ocr.TesseractFunctionID, true},
+		{media.New(media.Options{}), media.RenderFunctionID, true},
 		{logic.New(), logic.TimerFunctionID, true},
 		{data.New(nil, nil), data.SortFunctionID, true},
 		{data.NewStats(nil), data.DescribeFunctionID, true},

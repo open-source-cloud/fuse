@@ -61,7 +61,7 @@ data. For MySQL 8.4 use `make mysql-up`, with `DB_DRIVER=mysql` and `DB_MYSQL_DS
 
 ```bash
 cp .env.example .env
-make dkb        # builds the image fuse-app:dev
+make dkb        # builds the image fuse-app:dev (make dkb-media adds FFmpeg, as fuse-app:media)
 make dkx        # runs it on port 9090 with the settings in .env
 ```
 

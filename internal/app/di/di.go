@@ -20,6 +20,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/a2a"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ssh"
@@ -129,6 +130,16 @@ func provideInternalPackages(
 			TesseractPath: cfg.OCR.TesseractPath,
 			Timeout:       cfg.OCR.Timeout,
 			MaxConcurrent: cfg.OCR.MaxConcurrent,
+		},
+		Media: media.Options{
+			FFmpegPath:    cfg.Media.FFmpegPath,
+			FFprobePath:   cfg.Media.FFprobePath,
+			Timeout:       cfg.Media.Timeout,
+			MaxConcurrent: cfg.Media.MaxConcurrent,
+			Threads:       cfg.Media.Threads,
+			MaxMemoryMB:   cfg.Media.MaxMemoryMB,
+			MaxDiskMB:     cfg.Media.MaxDiskMB,
+			MaxDuration:   cfg.Media.MaxDuration,
 		},
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/fiscal"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	pkgtransport "github.com/open-source-cloud/fuse/pkg/transport"
@@ -61,6 +62,34 @@ var slowTools = map[string]slowTool{
 		description: "Extract data from a PDF or an image, following a JSON Schema.",
 		inputs:      []string{"file", "pages", "schema", "mode"},
 		bind:        []string{"apiKey"},
+		restartable: true,
+	},
+	media.PackageID + "/" + media.InfoFunctionID: {
+		description: "Tell what a video, audio or image file is: length, size and whether it has sound.",
+		inputs:      []string{"file"},
+		restartable: true,
+	},
+	media.PackageID + "/" + media.RenderFunctionID: {
+		description: "Make an MP4 video from clips and images, with voice, music and captions.",
+		inputs: []string{
+			"scenes", "output", "aspect", "resolution", "fps", "fit", "motion", "background", "transition", "transitionDuration",
+			"voice", "music", "musicVolume", "ducking", "loudness", "captions", "captionStyle", "logo", "logoPosition", "logoWidth",
+		},
+		restartable: true,
+	},
+	media.PackageID + "/" + media.AudioFunctionID: {
+		description: "Join, cut and convert sounds, or take the sound of a video.",
+		inputs:      []string{"files", "output", "loudness", "channels", "sampleRate"},
+		restartable: true,
+	},
+	media.PackageID + "/" + media.FrameFunctionID: {
+		description: "Save one frame of a video as an image.",
+		inputs:      []string{"file", "output", "at", "width", "quality"},
+		restartable: true,
+	},
+	media.PackageID + "/" + media.ImageFunctionID: {
+		description: "Resize, crop or convert an image, and put a logo on it.",
+		inputs:      []string{"file", "output", "width", "height", "fit", "background", "quality", "logo", "logoPosition", "logoWidth"},
 		restartable: true,
 	},
 	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {

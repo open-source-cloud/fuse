@@ -1,4 +1,4 @@
-.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test e2e-measured test-reports test-race fuzz mutation coverage behavior cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
+.PHONY: release-binaries run run-debug install-gotestsum test test-report testdox clean install-lint lint lint-fix install-swag swagger build build-browser build-debug dkb-browser dkb-media dockerfile-lint sonar-local e2e-up e2e-down e2e-test e2e-local e2e-multinode e2e-restart e2e-orphans rehearsal-up rehearsal-down rehearsal-test faults-test upgrade-image upgrade-test e2e-measured test-reports test-race fuzz mutation coverage behavior cloud-up cloud-down test-cloud migrate format-data-json bump-version ha-up ha-down infra-up infra-down mysql-up mysql-down test-mysql test-mysql-sql test-large-rows load-test
 
 GOTESTSUM := $(shell go env GOPATH)/bin/gotestsum
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint
@@ -287,7 +287,7 @@ swagger: install-swag
 HADOLINT_IMAGE := hadolint/hadolint:2.12.0-alpine
 dockerfile-lint:
 	docker run --rm -v "$$(pwd):/work" -w /work --entrypoint /bin/hadolint $(HADOLINT_IMAGE) \
-		--config /work/.hadolint.yaml Dockerfile
+		--config /work/.hadolint.yaml Dockerfile deploy/media/Dockerfile
 
 # SonarCloud local analysis (reads ./sonar-project.properties). Requires Docker.
 # SONAR_TOKEN: https://sonarcloud.io/account/security — use a SonarCloud user or org
@@ -323,6 +323,10 @@ dkb:
 
 dkb-browser:
 	docker build -f deploy/browser-worker/Dockerfile -t fuse-browser:dev .
+
+# The Fuse image with FFmpeg, for the media package.
+dkb-media: dkb
+	docker build -f deploy/media/Dockerfile --build-arg FUSE_IMAGE=fuse-app:dev -t fuse-app:media deploy/media
 
 dkx:
 	docker stop fuse-local 2>/dev/null || true

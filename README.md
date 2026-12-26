@@ -95,6 +95,7 @@ connect a database: see [Docker](https://docs.uranus.com.br/fuse/deploy/docker/)
 - **AI steps**: chat, agents with tools, and data extraction, from the provider you choose.
 - **Work with files and data**: PDF, OCR, Excel, SQL, SFTP, Google Drive, cloud storage and
   Brazilian invoices.
+- **Make videos, audio and images**: put clips, narration, music and captions together with FFmpeg.
 - **Automatic starts**: by schedule, webhook, queue, e-mail or event.
 
 ## Documentation
