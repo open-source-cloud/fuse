@@ -196,7 +196,14 @@ func (r *PackageRepository) Delete(id string) error {
 	if err != nil {
 		return fmt.Errorf("mysql/package: delete: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	// A package called "logic" has the same key as the built-in fuse/pkg/logic, whose definition stays.
+	var shared bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM packages WHERE definition_ref = ?)`, packageObjectKey(id),
+	).Scan(&shared); err == nil && !shared {
 		_ = r.store.Delete(ctx, packageObjectKey(id))
 	}
 	return nil

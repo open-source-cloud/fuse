@@ -43,3 +43,16 @@ func TestProvideSecretStore_ExternalManagers(t *testing.T) {
 		})
 	}
 }
+
+func TestWithEnvFallback(t *testing.T) {
+	t.Setenv("FUSE_SECRET_FROM_ENV", "env")
+	store := withEnvFallback(secrets.NewMemorySecretStore(), "default")
+
+	value, err := store.Resolve(t.Context(), secrets.Scope{Environment: "default"}, "FROM_ENV")
+	require.NoError(t, err)
+	assert.Equal(t, "env", value.Reveal())
+	_, err = store.Resolve(t.Context(), secrets.Scope{Environment: "staging"}, "FROM_ENV")
+	require.ErrorIs(t, err, secrets.ErrSecretNotFound, "the variables belong to one environment")
+	_, writable := store.(secrets.ManagedSecretStore)
+	assert.True(t, writable)
+}

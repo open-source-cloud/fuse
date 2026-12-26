@@ -61,7 +61,7 @@ func threadOperations() []operation {
 		forward,
 		patch("update-thread", "/inboxes/{inbox}/threads/{threadId}", "thread", inbox, thread,
 			body("read", typeBool, "read", "true marks it as read"),
-			body("folder", typeString, "folder", "Move it to inbox, archive, spam or trash")),
+			body("folder", typeString, "folder", "Move it to inbox, archive, spam or trash").oneOf("inbox", "archive", "spam", "trash")),
 		post("create-label", "/inboxes/{inbox}/labels", "label", inbox, body("name", typeString, "name", "Name of the label").needed(),
 			body("color", typeString, "color", "Color, such as #E93D82")),
 		get("list-labels", "/inboxes/{inbox}/labels", []param{inbox}, out("items", typeList, "data", "The labels: {id, name, color}")),

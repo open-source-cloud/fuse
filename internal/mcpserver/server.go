@@ -149,6 +149,13 @@ type (
 		AwakeableID string         `json:"awakeableId" jsonschema:"the awakeable id the workflow is waiting on, from list_awakeables"`
 		Data        map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
 	}
+	resolveByKeyInput struct {
+		Key            string         `json:"key" jsonschema:"the key the workflow gave to system/wait"`
+		Data           map[string]any `json:"data,omitempty" jsonschema:"data passed to the waiting node"`
+		Environment    string         `json:"environment,omitempty" jsonschema:"the environment the workflow runs in, the default of the server when empty"`
+		All            bool           `json:"all,omitempty" jsonschema:"answer every workflow that waits for the key"`
+		IdempotencyKey string         `json:"idempotencyKey,omitempty" jsonschema:"a repeated call with the same value answers the same workflows and no other"`
+	}
 )
 
 type tools struct {
@@ -347,12 +354,21 @@ func (t *tools) register(s *mcp.Server) {
 		return t.call(ctx, req, http.MethodGet, "/v1/packages/"+in.PackageID, nil)
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "delete_package",
+		Description: "Delete a package that was registered or imported. It is refused while a workflow uses it, and for " +
+			"built-in packages.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in packageRef) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodDelete, "/v1/packages/"+in.PackageID, nil)
+	})
+
 	t.registerDataModels(s, readOnly)
 	t.registerDataTables(s, readOnly)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_awakeables",
-		Description: "List what a workflow instance is waiting on: the awakeable id, node and deadline of each pending wait.",
+		Description: "List what a workflow instance is waiting on: the awakeable id, node, deadline, key and filter of each pending wait.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in workflowRef) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodGet, "/v1/workflows/"+url.PathEscape(in.WorkflowID)+"/awakeables", nil)
@@ -365,6 +381,17 @@ func (t *tools) register(s *mcp.Server) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveAwakeableInput) (*mcp.CallToolResult, any, error) {
 		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/"+url.PathEscape(in.AwakeableID)+"/resolve",
 			dtos.ResolveAwakeableRequest{Data: in.Data})
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "resolve_by_key",
+		Description: "Give data to the workflow that waits for a key, such as an order or a phone number, without its awakeable id. " +
+			"Of several, the one that began to wait last, or every one with all.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveByKeyInput) (*mcp.CallToolResult, any, error) {
+		return t.call(ctx, req, http.MethodPost, "/v1/awakeables/resolve", dtos.ResolveByKeyRequest{
+			Key: in.Key, Data: in.Data, Environment: in.Environment, All: in.All, IdempotencyKey: in.IdempotencyKey,
+		})
 	})
 }
 

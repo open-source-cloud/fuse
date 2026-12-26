@@ -71,7 +71,7 @@ var (
 	// stepsWithoutUndo only move the execution along, so there is nothing to undo.
 	stepsWithoutUndo = []string{system.SleepFullFunctionID, system.WaitFullFunctionID, system.ForEachFullFunctionID}
 	// notUndoFunctions need the execution to go on after them, or a person to answer.
-	notUndoFunctions = append([]string{system.RespondFullFunctionID, approvalFunctionID, agentFunctionID}, stepsWithoutUndo...)
+	notUndoFunctions = append([]string{system.RespondFullFunctionID, system.ResumeFullFunctionID, approvalFunctionID, agentFunctionID}, stepsWithoutUndo...)
 )
 
 // CheckUndo refuses an undo that could not run.

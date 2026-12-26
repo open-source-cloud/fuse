@@ -26,7 +26,7 @@ func anomaliesMetadata() workflow.FunctionMetadata {
 	return largeMetadata([]workflow.ParameterSchema{
 		required("fields", "[]string", "Fields with the numbers to check, e.g. total, taxRate"),
 		param("groupBy", "[]string", "Compare each item only with items that have the same values here, e.g. supplier or category", nil),
-		param("scale", typeString, "difference (default) looks at how far a value is from the typical one. ratio looks at how many times larger or smaller it is, which suits prices and spending. It needs values above 0", scaleDifference),
+		param("scale", typeString, "difference (default) looks at how far a value is from the typical one. ratio looks at how many times larger or smaller it is, which suits prices and spending. It needs values above 0", scaleDifference).OneOf(scaleDifference, scaleRatio),
 		param("limit", "float64", "How unusual a value must be. Lower finds more, higher finds less", 3.5),
 		param("minChange", "float64", "Leave out values within this percentage of the typical one, e.g. 5", 0),
 		param("minHistory", typeInt, "How many values a group needs before its items are judged, at least 4", 8),

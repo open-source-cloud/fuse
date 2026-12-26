@@ -36,7 +36,8 @@ type secretStoreParams struct {
 // provideSecretStore selects the secret backend by SECRETS_DRIVER, mirroring the
 // object-store driver pattern. Postgres and MySQL encrypt at rest (AES-256-GCM); they
 // fall back to memory (with a warning) if no DB pool is available. The external
-// managers are read-only.
+// managers are read-only. FUSE_SECRET_* values keep working for the names that the
+// chosen backend does not have, so secrets can move one by one.
 func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 	switch p.Config.Secrets.Driver {
 	case "postgres":
@@ -49,7 +50,7 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 			return nil, fmt.Errorf("%w (set SECRETS_ENCRYPTION_KEY to a base64-encoded 32-byte key)", err)
 		}
 		log.Info().Str("environment", p.Config.Environment).Msg("using postgres (encrypted) secret store")
-		return postgres.NewSecretStore(p.Pool, cipher), nil
+		return withEnvFallback(postgres.NewSecretStore(p.Pool, cipher), p.Config.Environment), nil
 	case "mysql":
 		if p.MySQL == nil {
 			log.Warn().Msg("SECRETS_DRIVER=mysql but no database pool; falling back to the memory secret store")
@@ -60,7 +61,7 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 			return nil, fmt.Errorf("%w (set SECRETS_ENCRYPTION_KEY to a base64-encoded 32-byte key)", err)
 		}
 		log.Info().Str("environment", p.Config.Environment).Msg("using mysql (encrypted) secret store")
-		return mysql.NewSecretStore(p.MySQL, cipher), nil
+		return withEnvFallback(mysql.NewSecretStore(p.MySQL, cipher), p.Config.Environment), nil
 	case "vault", "infisical", "aws-secrets-manager", "aws-parameter-store", "gcp-secret-manager", "azure-key-vault":
 		ctx, cancel := context.WithCancel(context.Background())
 		p.LC.Append(fx.StopHook(cancel))
@@ -71,13 +72,16 @@ func provideSecretStore(p secretStoreParams) (secrets.SecretStore, error) {
 		}
 		log.Info().Str("environment", p.Config.Environment).Str("driver", p.Config.Secrets.Driver).
 			Msg("using external (read-only) secret store")
-		// FUSE_SECRET_* values keep working for the names the manager does not have.
 		store = secretstore.WithFallback(store, secrets.NewMemorySecretStoreFromEnv(p.Config.Environment))
 		return secretstore.WithCache(store, p.Config.Secrets.CacheTTL), nil
 	default:
 		log.Debug().Str("environment", p.Config.Environment).Msg("using memory secret store")
 		return secrets.NewMemorySecretStoreFromEnv(p.Config.Environment), nil
 	}
+}
+
+func withEnvFallback(store secrets.ManagedSecretStore, environment string) secrets.SecretStore {
+	return secretstore.WithManagedFallback(store, secrets.NewMemorySecretStoreFromEnv(environment))
 }
 
 // openExternalSecretStore creates the store of an external manager. ctx ends its background work.

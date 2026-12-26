@@ -309,7 +309,7 @@ func TestAgentWait_Event(t *testing.T) {
 		pending, err := f.awakeables.FindPending(f.handler.workflow.ID().String())
 		require.NoError(t, err)
 		require.Len(t, pending, 1, "listed for whoever answers")
-		require.NoError(t, f.awakeables.Resolve("event-1", map[string]any{"paid": true}))
+		require.NoError(t, f.awakeables.Resolve("event-1", map[string]any{"paid": true}, ""))
 
 		f.deliver(t, messaging.NewAwakeableResolvedMessage(f.handler.workflow.ID(), "event-1", w.ExecID, w.ExecID.Thread(), map[string]any{"paid": true}))
 
@@ -318,7 +318,7 @@ func TestAgentWait_Event(t *testing.T) {
 	})
 	t.Run("arrives while the engine is down", func(t *testing.T) {
 		f, w := start(t, time.Hour)
-		require.NoError(t, f.awakeables.Resolve("event-1", map[string]any{"paid": true}))
+		require.NoError(t, f.awakeables.Resolve("event-1", map[string]any{"paid": true}, ""))
 
 		f.restart(t)
 
@@ -332,12 +332,12 @@ func TestAgentWait_Event(t *testing.T) {
 		call, data := f.outcome(t, w)
 		assert.Equal(t, agents.CallSucceeded, call.Status)
 		assert.Equal(t, map[string]any{"timedOut": true}, data)
-		require.ErrorIs(t, f.awakeables.Resolve("event-1", nil), repositories.ErrAwakeableNotFound, "too late to answer")
+		require.ErrorIs(t, f.awakeables.Resolve("event-1", nil, ""), repositories.ErrAwakeableNotFound, "too late to answer")
 	})
 	t.Run("is closed when the workflow is cancelled", func(t *testing.T) {
 		f, _ := start(t, time.Hour)
 		f.deliver(t, messaging.NewCancelWorkflowMessage(f.handler.workflow.ID(), "stop"))
-		require.ErrorIs(t, f.awakeables.Resolve("event-1", nil), repositories.ErrAwakeableNotFound)
+		require.ErrorIs(t, f.awakeables.Resolve("event-1", nil, ""), repositories.ErrAwakeableNotFound)
 	})
 }
 

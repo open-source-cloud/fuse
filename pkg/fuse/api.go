@@ -26,6 +26,7 @@ type API interface {
 	SendAsyncResult(ctx context.Context, workflowID, execID string, result FunctionOutput) (*AsyncResultResponse, error)
 	ListAwakeables(ctx context.Context, workflowID string) (*AwakeableList, error)
 	ResolveAwakeable(ctx context.Context, awakeableID string, data map[string]any) (*ResolveAwakeableResponse, error)
+	ResolveByKey(ctx context.Context, req ResolveByKeyRequest) (*ResolveByKeyResponse, error)
 	ListApprovals(ctx context.Context, workflowID string) (*ApprovalList, error)
 	GetWorkflowTrace(ctx context.Context, workflowID string) (*ExecutionTrace, error)
 	GetWorkflowSnapshot(ctx context.Context, workflowID string) (*ExecutionSnapshot, error)
@@ -60,6 +61,7 @@ type API interface {
 	RegisterPackage(ctx context.Context, packageID string, pkg Package) (*RegisterPackageResponse, error)
 	GetPackage(ctx context.Context, packageID string) (*Package, error)
 	ListPackages(ctx context.Context) (*PackageList, error)
+	DeletePackage(ctx context.Context, packageID string) (*DeletePackageResponse, error)
 
 	// Workers
 	TakeWorkerTasks(ctx context.Context, req TakeWorkerTasksRequest) (*TakeWorkerTasksResponse, error)

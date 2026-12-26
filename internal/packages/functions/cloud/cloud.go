@@ -188,7 +188,7 @@ func StorageFunctions(names StorageNames, auth []workflow.ParameterSchema, open 
 			Param("truncated", "bool", "True when there are more objects than limit", nil),
 		}), s.list),
 		workflow.NewFunction(names.SignURL, Metadata(with(key,
-			Param("method", "string", "GET to download or PUT to upload (default GET)", http.MethodGet),
+			Param("method", "string", "GET to download or PUT to upload (default GET)", http.MethodGet).OneOf(http.MethodGet, http.MethodPut),
 			Param("expiresIn", "int", "Seconds the URL stays valid (default 900, max 604800)", int(defaultExpiry/time.Second)),
 		), []workflow.ParameterSchema{
 			Param("url", "string", "The signed URL", nil),

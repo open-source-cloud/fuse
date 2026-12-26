@@ -198,6 +198,9 @@ type Awakeable struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	// DeadlineAt is nil when the wait has no timeout.
 	DeadlineAt *time.Time `json:"deadlineAt,omitempty"`
+	// Key and Filter are the ones of the system/wait node, empty when it has none.
+	Key    string `json:"key,omitempty"`
+	Filter string `json:"filter,omitempty"`
 }
 
 // AwakeableList is the result of ListAwakeables.
@@ -210,6 +213,24 @@ type ResolveAwakeableResponse struct {
 	WorkflowID  string `json:"workflowId"`
 	AwakeableID string `json:"awakeableId"`
 	Status      string `json:"status"`
+}
+
+// ResolveByKeyRequest gives Data to the workflow that waits for Key.
+type ResolveByKeyRequest struct {
+	// Key is text or a number.
+	Key  any            `json:"key"`
+	Data map[string]any `json:"data"`
+	// Environment is the one the workflow runs in. Empty means the default of the server.
+	Environment string `json:"environment,omitempty"`
+	// All answers every workflow that waits for the key, not only the one that began to wait last.
+	All bool `json:"all,omitempty"`
+	// IdempotencyKey makes a repeated request answer the same workflows, and no other.
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+}
+
+// ResolveByKeyResponse is the result of ResolveByKey.
+type ResolveByKeyResponse struct {
+	Items []ResolveAwakeableResponse `json:"items"`
 }
 
 // ListExecutionsOptions filters ListExecutions. Zero values are left out.
@@ -654,6 +675,11 @@ type PackageList struct {
 // RegisterPackageResponse is the result of RegisterPackage.
 type RegisterPackageResponse struct {
 	Message   string `json:"message"`
+	PackageID string `json:"packageId"`
+}
+
+// DeletePackageResponse is the result of DeletePackage.
+type DeletePackageResponse struct {
 	PackageID string `json:"packageId"`
 }
 

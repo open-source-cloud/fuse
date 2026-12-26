@@ -87,6 +87,23 @@ func TestPackageService_LoadChanged_RegistersWhatAnotherReplicaSaved(t *testing.
 	assert.NotContains(t, loaded.Functions, pkg.ID+"/run")
 }
 
+func TestPackageService_LoadChanged_ForgetsWhatAnotherReplicaDeleted(t *testing.T) {
+	repo := repositories.NewMemoryPackageRepository()
+	registry := packages.NewPackageRegistry()
+	svc := NewPackageService(repo, registry, noInternalPackages{})
+	pkg := workerPackage("acme/deleted", "http://worker:9100")
+	_, err := svc.Save(pkg)
+	require.NoError(t, err)
+	builtin := workflow.NewPackage("fuse/pkg/kept", workflow.NewFunction("run", workflow.FunctionMetadata{Transport: pkgtransport.HTTP}, nil))
+	registry.Register(builtin)
+
+	require.NoError(t, repo.Delete(pkg.ID))
+	require.NoError(t, svc.LoadChanged())
+
+	assert.False(t, registry.Has(pkg.ID))
+	assert.True(t, registry.Has(builtin.ID), "a built-in package whose row is not stored yet")
+}
+
 func TestPackageService_RegistryLoadsAStoredPackageOnFirstUse(t *testing.T) {
 	repo := repositories.NewMemoryPackageRepository()
 	registry := packages.NewPackageRegistry()

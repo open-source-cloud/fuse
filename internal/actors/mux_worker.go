@@ -135,7 +135,7 @@ func NewWorkers() *Workers {
 				},
 			},
 			{
-				// Registered before /v1/packages/{packageID:.+}, which only serves GET and PUT.
+				// Registered before /v1/packages/{packageID:.+}, which serves GET, PUT and DELETE.
 				Name:    handlers.ImportOpenAPIPackageHandlerName,
 				Pattern: "/v1/packages/openapi",
 				Methods: []string{"POST"},
@@ -149,7 +149,7 @@ func NewWorkers() *Workers {
 				Name: handlers.RegisterPackageHandlerName,
 				// packageID may contain slashes (e.g. fuse/pkg/logic); default {var} is single-segment only.
 				Pattern: "/v1/packages/{packageID:.+}",
-				Methods: []string{"GET", "PUT"},
+				Methods: []string{"GET", "PUT", "DELETE"},
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.RegisterPackageHandlerPoolName,
@@ -604,6 +604,16 @@ func NewWorkers() *Workers {
 				Timeout: 10 * time.Second,
 				PoolConfig: WorkerPoolConfig{
 					Name:     handlers.ResolveAwakeableHandlerPoolName,
+					PoolSize: 3,
+				},
+			},
+			{
+				Name:    handlers.ResolveByKeyHandlerName,
+				Pattern: "/v1/awakeables/resolve",
+				Methods: []string{"POST"},
+				Timeout: 10 * time.Second,
+				PoolConfig: WorkerPoolConfig{
+					Name:     handlers.ResolveByKeyHandlerPoolName,
 					PoolSize: 3,
 				},
 			},

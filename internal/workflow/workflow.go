@@ -580,6 +580,10 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 		return w.newRunFunctionAction(currentThread, edges[0])
 	}
 
+	if currentThread.isIteration() {
+		return w.nextInIteration(currentThread, currentNode, edges)
+	}
+
 	// more than 1 edge after filtering, let's run them in parallel
 	parallelAction := &workflowactions.RunParallelFunctionsAction{
 		Actions: make([]*workflowactions.RunFunctionAction, 0, len(edges)),
@@ -611,6 +615,21 @@ func (w *Workflow) nextWithMultipleOutputEdges(currentThread *thread, currentNod
 		return w.startWaitingJoins(currentThread)
 	}
 	return parallelAction
+}
+
+// nextInIteration follows the edges out of a step of a loop, which all have to lead to the same step: an
+// iteration has one thread.
+func (w *Workflow) nextInIteration(iteration *thread, node *Node, edges []*Edge) workflowactions.Action {
+	for _, edge := range edges[1:] {
+		if edge.To() != edges[0].To() {
+			return &workflowactions.FailAction{
+				NodeID: node.ID(),
+				Reason: fmt.Sprintf("the step starts two branches (%s and %s) inside a loop, which can only follow one; "+
+					"put the branches in a workflow of their own and run it with system/subworkflow", edges[0].To().ID(), edge.To().ID()),
+			}
+		}
+	}
+	return w.newRunFunctionAction(iteration, edges[0])
 }
 
 func (w *Workflow) filterOutputEdgesByConditionals(currentNode *Node, outputs *store.KV) []*Edge {
@@ -841,13 +860,7 @@ func (w *Workflow) IsCurrentExec(execID workflow.ExecID) bool {
 // FailedTries counts how many times a step, or the undo of one, failed. The journal has them, so the count is the same
 // after a restart.
 func (w *Workflow) FailedTries(execID workflow.ExecID) int {
-	failed := 0
-	for _, e := range w.journal.Entries() {
-		if e.ExecID == execID.String() && (e.Type == JournalStepFailed || e.Type == JournalUndoRetrying) {
-			failed++
-		}
-	}
-	return failed
+	return w.journal.failedTries(execID.String())
 }
 
 // HasStep reports whether execID is a step of the workflow, or the undo of one. The calls of an agent

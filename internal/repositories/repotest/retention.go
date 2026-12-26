@@ -179,8 +179,9 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	awakeableID := pkgwf.NewID().String()
 	require.NoError(t, s.Awakeables.Save(&workflow.Awakeable{
 		ID: awakeableID, WorkflowID: pkgwf.ID(id), ExecID: execID, CreatedAt: now, Status: workflow.AwakeablePending,
+		Result: payload,
 	}))
-	require.NoError(t, s.Awakeables.Resolve(awakeableID, payload))
+	require.NoError(t, s.Awakeables.Resolve(awakeableID, payload, ""))
 	created, err := s.Approvals.Create(&approval.Approval{
 		ID: pkgwf.NewID().String(), WorkflowID: pkgwf.ID(id), ExecID: execID, Title: "Pay", Message: "Pay it",
 		Language: approval.LanguagePortuguese, Status: approval.StatusPending, CreatedAt: now, ExpiresAt: now.Add(time.Hour),

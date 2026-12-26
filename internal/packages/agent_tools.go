@@ -15,6 +15,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages/functions/http"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/logic"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/mcp"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/media"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/ocr"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/sheet"
 	sqlpkg "github.com/open-source-cloud/fuse/internal/packages/functions/sql"
@@ -35,6 +36,7 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	system.WaitFullFunctionID:                            {}, // intercepted
 	system.SubWorkflowFullFunctionID:                     {}, // intercepted
 	system.ForEachFullFunctionID:                         {}, // intercepted
+	system.ResumeFullFunctionID:                          {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID:        {}, // async (delivers via Finish)
 	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which
@@ -290,8 +292,8 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	default:
 		return false
 	}
-	// ocr functions are async, and the datalab ones take an API key.
-	if strings.HasPrefix(fullID, ocr.PackageID+"/") {
+	// ocr and media functions are async, and the datalab ones take an API key.
+	if strings.HasPrefix(fullID, ocr.PackageID+"/") || strings.HasPrefix(fullID, media.PackageID+"/") {
 		return false
 	}
 	if isEmailSendFunction(fullID) || isTelegramFunction(fullID) || isSSHFunction(fullID) {
@@ -311,7 +313,7 @@ func isExposableTool(fullID string, fn *LoadedFunction) bool {
 	if _, excluded := interceptedOrAsyncFunctionIDs[fullID]; excluded {
 		return false
 	}
-	if isCloudFunction(fullID) || isCloudflareFunction(fullID) || isGoogleDriveFunction(fullID) || isResendFunction(fullID) {
+	if isCloudFunction(fullID) || isCloudflareFunction(fullID) || isGoogleDriveFunction(fullID) || isResendFunction(fullID) || isHiggsfieldFunction(fullID) || isElevenLabsFunction(fullID) {
 		return false
 	}
 	// Every whatsapp function takes the access token (or app secret) as input, which a model

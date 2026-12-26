@@ -110,6 +110,7 @@ var (
 	replyToParam = p("replyTo", "string", false, "Message id (wamid) to reply to")
 	sendOutput   = []workflow.ParameterSchema{
 		p("messageId", "string", false, "The wamid of the sent message"),
+		p("waId", "string", false, "The number as WhatsApp writes it, which is the from of the answers"),
 		p("result", "map", false, "The Graph API answer"),
 	}
 	textParams = []workflow.ParameterSchema{toParam,
@@ -121,7 +122,7 @@ var (
 		p("variables", "[]any", false, "Body variables {{1}}, {{2}}, ... in order. Use components for headers and buttons"),
 		p("components", "[]map", false, "Raw template components, as in the Cloud API"), replyToParam}
 	mediaParams = []workflow.ParameterSchema{toParam,
-		{Name: "type", Type: "string", Description: "image, document, audio, video or sticker", Default: "document"},
+		{Name: "type", Type: "string", Validations: []string{"in=image,document,audio,video,sticker"}, Description: "image, document, audio, video or sticker", Default: "document"},
 		p("link", "string", false, "Public URL of the media"),
 		p("mediaId", "string", false, "Id of media already uploaded"),
 		p("file", "string", false, "Object store key of the file to upload, relative to files/"),
@@ -284,13 +285,20 @@ func (w *whatsapp) post(ctx context.Context, acc account, input *workflow.Functi
 	if err := w.api.postJSON(ctx, acc.token, w.api.endpoint(acc.version, acc.phoneNumberID, "messages"), payload, &out); err != nil {
 		return errorResult(err)
 	}
-	result := map[string]any{"result": out, "messageId": ""}
-	if msgs, ok := out["messages"].([]any); ok && len(msgs) > 0 {
-		if m, ok := msgs[0].(map[string]any); ok {
-			result["messageId"] = m["id"]
-		}
+	return workflow.NewFunctionResultSuccessWith(map[string]any{
+		"result": out, "messageId": firstOf(out, "messages", "id"), "waId": firstOf(out, "contacts", "wa_id"),
+	}), nil
+}
+
+// firstOf returns a field of the first item of a list in an answer, or empty text.
+func firstOf(answer map[string]any, list, field string) string {
+	items, _ := answer[list].([]any)
+	if len(items) == 0 {
+		return ""
 	}
-	return workflow.NewFunctionResultSuccessWith(result), nil
+	item, _ := items[0].(map[string]any)
+	value, _ := item[field].(string)
+	return value
 }
 
 // errorResult fails the node with the Graph error code; rate limits are flagged as retryable.

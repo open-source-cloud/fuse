@@ -214,3 +214,24 @@ func TestWithFallback(t *testing.T) {
 	_, err = broken.Resolve(t.Context(), scope, "NEXT")
 	require.ErrorContains(t, err, "sealed", "an outage does not switch to another value")
 }
+
+func TestWithManagedFallback(t *testing.T) {
+	scope := secrets.Scope{Environment: "production"}
+	first, next := secrets.NewMemorySecretStore(), secrets.NewMemorySecretStore()
+	require.NoError(t, next.Set(t.Context(), scope, "KEY", "next"))
+	store := WithManagedFallback(first, next)
+	resolve := func() string {
+		value, err := store.Resolve(t.Context(), scope, "KEY")
+		require.NoError(t, err)
+		return value.Reveal()
+	}
+
+	assert.Equal(t, "next", resolve())
+	require.NoError(t, store.Set(t.Context(), scope, "KEY", "first"))
+	assert.Equal(t, "first", resolve())
+	names, err := store.List(t.Context(), scope.Environment)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"KEY"}, names)
+	require.NoError(t, store.Delete(t.Context(), scope, "KEY"))
+	assert.Equal(t, "next", resolve(), "the other store is never changed")
+}
