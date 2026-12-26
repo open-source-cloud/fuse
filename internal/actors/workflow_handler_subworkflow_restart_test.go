@@ -66,6 +66,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/packages"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/repositories"
+	"github.com/open-source-cloud/fuse/internal/services"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
@@ -174,6 +175,7 @@ func subwfNewHandler(
 	journalRepo repositories.JournalRepository,
 ) (*WorkflowHandler, *subwfProcess) {
 	handler := &WorkflowHandler{
+		accepted:            services.NewAcceptedWorkflows(),
 		config:              &config.Config{},
 		workflowRepository:  workflowRepo,
 		journalRepo:         journalRepo,

@@ -18,6 +18,7 @@ import (
 
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
+	"github.com/open-source-cloud/fuse/internal/packages/transport"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -115,10 +116,19 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 	return sendResult{messageID: id}, nil
 }
 
-func addressStrings(list []*mail.Address) []string {
+// resendAddress leaves out the angle brackets of an address without a name, which Resend refuses
+// with HTTP 422.
+func resendAddress(a *mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
+func resendAddresses(list []*mail.Address) []string {
 	out := make([]string, len(list))
 	for i, a := range list {
-		out[i] = a.String()
+		out[i] = resendAddress(a)
 	}
 	return out
 }
@@ -129,15 +139,15 @@ func (e *emailPkg) sendResend(ctx context.Context, input *workflow.FunctionInput
 	if key == "" {
 		return sendResult{}, errors.New("apiKey is required for the resend driver")
 	}
-	payload := map[string]any{"from": m.from.String(), "to": addressStrings(m.to), "subject": m.subject}
+	payload := map[string]any{"from": resendAddress(m.from), "to": resendAddresses(m.to), "subject": m.subject}
 	if len(m.cc) > 0 {
-		payload["cc"] = addressStrings(m.cc)
+		payload["cc"] = resendAddresses(m.cc)
 	}
 	if len(m.bcc) > 0 {
-		payload["bcc"] = addressStrings(m.bcc)
+		payload["bcc"] = resendAddresses(m.bcc)
 	}
 	if len(m.replyTo) > 0 {
-		payload["reply_to"] = addressStrings(m.replyTo)
+		payload["reply_to"] = resendAddresses(m.replyTo)
 	}
 	if m.text != "" {
 		payload["text"] = m.text
@@ -155,7 +165,7 @@ func (e *emailPkg) sendResend(ctx context.Context, input *workflow.FunctionInput
 		}
 		payload["attachments"] = list
 	}
-	status, body, err := e.postJSON(ctx, e.resendBase+"/emails", key, payload)
+	status, body, err := e.postJSON(ctx, e.resendBase+"/emails", key, m.key, payload)
 	if err != nil {
 		return sendResult{}, fmt.Errorf("resend: %w", err)
 	}
@@ -193,7 +203,7 @@ func (e *emailPkg) sendCloudflare(ctx context.Context, input *workflow.FunctionI
 	}
 	url := e.cloudflareBase + "/accounts/" + account + "/email/sending/send_raw"
 	payload := map[string]any{"from": m.from.Address, "recipients": m.recipients(), "mime_message": string(raw)}
-	status, body, err := e.postJSON(ctx, url, token, payload)
+	status, body, err := e.postJSON(ctx, url, token, "", payload)
 	if err != nil {
 		return sendResult{}, fmt.Errorf("cloudflare: %w", err)
 	}
@@ -212,8 +222,9 @@ func (e *emailPkg) sendCloudflare(ctx context.Context, input *workflow.FunctionI
 	return sendResult{messageID: id, provider: out.Result}, nil
 }
 
-// postJSON sends payload with a bearer token and returns the status and body.
-func (e *emailPkg) postJSON(ctx context.Context, url, bearer string, payload any) (int, []byte, error) {
+// postJSON sends payload with a bearer token, and with a key against sending it twice when there is one.
+// It returns the status and body.
+func (e *emailPkg) postJSON(ctx context.Context, url, bearer, stepKey string, payload any) (int, []byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
@@ -224,6 +235,9 @@ func (e *emailPkg) postJSON(ctx context.Context, url, bearer string, payload any
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
+	if stepKey != "" {
+		req.Header.Set(transport.IdempotencyHeader, stepKey)
+	}
 	resp, err := e.http.Do(req)
 	if err != nil {
 		return 0, nil, err

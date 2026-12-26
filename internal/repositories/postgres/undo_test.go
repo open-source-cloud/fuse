@@ -40,10 +40,6 @@ func TestUndo_IsStored(t *testing.T) {
 	t.Run("journal", func(t *testing.T) {
 		repotest.Accept(t, postgres.NewWorkflowRepository(pool, store), postgres.NewJournalRepository(pool, store), graph)
 	})
-	t.Run("trace", func(t *testing.T) {
-		repotest.TraceUndos(t, postgres.NewTraceRepository(pool, store), id)
-	})
-
 	t.Run("journal", func(t *testing.T) {
 		journal := postgres.NewJournalRepository(pool, store)
 		types := []workflow.JournalEntryType{

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +30,6 @@ const (
 	// etcdLease is a little more than the time etcd keeps the name of a dead node.
 	etcdLease = 12 * time.Second
 )
-
-func docker(t *testing.T, args ...string) {
-	t.Helper()
-	out, err := exec.CommandContext(context.Background(), "docker", args...).CombinedOutput() //nolint:gosec // fixed arguments of this file
-	require.NoError(t, err, "docker %v: %s", args, out)
-}
 
 // startAgain starts a killed node. Its name stays taken in etcd until the lease of the dead process
 // ends (about 10 seconds), and until then the engine exits, so it is started until it stays up.
@@ -386,7 +379,11 @@ func TestRestart_allNodesKilledWhileAWorkerHasADebouncedStep_theAnswerCounts(t *
 func TestRestart_historyGoneFromTheBucket_canBeCancelled(t *testing.T) {
 	hc := NewHTTPClient()
 	owner, other := sdkClient(t, hc, "http://localhost:9091"), sdkClient(t, hc, "http://localhost:9092")
-	schema := chain("restart-no-history", step{"rest", fnSleep, inputs{"duration": "20s"}}, step{"after", fnSum, inputs{"values": []any{1, 2}}})
+	// Two fields of 5 KB: a result this large goes to the bucket, and not to the row (ADR-0102).
+	large := `"` + strings.Repeat("x", 5000) + `"`
+	schema := chain("restart-no-history",
+		step{"large", "fuse/pkg/data/transform", inputs{"data": map[string]any{"x": 1}, "fields": map[string]any{"a": large, "b": large}}},
+		step{"rest", fnSleep, inputs{"duration": "20s"}}, step{"after", fnSum, inputs{"values": []any{1, 2}}})
 	_, err := owner.UpsertSchema(t.Context(), schema.ID, schema)
 	require.NoError(t, err)
 	id := runSchema(t, owner, schema.ID)

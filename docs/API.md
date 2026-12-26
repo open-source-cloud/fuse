@@ -4,6 +4,8 @@ REST API for managing workflow schemas, packages, and executions. All endpoints 
 
 **Base URL (local):** `http://localhost:9090` — replace host/port in production.
 
+**JavaScript SDK:** [fuse-sdk-js](https://github.com/open-source-cloud/fuse-sdk-js) runs steps and starts workflows from Node.js, Bun and NestJS.
+
 **Go SDK:** [`pkg/fuse`](../pkg/fuse) wraps every endpoint below for Go applications, with no
 dependencies outside the standard library ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)):
 
@@ -364,7 +366,7 @@ Starts a new workflow instance for the given schema.
 The answer comes after the execution and its input are saved, so an accepted execution runs even when
 the node that accepted it stops. Its status is `untriggered` until it starts, for example while it
 waits for a concurrency slot or for a [debounce](#join-repeated-events). A `500` means that nothing was accepted, and the same request can be
-sent again.
+sent again. A body over 32 MiB gets a `413` with the code `PAYLOAD_TOO_LARGE`.
 
 `input` is passed to the trigger node. Edges that leave the trigger node read its fields with a
 flow mapping, for example `{"source": "flow", "variable": "start.orderId", "mapTo": "orderId"}`
@@ -568,6 +570,8 @@ happens, with a warning in the log, when the expression fails.
   count but do not wait, so the limit can be passed for a while.
 - A sub-workflow counts against the limit of its own schema. Do not let a schema with a limit
   start itself as a sub-workflow and wait for it: the parent can hold the last slot.
+- At most 100 workflows can wait one for the other. The next one is refused, and its step fails. A
+  sub-workflow with `async` does not count, so a workflow can start its own next round that way.
 
 `priority` is optional too. It is an expression that gives a number from -1000 to 1000, and decides
 which of those that wait for the same limit starts first:
@@ -691,7 +695,7 @@ answer lists in `usedBy` the other workflows that start this one.
 What exists already goes on:
 
 - Executions that run, sleep, or wait for an approval, an event or a concurrency slot end as usual. To
-  stop them, [cancel](#cancel-a-workflow) them.
+  stop them, [cancel](#cancel-a-run) them.
 - A past execution can be replayed, or retried from the step that failed.
 - The schema can be read and saved. A new version stays off until you turn the workflow on.
 
@@ -819,10 +823,13 @@ For each node that uses `acme/greeter/hello`, the engine calls `POST {endpoint}/
   "functionId": "hello",
   "workflowId": "550e8400-e29b-41d4-a716-446655440000",
   "execId": "000001a2-7b37-8000-bc3d-2805620a1b2c",
+  "stepKey": "000001a2-7b37-8000-bc3d-2805620a1b2c",
   "environment": "default",
   "input": { "name": "Ana" }
 }
 ```
+
+`stepKey` is the same each time the step runs again, also when `execId` is not. Use it to not do the work twice.
 
 The worker answers `200` with `{"status": "success", "data": {"greeting": "hello Ana"}}` (or
 `"status": "error"`), or `202` and posts the same output later as `{"result": {...}}` to
@@ -882,6 +889,9 @@ Routes are looked up on every request, so a schema saved on any replica is route
     `sha1`, `sha512`) and `encoding` (`hex`, `base64`). Covers GitHub, Meta and Shopify.
   - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
     `toleranceSeconds` (default 300).
+  - `svix`: the signature of [Svix](https://docs.svix.com) and Standard Webhooks, which Resend and many others use
+    (`svix-id`, `svix-timestamp`, `svix-signature`, or the same with `webhook-`). The secret starts with `whsec_`. A
+    message older than `toleranceSeconds` (default 300) is rejected, and one that is sent again starts no second run.
   - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
   - `google`: the ID token that Google sends in `Authorization` (Pub/Sub push, Cloud Scheduler, Cloud
     Tasks, Eventarc). Needs `audience` and `serviceAccount`, both required, and no `secret`.
@@ -1081,7 +1091,9 @@ Real examples: [`examples/workflows/`](../examples/workflows/).
 
 ## API versioning
 
-All endpoints use the `/v1/` prefix. Breaking changes will introduce a new version prefix.
+All endpoints use the `/v1/` prefix. It is the version of the API, not of Fuse. Until Fuse 1.0 a field or an
+answer can still change under `/v1/`, and the release notes say so. From 1.0 on, breaking changes will
+introduce a new version prefix. See [Versions](VERSIONS.md).
 
 ## Support
 

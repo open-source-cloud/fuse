@@ -2,7 +2,6 @@ package actors
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -43,13 +42,13 @@ func NewWorkflowHandlerFactory(
 	workflowRepository repositories.WorkflowRepository,
 	journalRepository repositories.JournalRepository,
 	awakeableRepository repositories.AwakeableRepository,
-	store objectstore.ObjectStore,
 	traceRepo repositories.TraceRepository,
 	eventBus events.EventBus,
 	fuseMetrics *metrics.FuseMetrics,
 	tracingProvider *tracing.Provider,
 	secretStore secrets.SecretStore,
 	claimRepo repositories.ClaimRepository,
+	accepted *services.AcceptedWorkflows,
 	tracker *activity.Tracker,
 	approvalRepository repositories.ApprovalRepository,
 	contracts *contract.Checker,
@@ -71,13 +70,13 @@ func NewWorkflowHandlerFactory(
 				workflowRepository: workflowRepository,
 				journalRepo:        journalRepository,
 				awakeableRepo:      awakeableRepository,
-				objectStore:        store,
 				traceRepo:          traceRepo,
 				eventBus:           eventBus,
 				fuseMetrics:        fuseMetrics,
 				tracingProvider:    tracingProvider,
 				secretStore:        secretStore,
 				claimRepo:          claimRepo,
+				accepted:           accepted,
 				tracker:            tracker,
 				approvalRepo:       approvalRepository,
 				contracts:          contracts,
@@ -105,13 +104,13 @@ type (
 		workflowRepository repositories.WorkflowRepository
 		journalRepo        repositories.JournalRepository
 		awakeableRepo      repositories.AwakeableRepository
-		objectStore        objectstore.ObjectStore
 		traceRepo          repositories.TraceRepository
 		eventBus           events.EventBus
 		fuseMetrics        *metrics.FuseMetrics
 		tracingProvider    *tracing.Provider
 		secretStore        secrets.SecretStore
 		claimRepo          repositories.ClaimRepository
+		accepted           *services.AcceptedWorkflows
 		tracker            *activity.Tracker
 		tracked            bool // counted by tracker as running
 		startSlots         chan struct{}
@@ -123,6 +122,8 @@ type (
 		debounces          repositories.DebounceRepository
 		waitsIn            waitingPlace                  // set while it waits for its turn; this instance is about to stop
 		leaving            bool                          // this instance is about to stop and the workflow goes on in another one
+		failing            bool                          // this instance is here to end the workflow in error
+		silences           int                           // what the tracker said when this node claimed the workflow
 		signalStore        repositories.SignalRepository // nil with the memory driver
 		failureNotifier    services.FailureNotifier
 		runEndNotifier     services.RunEndNotifier
@@ -160,7 +161,8 @@ type (
 		workflowID  workflow.ID
 		environment string
 		input       map[string]any
-		cancel      bool // end a workflow that waited for a slot
+		cancel      bool   // end a workflow that waited for a slot
+		failure     string // end the workflow in error for this reason
 	}
 )
 
@@ -175,8 +177,8 @@ type startWorkflowMsg struct {
 	failedSaves int
 }
 
-// startIterationMsg runs the first step of a foreach iteration, when it is a step of the handler.
-type startIterationMsg struct {
+// startStepMsg runs a step of the handler: the first one of a foreach iteration, or the next try of one.
+type startStepMsg struct {
 	action *workflowactions.RunFunctionAction
 }
 
@@ -229,18 +231,37 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 	defer func() { <-a.startSlots }()
 
 	id := msg.args.workflowID
-	saved := a.workflowRepository.Exists(id.String())
-	if saved {
-		if !a.load(id) {
+	accepted := a.takeAccepted(id)
+	var stored *internalworkflow.Workflow
+	if !accepted {
+		var found bool
+		if stored, found = a.find(id); !found {
 			return
 		}
-	} else if !a.create(msg) {
+	}
+	saved := stored != nil
+	switch {
+	case accepted:
+		if err := a.graphService.EnsureNodeMetadata(a.workflow.Graph()); err != nil {
+			a.Log().Error("failed to populate graph node metadata for workflow %s: %s", id, err)
+			a.stopInstance(id, "start-failed")
+			return
+		}
+	case saved:
+		if !a.load(stored) {
+			return
+		}
+	case msg.args.failure != "":
+		a.Log().Error("workflow %s is gone, so it cannot end in error", id)
+		a.stopInstance(id, "start-failed")
+		return
+	case !a.create(msg):
 		return
 	}
 	a.Log().AddFields(gen.LogField{Name: "schema", Value: a.workflow.Schema().ID})
 	// Claim this workflow for this node before running it; if another live node owns it, bow out so
 	// we don't run a duplicate and the claim sweep of other nodes cannot steal it (ADR-0018, #89).
-	if !a.claimForThisNode(id) {
+	if !accepted && !a.claimForThisNode(id) {
 		return
 	}
 	// The environment is the one saved with the workflow, so resolution stays deterministic across
@@ -254,6 +275,18 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		// An undo needs the outputs of the steps.
 		a.cancelWorkflow(a.tracker.Unreadable(id.String()))
 		a.tracker.SetUnreadable(id.String(), false)
+		return
+	}
+	if msg.args.failure != "" {
+		if a.isTerminalState() {
+			a.stopInstance(id, "ended")
+			return
+		}
+		a.failing = true
+		a.startRootSpan()
+		if !a.finishInterruptedEnd() {
+			a.completeWithError("", msg.args.failure)
+		}
 		return
 	}
 	if !a.enterDebounce(msg.args) || !a.enterConcurrencyLimit(msg.args) {
@@ -276,6 +309,9 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		// The input is not logged: it can hold personal data. The execution trace has it.
 		a.Log().Info("workflow %s of schema %s started", id, a.workflow.Schema().ID)
 		action := a.workflow.Start()
+		if t := action.Type(); t == workflowactions.ActionRunFunction || t == workflowactions.ActionRunParallelFunctions {
+			a.markRunning() // now, so that it is stored together with the first step
+		}
 		a.persistJournal()
 		a.startWorkflowTimeout()
 		a.handleWorkflowAction(action)
@@ -284,6 +320,7 @@ func (a *WorkflowHandler) start(msg startWorkflowMsg) {
 		unfinished := !a.isTerminalState() && a.workflow.Journal().LastSequence() > 0
 		a.dropWorkerTasks(a.workflow.AbandonedWorkerSteps()...)
 		action := a.workflow.Resume()
+		a.persistJournal() // what Resume added is stored before it runs
 		if unfinished && action.Type() == workflowactions.ActionNoop && a.workflow.AllThreadsFinished() {
 			// The node stopped after the last step and before it wrote the end.
 			a.checkWorkflowCompletion()
@@ -327,18 +364,44 @@ func (a *WorkflowHandler) finishInterruptedEnd() bool {
 	return true
 }
 
-// load reads a saved workflow. When it fails the claim stays in place: the next sweep after the
-// lease re-drives the workflow.
-func (a *WorkflowHandler) load(id workflow.ID) bool {
-	wf, err := a.workflowRepository.Get(id.String())
-	if err != nil || wf == nil {
-		a.Log().Error("failed to load workflow %s: %v", id, err)
-		a.stopInstance(id, "start-failed")
+// takeAccepted takes the workflow that this node saved and claimed a moment ago, for a trigger, so that
+// it is not read back. The claim has to be fresh: no other node may have taken the workflow since.
+func (a *WorkflowHandler) takeAccepted(id workflow.ID) bool {
+	silences := a.tracker.Silences() // before Take, so that a silence after it still asks for a new claim
+	wf := a.accepted.Take(id, a.config.HA.LeaseTimeout/2)
+	if wf == nil {
 		return false
 	}
-	if err := a.graphService.EnsureNodeMetadata(wf.Graph()); err != nil {
-		a.Log().Error("failed to populate graph node metadata for workflow %s: %s", id, err)
+	a.silences = silences
+	a.refreshHeartbeat()
+	a.workflow = wf
+	return true
+}
+
+// find reads a saved workflow, nil when it is new. When that fails it stops this instance and returns
+// false.
+func (a *WorkflowHandler) find(id workflow.ID) (wf *internalworkflow.Workflow, ok bool) {
+	err := a.waitForStorage(id, func() (err error) {
+		wf, err = a.workflowRepository.Get(id.String())
+		return err
+	})
+	switch {
+	case errors.Is(err, repositories.ErrWorkflowNotFound):
+		return nil, true
+	case err != nil || wf == nil:
+		a.Log().Error("failed to load workflow %s: %v", id, err)
 		a.stopInstance(id, "start-failed")
+		return nil, false
+	}
+	return wf, true
+}
+
+// load prepares a saved workflow to run here. When it fails the claim stays in place, and the
+// OpenRunWatch starts the workflow again.
+func (a *WorkflowHandler) load(wf *internalworkflow.Workflow) bool {
+	if err := a.graphService.EnsureNodeMetadata(wf.Graph()); err != nil {
+		a.Log().Error("failed to populate graph node metadata for workflow %s: %s", wf.ID(), err)
+		a.stopInstance(wf.ID(), "start-failed")
 		return false
 	}
 	a.workflow = wf
@@ -347,7 +410,11 @@ func (a *WorkflowHandler) load(id workflow.ID) bool {
 
 func (a *WorkflowHandler) loadJournal(cancel bool) bool {
 	id := a.workflow.ID()
-	entries, err := a.journalRepo.LoadAll(id.String())
+	var entries []internalworkflow.JournalEntry
+	err := a.waitForStorage(id, func() (err error) {
+		entries, err = a.journalRepo.LoadAll(id.String())
+		return err
+	})
 	// The workflow is not ended here: with a wrong bucket in the settings, every open one would be.
 	unreadable := errors.Is(err, objectstore.ErrObjectNotFound)
 	a.tracker.SetUnreadable(id.String(), unreadable)
@@ -372,7 +439,11 @@ func (a *WorkflowHandler) loadJournal(cancel bool) bool {
 // sub-workflow.
 func (a *WorkflowHandler) create(msg startWorkflowMsg) bool {
 	args := msg.args
-	graph, err := a.graphService.FindByID(args.schemaID)
+	var graph *internalworkflow.Graph
+	err := a.waitForStorage(args.workflowID, func() (err error) {
+		graph, err = a.graphService.FindByID(args.schemaID)
+		return err
+	})
 	if err != nil {
 		a.Log().Error("failed to get graph for schema id %s: %s", args.schemaID, err)
 		a.stopInstance(args.workflowID, "start-failed")
@@ -399,7 +470,7 @@ func (a *WorkflowHandler) create(msg startWorkflowMsg) bool {
 	}
 	a.Log().Error("failed to save workflow for id %s: %s", args.workflowID, err)
 	msg.failedSaves++
-	if msg.failedSaves < maxSaveAttempts {
+	if msg.failedSaves < maxSaveAttempts || repositories.Unavailable(err) {
 		if _, sendErr := a.SendAfter(a.PID(), msg, saveRetryDelay); sendErr == nil {
 			return false
 		}
@@ -440,16 +511,23 @@ func (a *WorkflowHandler) startRootSpan() {
 
 // HandleMessage processes messages that are sent to a WorkflowHandler actor
 func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
+	defer a.recoverLeft()
+	return a.handleMessage(from, message)
+}
+
+func (a *WorkflowHandler) handleMessage(from gen.PID, message any) error {
 	switch own := message.(type) {
 	case startWorkflowMsg:
 		a.start(own)
 		return nil
 	case retryUndoMsg:
-		a.retryUndo(own)
+		if !a.leaving {
+			a.retryUndo(own)
+		}
 		return nil
 	}
-	if iterationMsg, ok := message.(startIterationMsg); ok {
-		a.handleStartIteration(iterationMsg)
+	if stepMsg, ok := message.(startStepMsg); ok {
+		a.handleStartStep(stepMsg)
 		return nil
 	}
 	msg, ok := message.(messaging.Message)
@@ -507,6 +585,9 @@ func (a *WorkflowHandler) HandleMessage(from gen.PID, message any) error {
 func (a *WorkflowHandler) Terminate(reason error) {
 	a.untrack()
 	a.Log().Debug("%s terminated with reason: %s", a.PID(), reason)
+	if !errors.Is(reason, gen.TerminateReasonKill) { // a killed process can still be reading its mailbox
+		a.passOnUnread(a.Mailbox().Main)
+	}
 }
 
 func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
@@ -558,14 +639,7 @@ func (a *WorkflowHandler) handleMsgFunctionResult(msg messaging.Message) error {
 		return nil
 	}
 	if fnResultMsg.Result.Output.Status != workflow.FunctionSuccess {
-		a.logStepFailure(fnResultMsg.ExecID)
-		action := a.workflow.HandleNodeFailure(fnResultMsg.ThreadID, fnResultMsg.ExecID)
-		if action == nil {
-			a.completeWithStepError(fnResultMsg.ExecID)
-			return nil
-		}
-		a.persistJournal()
-		a.handleWorkflowAction(action)
+		a.goOnAfterFailure(fnResultMsg.ThreadID, fnResultMsg.ExecID)
 		return nil
 	}
 
@@ -672,17 +746,19 @@ func (a *WorkflowHandler) dropWorkerTasks(execIDs ...workflow.ExecID) {
 // returns true when this node owns the workflow and may run it. On loss (another live node already
 // owns it) it stops this duplicate instance tree by telling the instance supervisor the workflow is
 // done here — without touching the workflow's persisted state — and returns false. In non-HA /
-// memory mode the claim is a no-op that always succeeds. On a claim-store error it fails open (runs)
-// rather than dropping the workflow.
+// memory mode the claim is a no-op that always succeeds. Without an answer of the database it waits.
 func (a *WorkflowHandler) claimForThisNode(wfID workflow.ID) bool {
-	a.refreshHeartbeat()
-	owned, err := a.claimRepo.ClaimWorkflow(resolveNodeID(a.config), wfID.String())
+	owned := false
+	err := a.waitForStorage(wfID, func() (err error) {
+		owned, err = a.claim(wfID)
+		return err
+	})
 	if err != nil {
-		a.Log().Error("failed to claim workflow %s (running anyway): %s", wfID, err)
-		return true
+		a.Log().Info("workflow %s does not start here: %s", wfID, err)
+	} else if !owned {
+		a.Log().Info("workflow %s is owned by another node; not running it here", wfID)
 	}
 	if !owned {
-		a.Log().Info("workflow %s is owned by another node; not running it here", wfID)
 		a.leaving = true
 		a.stopInstance(wfID, "claimed-elsewhere")
 	}
@@ -706,42 +782,6 @@ func (a *WorkflowHandler) refreshHeartbeat() {
 // resolveNodeID returns this node's HA identifier (HA_NODE_ID, else hostname).
 func resolveNodeID(cfg *config.Config) string {
 	return cfg.HA.EffectiveNodeID()
-}
-
-// persistWorkflowState persists both the journal and the workflow state to the repository.
-// Call this after any state transition that should be visible to external queries (e.g. running → sleeping).
-func (a *WorkflowHandler) persistWorkflowState() {
-	a.persistJournal()
-	if err := a.workflowRepository.Save(a.workflow); err != nil {
-		a.Log().Error("failed to persist workflow state for %s: %s", a.workflow.ID(), err)
-	}
-	a.waiting.Changed(a.workflow.ID().String())
-}
-
-func (a *WorkflowHandler) persistSnapshot() {
-	snap := internalworkflow.BuildExecutionSnapshot(
-		a.workflow.ID().String(),
-		a.workflow.Graph().ID(),
-		a.workflow.State(),
-		a.workflow.Journal().Entries(),
-		a.workflow.AggregatedOutputSnapshot(),
-	)
-
-	data, err := json.Marshal(snap)
-	if err != nil {
-		a.Log().Error("failed to marshal execution snapshot for %s: %s", a.workflow.ID(), err)
-		return
-	}
-
-	key := fmt.Sprintf("workflows/%s/execution-snapshot.json", a.workflow.ID())
-	if putErr := a.objectStore.Put(context.Background(), key, data); putErr != nil {
-		a.Log().Error("failed to write execution snapshot for %s: %s", a.workflow.ID(), putErr)
-		return
-	}
-
-	if refErr := a.workflowRepository.SetSnapshotRef(a.workflow.ID().String(), key); refErr != nil {
-		a.Log().Error("failed to set snapshot ref for %s: %s", a.workflow.ID(), refErr)
-	}
 }
 
 func (a *WorkflowHandler) buildTrace() *internalworkflow.ExecutionTrace {
@@ -782,18 +822,6 @@ func (a *WorkflowHandler) publishLifecycleEvent() {
 	}); err != nil {
 		a.Log().Error("failed to publish lifecycle event for %s: %s", a.workflow.ID(), err)
 	}
-}
-
-func (a *WorkflowHandler) persistJournal() {
-	newEntries := a.workflow.Journal().NewEntries()
-	if len(newEntries) == 0 {
-		return
-	}
-	if err := a.journalRepo.Append(a.workflow.ID().String(), newEntries...); err != nil {
-		a.Log().Error("failed to persist journal: %s", err)
-		return
-	}
-	a.workflow.Journal().MarkPersisted()
 }
 
 func (a *WorkflowHandler) checkWorkflowCompletion() {
@@ -874,15 +902,11 @@ func (a *WorkflowHandler) sendWorkflowCompleted() {
 	a.rootSpan.End()
 
 	// The terminal state goes last: whoever polls the status and sees the workflow ended can read
-	// its snapshot and trace right away.
+	// its snapshot and trace right away. Both take the steps from the journal.
+	a.persistJournal()
 	trace := a.buildTrace()
 	a.logEnd(trace)
-	traceSaved := make(chan error, 1)
-	go func() { traceSaved <- a.traceRepo.Save(trace) }()
-	a.persistSnapshot()
-	if err := <-traceSaved; err != nil {
-		a.Log().Error("failed to persist execution trace for %s: %s", a.workflow.ID(), err)
-	}
+	a.storeOrLog("trace", func() error { return a.traceRepo.Save(trace) })
 	notifyFailure, notifyEnd := a.recordFailure(), a.recordEnd()
 	a.dropOpenTurns()
 	a.persistWorkflowState()
@@ -941,10 +965,11 @@ func (a *WorkflowHandler) recordFailure() bool {
 	if a.failureNotifier == nil || a.workflow.State() != internalworkflow.StateError {
 		return false
 	}
-	recorded, err := a.failureNotifier.Record(a.workflow, a.failedNode, a.failReason)
-	if err != nil {
-		a.Log().Error("failed to record the failure notices of workflow %s: %s", a.workflow.ID(), err)
-	}
+	recorded := false
+	a.storeOrLog("failure notices", func() (err error) {
+		recorded, err = a.failureNotifier.Record(a.workflow, a.failedNode, a.failReason)
+		return err
+	})
 	return recorded
 }
 
@@ -954,10 +979,11 @@ func (a *WorkflowHandler) recordEnd() bool {
 	if a.runEndNotifier == nil {
 		return false
 	}
-	recorded, err := a.runEndNotifier.Record(a.workflow, a.failedNode, a.failReason)
-	if err != nil {
-		a.Log().Error("failed to record the end notices of workflow %s: %s", a.workflow.ID(), err)
-	}
+	recorded := false
+	a.storeOrLog("end notices", func() (err error) {
+		recorded, err = a.runEndNotifier.Record(a.workflow, a.failedNode, a.failReason)
+		return err
+	})
 	return recorded
 }
 
@@ -1053,7 +1079,11 @@ func (a *WorkflowHandler) cancelWorkflow(skipUndo bool) {
 
 // cancelChildren passes a cancel on to the active sub-workflows.
 func (a *WorkflowHandler) cancelChildren(skipUndo bool) {
-	children, _ := a.workflowRepository.FindActiveSubWorkflows(a.workflow.ID().String())
+	var children []*internalworkflow.SubWorkflowRef
+	a.storeOrLog("cancel of the sub-workflows", func() (err error) {
+		children, err = a.workflowRepository.FindActiveSubWorkflows(a.workflow.ID().String())
+		return err
+	})
 	for _, child := range children {
 		a.cancelChild(child.ChildWorkflowID, skipUndo)
 	}
@@ -1102,6 +1132,13 @@ func (a *WorkflowHandler) startWorkflowTimeout() {
 	}
 }
 
+// markRunning records that the workflow runs, once: a step that follows another changes nothing.
+func (a *WorkflowHandler) markRunning() {
+	if a.workflow.State() != internalworkflow.StateRunning {
+		a.workflow.SetState(internalworkflow.StateRunning)
+	}
+}
+
 // advance runs what Next returned for a thread after one of its nodes got a result. Nothing left to
 // run means the thread ended, which finishes a foreach iteration or, maybe, the workflow.
 func (a *WorkflowHandler) advance(threadID uint16, action workflowactions.Action) {
@@ -1132,9 +1169,7 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		retryAction := action.(*workflowactions.RetryFunctionAction)
 		a.Log().Info("scheduling retry attempt %d for exec %s in %s",
 			retryAction.Attempt, retryAction.FunctionExecID, retryAction.Delay)
-		workflowPool := WorkflowFuncPoolName(a.workflow.ID())
-		retryMsg := a.executeFunctionMessage(&retryAction.RunFunctionAction)
-		cancel, err := a.SendAfter(gen.Atom(workflowPool), retryMsg, retryAction.Delay)
+		cancel, err := a.scheduleRetry(retryAction)
 		if err != nil {
 			a.Log().Error("failed to schedule retry: %s", err)
 		} else {
@@ -1143,8 +1178,16 @@ func (a *WorkflowHandler) handleWorkflowAction(action workflowactions.Action) {
 		if a.workflow.IsWorkerStep(retryAction.FunctionExecID) {
 			a.startExecutionTimeout(retryAction.FunctionExecID, retryAction.Delay)
 		}
-		a.workflow.SetState(internalworkflow.StateRunning)
+		a.markRunning()
 	}
+}
+
+func (a *WorkflowHandler) scheduleRetry(action *workflowactions.RetryFunctionAction) (gen.CancelFunc, error) {
+	run := &action.RunFunctionAction
+	if isHandlerFunction(run.FunctionID) {
+		return a.SendAfter(a.PID(), startStepMsg{action: run}, action.Delay)
+	}
+	return a.SendAfter(gen.Atom(WorkflowFuncPoolName(a.workflow.ID())), a.executeFunctionMessage(run), action.Delay)
 }
 
 // executeFunctionMessage builds the message that runs a function of this workflow on the pool.
@@ -1157,6 +1200,7 @@ func (a *WorkflowHandler) executeFunctionMessage(action *workflowactions.RunFunc
 		SpendLimit:  schema.SpendLimit,
 		Retry:       a.workflow.FailedTries(action.FunctionExecID),
 		AgentTool:   !a.workflow.HasStep(action.FunctionExecID),
+		StepKey:     a.workflow.StepKey(action.FunctionExecID),
 	}, action, a.tracingProvider.InjectCarrier(a.spanCtx))
 }
 
@@ -1176,7 +1220,7 @@ func (a *WorkflowHandler) failOnInputError(action *workflowactions.RunFunctionAc
 		a.Log().Error("failed to report the input error of exec %s: %s", action.FunctionExecID, err)
 		return true
 	}
-	a.workflow.SetState(internalworkflow.StateRunning)
+	a.markRunning()
 	return true
 }
 
@@ -1227,6 +1271,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 
 	workflowPool := WorkflowFuncPoolName(a.workflow.ID())
 
+	a.persistJournal() // the start of the step, if it is not stored yet
 	a.startExecutionTimeout(execAction.FunctionExecID, 0)
 
 	execFnMsg := a.executeFunctionMessage(execAction)
@@ -1235,7 +1280,7 @@ func (a *WorkflowHandler) handleWorkflowRunFunctionAction(action workflowactions
 		a.Log().Error("failed to send execute function message to %s: %s", workflowPool, err)
 		return
 	}
-	a.workflow.SetState(internalworkflow.StateRunning)
+	a.markRunning()
 }
 
 // --- Sleep / Wait ---
@@ -1322,9 +1367,7 @@ func (a *WorkflowHandler) handleWaitForEventAction(action *workflowactions.WaitF
 		Data:     map[string]any{"awakeableId": action.AwakeableID, "timeout": action.Timeout.String()},
 	})
 	a.persistJournal()
-	if err := a.awakeableRepo.Save(awakeable); err != nil {
-		a.Log().Error("failed to save awakeable: %s", err)
-	}
+	a.storeOrLog("wait for an event", func() error { return a.awakeableRepo.Save(awakeable) })
 	a.persistWorkflowState()
 
 	a.trackWait(action.ExecID, action.AwakeableID, action.Timeout)
@@ -1447,9 +1490,10 @@ func (a *WorkflowHandler) handleMsgSleepWakeUp(msg messaging.Message) error {
 		ThreadID: wakeUpMsg.ThreadID,
 		ExecID:   wakeUpMsg.ExecID.String(),
 	})
+	action := a.workflow.Next(wakeUpMsg.ThreadID)
+	// Stored together: a step that ended without its next one would not go on after a restart.
 	a.persistJournal()
-
-	a.advance(wakeUpMsg.ThreadID, a.workflow.Next(wakeUpMsg.ThreadID))
+	a.advance(wakeUpMsg.ThreadID, action)
 	return nil
 }
 
@@ -1490,14 +1534,18 @@ func (a *WorkflowHandler) handleMsgAwakeableResolved(msg messaging.Message) erro
 		ExecID:   resolvedMsg.ExecID.String(),
 		Data:     map[string]any{"awakeableId": resolvedMsg.AwakeableID},
 	})
-	a.persistJournal()
-
-	a.advance(resolvedMsg.ThreadID, a.workflow.Next(resolvedMsg.ThreadID))
+	action := a.workflow.Next(resolvedMsg.ThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(resolvedMsg.ThreadID, action)
 	return nil
 }
 
 func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
-	ref, err := a.workflowRepository.FindSubWorkflowRef(a.workflow.ID().String())
+	var ref *internalworkflow.SubWorkflowRef
+	err := a.waitForStorage(a.workflow.ID(), func() (err error) {
+		ref, err = a.workflowRepository.FindSubWorkflowRef(a.workflow.ID().String())
+		return err
+	})
 	if err != nil || ref == nil || ref.Async {
 		return
 	}
@@ -1519,6 +1567,13 @@ func (a *WorkflowHandler) notifyParentIfSubWorkflow() {
 }
 
 // --- Sub-workflows ---
+
+// maxWaitingWorkflows bounds how many workflows may wait one for the other. Without it a workflow that
+// starts itself and waits fills the database. A sub-workflow that nobody waits for does not count, so
+// a workflow can still go on forever by starting its next round.
+const maxWaitingWorkflows = 100
+
+var errTooManyWaiting = fmt.Errorf("%d workflows already wait one for the other, the last one for this one: does a workflow start itself?", maxWaitingWorkflows)
 
 func (a *WorkflowHandler) handleSystemSubWorkflow(action *workflowactions.RunFunctionAction) {
 	schemaID, _ := action.Args["schemaId"].(string)
@@ -1546,6 +1601,10 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 		a.failSubWorkflowStep(action, childWorkflowID, refusal)
 		return
 	}
+	if !action.Async && a.waitingAbove() >= maxWaitingWorkflows {
+		a.failSubWorkflowStep(action, childWorkflowID, errTooManyWaiting)
+		return
+	}
 
 	ref := &internalworkflow.SubWorkflowRef{
 		ParentWorkflowID: action.ParentWorkflowID,
@@ -1555,7 +1614,10 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 		ChildSchemaID:    action.SchemaID,
 		Async:            action.Async,
 	}
-	if err := a.workflowRepository.SaveSubWorkflowRef(ref); err != nil {
+	if err := a.store(func() error { return a.workflowRepository.SaveSubWorkflowRef(ref) }); err != nil {
+		if errors.Is(err, errOwnedElsewhere) || errors.Is(err, errEngineStops) {
+			a.leave(err)
+		}
 		a.Log().Error("failed to save sub-workflow ref: %s", err)
 		a.failUndo(action.ParentExecID, "the sub-workflow could not be saved")
 		return
@@ -1590,6 +1652,30 @@ func (a *WorkflowHandler) handleSubWorkflowAction(action *workflowactions.RunSub
 	}
 }
 
+// waitingAbove counts the workflows above this one that wait for it, one for the other, up to
+// maxWaitingWorkflows.
+func (a *WorkflowHandler) waitingAbove() int {
+	id := a.workflow.ID()
+	for count := 0; ; count++ {
+		var ref *internalworkflow.SubWorkflowRef
+		err := a.waitForStorage(a.workflow.ID(), func() (err error) {
+			ref, err = a.startedBy(id)
+			return err
+		})
+		if errors.Is(err, errEngineStops) {
+			a.leave(err)
+		}
+		if err != nil {
+			a.Log().Error("failed to load the workflows above %s: %s", a.workflow.ID(), err)
+			return count
+		}
+		if ref == nil || ref.Async || count == maxWaitingWorkflows {
+			return count
+		}
+		id = ref.ParentWorkflowID
+	}
+}
+
 // sleepUntilChildEnds stores that the workflow waits for a sub-workflow. One that undoes its steps
 // stays in its state.
 func (a *WorkflowHandler) sleepUntilChildEnds() {
@@ -1609,12 +1695,13 @@ func (a *WorkflowHandler) completeAsyncSubWorkflowStep(action *workflowactions.R
 			"output":     nil,
 		}),
 	})
-	a.persistJournal()
-	a.advance(action.ParentThreadID, a.workflow.Next(action.ParentThreadID))
+	next := a.workflow.Next(action.ParentThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(action.ParentThreadID, next)
 }
 
-// journaledSubWorkflowChild returns the child workflow already started for a sub-workflow
-// step execution, if the journal recorded one.
+// journaledSubWorkflowChild returns the child workflow already started for the current try of a
+// sub-workflow step execution, if the journal recorded one.
 func (a *WorkflowHandler) journaledSubWorkflowChild(parentExecID workflow.ExecID) (workflow.ID, bool) {
 	execID := parentExecID.String()
 	var child string
@@ -1627,11 +1714,32 @@ func (a *WorkflowHandler) journaledSubWorkflowChild(parentExecID workflow.ExecID
 			if child == "" {
 				child, _ = entry.Data["childWorkflowId"].(string)
 			}
-		case internalworkflow.JournalUndoRetrying:
-			child = "" // each try to undo a step starts its own
+		case internalworkflow.JournalStepRetrying, internalworkflow.JournalUndoRetrying:
+			child = "" // each try starts its own
 		}
 	}
 	return workflow.ID(child), child != ""
+}
+
+// waitsForChild reports whether a step still waits for this child: it was not told yet how the child
+// ended, and did not start another one since.
+func (a *WorkflowHandler) waitsForChild(parentExecID workflow.ExecID, childID workflow.ID) bool {
+	if current, _ := a.journaledSubWorkflowChild(parentExecID); current != childID {
+		return false
+	}
+	ended := false
+	for _, entry := range a.workflow.Journal().Entries() {
+		if entry.ExecID != parentExecID.String() {
+			continue
+		}
+		switch entry.Type {
+		case internalworkflow.JournalStepCompleted, internalworkflow.JournalStepFailed:
+			ended = true
+		case internalworkflow.JournalStepRetrying:
+			ended = false
+		}
+	}
+	return !ended
 }
 
 // reattachSubWorkflow resumes a sub-workflow step whose child was already started before a
@@ -1642,7 +1750,11 @@ func (a *WorkflowHandler) journaledSubWorkflowChild(parentExecID workflow.ExecID
 func (a *WorkflowHandler) reattachSubWorkflow(action *workflowactions.RunSubWorkflowAction, childID workflow.ID) {
 	a.Log().Info("reattaching sub-workflow step %s to existing child %s", action.ParentExecID, childID)
 
-	child, err := a.workflowRepository.Get(childID.String())
+	var child *internalworkflow.Workflow
+	err := a.waitForStorage(a.workflow.ID(), func() (err error) {
+		child, err = a.workflowRepository.Get(childID.String())
+		return err
+	})
 	switch {
 	case errors.Is(err, repositories.ErrWorkflowNotFound):
 		if refusal := newExecutionRefusal(a.graphService, action.SchemaID); refusal != nil {
@@ -1700,7 +1812,19 @@ func (a *WorkflowHandler) failSubWorkflowStep(action *workflowactions.RunSubWork
 			"error":      fmt.Sprintf("start sub-workflow: %s", cause),
 		}),
 	})
-	a.completeWithStepError(action.ParentExecID)
+	a.goOnAfterFailure(action.ParentThreadID, action.ParentExecID)
+}
+
+// goOnAfterFailure tries a failed step again, follows its error edge or ends the workflow.
+func (a *WorkflowHandler) goOnAfterFailure(threadID uint16, execID workflow.ExecID) {
+	a.logStepFailure(execID)
+	action := a.workflow.HandleNodeFailure(threadID, execID)
+	if action == nil {
+		a.completeWithStepError(execID)
+		return
+	}
+	a.persistJournal()
+	a.handleWorkflowAction(action)
 }
 
 func isFinalWorkflowState(state internalworkflow.State) bool {
@@ -1757,19 +1881,39 @@ func (a *WorkflowHandler) handleSystemForEach(action *workflowactions.RunFunctio
 		},
 	})
 
-	// Spawn the initial batch(es) up to the configured concurrency.
-	initialCount := state.InitialBatchCount()
-	for i := 0; i < initialCount; i++ {
-		a.spawnForEachBatch(state, i)
-	}
-
 	a.workflow.SetState(internalworkflow.StateRunning)
-	a.persistJournal()
+	if state.Restore(a.workflow.FinishedIterations(action.FunctionExecID)) {
+		a.completeForEach(state)
+		return
+	}
+	// Spawn the initial batch(es) up to the configured concurrency.
+	a.spawnForEachBatches(state, state.FirstBatches()...)
 }
 
-// spawnForEachBatch creates a new iteration thread for batch at batchIndex and
-// dispatches it to the workflow function pool.
-func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState, batchIndex int) {
+// spawnForEachBatches starts iterations. All are stored together before the first step of any runs.
+func (a *WorkflowHandler) spawnForEachBatches(state *internalworkflow.ForEachState, batchIndexes ...int) {
+	starts := make([]*workflowactions.RunFunctionAction, 0, len(batchIndexes))
+	for _, index := range batchIndexes {
+		if start := a.startForEachBatch(state, index); start != nil {
+			starts = append(starts, start)
+		}
+	}
+	a.persistJournal()
+	for _, start := range starts {
+		if !isHandlerFunction(start.FunctionID) {
+			a.handleWorkflowRunFunctionAction(start)
+			continue
+		}
+		// A step of the handler can end at once, and with it the iteration, the loop or the workflow, while
+		// this still starts the others. So it runs in a message of its own.
+		if err := a.Send(a.PID(), startStepMsg{action: start}); err != nil {
+			a.Log().Error("foreach: failed to start an iteration: %s", err)
+		}
+	}
+}
+
+// startForEachBatch creates a new iteration thread for batch at batchIndex and returns its first step.
+func (a *WorkflowHandler) startForEachBatch(state *internalworkflow.ForEachState, batchIndex int) *workflowactions.RunFunctionAction {
 	batch := state.GetBatch(batchIndex)
 	isLast := batchIndex == state.TotalBatches-1
 
@@ -1790,28 +1934,23 @@ func (a *WorkflowHandler) spawnForEachBatch(state *internalworkflow.ForEachState
 		}
 	}
 
-	runAction, iterThreadID, err := a.workflow.StartForEachIteration(state.NodeID, iterInput)
+	runAction, iterThreadID, err := a.workflow.StartForEachIteration(state.ExecID, batchIndex, state.NodeID, iterInput)
 	if err != nil {
 		a.Log().Error("foreach: failed to start iteration %d: %s", batchIndex, err)
-		return
+		return nil
 	}
 
 	state.StartBatch(iterThreadID, batchIndex)
 	a.iterThreadToForEach[iterThreadID] = state.ExecID.String()
-
-	if !isHandlerFunction(runAction.FunctionID) {
-		a.handleWorkflowRunFunctionAction(runAction)
-		return
-	}
-	// A step of the handler can end at once, and with it the iteration, the loop or the workflow, while
-	// the caller is still starting batches. So it runs in a message of its own.
-	if err := a.Send(a.PID(), startIterationMsg{action: runAction}); err != nil {
-		a.Log().Error("foreach: failed to start iteration %d: %s", batchIndex, err)
-	}
+	return runAction
 }
 
-func (a *WorkflowHandler) handleStartIteration(msg startIterationMsg) {
+func (a *WorkflowHandler) handleStartStep(msg startStepMsg) {
 	if a.leaving || a.isTerminalState() {
+		return
+	}
+	if a.workflow.Undoing() {
+		a.failUndo(msg.action.FunctionExecID, "the workflow failed before the step began")
 		return
 	}
 	a.handleWorkflowRunFunctionAction(msg.action)
@@ -1843,31 +1982,32 @@ func (a *WorkflowHandler) handleForEachIterationComplete(threadID uint16) bool {
 		ExecID:   forEachExecIDStr,
 		Data:     map[string]any{"batchesCompleted": state.Completed},
 	})
-	a.persistJournal()
-
-	if allDone {
-		delete(a.forEachStates, forEachExecIDStr)
-
-		a.workflow.Journal().Append(internalworkflow.JournalEntry{
-			Type:     internalworkflow.JournalForEachCompleted,
-			ThreadID: state.ThreadID,
-			ExecID:   forEachExecIDStr,
-			Data:     map[string]any{"totalBatches": state.TotalBatches},
-		})
-
-		a.workflow.CompleteForEach(state.ExecID, state.Results)
-		action := a.workflow.Next(state.ThreadID)
-		// Stored together: a completed loop without its next step would not advance after a restart.
+	switch {
+	case allDone:
+		a.completeForEach(state)
+	case nextBatch >= 0:
+		a.spawnForEachBatches(state, nextBatch)
+	default:
 		a.persistJournal()
-		a.advance(state.ThreadID, action)
-		return true
 	}
-
-	if nextBatch >= 0 {
-		a.spawnForEachBatch(state, nextBatch)
-	}
-
 	return true
+}
+
+// completeForEach ends a loop whose iterations all ended and goes on with the step after it.
+func (a *WorkflowHandler) completeForEach(state *internalworkflow.ForEachState) {
+	delete(a.forEachStates, state.ExecID.String())
+	a.workflow.Journal().Append(internalworkflow.JournalEntry{
+		Type:     internalworkflow.JournalForEachCompleted,
+		ThreadID: state.ThreadID,
+		ExecID:   state.ExecID.String(),
+		Data:     map[string]any{"totalBatches": state.TotalBatches},
+	})
+
+	a.workflow.CompleteForEach(state.ExecID, state.Results)
+	action := a.workflow.Next(state.ThreadID)
+	// Stored together: a completed loop without its next step would not advance after a restart.
+	a.persistJournal()
+	a.advance(state.ThreadID, action)
 }
 
 // completeForEachImmediate handles the empty-items case by immediately setting
@@ -1932,35 +2072,39 @@ func (a *WorkflowHandler) handleMsgSubWorkflowCompleted(msg messaging.Message) e
 		return nil
 	}
 	// A reattach after restart may already have delivered this child's result.
-	if entry, found := a.workflow.AuditLog().Get(completedMsg.ParentExecID.String()); found && entry.Result != nil {
+	if !a.waitsForChild(completedMsg.ParentExecID, completedMsg.ChildWorkflowID) {
 		a.Log().Warning("ignoring duplicate sub-workflow completed for exec %s", completedMsg.ParentExecID)
 		return nil
 	}
 
 	a.workflow.SetState(internalworkflow.StateRunning)
 
-	a.workflow.SetResultFor(completedMsg.ParentExecID, subWorkflowResult(completedMsg))
+	result := subWorkflowResult(completedMsg)
+	a.workflow.SetResultFor(completedMsg.ParentExecID, result)
 	a.journalSubWorkflowEnd(completedMsg)
-	a.persistJournal()
-
-	a.advance(completedMsg.ParentThreadID, a.workflow.Next(completedMsg.ParentThreadID))
+	if result.Output.Status != workflow.FunctionSuccess {
+		a.goOnAfterFailure(completedMsg.ParentThreadID, completedMsg.ParentExecID)
+		return nil
+	}
+	action := a.workflow.Next(completedMsg.ParentThreadID)
+	a.persistJournal() // together, as in handleMsgSleepWakeUp
+	a.advance(completedMsg.ParentThreadID, action)
 	return nil
 }
 
 // subWorkflowResult is the result of a step that ran a sub-workflow.
 func subWorkflowResult(msg messaging.SubWorkflowCompletedMessage) *workflow.FunctionResult {
+	data := map[string]any{
+		"workflowId": msg.ChildWorkflowID.String(),
+		"status":     msg.ChildFinalState,
+		"output":     msg.ChildOutput,
+	}
 	status := workflow.FunctionSuccess
 	if msg.ChildFinalState != internalworkflow.StateFinished.String() {
 		status = workflow.FunctionError
+		data["error"] = fmt.Sprintf("sub-workflow %s ended in state %s", msg.ChildWorkflowID, msg.ChildFinalState)
 	}
-	return &workflow.FunctionResult{Output: workflow.FunctionOutput{
-		Status: status,
-		Data: map[string]any{
-			"workflowId": msg.ChildWorkflowID.String(),
-			"status":     msg.ChildFinalState,
-			"output":     msg.ChildOutput,
-		},
-	}}
+	return &workflow.FunctionResult{Output: workflow.FunctionOutput{Status: status, Data: data}}
 }
 
 func (a *WorkflowHandler) journalSubWorkflowEnd(msg messaging.SubWorkflowCompletedMessage) {

@@ -55,6 +55,9 @@ const ReplayRunnerName = "replay_runner"
 // QueueTriggerName is the queue trigger actor name.
 const QueueTriggerName = "queue_trigger"
 
+// OpenRunWatchName is the actor that finds the open workflows of this node that nothing runs.
+const OpenRunWatchName = "open_run_watch"
+
 // WorkerTaskWatchName is the actor that fails the steps no worker finishes.
 const WorkerTaskWatchName = "worker_task_watch"
 

@@ -139,6 +139,28 @@ func (r *ClaimRepository) ClaimWorkflow(nodeID, workflowID string) (bool, error)
 	return n == 1, nil
 }
 
+// OpenWorkflows returns the running and sleeping workflows that the node claimed.
+func (r *ClaimRepository) OpenWorkflows(nodeID string) ([]string, error) {
+	rows, err := r.db.QueryContext(context.Background(), `
+		SELECT workflow_id FROM workflows
+		WHERE claimed_by = ? AND state IN ('running', 'sleeping')
+	`, nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/claim: open workflows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("mysql/claim: scan open workflow: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // ReleaseWorkflows releases all workflows claimed by the given node. updated_at of an ended workflow
 // stays, because its retention period counts from there (ADR-0056).
 func (r *ClaimRepository) ReleaseWorkflows(nodeID string) error {

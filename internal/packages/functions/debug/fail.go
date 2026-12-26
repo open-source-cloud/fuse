@@ -59,7 +59,7 @@ func FailFunctionMetadata() workflow.FunctionMetadata {
 					Name:        "message",
 					Type:        "string",
 					Required:    false,
-					Description: "Optional message to include in output",
+					Description: "The error of the step when it fails, also shown in failure notices, and part of the result",
 				},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -97,7 +97,7 @@ func FailFunction(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, er
 	if callNumber <= int64(failCount) {
 		errMsg := fmt.Sprintf("intentional failure %d/%d", callNumber, failCount)
 		if message != "" {
-			errMsg = fmt.Sprintf("%s: %s", errMsg, message)
+			errMsg = message // it also goes out in failure notices, to people who did not write the workflow
 		}
 		return workflow.NewFunctionResultError(fmt.Errorf("%s", errMsg))
 	}

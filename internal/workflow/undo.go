@@ -28,6 +28,8 @@ const (
 	journalReused     = "reused"     // step:completed: a replay took the result from another execution
 	journalLoop       = "loop"       // foreach:iteration:started: the loop
 	journalLoopItem   = "item"       // foreach:iteration:started: what the loop gives to the iteration
+	journalLoopExec   = "loopExecId" // foreach:iteration:started: the execution of the loop step
+	journalLoopIndex  = "index"      // foreach:iteration:started: the place in the loop, from 0
 	undoOutcome       = "outcome"    // undo:begun: the state the execution ends in
 	undoReason        = "reason"     // undo:begun: why it ends
 	undoNotRetried    = "notRetried" // undo:begun: failed steps whose next try was called off
@@ -513,13 +515,14 @@ func WasUndone(entries []JournalEntry) bool {
 	return slices.ContainsFunc(entries, func(entry JournalEntry) bool { return entry.Type == JournalUndoStarted })
 }
 
-// iterationData keeps what a loop gave to an iteration, which the undo of a step inside can read. A
-// workflow without undo does not need it.
-func (w *Workflow) iterationData(loopID string, input map[string]any) map[string]any {
-	if !w.graph.schema.hasUndo() {
-		return nil
+// iterationData keeps the place of an iteration in its loop, and what the loop gave to it, which the undo
+// of a step inside can read. A workflow without undo does not need the latter.
+func (w *Workflow) iterationData(loopExecID workflow.ExecID, index int, loopID string, input map[string]any) map[string]any {
+	data := map[string]any{journalLoopExec: loopExecID.String(), journalLoopIndex: index}
+	if w.graph.schema.hasUndo() {
+		data[journalLoop], data[journalLoopItem] = loopID, input
 	}
-	return map[string]any{journalLoop: loopID, journalLoopItem: input}
+	return data
 }
 
 // undoReader follows a journal and keeps the outputs as they were at each moment, because a step in a

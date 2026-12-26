@@ -47,6 +47,12 @@ Chosen option: **a small payload in its row, a large one in the object store**.
 
 - Good: a short run makes no request to the bucket.
 - Good: the payload and its row are written together, so a small payload never becomes an orphan.
+- Good: with 2 KB in each input and result, one replica ended 248 runs per second on MySQL and 206 on
+  PostgreSQL. With the same data in the bucket it was 107 and 105. With 6 KB it was 175 and 162, instead of
+  101 and 91.
+- Neutral: the limit is 8 KB. With 32 KB in the row the rate was 35% higher than in the bucket, but the
+  database used 37% to 94% more CPU for each run and grew by 200 to 260 KB instead of 5 to 7.
+- Neutral: trace steps that older versions stored are not read anymore. The journal has them.
 - Bad: the database grows by the size of the small payloads, and so do its backups and its log.
 - Bad: going back two versions, to one that does not know the columns, shows such steps without data.
   Do not do that.

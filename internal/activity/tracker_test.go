@@ -90,3 +90,19 @@ func TestTracker_DatabaseAwake(t *testing.T) {
 	pass(time.Minute)
 	assert.False(t, tracker.DatabaseAwake(time.Minute))
 }
+
+func TestTracker_Silences(t *testing.T) {
+	tracker, pass := newTestTracker(testIdle)
+	tracker.silence = 15 * time.Second
+	tracker.HeartbeatSent()
+	before := tracker.Silences()
+
+	pass(14 * time.Second)
+	tracker.HeartbeatSent()
+	assert.Equal(t, before, tracker.Silences(), "in time")
+
+	pass(15 * time.Second)
+	assert.Equal(t, before, tracker.Silences(), "only a heartbeat ends a silence")
+	tracker.HeartbeatSent()
+	assert.Equal(t, before+1, tracker.Silences())
+}

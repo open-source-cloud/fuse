@@ -58,7 +58,7 @@ Saving such a workflow fails, and `POST /v1/schemas/{schemaID}/validate` says wh
 
 Fuse writes to the journal before and after each undo. After a restart, what was undone is not undone
 again. One exception cannot be avoided: when the engine stops while the function runs, Fuse cannot
-know if it did its work, so it runs again, with the same `execId`. So make the function accept a second
+know if it did its work, so it runs again, with the same [key](GUARANTEES.md#how-a-repeated-step-does-its-work-once). So make the function accept a second
 call: cancelling a booking that is already cancelled must be a success.
 
 `fuse/pkg/http/request` succeeds with any answer, also `404` or `500`. To be sure that the other side did

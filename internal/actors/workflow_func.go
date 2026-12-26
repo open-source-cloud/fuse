@@ -137,7 +137,7 @@ func (a *WorkflowFunc) HandleMessage(from gen.PID, message any) error {
 
 	execInfo := workflow.NewExecutionInfo(msgPayload.WorkflowID, msgPayload.ExecID, msgPayload.Environment, input).WithContext(nodeCtx)
 	execInfo.SchemaID = msgPayload.SchemaID
-	execInfo.Retry, execInfo.AgentTool = msgPayload.Retry, msgPayload.AgentTool
+	execInfo.Retry, execInfo.AgentTool, execInfo.StepKey = msgPayload.Retry, msgPayload.AgentTool, msgPayload.StepKey
 	result, err := pkg.ExecuteFunction(a, msgPayload.FunctionID, execInfo)
 	if err != nil {
 		if result.Output.Status != workflow.FunctionError {

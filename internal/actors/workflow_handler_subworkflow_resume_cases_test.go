@@ -15,7 +15,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,7 +93,6 @@ func resumeParentOn(
 	handler.tracingProvider = provider
 	handler.fuseMetrics = metrics.NewFuseMetrics()
 	handler.startRootSpan()
-	handler.objectStore = objectstore.NewMemoryObjectStore()
 	handler.traceRepo = repositories.NewMemoryTraceRepository()
 	handler.eventBus = events.NewMemoryBus(t.Context())
 	handler.handleWorkflowAction(resumed.Resume())
@@ -379,7 +377,6 @@ func TestWorkflowHandler_ResumeSubWorkflow_ReadErrorDoesNotRetriggerChild(t *tes
 	handler.tracingProvider = provider
 	handler.fuseMetrics = metrics.NewFuseMetrics()
 	handler.startRootSpan()
-	handler.objectStore = objectstore.NewMemoryObjectStore()
 	handler.traceRepo = repositories.NewMemoryTraceRepository()
 	bus := events.NewMemoryBus(context.Background())
 	t.Cleanup(func() { _ = bus.Close() })

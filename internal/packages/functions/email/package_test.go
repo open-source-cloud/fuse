@@ -29,7 +29,7 @@ func run(t *testing.T, pkg *workflow.Package, fn string, data map[string]any) wo
 	require.NoError(t, err)
 	for _, f := range pkg.Functions {
 		if f.ID == fn {
-			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", Input: input})
+			result, err := f.Function(&workflow.ExecutionInfo{WorkflowID: "wf", ExecID: "e", StepKey: "step-key", Input: input})
 			require.NoError(t, err)
 			return result.Output
 		}
@@ -126,6 +126,7 @@ func TestSend_SMTPWithAttachmentAndHiddenBcc(t *testing.T) {
 	assert.Equal(t, "pedidos@loja.com.br", msg.from)
 	assert.ElementsMatch(t, []string{"ana@cliente.com", "bruno@cliente.com", "arquivo@loja.com.br"}, msg.to)
 	assert.Equal(t, "user", msg.user)
+	assert.Equal(t, "step-key@loja.com.br", out.Data["messageId"], "the same when the step runs again")
 	assert.NotContains(t, string(msg.data), "arquivo@loja.com.br")
 
 	parsed := run(t, pkg, "parse", map[string]any{"raw": string(msg.data)})
@@ -176,6 +177,7 @@ func TestSend_Resend(t *testing.T) {
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
+		assert.Equal(t, "step-key", r.Header.Get("Idempotency-Key"))
 		assert.Equal(t, "/emails", r.URL.Path)
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		_, _ = io.WriteString(w, `{"id":"re_123"}`)
@@ -191,8 +193,8 @@ func TestSend_Resend(t *testing.T) {
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, "re_123", out.Data["messageId"])
 	assert.Equal(t, "Bearer re_key", auth)
-	assert.Equal(t, []any{"<ana@x.com>", "<bia@x.com>"}, got["to"])
-	assert.Equal(t, []any{"<arq@loja.com.br>"}, got["bcc"])
+	assert.Equal(t, []any{"ana@x.com", "bia@x.com"}, got["to"], "Resend refuses an address in brackets without a name")
+	assert.Equal(t, []any{"arq@loja.com.br"}, got["bcc"])
 	assert.Equal(t, `"Loja" <oi@loja.com.br>`, got["from"])
 }
 

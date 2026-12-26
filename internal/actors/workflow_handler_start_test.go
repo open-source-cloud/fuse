@@ -28,7 +28,7 @@ func (*startProcess) PID() gen.PID { return gen.PID{} }
 func TestWorkflowHandler_Init_LeavesTheStartToTheFirstMessage(t *testing.T) {
 	args := WorkflowHandlerInitArgs{schemaID: "schema", workflowID: workflow.NewID()}
 	process := &startProcess{subwfProcess{log: &subwfLog{}}}
-	handler := &WorkflowHandler{tracker: activity.NewTracker(&config.Config{})}
+	handler := &WorkflowHandler{accepted: services.NewAcceptedWorkflows(), tracker: activity.NewTracker(&config.Config{})}
 	handler.Process = process
 
 	require.NoError(t, handler.Init(args))
@@ -42,6 +42,8 @@ func TestWorkflowHandler_Start_StopsTheInstanceWhenTheSchemaIsMissing(t *testing
 	id := workflow.NewID()
 	process := &subwfProcess{log: &subwfLog{}}
 	handler := &WorkflowHandler{
+		accepted:           services.NewAcceptedWorkflows(),
+		tracker:            activity.NewTracker(&config.Config{}),
 		config:             &config.Config{},
 		workflowRepository: repositories.NewMemoryWorkflowRepository(),
 		graphService:       services.NewGraphService(repositories.NewMemoryGraphRepository(), nil),
@@ -68,6 +70,8 @@ func TestWorkflowHandler_Start_TriesToSaveAgain(t *testing.T) {
 	graph, err := internalworkflow.NewGraph(schema)
 	require.NoError(t, err)
 	handler := &WorkflowHandler{
+		accepted:           services.NewAcceptedWorkflows(),
+		tracker:            activity.NewTracker(&config.Config{}),
 		config:             &config.Config{},
 		workflowRepository: brokenWorkflows{repositories.NewMemoryWorkflowRepository()},
 		graphService:       oneGraph{GraphService: graphs, graph: graph},

@@ -17,6 +17,8 @@ const (
 	minLatencyPoll = 25 * time.Millisecond
 	// samplesPerSecond keeps the status requests of the latency phase a small part of the load.
 	samplesPerSecond = 2
+	// refillInterval is short enough that a fast replica does not run out of open workflows in between.
+	refillInterval = 50 * time.Millisecond
 )
 
 type throughputOptions struct {
@@ -119,7 +121,7 @@ func (c *cluster) keepOpen(ctx context.Context, target int, d time.Duration) err
 				return err
 			}
 		}
-		time.Sleep(pollInterval)
+		time.Sleep(refillInterval)
 	}
 }
 

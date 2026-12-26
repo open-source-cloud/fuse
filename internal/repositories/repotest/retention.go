@@ -44,7 +44,7 @@ type RetentionStores struct {
 
 // executionTables are the tables that hold rows of one execution on both databases.
 var executionTables = []string{
-	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces", "execution_trace_steps", "execution_trace_undos",
+	"workflows", "sub_workflow_refs", "journal_entries", "execution_traces",
 	"awakeables", "approvals", "approval_recipients", "workflow_signals",
 	"concurrency_slots", "schedule_runs", "debounce_windows", "debounce_events",
 }
@@ -197,8 +197,10 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 	_, _, err = s.Debounces.Join("node", repositories.DebounceRequest{WorkflowID: id, SchemaID: "schema", Key: id, Wait: time.Hour, MaxWait: time.Hour})
 	require.NoError(t, err)
 	snapshot := "workflows/" + id + "/execution-snapshot.json"
-	require.NoError(t, s.objects.Put(context.Background(), snapshot, []byte("{}")))
-	require.NoError(t, s.Workflows.SetSnapshotRef(id, snapshot))
+	step := "workflows/" + id + "/trace/" + execID.String() + "/input.json"
+	for _, key := range []string{snapshot, step} { // written before ADR-0102
+		require.NoError(t, s.objects.Put(context.Background(), key, []byte("{}")))
+	}
 
 	rows := "files/tmp/" + id + "/" + execID.String() + ".jsonl.gz"
 	require.NoError(t, s.objects.Put(context.Background(), rows, []byte("{}")))
@@ -208,7 +210,7 @@ func (s *retentionSuite) fill(t *testing.T, id string) []string {
 		rows,
 		"workflows/" + id + "/output.json",
 		"workflows/" + id + "/journal/1/input.json",
-		"workflows/" + id + "/trace/" + execID.String() + "/input.json",
+		step,
 		"awakeables/" + awakeableID + "/result.json",
 	}
 }

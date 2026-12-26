@@ -9,7 +9,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
-	"github.com/rs/zerolog/log"
 )
 
 // WorkflowAcceptor saves a workflow, with its input, before anybody is told that it was accepted.
@@ -32,14 +31,14 @@ type workflowAcceptor struct {
 	retention   time.Duration
 	graphs      GraphService
 	workflows   repositories.WorkflowRepository
-	claims      repositories.ClaimRepository
+	accepted    *AcceptedWorkflows
 }
 
 // NewWorkflowAcceptor creates the WorkflowAcceptor of this node.
-func NewWorkflowAcceptor(cfg *config.Config, graphs GraphService, workflows repositories.WorkflowRepository, claims repositories.ClaimRepository) WorkflowAcceptor {
+func NewWorkflowAcceptor(cfg *config.Config, graphs GraphService, workflows repositories.WorkflowRepository, accepted *AcceptedWorkflows) WorkflowAcceptor {
 	return &workflowAcceptor{
 		nodeID: cfg.HA.EffectiveNodeID(), environment: cfg.Environment, retention: cfg.Retention.Period,
-		graphs: graphs, workflows: workflows, claims: claims,
+		graphs: graphs, workflows: workflows, accepted: accepted,
 	}
 }
 
@@ -56,13 +55,12 @@ func (s *workflowAcceptor) Accept(schemaID string, id workflow.ID, input map[str
 	}
 	wf := internalworkflow.New(id, graph, environment)
 	wf.Accept(input)
-	if err := s.workflows.Create(wf); err != nil {
+	// The claim is saved with the workflow. Without it another node would take one whose start is late.
+	claimed := time.Now()
+	if err := s.workflows.CreateClaimed(wf, s.nodeID); err != nil {
 		return fmt.Errorf("save workflow %s: %w", id, err)
 	}
-	// Without the claim another node would take a workflow whose start is late here.
-	if _, err := s.claims.ClaimWorkflow(s.nodeID, id.String()); err != nil {
-		log.Warn().Err(err).Str("workflowId", id.String()).Msg("accepted workflow was not claimed; any node may start it")
-	}
+	s.accepted.Keep(wf, claimed)
 	return nil
 }
 

@@ -69,7 +69,8 @@ type agentLife struct {
 	execID workflow.ExecID
 	sends  atomic.Int32
 	reads  atomic.Int32
-	onSend func() // runs while the send tool works
+	onSend func()   // runs while the send tool works
+	keys   []string // the step key of each send
 }
 
 func newAgentLife(replies ...reply) *agentLife {
@@ -125,12 +126,13 @@ func (c *countingTools) ListTools() []ToolDescriptor {
 	return []ToolDescriptor{readDescriptor, sendDescriptor}
 }
 
-func (c *countingTools) InvokeTool(id string, _ *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
+func (c *countingTools) InvokeTool(id string, info *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 	if id == readFunction {
 		c.life.reads.Add(1)
 		return workflow.NewFunctionResultSuccessWith(map[string]any{"rows": 2}), nil
 	}
 	c.life.sends.Add(1)
+	c.life.keys = append(c.life.keys, info.StepKey)
 	if c.life.onSend != nil {
 		c.life.onSend()
 	}
@@ -358,6 +360,8 @@ func TestAgentRun_CallsWithTheSameID(t *testing.T) {
 
 	assert.Equal(t, "done", out.Data["output"])
 	assert.Equal(t, int32(2), l.sends.Load())
+	assert.NotEqual(t, l.keys[0], l.keys[1], "one step may pay two bills")
+	assert.NotContains(t, l.keys, l.execID.String())
 }
 
 func TestAgent_InvalidTimeout(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 	"github.com/open-source-cloud/fuse/internal/tracing"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
 	"github.com/open-source-cloud/fuse/internal/workflow/workflowactions"
-	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -85,7 +84,6 @@ func (f *waitFixture) newHandler(t *testing.T) (*WorkflowHandler, *waitProcess) 
 	handler.Process = process
 	handler.awakeableRepo = f.awakeableRepo
 	handler.traceRepo = repositories.NewMemoryTraceRepository()
-	handler.objectStore = objectstore.NewMemoryObjectStore()
 	handler.eventBus = events.NewMemoryBus(t.Context())
 	handler.fuseMetrics = metrics.NewFuseMetrics()
 	handler.tracingProvider = provider

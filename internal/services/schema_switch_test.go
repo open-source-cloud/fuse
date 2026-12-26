@@ -162,7 +162,7 @@ func TestSchemaSwitch_EnableSkipsWhatTheScheduleMissed(t *testing.T) {
 func TestWorkflowAcceptor_ClosedSchemaAcceptsNothing(t *testing.T) {
 	f := newSwitchFixture()
 	f.save(t, "orders", nil)
-	acceptor := services.NewWorkflowAcceptor(&config.Config{}, newGraphServiceOn(t, f.graphs), f.workflows, repositories.NewMemoryClaimRepository())
+	acceptor := services.NewWorkflowAcceptor(&config.Config{}, newGraphServiceOn(t, f.graphs), f.workflows, services.NewAcceptedWorkflows())
 	first := pkgwf.NewID()
 
 	_, err := f.Disable("orders", "")

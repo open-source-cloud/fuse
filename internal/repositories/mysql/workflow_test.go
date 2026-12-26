@@ -39,11 +39,6 @@ func TestWorkflowRepository_SaveGetAndQuery(t *testing.T) {
 	assert.Equal(t, 1, page.Total)
 	require.Len(t, page.Items, 1)
 	assert.Equal(t, "running", page.Items[0].State)
-
-	require.NoError(t, repo.SetSnapshotRef("wf-1", "snapshots/wf-1.json"))
-	ref, err := repo.GetSnapshotRef("wf-1")
-	require.NoError(t, err)
-	assert.Equal(t, "snapshots/wf-1.json", ref)
 }
 
 func TestWorkflowRepository_SubWorkflowRefs(t *testing.T) {

@@ -286,8 +286,8 @@ func objectSchema(schema map[string]any) map[string]any {
 
 // mcpCall returns the call of a server tool. Errors go back to the model as the tool result, with the
 // server url and token removed.
-func (e *agentExecutor) mcpCall(conn MCPServerConnection, tool string) func(context.Context, map[string]any) toolOutcome {
-	return func(ctx context.Context, args map[string]any) toolOutcome {
+func (e *agentExecutor) mcpCall(conn MCPServerConnection, tool string) func(context.Context, string, map[string]any) toolOutcome {
+	return func(ctx context.Context, _ string, args map[string]any) toolOutcome {
 		callCtx, cancel := context.WithTimeout(ctx, conn.Timeout)
 		defer cancel()
 		out, err := e.mcp.CallTool(callCtx, conn, tool, args)

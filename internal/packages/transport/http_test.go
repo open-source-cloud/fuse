@@ -89,6 +89,7 @@ func TestHTTPFunctionTransport_SendsCallContextAndToken(t *testing.T) {
 	assert.Equal(t, "run", got.FunctionID)
 	assert.Equal(t, "wf-1", got.WorkflowID)
 	assert.Equal(t, info.ExecID.String(), got.ExecID)
+	assert.Equal(t, info.StepKey, got.StepKey)
 	assert.Equal(t, "customer-a", got.Environment)
 	assert.Equal(t, "https://example.com", got.Input["url"])
 	assert.Equal(t, "s3cret", got.Input["password"], "the worker gets secret values in plaintext, like an internal function")

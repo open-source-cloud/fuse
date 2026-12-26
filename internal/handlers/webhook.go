@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/contract"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/queue"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/runwait"
 	"github.com/open-source-cloud/fuse/internal/services"
@@ -174,12 +175,27 @@ func (h *WebhookHandler) serve(w http.ResponseWriter, r *http.Request) error {
 
 	input = markFailureNotice(input, r.Header)
 
-	workflowID := workflow.NewID()
-	if err := h.acceptor.Accept(schema.ID, workflowID, input, c.environment); err != nil {
+	workflowID, repeatable := messageWorkflowID(c)
+	err = h.acceptor.Accept(schema.ID, workflowID, input, c.environment)
+	if repeatable && errors.Is(err, repositories.ErrWorkflowExists) {
+		return h.reply(w, r, c, workflowID.String())
+	}
+	if err != nil {
 		return h.sendNotAccepted(w, schema.ID, err)
 	}
 	h.startAccepted(schema.ID, workflowID, input, c.environment)
 	return h.reply(w, r, c, workflowID.String())
+}
+
+// messageWorkflowID returns the id of the workflow to start. A signed Svix message has an id that stays
+// the same when it is sent again, so the workflow gets an id made from it, and true.
+func messageWorkflowID(c *call) (workflow.ID, bool) {
+	verify := c.webhook.Verify
+	if c.webhook.Secret == "" || verify == nil || verify.Type != internalworkflow.WebhookVerifySvix {
+		return workflow.NewID(), false
+	}
+	_, id := svixHeaders(c.request.Header)
+	return queue.WorkflowID(c.schema.ID, queue.Message{ID: id}), true
 }
 
 func (h *WebhookHandler) sendRefusal(w http.ResponseWriter, err error) error {

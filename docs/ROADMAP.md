@@ -63,6 +63,8 @@ Exit criterion: 30 days in production without a lost execution.
 
 ## Phase 3: version 1.0
 
+Until then every version is beta. [Versions](VERSIONS.md) says what that means and how a version is made.
+
 - [ ] A written compatibility policy for the `/v1` API and the workflow schema.
 - [ ] Guides and ready-made workflow templates, based on what ran in phase 2.
 - [ ] A changelog for each release.

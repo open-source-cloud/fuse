@@ -27,6 +27,9 @@ var (
 	// errWaiting ends a run that has slow calls open. It is not a failure.
 	errWaiting = errors.New("waiting for slow tools")
 
+	// errTurnRefused makes adk-go stop before a model turn. The run says why.
+	errTurnRefused = errors.New("the next turn does not start")
+
 	errSleepDuration = fmt.Errorf("duration must be a duration such as 30s, 15m or 12h, up to %s", maxToolSleep)
 	errWaitTimeout   = fmt.Errorf("timeout must be a duration such as 30m or 24h, up to %s", maxToolSleep)
 )

@@ -44,6 +44,9 @@ const (
 	TriggerWorkflowHandlerName = "trigger_workflow_handler"
 	// TriggerWorkflowHandlerPoolName is the name of the TriggerWorkflowHandler pool
 	TriggerWorkflowHandlerPoolName = "trigger_workflow_handler_pool"
+	// MaxTriggerBody is the largest request that starts a workflow. Without a limit one request can
+	// hold a worker and the memory of the engine. Larger data goes in as a file.
+	MaxTriggerBody = 32 << 20
 	// WorkflowSupervisorName is the name of the WorkflowSupervisor actor
 	WorkflowSupervisorName = "workflow_sup"
 )
@@ -81,6 +84,7 @@ func NewTriggerWorkflowHandlerFactory(store idempotency.Store, cfg *config.Confi
 // @Failure 400 {object} dtos.BadRequestError
 // @Failure 404 {object} dtos.NotFoundError
 // @Failure 409 {object} dtos.ErrorResponse
+// @Failure 413 {object} dtos.ErrorResponse
 // @Failure 500 {object} dtos.InternalServerErrorResponse
 // @Security BearerAuth
 // @Router /v1/workflows/trigger [post]

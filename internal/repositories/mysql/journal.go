@@ -17,111 +17,97 @@ import (
 type JournalRepository struct {
 	db    *sql.DB
 	store objectstore.ObjectStore
+	opts  repositories.StoreOptions
 }
 
 // NewJournalRepository creates a new MySQL-backed JournalRepository.
-func NewJournalRepository(db *sql.DB, store objectstore.ObjectStore) repositories.JournalRepository {
-	return &JournalRepository{db: db, store: store}
+func NewJournalRepository(db *sql.DB, store objectstore.ObjectStore, opts ...repositories.StoreOption) repositories.JournalRepository {
+	return &JournalRepository{db: db, store: store, opts: repositories.NewStoreOptions(opts)}
 }
 
 func journalObjectKey(workflowID string, sequence uint64, suffix string) string {
 	return fmt.Sprintf("workflows/%s/journal/%d/%s", workflowID, sequence, suffix)
 }
 
-// Append persists one or more journal entries for a workflow.
+// Append persists one or more journal entries for a workflow. Entries that are stored already are left as
+// they are: a commit whose answer was lost is repeated by the next one.
 func (r *JournalRepository) Append(workflowID string, entries ...workflow.JournalEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
 	ctx := context.Background()
 
-	refs, err := storeJournalPayloads(ctx, r.store, workflowID, entries)
+	payloads, err := storeJournalPayloads(ctx, r.store, r.opts, workflowID, entries)
 	if err != nil {
 		return err
 	}
-	return withTx(ctx, r.db, func(tx *sql.Tx) error {
-		return insertJournalEntries(ctx, tx, workflowID, entries, refs)
-	})
+	if err = saveWrite(r.db, r.opts, entryRows(workflowID, entries, payloads)); err == nil {
+		return nil
+	}
+	if isDuplicateEntry(err) {
+		stored, storedErr := r.storedEntries(ctx, workflowID, entries[0].Sequence)
+		if storedErr != nil {
+			return fmt.Errorf("%w: %w", repositories.ErrUnavailable, storedErr)
+		}
+		if n := repositories.StoredEntries(stored, entries); n > 0 {
+			return r.Append(workflowID, entries[n:]...)
+		}
+		return fmt.Errorf("%w: %w", repositories.ErrJournalConflict, err)
+	}
+	return fmt.Errorf("mysql/journal: insert %d entries: %w", len(entries), err)
 }
 
-// storeJournalPayloads writes the payloads of the entries to the object store.
-func storeJournalPayloads(ctx context.Context, store objectstore.ObjectStore, workflowID string, entries []workflow.JournalEntry) ([]journalRefs, error) {
-	refs := make([]journalRefs, len(entries))
-	batch := repositories.NewPayloadBatch(store)
-	for i, entry := range entries {
-		var err error
-		if refs[i], err = addJournalPayloads(batch, workflowID, entry); err != nil {
-			return nil, fmt.Errorf("mysql/journal: entry seq=%d: %w", entry.Sequence, err)
-		}
+// storedEntries reads what tells entries apart, from a sequence on.
+func (r *JournalRepository) storedEntries(ctx context.Context, workflowID string, from uint64) ([]workflow.JournalEntry, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT sequence, entry_type, thread_id, COALESCE(exec_id, ''), created_at
+		FROM journal_entries
+		WHERE workflow_id = ? AND sequence >= ?
+		ORDER BY sequence
+	`, workflowID, from)
+	if err != nil {
+		return nil, fmt.Errorf("mysql/journal: find stored entries: %w", err)
 	}
-	if err := batch.Store(ctx); err != nil {
+	defer func() { _ = rows.Close() }()
+
+	var entries []workflow.JournalEntry
+	for rows.Next() {
+		var entry workflow.JournalEntry
+		if err := rows.Scan(&entry.Sequence, &entry.Type, &entry.ThreadID, &entry.ExecID, &entry.Timestamp); err != nil {
+			return nil, fmt.Errorf("mysql/journal: scan stored entry: %w", err)
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+
+// storeJournalPayloads writes the large payloads of the entries to the object store.
+func storeJournalPayloads(ctx context.Context, store objectstore.ObjectStore, opts repositories.StoreOptions, workflowID string, entries []workflow.JournalEntry) ([]repositories.JournalPayloads, error) {
+	payloads, err := repositories.StoreJournalPayloads(ctx, store, opts.RowPayloadLimit, entries, func(sequence uint64, name string) string {
+		return journalObjectKey(workflowID, sequence, name)
+	})
+	if err != nil {
 		return nil, fmt.Errorf("mysql/journal: store payloads: %w", err)
 	}
-	return refs, nil
+	return payloads, nil
 }
 
-func insertJournalEntries(ctx context.Context, tx *sql.Tx, workflowID string, entries []workflow.JournalEntry, refs []journalRefs) error {
+// entryRows returns the rows of journal entries.
+func entryRows(workflowID string, entries []workflow.JournalEntry, payloads []repositories.JournalPayloads) repositories.Write {
+	rows := repositories.Rows{Into: addEntries}
+	parents := repositories.Rows{Into: addParentThreads}
 	for i, entry := range entries {
-		if err := appendEntry(ctx, tx, workflowID, entry, refs[i]); err != nil {
-			return err
+		rows.Values = append(rows.Values,
+			workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
+			nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID), nullIfEmpty(entry.State.String()),
+			payloads[i].Input.Key, payloads[i].Result.Key, payloads[i].Data.Key,
+			payloads[i].Input.Row, payloads[i].Result.Row, payloads[i].Data.Row, entry.Timestamp.UTC(),
+		)
+		for pos, parent := range entry.ParentThreads {
+			parents.Values = append(parents.Values, workflowID, entry.Sequence, pos, parent)
 		}
 	}
-	return nil
-}
-
-// journalRefs are the object store keys of an entry's payloads, nil for the ones it does not have.
-type journalRefs struct {
-	input, result, data *string
-}
-
-func addJournalPayloads(batch *repositories.PayloadBatch, workflowID string, entry workflow.JournalEntry) (refs journalRefs, err error) {
-	if entry.Input != nil {
-		if refs.input, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "input.json"), entry.Input); err != nil {
-			return refs, err
-		}
-	}
-	if entry.Result != nil {
-		if refs.result, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "result.json"), entry.Result); err != nil {
-			return refs, err
-		}
-	}
-	if entry.Data != nil {
-		if refs.data, err = batch.Add(journalObjectKey(workflowID, entry.Sequence, "data.json"), entry.Data); err != nil {
-			return refs, err
-		}
-	}
-	return refs, nil
-}
-
-func appendEntry(ctx context.Context, tx *sql.Tx, workflowID string, entry workflow.JournalEntry, refs journalRefs) error {
-	var state *string
-	if entry.State != "" {
-		s := entry.State.String()
-		state = &s
-	}
-
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO journal_entries (
-			workflow_id, sequence, entry_type, thread_id,
-			function_node_id, exec_id, state,
-			input_ref, result_ref, data_ref, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-		workflowID, entry.Sequence, string(entry.Type), entry.ThreadID,
-		nullIfEmpty(entry.FunctionNodeID), nullIfEmpty(entry.ExecID), state,
-		refs.input, refs.result, refs.data, entry.Timestamp.UTC(),
-	)
-	if err != nil {
-		return fmt.Errorf("mysql/journal: insert entry seq=%d: %w", entry.Sequence, err)
-	}
-
-	for pos, parent := range entry.ParentThreads {
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO journal_entry_parent_threads (workflow_id, sequence, position, parent_thread_id)
-			VALUES (?, ?, ?, ?)
-		`, workflowID, entry.Sequence, pos, parent)
-		if err != nil {
-			return fmt.Errorf("mysql/journal: insert parent thread seq=%d: %w", entry.Sequence, err)
-		}
-	}
-	return nil
+	return repositories.Write{rows, parents}
 }
 
 // LoadAll retrieves the full journal for a workflow, ordered by sequence.

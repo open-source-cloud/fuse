@@ -46,6 +46,7 @@ func (t *PullFunctionTransport) Execute(handle actor.Handle, execInfo *workflow.
 	err := t.tasks.Enqueue(execInfo.Context(), handle, &workertask.Task{
 		WorkflowID:   execInfo.WorkflowID,
 		ExecID:       execInfo.ExecID,
+		StepKey:      execInfo.StepKey,
 		PackageID:    t.packageID,
 		FunctionID:   t.functionID,
 		Environment:  execInfo.Environment,

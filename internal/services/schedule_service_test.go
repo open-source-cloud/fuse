@@ -240,3 +240,34 @@ func TestScheduleService_DisabledSchema(t *testing.T) {
 	assert.Empty(t, defs)
 	assert.ErrorIs(t, skipped["daily"], ErrSchemaDisabled)
 }
+
+func TestScheduleService_ResumeRunsWhatWasMissedOnlyWhenAsked(t *testing.T) {
+	for name, tt := range map[string]struct {
+		pause, runMissed bool
+		later            time.Duration
+		want             int
+	}{
+		"asked for":                     {pause: true, runMissed: true, later: 48 * time.Hour, want: 1},
+		"not asked for":                 {pause: true, later: 48 * time.Hour},
+		"nothing was missed":            {pause: true, runMissed: true, later: time.Hour},
+		"the schedule was never paused": {runMissed: true, later: 48 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newScheduleFixture(t, map[string]*workflow.TriggerConfig{"daily": cronTrigger("0 6 * * *", datedInput)})
+			_, err := s.Resume("daily", false) // stores the schedule
+			require.NoError(t, err)
+			if tt.pause {
+				_, err = s.Pause("daily", "")
+				require.NoError(t, err)
+			}
+			s.clock = s.clock.Add(tt.later)
+
+			_, err = s.Resume("daily", tt.runMissed)
+
+			require.NoError(t, err)
+			backfills, err := s.Backfills("daily")
+			require.NoError(t, err)
+			assert.Len(t, backfills, tt.want)
+		})
+	}
+}

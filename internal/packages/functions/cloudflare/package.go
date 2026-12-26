@@ -4,15 +4,12 @@
 package cloudflare
 
 import (
-	"bytes"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"path"
 	"time"
 
 	"github.com/open-source-cloud/fuse/internal/packages/files"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
@@ -83,48 +80,10 @@ func (k *kit) pkg(name string, operations []operation) *workflow.Package {
 	return workflow.NewPackage(Prefix+name, functions...)
 }
 
-// form is a multipart body
-type form struct {
-	fields map[string]string
-	// field is the name of the file part. Empty means no file.
-	field, name, contentType string
-	data                     []byte
-}
-
-func (f form) payload() (payload, error) {
-	var body bytes.Buffer
-	w := multipart.NewWriter(&body)
-	for name, value := range f.fields {
-		if value == "" {
-			continue
-		}
-		if err := w.WriteField(name, value); err != nil {
-			return payload{}, err
-		}
-	}
-	if f.field != "" {
-		contentType := f.contentType
-		if contentType == "" {
-			contentType = mime.TypeByExtension(path.Ext(f.name))
-		}
-		if contentType == "" {
-			contentType = defaultType
-		}
-		header := textproto.MIMEHeader{}
-		header.Set("Content-Disposition", multipart.FileContentDisposition(f.field, f.name))
-		header.Set("Content-Type", contentType)
-		part, err := w.CreatePart(header)
-		if err != nil {
-			return payload{}, err
-		}
-		if _, err := part.Write(f.data); err != nil {
-			return payload{}, err
-		}
-	}
-	if err := w.Close(); err != nil {
-		return payload{}, err
-	}
-	return payload{data: body.Bytes(), contentType: w.FormDataContentType()}, nil
+// formPayload sends a multipart body.
+func formPayload(f apikit.Form) (payload, error) {
+	data, contentType, err := f.Encode()
+	return payload{data: data, contentType: contentType}, err
 }
 
 // fileName is the name input, or the last part of the file key.

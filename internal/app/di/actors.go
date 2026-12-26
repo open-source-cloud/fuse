@@ -256,6 +256,7 @@ var ActorModule = fx.Module(
 		actors.NewExecutionCleanerFactory,
 		actors.NewConcurrencyQueueFactory,
 		actors.NewWorkerTaskWatchFactory,
+		actors.NewOpenRunWatchFactory,
 		actors.NewOrphanCleanerFactory,
 		actors.NewReplayRunnerFactory,
 	),

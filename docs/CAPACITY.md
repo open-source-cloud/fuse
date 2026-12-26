@@ -1,10 +1,116 @@
 # How many workflows a replica can run
 
-These numbers come from containers on one 4 CPU machine. Use them to compare one replica with two and
-to find what limits a deployment. They do not say what your server will do: run the test there, as
-described at the end.
+Most of these numbers come from containers on one 4 CPU machine. Two sections come from a cloud with four
+replicas: the highest rates of v0.35.0, and four hours with faults of v0.38.0. Use them to compare one replica with more and to find what
+limits a deployment. They do not say what your server will do: run the test there, as described at the end.
 
-## Result
+## Result with v0.38.0
+
+Measured on 2026-12-25 against the release branch of v0.37.0, one after the other on the same machine. Each
+request to the bucket takes 25 ms more and each one to the database 1 ms more. Each replica has 0.5 CPU.
+
+| Workflow | Database | Replicas | v0.37.0 | v0.38.0 | Median time | p95 time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 steps in a row | MySQL | 1 | 54 per second | 299 per second | 380 to 65 ms | 394 to 181 ms |
+| 3 steps in a row | PostgreSQL | 1 | 62 per second | 290 per second | 289 to 119 ms | 333 to 172 ms |
+| 3 steps in a row | MySQL | 2 | 76 per second | 566 per second | 407 to 178 ms | 480 to 193 ms |
+| 3 steps in a row | PostgreSQL | 2 | 88 per second | 551 per second | 328 to 146 ms | 547 to 186 ms |
+| 10 steps, 4 branches | MySQL | 2 | 23 per second | 333 per second | 878 to 211 ms | 945 to 315 ms |
+| 10 steps, 4 branches | PostgreSQL | 2 | 32 per second | 338 per second | 739 to 106 ms | 801 to 187 ms |
+
+The times are at half of the rate of each version, so v0.38.0 has them with several times the load.
+
+What each change gave, with 3 steps and one replica. Each row has the changes of the rows above it:
+
+| Change | MySQL, per second | PostgreSQL, per second | CPU per run in Fuse and MySQL | Fuse and PostgreSQL | Bucket writes per run |
+| --- | --- | --- | --- | --- | --- |
+| v0.37.0 | 54 | 62 | 11.8 and 16.8 ms | 10.1 and 9.0 ms | 12 |
+| Fewer round trips to MySQL | 68 | 65 | 9.1 and 11.3 ms | 9.6 and 9.0 ms | 12 |
+| Trace from the journal, shorter start | 113 | 112 | 6.0 and 7.0 ms | 6.2 and 4.8 ms | 6 |
+| Small payloads in the row | 254 | 243 | 3.0 and 5.9 ms | 3.2 and 4.1 ms | 0 |
+| Shared commits, 8 lanes | 267 | 264 | 3.0 and 4.9 ms | 3.1 and 3.3 ms | 0 |
+| Lanes that follow the database | 299 | 290 | 2.9 and 4.0 ms | 2.9 and 2.4 ms | 0 |
+
+With the database as the limit (0.6 CPU for it, two replicas of 1 CPU, 3 steps):
+
+| Lanes | MySQL, per second | PostgreSQL, per second |
+| --- | --- | --- |
+| 0, one commit for each write | 131 | 175 |
+| 8, fixed | 215 | 304 |
+| 2, fixed | 339 | 437 |
+| Following the database (default) | 340 | 449 |
+
+- **Sharing commits costs time at medium load.** Without it the p95 of 3 steps was 63 ms on MySQL and
+  108 ms on PostgreSQL, at half of a lower rate. `DB_WRITE_LANES=0` gives that back.
+- **The database grows by what the bucket no longer gets.** With almost no data a run took about 6 KB in MySQL
+  and 5 KB in PostgreSQL. With 6 KB in each input and result it took about 40 KB.
+- **Plan for half of these rates**, as below.
+
+### Faults
+
+With 60 workflows of three steps per second on two replicas. "Repeated" counts steps that ran twice,
+because the replica was killed between doing the step and storing its result:
+
+| Fault | Database | Runs | Lost | Left open | Steps repeated |
+| --- | --- | --- | --- | --- | --- |
+| A replica killed 3 times | MySQL | 1,680 | 0 | 0 | 4 of 5,040 |
+| A replica killed 3 times | PostgreSQL | 1,680 | 0 | 0 | 6 of 5,040 |
+| The same, one replica with v0.37.0 | MySQL | 1,200 | 0 | 0 | 21 of 3,600 |
+| The same, one replica with v0.37.0 | PostgreSQL | 1,200 | 0 | 0 | 8 of 3,600 |
+| Database killed twice, v0.37.0 | MySQL | 1,200 | 0 | 62 | 13 of 3,600 |
+| Database killed twice, v0.37.0 | PostgreSQL | 1,200 | 0 | 7 | 0 of 3,600 |
+| Database killed twice, v0.38.0 | MySQL | 2,400 | 0 | 0 | 0 of 7,200 |
+| Database killed twice, v0.38.0 | PostgreSQL | 1,200 | 0 | 0 | 0 of 3,600 |
+
+With the database killed for 45 seconds, longer than the lease of 30 seconds, and 40 workflows per second. "Too early"
+counts the runs that did more than the step in progress while the database was away. Every request carried the key of its step:
+
+| Fault | Database | Runs | Lost | Left open | Too early | Steps repeated |
+| --- | --- | --- | --- | --- | --- | --- |
+| Database away for 45 seconds | MySQL | 2,800 | 0 | 0 | 0 | 1 of 8,400 |
+| Database away for 45 seconds | PostgreSQL | 2,800 | 0 | 0 | 0 | 0 of 8,400 |
+| The same, and a replica killed in the middle of it | MySQL | 2,800 | 0 | 0 | 0 | 0 of 8,400 |
+| The same, and a replica killed in the middle of it | PostgreSQL | 2,800 | 0 | 0 | 0 | 1 of 8,400 |
+
+A replica that starts while the database is away stops again at once. The platform has to restart it until the
+database is back.
+
+### Four hours on a cloud, with faults
+
+Measured on 2026-12-25 with a release candidate of v0.38.0 on Laravel Cloud: four replicas of 1 vCPU and 2 GB
+with no network between them, MySQL 8.4 with 2 GB, and a bucket. The load was 40 workflows per second for
+four hours, sent and checked by a program of its own. Of the workflows, 92% had three HTTP steps in a row, 5% slept
+between steps, 2% waited for a sub-workflow and 1% passed data that goes to the bucket.
+
+In that time a replica was killed 12 times with `kill -9`, the connection to the database was cut three times (30 seconds,
+2 minutes, and 2 minutes with two of the kills), the database itself was stopped for 11 minutes, and the engine was
+updated once.
+
+| What was counted | Result |
+| --- | --- |
+| Workflows accepted | 538,900 |
+| Finished | 538,900 |
+| Lost, left open, or ended twice | 0 |
+| With a gap in the history, or without history | 0 |
+| Steps that ran twice, each time with the same key | 11 of 1,616,700 |
+| Steps repeated by the update | 0 |
+| Size of the database at the end | 7 GB, about 12 KB for each run |
+
+- **While the database was stopped nothing moved, and all went on by itself.** By the clock of the database, no run changed
+  until it was back.
+- **The test program flagged 182 runs as working without the database.** They ran in the 3 seconds between the return
+  of the database and the moment the program noticed it: the database had already stored runs of those seconds,
+  with its own time.
+- **This was not a search for the highest rate.** 40 per second is less than half of what four replicas held in the test of
+  v0.35.0 below.
+
+The containers above and the cloud differ in one more thing: a cloud can have a proxy in front of the database that keeps
+connections open while the database is stopped. Queries then fail after some seconds, and Fuse waits in the same way.
+
+The measurements in containers are of 10 to 12 seconds each, with 100 to 200 workflows open per replica. The rest of
+the method is the one below.
+
+## Result with v0.35.0
 
 Measured on 2026-12-25 with the engine of commit `be1b45d`, the release branch of v0.35.0. The bucket
 takes 25 ms more per request, as a remote one would.
@@ -62,6 +168,56 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 | mysql, 0 ms | 1 | 1000 | 18 s | 105 MB | 200 MB | 0.00 |
 | mysql, 0 ms | 2 | 1000 | 7 s | 210 MB | 305 MB | 0.00 |
 
+## Result with v0.35.0 on a cloud, with 1, 2 and 4 replicas
+
+Measured on 2026-12-25 with the engine of commit `119a23d`, a release candidate of v0.35.0, on Laravel
+Cloud. The replicas, the MySQL database, the bucket and the load generator run apart, over the network. Each
+replica has 1 vCPU and 2 GB and up to 10 database connections, and no network to the other replicas.
+The workflow is the one with 3 steps in a row. The highest rate of v0.38.0 was not measured on a cloud.
+
+| Replicas | Database | Highest rate without a growing queue | A queue grows at | First limit |
+| --- | --- | --- | --- | --- |
+| 1 | 2 GB | 40 per second | 50 per second | CPU of the replica |
+| 2 | 2 GB | 80 per second | 100 per second | Not isolated; database CPU at 76% |
+| 4 | 2 GB | 90 per second | 140 per second | Database CPU, at 99% |
+| 4 | 4 GB | 120 per second | 160 per second | Database CPU, at 96% |
+
+- **The second replica doubles the rate. After that the database is the limit.** With four replicas a larger
+  database raised the rate from 90 to 120 per second.
+- **More connections do not help a replica that has no CPU left.** One replica with 40 connections, on the
+  4 GB database, ended 36 workflows per second when 50 arrived, with its CPU at 100%.
+- **At these rates a run takes seconds, not milliseconds.** At half of the highest rate, or the nearest
+  rate measured, half of the runs ended within 1.4 s with one replica and 1.5 s with two.
+- **Past the limit nothing is lost, it waits.** All 134,193 runs ended with exactly 3 steps, and no trigger
+  was refused. At 220 per second on four replicas, half of the runs took more than 54 s.
+
+| Replicas, database | Started per second | Ended per second | Open at the end | Median time | p95 time |
+| --- | --- | --- | --- | --- | --- |
+| 1, 2 GB | 20 | 19.7 | 21 | 1.4 s | 1.8 s |
+| 1, 2 GB | 40 | 38.7 | 99 | 1.6 s | 2.6 s |
+| 1, 2 GB | 50 | 44.8 | 394 | 4.4 s | 8.4 s |
+| 1, 2 GB | 60 | 36.4 | 1,771 | 23.6 s | 36.2 s |
+| 2, 2 GB | 40 | 39.4 | 49 | 1.5 s | 3.6 s |
+| 2, 2 GB | 80 | 78.7 | 95 | 1.6 s | 6.1 s |
+| 2, 2 GB | 90 | 83.6 | 431 | 5.5 s | 12.0 s |
+| 2, 2 GB | 100 | 87.2 | 884 | 4.7 s | 14.6 s |
+| 2, 2 GB | 120 | 80.1 | 2,825 | 19.1 s | 32.6 s |
+| 4, 2 GB | 90 | 88.6 | 103 | 1.6 s | 2.2 s |
+| 4, 2 GB | 140 | 111.9 | 2,105 | 9.4 s | 20.9 s |
+| 4, 2 GB | 180 | 94.1 | 6,446 | 28.5 s | 45.6 s |
+| 4, 2 GB | 220 | 53.1 | 12,515 | 54.2 s | 63 s |
+| 4, 4 GB | 120 | 115.2 | 357 | 2.5 s | 5.3 s |
+| 4, 4 GB | 160 | 96.8 | 4,741 | 24.1 s | 40.1 s |
+
+"Ended per second" counts the runs that ended while their rate lasted. The times are those of about two
+runs per second, followed from the trigger to the stored end; runs still open after 60 s are left out,
+so the slowest rows show less than the real time.
+
+Each rate ran once, for 75 seconds. The CPU inside a replica was read only in the test with 40
+connections; for the first row it is a conclusion, from the same ceiling and a database with CPU to
+spare. In that version a run of 3 steps writes 12 objects to the bucket, so a bucket that charges per write adds to
+the cost of each run.
+
 ## Known limits of these numbers
 
 - **They move between runs.** The same engine ended 29 workflows per second in one session and 21 in
@@ -86,8 +242,7 @@ One measurement, at commit `c99a859`, of workflows that sleep for 2 minutes, all
 - **Workflows:** they are in [`tests/load/workflows`](../tests/load/workflows). Their steps do no real
   work, so this is the cost of the engine. A step that calls an API or a model adds its own time.
 
-What it does not cover: a database with network delay, large inputs and outputs, API keys, more than
-two replicas, and runs longer than a few minutes.
+What the container test does not cover: API keys, more than two replicas, and runs longer than a few minutes.
 
 ## Run it yourself
 
@@ -111,4 +266,14 @@ without keys. It saves a workflow and starts thousands of runs, so never point i
 
 ```bash
 go run ./tests/load -urls http://replica-1:9090,http://replica-2:9090
+```
+
+To find the highest rate a deployment behind an address holds, use the
+[k6](https://grafana.com/docs/k6/) scenario. It needs only the API, takes a key, and keeps triggering at a
+fixed rate when the engine slows down, as real callers do. It starts thousands of runs too, so the same
+warning applies.
+
+```bash
+k6 run -e BASE_URL=https://fuse.example.com -e API_KEY=$FUSE_API_KEY -e RATES=20,40,80 \
+  tests/load/k6/throughput.js
 ```

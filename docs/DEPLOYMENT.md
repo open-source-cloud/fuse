@@ -352,6 +352,8 @@ Default Service type is `ClusterIP` on port `9090` (`service.port`). Expose with
 
 ## Production and HA checklist
 
+[What Fuse guarantees](GUARANTEES.md) says what happens when a replica or the database fails, and what each setting trades.
+
 1. **Shared state:** For multi-replica deployments, configure PostgreSQL (`database.driver: postgres`) and S3 (`objectStore.driver: s3`) so all nodes share durable state.
 2. **Discovery:** Optional. It makes replicas react faster, and the work itself always goes through the database ([ADR-0065](adr/0065-node-discovery-is-optional-and-only-carries-notices.md)).
 3. **Replicas that cannot reach each other:** Set `HA_ENABLED=true` with a shared database and bucket. Triggers, cancels, retries, async results and packages then work on any replica, with no network between them. Each replica needs its own `HA_NODE_ID`; leave it empty to use the hostname.

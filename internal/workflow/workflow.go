@@ -79,6 +79,7 @@ func New(id workflow.ID, graph *Graph, environment string) *Workflow {
 		auditLog:         NewAuditLog(),
 		retryTracker:     NewRetryTracker(),
 		threads:          newThreads(),
+		stepKeys:         newStepKeys(),
 		aggregatedOutput: store.New(),
 		state: RunningState{
 			currentState: StateUntriggered,
@@ -161,6 +162,7 @@ type (
 		auditLog         *AuditLog
 		retryTracker     *RetryTracker
 		threads          *threads
+		stepKeys         *stepKeys
 		aggregatedOutput *store.KV
 		// triggerInput is the data the trigger delivered (HTTP body, webhook payload, message).
 		// It is journaled as the trigger step's input, so replay does not need it again.
@@ -298,6 +300,7 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 
 	for _, entry := range entries {
 		onIteration := loops.track(entry)
+		w.stepKeys.read(&entry)
 		switch entry.Type {
 		case JournalReplayInput, JournalReplayStart, JournalReplayResult:
 			w.loadReplayEntry(entry)
@@ -317,6 +320,8 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 			}
 		case JournalStepCompleted:
 			w.applyResult(workflow.ExecID(entry.ExecID), entry.Result)
+		case JournalStepRetrying:
+			w.retryTracker.Increment(entry.ExecID)
 		case JournalThreadDone:
 			if onIteration {
 				continue
@@ -336,39 +341,70 @@ func (w *Workflow) replayJournalEntries(entries []JournalEntry) []uint16 {
 
 // buildResumeAction determines the next action after journal replay.
 func (w *Workflow) buildResumeAction(entries []JournalEntry, lastCompletedThreadIDs []uint16) workflowactions.Action {
-	pendingThreads := w.findPendingThreads(entries)
-
-	if len(pendingThreads) == 0 {
-		// All steps completed — try Next() on last finished threads to advance
-		for _, threadID := range lastCompletedThreadIDs {
-			if w.alreadyAdvanced(threadID) {
-				continue
-			}
-			action := w.Next(threadID)
-			if action.Type() != workflowactions.ActionNoop {
-				return action
-			}
-		}
-		return &workflowactions.NoopAction{}
+	var resumed []*workflowactions.RunFunctionAction
+	for _, pt := range w.findPendingThreads(entries) {
+		resumed = appendRuns(resumed, w.replayPendingThread(pt))
+	}
+	// A step that ended without its next one: the node stopped between the two.
+	for _, threadID := range w.findHaltedThreads(entries) {
+		resumed = appendRuns(resumed, w.Next(threadID))
+	}
+	switch len(resumed) {
+	case 0:
+	case 1:
+		return resumed[0]
+	default:
+		return &workflowactions.RunParallelFunctionsAction{Actions: resumed}
 	}
 
-	// Re-execute pending steps
-	if len(pendingThreads) == 1 {
-		return w.replayPendingThread(pendingThreads[0])
-	}
-	parallel := &workflowactions.RunParallelFunctionsAction{
-		Actions: make([]*workflowactions.RunFunctionAction, 0, len(pendingThreads)),
-	}
-	for _, pt := range pendingThreads {
-		action := w.replayPendingThread(pt)
-		if runAction, ok := action.(*workflowactions.RunFunctionAction); ok {
-			parallel.Actions = append(parallel.Actions, runAction)
+	// All steps completed: try Next() on the finished threads to advance
+	for _, threadID := range lastCompletedThreadIDs {
+		if w.alreadyAdvanced(threadID) {
+			continue
+		}
+		action := w.Next(threadID)
+		if action.Type() != workflowactions.ActionNoop {
+			return action
 		}
 	}
-	if len(parallel.Actions) == 0 {
-		return &workflowactions.NoopAction{}
+	return &workflowactions.NoopAction{}
+}
+
+// appendRuns adds the functions that an action runs.
+func appendRuns(runs []*workflowactions.RunFunctionAction, action workflowactions.Action) []*workflowactions.RunFunctionAction {
+	switch action := action.(type) {
+	case *workflowactions.RunFunctionAction:
+		return append(runs, action)
+	case *workflowactions.RunParallelFunctionsAction:
+		return append(runs, action.Actions...)
 	}
-	return parallel
+	return runs
+}
+
+// findHaltedThreads returns the threads whose current step has its result, while the journal has
+// neither the step after it nor the end of the thread. Nothing would move them again. The iterations of a
+// loop are left out: the loop goes on with the items that did not finish.
+func (w *Workflow) findHaltedThreads(entries []JournalEntry) []uint16 {
+	if w.Undoing() || w.State().IsTerminal() {
+		return nil
+	}
+	loops := iterationThreads{}
+	for _, entry := range entries {
+		loops.track(entry)
+	}
+	var halted []uint16
+	for threadID, step := range currentSteps(entries) {
+		entry, exists := w.auditLog.Get(step.execID)
+		if loops[threadID] || step.failed || step.results == 0 || !exists || entry.Result == nil {
+			continue
+		}
+		// The first answer of an asynchronous step only says that it began.
+		if step.results > 1 || !entry.Result.IsAccepted() {
+			halted = append(halted, threadID)
+		}
+	}
+	slices.Sort(halted)
+	return halted
 }
 
 type pendingThread struct {
@@ -417,6 +453,8 @@ func (w *Workflow) findPendingThreads(entries []JournalEntry) []pendingThread {
 			}
 		case JournalStepCompleted, JournalStepFailed:
 			completed[entry.ExecID] = true
+		case JournalStepRetrying:
+			delete(completed, entry.ExecID) // it failed, and waited for its next try
 		}
 	}
 
@@ -727,6 +765,7 @@ func (w *Workflow) RetryNode(failedExecID workflow.ExecID) (workflowactions.Acti
 	// Generate a new exec ID for the retry
 	newExecID := workflow.NewExecID(entry.ThreadID)
 
+	w.stepKeys.retry(newExecID.String(), failedExecID.String())
 	// Record the manual retry link in the journal
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepManualRetry,
@@ -995,6 +1034,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 	var inputErr error
 	if currentThread.ID() != threadID {
 		newOrCurrentThread = w.threads.New(node.thread, execID)
+		delete(w.stepKeys.iterations, node.thread)
 		w.journal.Append(JournalEntry{
 			Type:          JournalThreadCreated,
 			ThreadID:      newOrCurrentThread.ID(),
@@ -1008,6 +1048,7 @@ func (w *Workflow) newRunFunctionAction(currentThread *thread, edge *Edge) *work
 	}
 	args, inputErr = w.replay.startStep(node.ID(), args, inputErr)
 
+	w.stepKeys.startStep(newOrCurrentThread.ID(), edge.To().ID(), execID.String())
 	w.auditLog.NewEntry(newOrCurrentThread.ID(), edge.To().ID(), execID.String(), args)
 	w.journal.Append(JournalEntry{
 		Type:           JournalStepStarted,

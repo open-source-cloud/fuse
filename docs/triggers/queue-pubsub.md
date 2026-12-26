@@ -62,7 +62,7 @@ connection open:
 - Create the subscription with authentication on, for that service account. `audience` is the push
   endpoint unless you set another one there. Fuse checks the signature, the expiry, the audience and
   the account of the token.
-- With `format` the workflow gets the [same input](#trigger-input) as from a queue trigger, and a
+- With `format` the workflow gets the [same input](queue.md#trigger-input) as from a queue trigger, and a
   message that comes again does not start a second run.
 - Fuse answers 200 when the workflow is saved, within 5 seconds, and 503 otherwise. Pub/Sub then sends
   the message again.

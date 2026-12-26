@@ -6,6 +6,8 @@ Sends and reads e-mail. Sending works over SMTP or through Resend or Cloudflare 
 Receiving works through the built-in SMTP receiver (an `email` trigger) or through a provider
 that forwards inbound mail to a webhook, with `email/parse` turning the raw message into data.
 
+For templates, contacts, broadcasts and the rest of Resend, see the [Resend packages](resend.md).
+
 ## Functions
 
 | Function | What it does |
@@ -31,6 +33,10 @@ or `{{secret:NAME}}` refs, never as literals in the schema.
 `attachments` is a list of object store keys (see [Files](sheet.md#files)) or of objects
 `{"file": "...", "filename": "...", "contentType": "..."}`. Bcc recipients are never written to
 the message headers.
+
+A step that runs again, for example after a server stopped in the middle of it, sends the same key to Resend, which
+then sends no second e-mail for 24 hours. SMTP and Cloudflare get the same `Message-ID`, and a second copy
+can still arrive. [What Fuse guarantees](../GUARANTEES.md)
 
 Output: `messageId`, `recipients` (count) and `provider` (the provider's id, for Resend and
 Cloudflare).
@@ -93,8 +99,8 @@ call a `webhook` trigger:
 
 - Cloudflare Email Routing: an Email Worker reads `message.raw` and posts it to the webhook as
   text; the first node is `email/parse` with `raw` mapped from the trigger input.
-- Resend inbound: the webhook payload already carries parsed fields; call `email/parse` only
-  when you fetch the raw message.
+- Resend inbound: the webhook says only that a message came in. [`received/get`](resend.md#start-a-workflow-from-resend)
+  fetches it, already parsed.
 
 ## AI agents
 

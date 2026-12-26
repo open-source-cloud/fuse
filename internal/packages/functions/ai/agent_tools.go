@@ -36,7 +36,7 @@ type agentTool struct {
 	repeatable bool
 	// slow is set for a tool the engine runs while the agent is stopped.
 	slow  *slowCall
-	call  func(ctx context.Context, args map[string]any) toolOutcome
+	call  func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
 	trace *agentTrace
 	saved *agentRun
 }
@@ -75,14 +75,14 @@ func (t *agentTool) Run(ctx agent.Context, input any) (map[string]any, error) {
 }
 
 // run calls the tool. A panic becomes a failure the model reads.
-func (t *agentTool) run(ctx context.Context, args map[string]any) (out toolOutcome) {
+func (t *agentTool) run(ctx context.Context, stepKey string, args map[string]any) (out toolOutcome) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Error().Str("tool", t.id).Msg("ai/agent: a tool panicked")
 			out = toolOutcome{err: toolCrashed}
 		}
 	}()
-	return t.call(ctx, args)
+	return t.call(ctx, stepKey, args)
 }
 
 // respond traces an outcome and returns what the model reads.
@@ -136,8 +136,8 @@ func (e *agentExecutor) onToolError(_ agent.Context, t tool.Tool, args map[strin
 
 // functionCall returns the call of a Fuse function. Bound inputs (issue #159) are merged after the
 // model wrote its arguments and never reach the step trace.
-func (e *agentExecutor) functionCall(id, name string) func(context.Context, map[string]any) toolOutcome {
-	return func(_ context.Context, args map[string]any) toolOutcome {
+func (e *agentExecutor) functionCall(id, name string) func(context.Context, string, map[string]any) toolOutcome {
+	return func(_ context.Context, stepKey string, args map[string]any) toolOutcome {
 		callArgs := args
 		bt, isBound := e.bound[name]
 		if isBound {
@@ -147,7 +147,9 @@ func (e *agentExecutor) functionCall(id, name string) func(context.Context, map[
 		if err != nil {
 			return toolOutcome{err: fmt.Sprintf("failed to build tool input: %v", err)}
 		}
-		result, err := e.tools.InvokeTool(id, workflow.NewExecutionInfo(e.wfID, e.execID, e.environment, input).WithContext(e.nodeCtx))
+		info := workflow.NewExecutionInfo(e.wfID, e.execID, e.environment, input).WithContext(e.nodeCtx)
+		info.StepKey = stepKey
+		result, err := e.tools.InvokeTool(id, info)
 		if err != nil {
 			return toolOutcome{err: scrubAll(err.Error(), bt.secrets)}
 		}

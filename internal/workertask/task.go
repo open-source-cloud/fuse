@@ -32,6 +32,9 @@ type Task struct {
 	// InputRef is the key of the Payload in the object store.
 	InputRef string
 
+	// StepKey is as in workflow.ExecutionInfo. It is stored with the input.
+	StepKey string
+
 	// Deliveries counts how many times the task was handed out.
 	Deliveries int
 	// Lease identifies the worker that has the task. It is empty when nobody has it.

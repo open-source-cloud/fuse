@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -144,13 +145,11 @@ func (j *Journal) LastSequence() uint64 {
 func (j *Journal) NewEntries() []JournalEntry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	var newEntries []JournalEntry
-	for _, e := range j.entries {
-		if e.Sequence > j.lastPersisted {
-			newEntries = append(newEntries, e)
-		}
+	first := len(j.entries)
+	for first > 0 && j.entries[first-1].Sequence > j.lastPersisted {
+		first--
 	}
-	return newEntries
+	return slices.Clone(j.entries[first:])
 }
 
 // MarkPersisted marks all current entries as persisted

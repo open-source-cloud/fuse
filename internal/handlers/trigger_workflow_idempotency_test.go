@@ -37,12 +37,12 @@ type brokenWorkflows struct {
 	repositories.WorkflowRepository
 }
 
-func (brokenWorkflows) Create(*internalworkflow.Workflow) error {
+func (brokenWorkflows) CreateClaimed(*internalworkflow.Workflow, string) error {
 	return errors.New("database unavailable")
 }
 
 func newTestAcceptor(graphs services.GraphService, workflows repositories.WorkflowRepository) services.WorkflowAcceptor {
-	return services.NewWorkflowAcceptor(&config.Config{Environment: "default"}, graphs, workflows, repositories.NewMemoryClaimRepository())
+	return services.NewWorkflowAcceptor(&config.Config{Environment: "default"}, graphs, workflows, services.NewAcceptedWorkflows())
 }
 
 func postTrigger(t *testing.T, process gen.Process, store idempotency.Store, workflows repositories.WorkflowRepository) *httptest.ResponseRecorder {
@@ -141,8 +141,8 @@ type lateWorkflows struct {
 	repositories.WorkflowRepository
 }
 
-func (r lateWorkflows) Create(wf *internalworkflow.Workflow) error {
-	if err := r.WorkflowRepository.Create(wf); err != nil {
+func (r lateWorkflows) CreateClaimed(wf *internalworkflow.Workflow, nodeID string) error {
+	if err := r.WorkflowRepository.CreateClaimed(wf, nodeID); err != nil {
 		return err
 	}
 	return repositories.ErrWorkflowExists

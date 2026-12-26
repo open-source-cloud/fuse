@@ -87,6 +87,25 @@ others back.
 An error fails the step, and the engine then follows the `retry` of the node. The `ctx` of a handler ends
 when the result does not matter any more, for example after a cancel.
 
+## Write the worker in JavaScript
+
+The [JavaScript SDK](https://github.com/open-source-cloud/fuse-sdk-js) works in Node.js and Bun, with any framework, and has a
+package with decorators for NestJS. It is not on npm yet: its README shows how to try it.
+
+```ts
+const findOrder = step({
+  id: 'find-order',
+  input: { orderId: 'string' },
+  output: { total: 'number' },
+  run: async ({ orderId }) => ({ total: await findTotal(orderId) }),
+});
+
+const client = new FuseClient({ url: process.env.FUSE_URL!, apiKey: process.env.FUSE_API_KEY });
+await new FuseWorker(client, definePackage({ id: 'acme/erp', steps: [findOrder] }), { concurrency: 4 }).run();
+```
+
+`registerPackage` sends the package to the engine, so you do not write its JSON by hand.
+
 ## Write the worker in another language
 
 Every call is a `POST` with JSON and `Authorization: Bearer <key>`.
@@ -164,8 +183,8 @@ workflow ended. Stop working on it and do not send its result again.
 | The engine restarts, or a replica dies | The steps are in the database. Workers go on with any replica |
 
 **A step can be done twice**, for example when a worker dies after it wrote to your database and before it
-sent the result. `execId` is the same in every try of a step, so use it as a key where doing it twice would
-do harm.
+sent the result. `stepKey` is the same each time a step runs again, so save it with your work, and look for it
+first, where doing it twice would do harm. [What Fuse guarantees](GUARANTEES.md)
 
 ## Secrets
 
