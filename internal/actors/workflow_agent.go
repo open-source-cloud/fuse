@@ -14,6 +14,7 @@ import (
 	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/approval"
 	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/system"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -150,7 +151,7 @@ func (a *WorkflowHandler) runWait(w *agents.Wait, every time.Duration) {
 		a.finishWait(w, workflow.NewFunctionSuccessOutput(map[string]any{"slept": true}))
 	case system.WaitFullFunctionID:
 		a.runEventWait(w)
-	case system.SubWorkflowFullFunctionID, system.AskAgentFullFunctionID:
+	case system.SubWorkflowFullFunctionID, system.AskAgentFullFunctionID, system.AgentWorkflowFullFunctionID:
 		a.runChildWait(w, every)
 	default:
 		a.runFunctionWait(w)
@@ -159,6 +160,14 @@ func (a *WorkflowHandler) runWait(w *agents.Wait, every time.Duration) {
 
 // finishWait stores the outcome of a slow call and starts the agent again when it was the last one.
 func (a *WorkflowHandler) finishWait(w *agents.Wait, output workflow.FunctionOutput) {
+	if w.FunctionID == system.TurnOnWorkflowFullFunctionID {
+		var err error
+		if output, err = a.turnOnWorkflow(w, output); err != nil {
+			a.Log().Error("failed to carry out the answer to agent wait %s: %s", w.ExecID, err)
+			a.lookLater(w.ExecID, agentStoreRetry, 0)
+			return
+		}
+	}
 	now := time.Now()
 	call := w.Call
 	call.FinishedAt = &now
@@ -356,6 +365,9 @@ func (a *WorkflowHandler) startedBy(id workflow.ID) (*internalworkflow.SubWorkfl
 
 // childOutput is what the agent reads about a workflow that ended.
 func (a *WorkflowHandler) childOutput(w *agents.Wait, state string, output map[string]any) workflow.FunctionOutput {
+	if w.FunctionID == system.AgentWorkflowFullFunctionID {
+		return a.ownWorkflowOutput(w.Reference, state, output)
+	}
 	if state != internalworkflow.StateFinished.String() {
 		if w.FunctionID == system.AskAgentFullFunctionID {
 			return failedOutput(fmt.Sprintf("the other agent gave no answer: its workflow %s ended with state %s", w.Reference, state))
@@ -373,11 +385,25 @@ func (a *WorkflowHandler) childOutput(w *agents.Wait, state string, output map[s
 	return workflow.NewFunctionSuccessOutput(map[string]any{"answer": schema.Answer(output)})
 }
 
+// ownWorkflowOutput is what an agent reads about a run of a workflow it wrote. A failed run is a result
+// too: the agent looks at its steps and corrects the workflow.
+func (a *WorkflowHandler) ownWorkflowOutput(runID, state string, output map[string]any) workflow.FunctionOutput {
+	result := map[string]any{"runId": runID, "status": state}
+	if state == internalworkflow.StateFinished.String() {
+		result["output"] = output
+		return workflow.NewFunctionSuccessOutput(result)
+	}
+	if trace, err := a.traceRepo.FindByWorkflowID(runID); err == nil && trace.Error != nil {
+		result["error"] = *trace.Error
+	}
+	return workflow.NewFunctionSuccessOutput(result)
+}
+
 // --- Functions and approvals ---
 
 func (a *WorkflowHandler) runFunctionWait(w *agents.Wait) {
 	switch {
-	case w.State == agents.WaitAccepted && w.FunctionID == approval.RequestFullFunctionID:
+	case w.State == agents.WaitAccepted && asksPerson(w):
 		a.followApproval(w)
 	case w.State == agents.WaitRequested || w.Restartable:
 		a.startFunctionWait(w)
@@ -393,7 +419,7 @@ func (a *WorkflowHandler) startFunctionWait(w *agents.Wait) {
 		a.finishWait(w, failedOutput(err.Error()))
 		return
 	}
-	if w.FunctionID == approval.RequestFullFunctionID {
+	if asksPerson(w) {
 		if _, bound := args["onReject"]; !bound {
 			args["onReject"] = "continue" // the agent reads a refusal as an answer, not as a failure
 		}
@@ -404,8 +430,12 @@ func (a *WorkflowHandler) startFunctionWait(w *agents.Wait) {
 		a.lookLater(w.ExecID, agentStoreRetry, 0)
 		return
 	}
+	functionID := w.FunctionID
+	if functionID == system.TurnOnWorkflowFullFunctionID {
+		functionID = approval.RequestFullFunctionID
+	}
 	action := &workflowactions.RunFunctionAction{
-		ThreadID: w.ExecID.Thread(), FunctionID: w.FunctionID, FunctionExecID: w.ExecID, Args: args,
+		ThreadID: w.ExecID.Thread(), FunctionID: functionID, FunctionExecID: w.ExecID, Args: args,
 	}
 	msg := a.executeFunctionMessage(action)
 	if err := a.Send(WorkflowFuncPoolName(a.workflow.ID()), msg); err != nil {
@@ -444,11 +474,44 @@ func (a *WorkflowHandler) acceptWait(w *agents.Wait) {
 	if err := a.agentRepo.SetWaitState(context.Background(), w.ExecID, agents.WaitAccepted); err != nil {
 		a.Log().Error("failed to save agent wait %s as accepted: %s", w.ExecID, err)
 	}
-	if w.FunctionID == approval.RequestFullFunctionID {
+	if asksPerson(w) {
 		a.workflow.SetState(internalworkflow.StateSleeping)
 		a.persistWorkflowState()
 		a.followApproval(w)
 	}
+}
+
+// asksPerson reports whether a wait ends with the answer to an approval.
+func asksPerson(w *agents.Wait) bool {
+	return w.FunctionID == approval.RequestFullFunctionID || w.FunctionID == system.TurnOnWorkflowFullFunctionID
+}
+
+// turnOnWorkflow carries out the answer to an agent that asked to turn on a workflow it wrote
+// (ADR-0112). Only the stored approval counts, and not what a message says about it. It runs before
+// the call is closed, so a restart in between does it again.
+func (a *WorkflowHandler) turnOnWorkflow(w *agents.Wait, output workflow.FunctionOutput) (workflow.FunctionOutput, error) {
+	ap, err := a.approvalRepo.FindByExec(a.workflow.ID().String(), w.ExecID.String())
+	switch {
+	case errors.Is(err, repositories.ErrApprovalNotFound), err == nil && ap.Status == approval.StatusPending:
+		if output.Status == workflow.FunctionSuccess {
+			output = failedOutput("nobody answered yet")
+		}
+		return output, nil // nobody could be asked
+	case err != nil:
+		return output, err
+	}
+	result, err := ai.TurnOnWorkflow(a.agentWorkflows, w.Input, ap)
+	if err != nil {
+		return output, err
+	}
+	if ap.Status == approval.StatusApproved {
+		// The schedule would be seen a little later without this, which could miss its first start.
+		if err := a.Send(gen.Atom(actornames.CronSchedulerName), messaging.NewScheduleChangedMessage()); err != nil {
+			a.Log().Warning("failed to tell the scheduler about a new schedule: %s", err)
+		}
+	}
+	a.Log().Info("approval %s to turn on a workflow of an agent is %s", ap.ID, ap.Status)
+	return workflow.NewFunctionSuccessOutput(result), nil
 }
 
 // followApproval waits for the answer of a person, or delivers the one that is already there.

@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/open-source-cloud/fuse/internal/app/config"
 	"github.com/open-source-cloud/fuse/internal/messaging"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/pkg/objectstore"
 	"github.com/open-source-cloud/fuse/pkg/secrets"
@@ -60,6 +61,7 @@ func NewWorkflowHandlerFactory(
 	runEndNotifier services.RunEndNotifier,
 	agentRepository repositories.AgentRepository,
 	workerTasks *services.WorkerTaskService,
+	agentWorkflows ai.WorkflowStore,
 ) *WorkflowHandlerFactory {
 	startSlots := make(chan struct{}, maxConcurrentStarts)
 	return &WorkflowHandlerFactory{
@@ -89,6 +91,7 @@ func NewWorkflowHandlerFactory(
 				runEndNotifier:     runEndNotifier,
 				agentRepo:          agentRepository,
 				workerTasks:        workerTasks,
+				agentWorkflows:     agentWorkflows,
 			}
 		},
 	}
@@ -131,6 +134,7 @@ type (
 		failedNode, failReason string
 		agentRepo              repositories.AgentRepository
 		workerTasks            *services.WorkerTaskService
+		agentWorkflows         ai.WorkflowStore // the workflows that agents wrote
 
 		workflow       *internalworkflow.Workflow
 		executionTimer *ExecutionTimer
