@@ -78,6 +78,13 @@ func (b *MemoryBus) Unsubscribe(id SubscriptionID) error {
 	return nil
 }
 
+// HasSubscribers reports whether anyone listens for the given type
+func (b *MemoryBus) HasSubscribers(eventType string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subscribers[eventType]) > 0
+}
+
 // Close stops the event bus
 func (b *MemoryBus) Close() error {
 	b.cancel()

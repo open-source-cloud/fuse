@@ -213,6 +213,7 @@ var safeFunctions = map[string]bool{
 	"fuse/pkg/fiscal/read-any-xml": true,
 	"fuse/pkg/fiscal/read-xml":     true,
 	"fuse/pkg/logic/if":            true,
+	"system/start":                 true,
 	"fuse/pkg/logic/rand":          true,
 	"fuse/pkg/logic/sum":           true,
 	"fuse/pkg/logic/timer":         true,

@@ -6,6 +6,8 @@ const (
 	EventWorkflowCompleted = "workflow.completed"
 	EventWorkflowFailed    = "workflow.failed"
 	EventWorkflowCancelled = "workflow.cancelled"
+	// EventWorkflowEnded comes with each of the three above
+	EventWorkflowEnded     = "workflow.ended"
 	EventFunctionCompleted = "function.completed"
 	EventFunctionFailed    = "function.failed"
 )

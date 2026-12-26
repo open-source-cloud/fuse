@@ -114,4 +114,4 @@ Built on the sessions, memory and sub-agents of adk-go.
   BrasilAPI, AWS, GCP and Azure, plus packages generated from OpenAPI documents.
 - Agent2Agent (A2A): workflows call outside agents, and can be published as agents
   ([ADR-0063](adr/0063-agent2agent-protocol.md)).
-- Queue, e-mail and webhook triggers.
+- Queue, e-mail and webhook triggers, and workflows that start when another one ends.
