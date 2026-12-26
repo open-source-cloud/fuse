@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 )
 
@@ -39,7 +40,7 @@ func workflowsOperations() []operation {
 				if err != nil {
 					return payload{}, err
 				}
-				if params := reveal(c.input.Get("params")); params != nil {
+				if params := apikit.Reveal(c.input.Get("params")); params != nil {
 					// The API takes the event as JSON text inside the JSON body.
 					encoded, err := json.Marshal(params)
 					if err != nil {
@@ -206,7 +207,7 @@ func analyticsOperations() []operation {
 					return nil, err
 				}
 				// GraphQL reports a failed query with HTTP 200.
-				if failures, ok := lookup(answer, "errors").([]any); ok && len(failures) > 0 {
+				if failures, ok := apikit.Lookup(answer, "errors").([]any); ok && len(failures) > 0 {
 					return nil, newAPIError(r.status, r.body)
 				}
 				return c.outputsFrom(answer), nil
@@ -280,7 +281,7 @@ func apiRequest(c *call, r *request) error {
 		r.query.Set(name, fmt.Sprint(value))
 	}
 	r.body, r.contentType = nil, ""
-	if body := reveal(c.input.Get("body")); !isEmpty(body) {
+	if body := apikit.Reveal(c.input.Get("body")); !apikit.IsEmpty(body) {
 		var encoded payload
 		if text, ok := body.(string); ok && json.Valid([]byte(text)) {
 			encoded = payload{data: []byte(text), contentType: jsonType}
@@ -296,7 +297,7 @@ func apiRequest(c *call, r *request) error {
 func apiPath(c *call) (string, error) {
 	path := c.str("path")
 	if account := "{" + inputAccount + "}"; strings.Contains(path, account) {
-		id, err := c.expand(account)
+		id, err := apikit.Expand(account, c.str)
 		if err != nil {
 			return "", err
 		}

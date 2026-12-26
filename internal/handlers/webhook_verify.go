@@ -24,6 +24,8 @@ const (
 	defaultHMACPrefix      = "sha256="
 	defaultStripeHeader    = "Stripe-Signature"
 	defaultTokenHeader     = "X-Telegram-Bot-Api-Secret-Token" //nolint:gosec // a header name, not a credential
+	svixPrefix             = "Svix-"
+	standardPrefix         = "Webhook-"
 	defaultStripeTolerance = 300 * time.Second
 )
 
@@ -46,6 +48,9 @@ func verifyWebhook(cfg *internalworkflow.WebhookVerify, header http.Header, body
 	case internalworkflow.WebhookVerifyStripe:
 		name := headerOr(cfg.Header, defaultStripeHeader)
 		return name, verifyStripe(header.Get(name), body, secret, cfg.ToleranceSeconds, now)
+	case internalworkflow.WebhookVerifySvix:
+		name, _ := svixHeaders(header)
+		return name + "Signature", verifySvix(header, body, secret, cfg.ToleranceSeconds, now)
 	case internalworkflow.WebhookVerifyToken:
 		name := headerOr(cfg.Header, defaultTokenHeader)
 		if !constantTimeEqual(header.Get(name), secret) {
@@ -125,8 +130,28 @@ func verifyStripe(value string, body []byte, secret string, toleranceSeconds int
 			signatures = append(signatures, v)
 		}
 	}
+	if len(signatures) == 0 {
+		return errInvalidSignature
+	}
+	if err := checkAge(timestamp, toleranceSeconds, now); err != nil {
+		return err
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(timestamp + "."))
+	mac.Write(body)
+	expected := mac.Sum(nil)
+	for _, sig := range signatures {
+		if got, decodeErr := hex.DecodeString(sig); decodeErr == nil && hmac.Equal(expected, got) {
+			return nil
+		}
+	}
+	return errInvalidSignature
+}
+
+// checkAge refuses a signature that is too old or from the future, which stops a copied request.
+func checkAge(timestamp string, toleranceSeconds int, now time.Time) error {
 	unix, err := strconv.ParseInt(timestamp, 10, 64)
-	if err != nil || len(signatures) == 0 {
+	if err != nil {
 		return errInvalidSignature
 	}
 	tolerance := defaultStripeTolerance
@@ -136,12 +161,41 @@ func verifyStripe(value string, body []byte, secret string, toleranceSeconds int
 	if age := now.Sub(time.Unix(unix, 0)); age > tolerance || age < -tolerance {
 		return errStaleSignature
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(timestamp + "."))
+	return nil
+}
+
+// svixHeaders returns the prefix of the three headers and the id of the message. Svix names them
+// svix-id, svix-timestamp and svix-signature, and the Standard Webhooks specification webhook-id and
+// so on.
+func svixHeaders(header http.Header) (prefix, id string) {
+	if id := header.Get(svixPrefix + "Id"); id != "" {
+		return svixPrefix, id
+	}
+	if id := header.Get(standardPrefix + "Id"); id != "" {
+		return standardPrefix, id
+	}
+	return svixPrefix, ""
+}
+
+// verifySvix checks "v1,<base64> v1,<base64>" over "<id>.<timestamp>.<body>" with HMAC-SHA256. The key
+// is the base64 part of a secret that starts with whsec_.
+func verifySvix(header http.Header, body []byte, secret string, toleranceSeconds int, now time.Time) error {
+	prefix, id := svixHeaders(header)
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(secret), "whsec_"))
+	if err != nil || len(key) == 0 || id == "" {
+		return errInvalidSignature
+	}
+	timestamp := header.Get(prefix + "Timestamp")
+	if err := checkAge(timestamp, toleranceSeconds, now); err != nil {
+		return err
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(id + "." + timestamp + "."))
 	mac.Write(body)
 	expected := mac.Sum(nil)
-	for _, sig := range signatures {
-		if got, decodeErr := hex.DecodeString(sig); decodeErr == nil && hmac.Equal(expected, got) {
+	for _, signature := range strings.Fields(header.Get(prefix + "Signature")) {
+		version, encoded, _ := strings.Cut(signature, ",")
+		if got, err := base64.StdEncoding.DecodeString(encoded); version == "v1" && err == nil && hmac.Equal(expected, got) {
 			return nil
 		}
 	}

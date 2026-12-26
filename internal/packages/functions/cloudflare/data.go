@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/open-source-cloud/fuse/internal/packages/functions/apikit"
 	"github.com/open-source-cloud/fuse/internal/packages/functions/cloud"
 )
 
@@ -102,7 +103,7 @@ func kvOperations() []operation {
 }
 
 func kvValue(c *call) (payload, error) {
-	value, err := cloud.Body(reveal(c.input.Get("value")))
+	value, err := cloud.Body(apikit.Reveal(c.input.Get("value")))
 	if errors.Is(err, cloud.ErrNoBody) && c.str(inputFile) != "" {
 		value, err = c.files.Get(c.ctx, c.str(inputFile))
 	}
@@ -123,7 +124,7 @@ func kvValue(c *call) (payload, error) {
 	if err != nil {
 		return payload{}, fmt.Errorf("encode metadata: %w", err)
 	}
-	return form{fields: map[string]string{"metadata": string(encoded)}, field: "value", name: "value", contentType: defaultType, data: value}.payload()
+	return formPayload(apikit.Form{Fields: map[string]string{"metadata": string(encoded)}, Field: "value", Name: "value", ContentType: defaultType, Data: value})
 }
 
 func queueOperations() []operation {
@@ -186,7 +187,7 @@ func queueMessage(c *call) (payload, error) {
 	if err != nil {
 		return payload{}, err
 	}
-	for name, value := range queueBody(reveal(c.input.Get("body"))) {
+	for name, value := range queueBody(apikit.Reveal(c.input.Get("body"))) {
 		fields[name] = value
 	}
 	return jsonPayload(fields)
@@ -244,19 +245,19 @@ func pulledMessages(_ *call, r *response) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	pulled, _ := lookup(answer, "result.messages").([]any)
+	pulled, _ := apikit.Lookup(answer, "result.messages").([]any)
 	messages, leases := make([]any, 0, len(pulled)), make([]any, 0, len(pulled))
 	for _, m := range pulled {
-		kind, _ := lookup(m, "metadata.CF-Content-Type").(string)
-		lease := lookup(m, "lease_id")
+		kind, _ := apikit.Lookup(m, "metadata.CF-Content-Type").(string)
+		lease := apikit.Lookup(m, "lease_id")
 		messages = append(messages, map[string]any{
-			"id": lookup(m, "id"), "body": queueBodyOf(lookup(m, "body"), kind), "contentType": kind,
-			"attempts": lookup(m, "attempts"), "timestampMs": lookup(m, "timestamp_ms"), "leaseId": lease,
+			"id": apikit.Lookup(m, "id"), "body": queueBodyOf(apikit.Lookup(m, "body"), kind), "contentType": kind,
+			"attempts": apikit.Lookup(m, "attempts"), "timestampMs": apikit.Lookup(m, "timestamp_ms"), "leaseId": lease,
 		})
 		leases = append(leases, lease)
 	}
 	return map[string]any{
-		"messages": messages, "count": len(messages), "leaseIds": leases, "backlog": lookup(answer, "result.message_backlog_count"),
+		"messages": messages, "count": len(messages), "leaseIds": leases, "backlog": apikit.Lookup(answer, "result.message_backlog_count"),
 	}, nil
 }
 

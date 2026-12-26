@@ -32,6 +32,7 @@ answer again.
 | HTTP request with `POST` or `PATCH` | Header `Idempotency-Key` | Nothing, if the service knows it, as Stripe does. For another name, set `idempotencyHeader`: `X-Idempotency-Key` for Mercado Pago, `PayPal-Request-Id` for PayPal |
 | Function made from an OpenAPI document | The same, under the name that the document gives | Nothing |
 | E-mail through Resend | Header `Idempotency-Key` | Nothing. Resend remembers it for 24 hours |
+| Other [Resend functions](packages/resend.md#when-a-step-runs-again) | The same header, for replies, drafts and events | Use `save` instead of `create` for templates and contacts. Resend knows no key for the others |
 | E-mail over SMTP or Cloudflare | The same `Message-ID` | A second copy can still arrive. Some mailboxes hide it |
 | SQS and SNS, queues with `.fifo` | The deduplication id | Nothing. AWS remembers it for 5 minutes |
 | Azure Service Bus | The message id | Turn on duplicate detection on the queue |
@@ -98,6 +99,7 @@ payment that nobody wrote down could then be made again without a trace.
 
 Two replicas run workflows of three steps while the test kills a replica, or the database, with `kill -9`. Then it
 counts the runs that were lost, stayed open or ended twice, and the steps that ran too early or twice. The results are
-in [Capacity](CAPACITY.md#faults). CI also takes the database away for 5 and for 45 seconds, and replaces the replicas by
+in [Capacity](CAPACITY.md#faults). The same ran for four hours on a cloud with four replicas: 538,900 runs, none lost
+([result](CAPACITY.md#four-hours-on-a-cloud-with-faults)). CI also takes the database away for 5 and for 45 seconds, and replaces the replicas by
 a new version and back, on MySQL and PostgreSQL. [Every promise and its tests](../tests/behavior/catalog.go). The reasons are in [ADR-0105](adr/0105-no-step-before-the-commit.md) and
 [ADR-0106](adr/0106-step-keys.md).

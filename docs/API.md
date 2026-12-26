@@ -889,6 +889,9 @@ Routes are looked up on every request, so a schema saved on any replica is route
     `sha1`, `sha512`) and `encoding` (`hex`, `base64`). Covers GitHub, Meta and Shopify.
   - `stripe`: `t=<unix>,v1=<hex>` over `<t>.<body>`, rejected when older than
     `toleranceSeconds` (default 300).
+  - `svix`: the signature of [Svix](https://docs.svix.com) and Standard Webhooks, which Resend and many others use
+    (`svix-id`, `svix-timestamp`, `svix-signature`, or the same with `webhook-`). The secret starts with `whsec_`. A
+    message older than `toleranceSeconds` (default 300) is rejected, and one that is sent again starts no second run.
   - `token`: the `header` (default `X-Telegram-Bot-Api-Secret-Token`) must equal the secret.
   - `google`: the ID token that Google sends in `Authorization` (Pub/Sub push, Cloud Scheduler, Cloud
     Tasks, Eventarc). Needs `audience` and `serviceAccount`, both required, and no `secret`.
