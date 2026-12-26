@@ -71,6 +71,7 @@ type (
 		ExecID      workflow.ExecID
 		AwakeableID string
 		Timeout     time.Duration
+		Key         string
 		Filter      string
 	}
 

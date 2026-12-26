@@ -78,7 +78,7 @@ same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `
 `delete_schema`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
 `pause_schedule`, `resume_schedule`, `backfill_schedule`, `cancel_backfill`, `resolve_awakeable`,
-`upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`, and the ones that save, run or
+`resolve_by_key`, `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`, and the ones that save, run or
 cancel tests) needs `write`, and errors come back with the same codes as the REST API.
 
 When the engine runs without API keys, `/mcp` answers `403` to a request that arrives on loopback with
@@ -124,6 +124,7 @@ same machine, turn the keys on.
 | `query_data_table` | `POST /v1/data-tables/{table}/query` |
 | `list_awakeables` | `GET /v1/workflows/{workflowID}/awakeables` |
 | `resolve_awakeable` | `POST /v1/awakeables/{awakeableID}/resolve` |
+| `resolve_by_key` | `POST /v1/awakeables/resolve` |
 | `list_test_sets` | `GET /v1/test-sets` |
 | `get_test_set` | `GET /v1/test-sets/{testSetID}` |
 | `save_test_set` | `PUT /v1/test-sets/{testSetID}` |
@@ -1014,7 +1015,7 @@ no API key: the token in the address is the credential. Opening it changes nothi
 ## Awakeables (`system/wait`)
 
 A `system/wait` node puts the workflow to sleep until someone resolves its awakeable, or until its
-timeout passes.
+timeout passes. [Wait for an answer](WAITING-FOR-ANSWERS.md) shows how to use it with people.
 
 **`GET /v1/workflows/{workflowID}/awakeables`** lists what the workflow is waiting on now, oldest
 first. The list is empty when it waits on nothing. An unknown workflow answers `404`.
@@ -1034,17 +1035,48 @@ first. The list is empty when it waits on nothing. An unknown workflow answers `
 }
 ```
 
-`deadlineAt` is left out when the wait has no timeout. The awakeable keeps its ID and its deadline
+`deadlineAt` is left out when the wait has no timeout, and `key` and `filter` are there when the wait has them. The awakeable keeps its ID and its deadline
 when the engine restarts.
 
 **`POST /v1/awakeables/{awakeableID}/resolve`** continues the workflow. The node outputs `data`.
-An awakeable that was already resolved, timed out or cancelled answers `400`.
+An awakeable that was already resolved, timed out or cancelled answers `400`, and so does `data` that the
+`filter` of the wait refuses. The wait then goes on.
 
 ```bash
 curl -X POST "http://localhost:9090/v1/awakeables/$AWAKEABLE_ID/resolve" \
   -H "Content-Type: application/json" \
   -d '{"data":{"approved":true}}'
 ```
+
+**`POST /v1/awakeables/resolve`** continues the workflow that waits for a `key`, when you do not know the ID.
+
+```bash
+curl -X POST "http://localhost:9090/v1/awakeables/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{"key":"order:123","data":{"approved":true},"idempotencyKey":"message-987"}'
+```
+
+```json
+{
+  "items": [
+    {
+      "workflowId": "550e8400-e29b-41d4-a716-446655440000",
+      "awakeableId": "0b0f3c1e-7f55-4f0a-9d8c-2f9a7c1d6e11",
+      "status": "resolved"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `key` | Text or a number. Required |
+| `data` | What the wait outputs, an object |
+| `environment` | Where the workflows run. Empty is the default of the server |
+| `all` | Resolve every wait for the key. Otherwise only the one that began last |
+| `idempotencyKey` | The same request again answers the same waits, and no other |
+
+When no workflow waits for the key, or no filter accepts the data, the answer is `404`.
 
 ---
 

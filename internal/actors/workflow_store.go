@@ -103,13 +103,18 @@ func (a *WorkflowHandler) persistJournal() {
 // workflow goes on.
 func (a *WorkflowHandler) storeOrLog(what string, write func() error) {
 	err := a.store(write)
-	switch {
-	case err == nil:
-	case errors.Is(err, errOwnedElsewhere), errors.Is(err, errEngineStops):
-		a.leave(err)
-	default:
+	if err != nil && !a.leaves(err) {
 		a.Log().Error("failed to store the %s of workflow %s: %s", what, a.workflow.ID(), err)
 	}
+}
+
+// leaves stops this instance when err says that the workflow goes on elsewhere or later.
+func (a *WorkflowHandler) leaves(err error) bool {
+	if !errors.Is(err, errOwnedElsewhere) && !errors.Is(err, errEngineStops) {
+		return false
+	}
+	a.leave(err)
+	return true
 }
 
 // store makes a write, again and again while the storage does not answer. Before each try it makes sure

@@ -1,0 +1,83 @@
+{
+  "id": "message-received-example",
+  "name": "Give a message to the workflow that waits for it",
+  "nodes": [
+    {
+      "id": "start",
+      "function": "fuse/pkg/debug/nil"
+    },
+    {
+      "id": "deliver",
+      "function": "system/resume"
+    },
+    {
+      "id": "delivered",
+      "function": "fuse/pkg/data/transform"
+    },
+    {
+      "id": "new-conversation",
+      "function": "fuse/pkg/data/transform"
+    }
+  ],
+  "edges": [
+    {
+      "id": "message",
+      "from": "start",
+      "to": "deliver",
+      "input": [
+        {
+          "source": "flow",
+          "variable": "start.from",
+          "mapTo": "key"
+        },
+        {
+          "source": "flow",
+          "variable": "start.message",
+          "mapTo": "data"
+        }
+      ]
+    },
+    {
+      "id": "somebody-waited",
+      "from": "deliver",
+      "to": "delivered",
+      "conditional": {
+        "name": "resumed",
+        "value": true
+      },
+      "input": [
+        {
+          "source": "flow",
+          "variable": "deliver.workflowIds",
+          "mapTo": "data"
+        },
+        {
+          "source": "schema",
+          "value": "\"Given to \" + join(data, \", \")",
+          "mapTo": "expression"
+        }
+      ]
+    },
+    {
+      "id": "nobody-waited",
+      "from": "deliver",
+      "to": "new-conversation",
+      "conditional": {
+        "name": "nobody",
+        "value": false
+      },
+      "input": [
+        {
+          "source": "flow",
+          "variable": "start.message",
+          "mapTo": "data"
+        },
+        {
+          "source": "schema",
+          "value": "\"New conversation: \" + data.text",
+          "mapTo": "expression"
+        }
+      ]
+    }
+  ]
+}

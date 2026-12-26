@@ -176,6 +176,14 @@ func TestClient_Endpoints(t *testing.T) {
 			method: http.MethodPost, path: "/v1/awakeables/awk-1/resolve", wantBody: `{"data":{"approved":true}}`,
 		},
 		{
+			name: "ResolveByKey",
+			call: func(c *fuse.Client) error {
+				_, err := c.ResolveByKey(context.Background(), fuse.ResolveByKeyRequest{Key: "order:1", Data: map[string]any{"paid": true}})
+				return err
+			},
+			method: http.MethodPost, path: "/v1/awakeables/resolve", wantBody: `{"key":"order:1","data":{"paid":true}}`,
+		},
+		{
 			name:   "ListApprovals",
 			call:   func(c *fuse.Client) error { _, err := c.ListApprovals(context.Background(), "wf-1"); return err },
 			method: http.MethodGet, path: "/v1/workflows/wf-1/approvals",

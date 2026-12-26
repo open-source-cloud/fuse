@@ -80,7 +80,7 @@ func contractTestAwakeableRepository(t *testing.T, newRepo func() repositories.A
 		})
 		require.NoError(t, err)
 
-		err = repo.Resolve("awk-pending-2", map[string]any{"done": true})
+		err = repo.Resolve("awk-pending-2", map[string]any{"done": true}, "")
 		require.NoError(t, err)
 
 		pending, err := repo.FindPending(wfID.String())
@@ -100,7 +100,7 @@ func contractTestAwakeableRepository(t *testing.T, newRepo func() repositories.A
 		})
 		require.NoError(t, err)
 
-		err = repo.Resolve("awk-resolve-1", map[string]any{"approved": true})
+		err = repo.Resolve("awk-resolve-1", map[string]any{"approved": true}, "")
 		require.NoError(t, err)
 
 		found, err := repo.FindByID("awk-resolve-1")
@@ -124,12 +124,12 @@ func contractTestAwakeableRepository(t *testing.T, newRepo func() repositories.A
 		require.NoError(t, err)
 		assert.Equal(t, internalworkflow.AwakeableTimedOut, found.Status)
 		assert.ErrorIs(t, repo.Close("awk-close-1", internalworkflow.AwakeableCancelled), repositories.ErrAwakeableNotFound)
-		assert.ErrorIs(t, repo.Resolve("awk-close-1", nil), repositories.ErrAwakeableNotFound)
+		assert.ErrorIs(t, repo.Resolve("awk-close-1", nil, ""), repositories.ErrAwakeableNotFound)
 	})
 
 	t.Run("Resolve returns error for nonexistent awakeable", func(t *testing.T) {
 		repo := newRepo()
-		err := repo.Resolve("nonexistent-awk", map[string]any{})
+		err := repo.Resolve("nonexistent-awk", map[string]any{}, "")
 		assert.ErrorIs(t, err, repositories.ErrAwakeableNotFound)
 	})
 }

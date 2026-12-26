@@ -35,6 +35,7 @@ var interceptedOrAsyncFunctionIDs = map[string]struct{}{
 	system.WaitFullFunctionID:                            {}, // intercepted
 	system.SubWorkflowFullFunctionID:                     {}, // intercepted
 	system.ForEachFullFunctionID:                         {}, // intercepted
+	system.ResumeFullFunctionID:                          {}, // intercepted
 	logic.PackageID + "/" + logic.TimerFunctionID:        {}, // async (delivers via Finish)
 	fiscal.PackageID + "/" + fiscal.ReadAnyXMLFunctionID: {}, // async (delivers via Finish)
 	// mcp functions take the server url and token as input: a model must not choose which

@@ -88,7 +88,7 @@ func systemNodeCases() []systemNodeCase {
 			name: "wait", function: system.WaitFullFunctionID,
 			finish: func(t *testing.T, f *waitFixture, h *WorkflowHandler, _ *waitProcess) {
 				awakeable := f.onlyPending(t)
-				require.NoError(t, f.awakeableRepo.Resolve(awakeable.ID, nil))
+				require.NoError(t, f.awakeableRepo.Resolve(awakeable.ID, nil, ""))
 				require.NoError(t, h.handleMsgAwakeableResolved(resolvedMessage(awakeable, nil)))
 			},
 		},

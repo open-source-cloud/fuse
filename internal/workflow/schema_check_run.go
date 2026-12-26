@@ -290,6 +290,29 @@ func (c *schemaChecker) checkConditions() {
 	}
 }
 
+// checkWaits warns about the key and the filter of a wait that fail its step.
+func (c *schemaChecker) checkWaits() {
+	for _, edge := range c.edges {
+		function := c.nodes[edge.To].Function
+		for i, mapping := range edge.Input {
+			if mapping.Source != SourceSchema {
+				continue
+			}
+			var err error
+			switch {
+			case mapping.MapTo == "key" && (function == system.WaitFullFunctionID || function == system.ResumeFullFunctionID):
+				_, err = WaitKey(mapping.Value)
+			case mapping.MapTo == "filter" && function == system.WaitFullFunctionID:
+				filter, _ := mapping.Value.(string)
+				err = CheckWaitFilter(filter)
+			}
+			if err != nil {
+				c.warn(ProblemInvalidWait, fmt.Sprintf("%s.input[%d].value", edge.path, i), "the step fails: %s", err)
+			}
+		}
+	}
+}
+
 func (c *schemaChecker) checkCondition(edge checkedEdge, source *packages.FunctionMetadata, path string) {
 	switch edge.Conditional.Type {
 	case ConditionDefault:

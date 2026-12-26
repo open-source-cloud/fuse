@@ -107,6 +107,8 @@ func (h *ListAwakeablesHandler) pendingAwakeables(wf *workflow.Workflow) ([]dtos
 			NodeID:      nodeIDs[awakeable.ExecID.String()],
 			ExecID:      awakeable.ExecID.String(),
 			CreatedAt:   awakeable.CreatedAt,
+			Key:         awakeable.Key,
+			Filter:      awakeable.Filter,
 		}
 		if awakeable.Timeout > 0 {
 			deadline := awakeable.DeadlineAt
