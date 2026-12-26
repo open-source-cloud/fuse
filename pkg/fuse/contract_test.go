@@ -173,6 +173,7 @@ func TestContract_TypesMatchEngineJSONFields(t *testing.T) {
 		{fuse.Parameter{}, dtos.ParameterSchemaDTO{}},
 		{fuse.PackageList{}, dtos.PackageListResponse{}},
 		{fuse.RegisterPackageResponse{}, dtos.RegisterPackageResponse{}},
+		{fuse.DeletePackageResponse{}, dtos.DeletePackageResponse{}},
 		{fuse.HTTPOperation{}, pkgworkflow.HTTPOperation{}},
 		{fuse.HTTPParameter{}, pkgworkflow.HTTPParameter{}},
 		{fuse.HTTPRequestBody{}, pkgworkflow.HTTPRequestBody{}},

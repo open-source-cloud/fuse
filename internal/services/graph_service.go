@@ -158,11 +158,15 @@ func (gs *DefaultGraphService) SetActiveVersion(schemaID string, version int) er
 	if err := gs.refuseDeleted(schemaID); err != nil {
 		return err
 	}
-	_, err := gs.graphRepo.FindByIDAndVersion(schemaID, version)
+	graph, err := gs.graphRepo.FindByIDAndVersion(schemaID, version)
 	if err != nil {
 		if errors.Is(err, repositories.ErrSchemaVersionNotFound) {
 			return repositories.ErrSchemaVersionNotFound
 		}
+		return err
+	}
+	// An old version can use a package that was deleted since.
+	if err := gs.EnsureNodeMetadata(graph); err != nil {
 		return err
 	}
 	return gs.graphRepo.SetActiveVersion(schemaID, version)

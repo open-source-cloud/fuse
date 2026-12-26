@@ -91,6 +91,9 @@ func (h *ActivateSchemaVersionHandler) HandlePost(from gen.PID, w http.ResponseW
 		if errors.Is(err, repositories.ErrGraphNotFound) {
 			return h.SendNotFound(w, "schema not found", EmptyFields)
 		}
+		if isInvalidSchema(err) {
+			return h.SendBadRequest(w, err, []string{"version"})
+		}
 		return h.SendInternalError(w, err)
 	}
 

@@ -75,7 +75,7 @@ To connect Claude Code, Codex, Gemini or Cursor, use [`fuse mcp install`](CLI.md
 
 Connecting needs a key with the `read` scope. Each tool runs the matching REST call with the
 same key, so a tool that changes something (`upsert_schema`, `disable_schema`, `enable_schema`,
-`delete_schema`, `trigger_workflow`,
+`delete_schema`, `delete_package`, `trigger_workflow`,
 `cancel_workflow`, `retry_workflow`, `replay_workflow`, `replay_workflows`, `cancel_replay_batch`,
 `pause_schedule`, `resume_schedule`, `backfill_schedule`, `cancel_backfill`, `resolve_awakeable`,
 `resolve_by_key`, `upsert_data_model`, `create_data_model_from_sql`, `upsert_data_table`, and the ones that save, run or
@@ -115,6 +115,7 @@ same machine, turn the keys on.
 | `cancel_backfill` | `POST /v1/schemas/{schemaID}/schedule/backfills/{backfillID}/cancel` |
 | `list_packages` | `GET /v1/packages` |
 | `get_package` | `GET /v1/packages/{packageID}` |
+| `delete_package` | `DELETE /v1/packages/{packageID}` |
 | `list_data_models` | `GET /v1/data-models` |
 | `get_data_model` | `GET /v1/data-models/{model}` |
 | `upsert_data_model` | `PUT /v1/data-models/{model}` |
@@ -321,6 +322,7 @@ the user is and which `threadId` they may use, and call Fuse from there.
 | `WORKFLOW_ENDED` | 409 | A cancel of a workflow that already finished or failed |
 | `WORKFLOW_DISABLED` | 409 | A new execution of a workflow that is [turned off](#turn-a-workflow-off-and-on) |
 | `WORKFLOW_IN_USE` | 409 | A [delete](#delete-a-workflow) of a workflow that others start. `fields` has their ids |
+| `PACKAGE_IN_USE` | 409 | A [delete](#delete-a-package) of a package that workflows need. `fields` has their ids |
 | `WORKFLOW_UNDONE` | 409 | A retry of the failed step of a workflow that [undid](UNDO.md) its steps |
 | `INTERNAL_SERVER_ERROR` | 500 | Unexpected server error |
 
@@ -755,6 +757,23 @@ Request/response shapes follow handler and Swagger definitions; see `/docs` for 
 
 `validations` of a parameter describe its values for people and tools. `["in=asc,desc"]` lists the only values it takes, and
 the SDKs make types from it. The engine does not check them: the function does.
+
+### Delete a package
+
+**`DELETE /v1/packages/{packageID}`**
+
+Removes a package that you registered or imported, and answers `{"packageId": "acme/erp"}`. The other
+replicas forget it within `HA_CLAIM_SWEEP_INTERVAL`. A built-in package (`fuse/...` or `system`) answers `400`.
+
+The answer is `409` with `PACKAGE_IN_USE`, and nothing changes, while:
+
+- a saved workflow has a step of the package, the undo of a step, or an agent tool of it named in
+  `allowedTools` or `toolBindings`;
+- a workflow with executions that did not end has it in any of its versions, also when the workflow was
+  deleted. Wait for them, or cancel them.
+
+Change or [delete](#delete-a-workflow) those workflows first. After that, past executions that
+used the package can still be read. A rollback to a version that uses it, or activating one, answers `400`.
 
 ### Import a package from OpenAPI
 

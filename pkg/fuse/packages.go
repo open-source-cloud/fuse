@@ -40,6 +40,16 @@ func (c *Client) ListPackages(ctx context.Context) (*PackageList, error) {
 	return &out, nil
 }
 
+// DeletePackage deletes a package (DELETE /v1/packages/{packageID}). While a workflow uses it, the error
+// has the code CodePackageInUse.
+func (c *Client) DeletePackage(ctx context.Context, packageID string) (*DeletePackageResponse, error) {
+	var out DeletePackageResponse
+	if err := c.do(ctx, http.MethodDelete, pathEscape("v1", "packages", packageID), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ImportOpenAPI turns an OpenAPI 3.x document into a package with one "rest" function per
 // operation (POST /v1/packages/openapi). With DryRun the package is returned but not saved.
 func (c *Client) ImportOpenAPI(ctx context.Context, req ImportOpenAPIRequest) (*ImportOpenAPIResponse, error) {

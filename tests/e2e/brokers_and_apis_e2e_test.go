@@ -225,6 +225,7 @@ func TestE2E_feature_openapi_sendsAStoredFileWithItsOwnToken(t *testing.T) {
 	c := featureClient(t)
 	_, err := c.ImportOpenAPI(t.Context(), fuse.ImportOpenAPIRequest{PackageID: "e2e/archive", Spec: json.RawMessage(fmt.Sprintf(uploadAPI, address))})
 	require.NoError(t, err)
+	deletePackageAfter(t, c, "e2e/archive")
 	_, err = c.UpsertCredential(t.Context(), "e2e-archive", "", fuse.UpsertCredentialRequest{
 		Type: "oauth", Fields: map[string]string{"clientId": "archive", "clientSecret": secret},
 	})

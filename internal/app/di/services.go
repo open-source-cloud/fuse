@@ -113,6 +113,7 @@ var ServicesModule = fx.Module(
 		contract.NewChecker,
 		provideGraphService,
 		services.NewPackageService,
+		services.NewPackageRemover,
 		services.NewOpenAPIImportService,
 		services.NewEnvironmentService,
 		services.NewCredentialService,
