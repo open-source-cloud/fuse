@@ -125,7 +125,7 @@ func (s slowTool) describe(functionID string, fn *LoadedFunction, bound map[stri
 			params = append(params, p)
 		}
 	}
-	return ai.ToolDescriptor{
+	return withOutputs(ai.ToolDescriptor{
 		FunctionID:  functionID,
 		MangledName: ai.MangleToolName(functionID),
 		Description: s.description,
@@ -133,5 +133,5 @@ func (s slowTool) describe(functionID string, fn *LoadedFunction, bound map[stri
 		OptIn:       true,
 		Slow:        true,
 		Restartable: s.restartable,
-	}
+	}, fn)
 }

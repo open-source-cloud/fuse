@@ -48,7 +48,7 @@ func TestAgentOptions_ResolveCredentialAndCallServer(t *testing.T) {
 	scope := secrets.Scope{Environment: "prod"}
 	require.NoError(t, store.Set(ctx, scope, secrets.CredentialSecretName("echo", "url"), srv.URL))
 	require.NoError(t, store.Set(ctx, scope, secrets.CredentialSecretName("echo", "token"), "tok"))
-	opts := agentOptions(store, nil, nil)
+	opts := agentOptions(InternalOptions{Secrets: store})
 
 	url, err := opts.Refs.ResolveRefs(ctx, "prod", "{{credential:echo.url}}")
 	require.NoError(t, err)
@@ -71,5 +71,5 @@ func TestAgentOptions_ResolveCredentialAndCallServer(t *testing.T) {
 }
 
 func TestAgentOptions_NoStoreTurnsMCPOff(t *testing.T) {
-	assert.Equal(t, ai.Options{}, agentOptions(nil, nil, nil))
+	assert.Equal(t, ai.Options{}, agentOptions(InternalOptions{}))
 }

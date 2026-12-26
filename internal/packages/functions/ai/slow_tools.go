@@ -42,6 +42,9 @@ type slowCall struct {
 	bound map[string]any
 	// contextID is the conversation with another agent, for a call that asks one.
 	contextID string
+	// prepare turns the arguments of a call into the inputs of a function whose bound inputs depend on
+	// them. Only the workflows an agent wrote need it.
+	prepare func(args map[string]any) (input, bound map[string]any, err error)
 	// secrets are removed from what goes back to the model.
 	secrets []string
 }
@@ -54,6 +57,7 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		Call: call, ExecID: workflow.NewExecID(call.Run.ExecID.Thread()), FunctionID: t.slow.functionID,
 		State: agents.WaitRequested, Restartable: t.slow.restartable,
 	}
+	bound := t.slow.bound
 	var err error
 	switch t.slow.functionID {
 	case system.SleepFullFunctionID:
@@ -78,11 +82,15 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		if offered, err = askInput(call, w.ExecID, t.slow.contextID, offered); err != nil {
 			return w, err
 		}
+	case system.AgentWorkflowFullFunctionID:
+		w.Reference = workflow.NewID().String()
+		if offered, bound, err = t.slow.prepare(offered); err != nil {
+			return w, err
+		}
 	}
 	if w.Input, err = json.Marshal(offered); err != nil {
 		return w, fmt.Errorf("encode arguments: %w", err)
 	}
-	bound := t.slow.bound
 	if bound == nil {
 		bound = map[string]any{}
 	}

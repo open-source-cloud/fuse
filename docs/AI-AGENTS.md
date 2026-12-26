@@ -186,6 +186,44 @@ To let an agent choose the next step of a process, offer each step as a workflow
 `toolBindings`. To ask an agent outside this engine, see [a2a](packages/a2a.md). The reasons are in
 [ADR-0073](adr/0073-agents-ask-other-agents.md).
 
+## Agents that write workflows
+
+An agent can write workflows of its own, run them, read why a run failed, correct them and run them again. You
+say what you want, and it builds it. This is off until the node has `workflows`:
+
+```json
+{ "source": "schema", "mapTo": "workflows", "value": { "timeout": "30m", "maxRuns": 20 } }
+```
+
+Both fields are optional, and `{}` turns it on. `timeout` is the longest one run of such a workflow may take
+(`10m` by default, up to `720h`). `maxRuns` is how many runs the agent may start in one run of its own (20 by
+default, up to 200).
+
+| Tool | What the agent does with it |
+| --- | --- |
+| `workflow_steps` | Finds the functions it can use, with their inputs, outputs and edges |
+| `workflow_save` | Saves a workflow or a new version, and reads what is wrong with it |
+| `workflow_list`, `workflow_read`, `workflow_delete` | Looks after the workflows it wrote |
+| `workflow_run` | Runs one and waits for its end. `sameInputAs` repeats an earlier run with the current version |
+| `workflow_runs`, `workflow_run_details` | Sees its runs, and what each step got and gave |
+
+What it cannot do:
+
+- **Use anything it does not have as a tool.** The steps are the functions of `allowedTools` and `toolBindings`,
+  plus the ones that only choose, repeat, wait or compute (`if`, `foreach`, `sleep`, and the data, statistics and
+  analysis packages). Always write `allowedTools`: without it, the agent and its workflows get every common tool.
+- **See or choose a credential.** A step uses a binding by its name, and the engine fills in the bound inputs.
+- **Make a workflow start by itself.** No schedule, webhook or chat. To put one to work, a person edits it.
+- **Change a workflow that a person edited.** From the first edit it is yours, and the agent leaves it alone.
+
+An owner has up to 20 workflows, of up to 50 nodes each. The owner is the `memory` of the node or, without one,
+its `conversation`, so a person does not see what an agent wrote for another. The ids start with `agent-`, and
+each version says which run wrote it. The runs send no failure notices.
+
+A workflow can call a tool many more times than the agent would, for example once for each item of a long list.
+Do not give the agent a tool that must not be called often. The reasons are in
+[ADR-0112](adr/0112-agents-write-workflows.md).
+
 ## When the engine restarts
 
 With MySQL or PostgreSQL, a run is saved as it goes. After a crash or a deploy, any replica continues

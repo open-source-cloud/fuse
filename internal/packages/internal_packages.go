@@ -104,6 +104,8 @@ type InternalOptions struct {
 	Agents agents.Store
 	// Live shows the answers of conversations while they are written (ADR-0072)
 	Live *agents.Live
+	// AgentWorkflows keeps the workflows that agents write (ADR-0112)
+	AgentWorkflows ai.WorkflowStore
 	// DataModels finds the saved data models (ADR-0060)
 	DataModels *datamodel.Registry
 	// A2A configures the a2a package, which calls agents outside the engine (ADR-0063)
@@ -140,7 +142,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts.Secrets, opts.Agents, opts.Live),
+		agent:       agentOptions(opts),
 		approvals:   opts.Approvals,
 		dataModels:  opts.DataModels,
 		a2a:         opts.A2A,

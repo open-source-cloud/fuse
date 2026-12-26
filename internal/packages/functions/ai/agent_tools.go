@@ -35,10 +35,12 @@ type agentTool struct {
 	// running them twice has the effect of running them once.
 	repeatable bool
 	// slow is set for a tool the engine runs while the agent is stopped.
-	slow  *slowCall
-	call  func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
-	trace *agentTrace
-	saved *agentRun
+	slow *slowCall
+	// function is set for a Fuse function, and not for the tools of an MCP server or of the agent itself.
+	function *ToolDescriptor
+	call     func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
+	trace    *agentTrace
+	saved    *agentRun
 }
 
 // Name returns the name the model calls the tool by.
@@ -176,6 +178,7 @@ func (e *agentExecutor) addFunctionTool(d ToolDescriptor) *agentTool {
 		description: d.Description,
 		parameters:  d.Parameters,
 		repeatable:  d.Repeatable,
+		function:    &d,
 		call:        e.functionCall(d.FunctionID, d.MangledName),
 		trace:       e.trace,
 		saved:       e.saved,

@@ -22,6 +22,8 @@ type Options struct {
 	Agents agents.Store
 	// Live shows the answers of conversations while they are written (ADR-0072).
 	Live *agents.Live
+	// Workflows keeps the workflows that agents write (ADR-0112).
+	Workflows WorkflowStore
 }
 
 // New creates a new ai Package. The LLM provider registry is closed over by the

@@ -75,6 +75,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
 				{Name: "agents", Type: "array", Required: false, Description: "Optional other agents this one may ask: a list of {schemaId, name, description}. Each is a workflow that takes message and contextId from its trigger and hands them to its own ai/agent node. name and description are what the model reads. The two agents share a conversation as long as this one's (ADR-0073)"},
+				{Name: "workflows", Type: "map", Required: false, Description: "Optional. Lets the agent write workflows of its own, run them, read their runs and correct them: an object {timeout, maxRuns}, which may be empty. timeout is the longest a run of such a workflow may take (default 10m, max 720h), maxRuns how many it may start in one run of the agent (default 20, max 200). Such a workflow can use only what the agent has as a tool, through allowedTools and toolBindings, and functions that choose, repeat, wait or compute. It never starts by itself (ADR-0112)"},
 				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the final output is a validated object matching this schema (ADR-0030)"},
 			},
 			Edges: workflow.InputEdgeMetadata{
@@ -118,6 +119,10 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		if err != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
 		}
+		writes, err := parseWorkflowsConfig(input)
+		if err != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
+		}
 		timeout, err := parseAgentTimeout(input.GetStr("timeout"))
 		if err != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
@@ -145,6 +150,12 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		}
 		allowed, modelName := allowedToolSet(input), input.GetStr("model")
 		conversationID, memoryID := input.GetStr("conversation"), input.GetStr("memory")
+		if writes != nil {
+			executor.workflows = &workflowWriter{
+				store: opts.Workflows, config: *writes, schemaID: execInfo.SchemaID, runID: execInfo.WorkflowID.String(),
+				environment: execInfo.Environment, prefix: ownerPrefix(execInfo.Environment, execInfo.SchemaID, memoryID, conversationID),
+			}
+		}
 
 		// Provider resolution and the reasoning loop run in their own goroutine and report back
 		// via Finish so the WorkflowFunc pool worker is freed immediately (mirrors ai/chat).
@@ -243,6 +254,7 @@ type agentExecutor struct {
 	saved        *agentRun
 	chat         *agentConversation // nil without a conversation
 	memory       *agentMemory       // nil without a memory
+	workflows    *workflowWriter    // nil when the agent may not write workflows
 
 	maxContextTokens int
 	contextStrategy  string
@@ -255,6 +267,9 @@ type agentExecutor struct {
 // an outputSchema, the validated object.
 func (e *agentExecutor) run(ctx context.Context, task string) (any, error) {
 	if err := e.loadBoundTools(ctx); err != nil {
+		return nil, err
+	}
+	if err := e.addWorkflowTools(); err != nil {
 		return nil, err
 	}
 	if err := e.loadMCPTools(ctx); err != nil {

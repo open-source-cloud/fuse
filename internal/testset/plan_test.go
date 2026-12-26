@@ -49,6 +49,7 @@ func TestCheckAgent(t *testing.T) {
 		"not a name":       {map[string]any{"allowedTools": []any{1}}, false},
 		"mcp server":       {map[string]any{"allowedTools": sum, "mcpServers": []any{"x"}}, false},
 		"bound tool":       {map[string]any{"allowedTools": sum, "toolBindings": []any{map[string]any{}}}, false},
+		"own workflows":    {map[string]any{"allowedTools": sum, "workflows": map[string]any{}}, false},
 		"odd bindings":     {map[string]any{"allowedTools": sum, "toolBindings": "x"}, false},
 	}
 	for name, tt := range tests {

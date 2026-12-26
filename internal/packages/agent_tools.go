@@ -130,14 +130,14 @@ func (a *AgentToolRegistry) ListTools() []ai.ToolDescriptor {
 					params = append(params, p)
 				}
 			}
-			tools = append(tools, ai.ToolDescriptor{
+			tools = append(tools, withOutputs(ai.ToolDescriptor{
 				FunctionID:  fullID,
 				MangledName: ai.MangleToolName(fullID),
 				Description: fmt.Sprintf("FUSE function %s", fullID),
 				Parameters:  ai.ParameterSchemaToJSONSchema(params),
 				OptIn:       isOptInTool(fullID, fn),
 				Repeatable:  fn.Metadata.Repeatable,
-			})
+			}, fn))
 		}
 	}
 	return tools
@@ -238,13 +238,13 @@ func (a *AgentToolRegistry) BoundTool(functionID string, bound []string) (ai.Too
 			params = append(params, p)
 		}
 	}
-	return ai.ToolDescriptor{
+	return withOutputs(ai.ToolDescriptor{
 		FunctionID:  functionID,
 		MangledName: ai.MangleToolName(functionID),
 		Description: fmt.Sprintf("FUSE function %s", functionID),
 		Parameters:  ai.ParameterSchemaToJSONSchema(params),
 		Repeatable:  fn.Metadata.Repeatable,
-	}, nil
+	}, fn), nil
 }
 
 func (a *AgentToolRegistry) findFunction(functionID string) (*LoadedFunction, error) {

@@ -17,6 +17,7 @@ import (
 
 type fakeToolRegistry struct {
 	descriptors []ToolDescriptor
+	steps       []ToolDescriptor
 	bindable    map[string]ToolDescriptor // function id -> descriptor offered when bound
 	boundNames  map[string][]string
 	invoke      func(string, *workflow.ExecutionInfo) (workflow.FunctionResult, error)
@@ -24,6 +25,8 @@ type fakeToolRegistry struct {
 }
 
 func (f *fakeToolRegistry) ListTools() []ToolDescriptor { return f.descriptors }
+
+func (f *fakeToolRegistry) WorkflowSteps() []ToolDescriptor { return f.steps }
 
 func (f *fakeToolRegistry) BoundTool(id string, bound []string) (ToolDescriptor, error) {
 	d, ok := f.bindable[id]
