@@ -40,9 +40,17 @@ type agentTool struct {
 	function *ToolDescriptor
 	// hidden is true for a tool that the model reads only after it found it.
 	hidden bool
-	call   func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
-	trace  *agentTrace
-	saved  *agentRun
+	// group is what tool_find calls the tools of an account.
+	group string
+	// savesTo is the input that names the file the function saves.
+	savesTo string
+	// outside is set for a tool of an MCP server that may change something there.
+	outside bool
+	// asks returns what a person has to agree to before a call, or nil. It is set only with confirm.
+	asks  func(args map[string]any) *personQuestion
+	call  func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
+	trace *agentTrace
+	saved *agentRun
 }
 
 // Name returns the name the model calls the tool by.
@@ -51,8 +59,8 @@ func (t *agentTool) Name() string { return t.name }
 // Description returns what the model reads about the tool.
 func (t *agentTool) Description() string { return t.description }
 
-// IsLongRunning tells adk-go to stop the run after a turn that calls the tool.
-func (t *agentTool) IsLongRunning() bool { return t.slow != nil }
+// IsLongRunning tells adk-go to stop the run after a turn that calls the tool, because the call may have to wait.
+func (t *agentTool) IsLongRunning() bool { return t.slow != nil || t.asks != nil }
 
 // DefersResponse lets a call stay without an answer: a slow one, or one held back behind it.
 func (t *agentTool) DefersResponse() bool { return true }
@@ -140,12 +148,17 @@ func (e *agentExecutor) onToolError(_ agent.Context, t tool.Tool, args map[strin
 
 // functionCall returns the call of a Fuse function. Bound inputs (issue #159) are merged after the
 // model wrote its arguments and never reach the step trace.
-func (e *agentExecutor) functionCall(id, name string) func(context.Context, string, map[string]any) toolOutcome {
+func (e *agentExecutor) functionCall(t *agentTool, id, name string) func(context.Context, string, map[string]any) toolOutcome {
 	return func(_ context.Context, stepKey string, args map[string]any) toolOutcome {
 		callArgs := args
 		bt, isBound := e.bound[name]
 		if isBound {
-			callArgs = bt.withBindings(args)
+			// Only what the tool offers: a model must not say where a bound password is sent.
+			callArgs = offeredArguments(t.parameters, args)
+			if err := t.placeFile(callArgs, e.wfID.String()); err != nil {
+				return toolOutcome{err: err.Error()}
+			}
+			callArgs = bt.withBindings(callArgs)
 		}
 		input, err := workflow.NewFunctionInputWith(callArgs)
 		if err != nil {
@@ -181,10 +194,10 @@ func (e *agentExecutor) addFunctionTool(d ToolDescriptor) *agentTool {
 		parameters:  d.Parameters,
 		repeatable:  d.Repeatable,
 		function:    &d,
-		call:        e.functionCall(d.FunctionID, d.MangledName),
 		trace:       e.trace,
 		saved:       e.saved,
 	}
+	t.call = e.functionCall(t, d.FunctionID, d.MangledName)
 	if d.Slow {
 		t.slow = &slowCall{functionID: d.FunctionID, restartable: d.Restartable}
 	}

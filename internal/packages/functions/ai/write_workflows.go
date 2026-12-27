@@ -591,6 +591,7 @@ type workflowStep struct {
 	outputs     map[string]any
 	branches    []WorkflowBranch
 	bound       map[string]any // inputs the node filled in, credentials as references
+	effect      Effect
 }
 
 func (s workflowStep) describe(name string) map[string]any {
@@ -618,7 +619,7 @@ func (e *agentExecutor) workflowSteps() map[string]workflowStep {
 	add := func(name string, d *ToolDescriptor, bound map[string]any) {
 		steps[name] = workflowStep{
 			functionID: d.FunctionID, description: d.Description, parameters: d.Parameters, openInputs: d.OpenInputs,
-			outputs: d.Outputs, branches: d.Branches, bound: bound,
+			outputs: d.Outputs, branches: d.Branches, bound: bound, effect: d.Effect,
 		}
 	}
 	for _, d := range e.tools.WorkflowSteps() {
@@ -634,8 +635,25 @@ func (e *agentExecutor) workflowSteps() map[string]workflowStep {
 			name = cmp.Or(bt.name, name)
 		}
 		add(name, t.function, bt.written)
+		if t.savesTo != "" {
+			steps[name] = steps[name].withoutFile(t.savesTo)
+		}
 	}
 	return steps
+}
+
+// withoutFile takes the input that names a file off a step, unless the function needs it. A workflow has no folder
+// of its own, so it gets the content itself.
+func (s workflowStep) withoutFile(input string) workflowStep {
+	properties, _ := s.parameters["properties"].(map[string]any)
+	required, _ := s.parameters["required"].([]string)
+	if slices.Contains(required, input) {
+		return s
+	}
+	properties = maps.Clone(properties)
+	delete(properties, input)
+	s.parameters = toolSchema(properties, required)
+	return s
 }
 
 // fills reports whether these inputs are the ones the node filled in.

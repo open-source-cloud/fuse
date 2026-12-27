@@ -58,7 +58,10 @@ func (t *agentTool) waitFor(call agents.ToolCall, args map[string]any) (agents.W
 		State: agents.WaitRequested, Restartable: t.slow.restartable,
 	}
 	bound := t.slow.bound
-	var err error
+	err := t.placeFile(offered, call.Run.WorkflowID.String())
+	if err != nil {
+		return w, err
+	}
 	switch t.slow.functionID {
 	case system.SleepFullFunctionID:
 		d, err := toolDuration(offered, t.slow.bound, "duration")

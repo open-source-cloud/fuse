@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"ergo.services/ergo/gen"
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/dtos"
+	"github.com/open-source-cloud/fuse/internal/packages/functions/ai"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
 )
@@ -17,6 +21,7 @@ type (
 		workflowRepo  repositories.WorkflowRepository
 		awakeableRepo repositories.AwakeableRepository
 		journalRepo   repositories.JournalRepository
+		agents        agents.Store
 	}
 	// ListAwakeablesHandlerFactory is a factory for creating ListAwakeablesHandler actors
 	ListAwakeablesHandlerFactory HandlerFactory[*ListAwakeablesHandler]
@@ -34,6 +39,7 @@ func NewListAwakeablesHandlerFactory(
 	workflowRepo repositories.WorkflowRepository,
 	awakeableRepo repositories.AwakeableRepository,
 	journalRepo repositories.JournalRepository,
+	agentRepo repositories.AgentRepository,
 ) *ListAwakeablesHandlerFactory {
 	return &ListAwakeablesHandlerFactory{
 		Factory: func() gen.ProcessBehavior {
@@ -41,6 +47,7 @@ func NewListAwakeablesHandlerFactory(
 				workflowRepo:  workflowRepo,
 				awakeableRepo: awakeableRepo,
 				journalRepo:   journalRepo,
+				agents:        agentRepo,
 			}
 		},
 	}
@@ -114,7 +121,29 @@ func (h *ListAwakeablesHandler) pendingAwakeables(wf *workflow.Workflow) ([]dtos
 			deadline := awakeable.DeadlineAt
 			item.DeadlineAt = &deadline
 		}
+		if item.NodeID == "" {
+			if item.Confirm, err = h.question(awakeable); err != nil {
+				return nil, err
+			}
+		}
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// question returns what an agent asks with this awakeable, or nil when it is another kind of wait.
+func (h *ListAwakeablesHandler) question(awakeable *workflow.Awakeable) (map[string]any, error) {
+	wait, err := h.agents.FindWait(context.Background(), awakeable.WorkflowID, awakeable.ExecID)
+	if errors.Is(err, agents.ErrWaitNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var input map[string]any
+	if err := json.Unmarshal(wait.Input, &input); err != nil {
+		return nil, err
+	}
+	asks, _ := input[ai.ConfirmKey].(map[string]any)
+	return asks, nil
 }

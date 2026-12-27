@@ -249,6 +249,7 @@ func (e *agentExecutor) addMCPTools(srv mcpServerConfig, conn MCPServerConnectio
 			description: mcpToolDescription(srv.Name, t),
 			parameters:  objectSchema(t.InputSchema),
 			repeatable:  t.Repeatable,
+			outside:     !t.Repeatable,
 			call:        e.mcpCall(conn, t.Name),
 			trace:       e.trace,
 			saved:       e.saved,

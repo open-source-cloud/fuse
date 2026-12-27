@@ -52,9 +52,78 @@ functions it found are offered from its next turn on, until the end of the run.
   and the slow ones. Only `system/wait` has to be named. Do this only when whoever talks to the agent may use
   all of them.
 - The tools of `toolBindings`, `mcpServers`, `agents` and `workflows` are always offered. Functions that take a
-  credential still need a binding.
+  credential need an [account](#accounts) or a binding.
 
 The reasons are in [ADR-0115](adr/0115-agents-find-their-tools.md).
+
+## Accounts
+
+An account gives the agent the functions of a package, with the credential filled in by the engine:
+
+```json
+{
+  "source": "schema", "mapTo": "accounts",
+  "value": [
+    {
+      "name": "office",
+      "package": "fuse/pkg/email",
+      "description": "The mailbox of the office",
+      "bind": {
+        "host": "smtp.example.com",
+        "username": "{{credential:smtp.username}}",
+        "password": "{{credential:smtp.password}}",
+        "from": "office@example.com"
+      }
+    },
+    { "name": "news", "package": "fuse/pkg/resend", "bind": { "apiKey": "{{credential:resend.apiKey}}" } }
+  ]
+}
+```
+
+- The tools are named after the account, such as `office_send` and `news_emails_send`. Several accounts can use the
+  same package. With `toolSearch` the model has to find them, and without it one account may add 64 at most.
+- `package` is one package, or the start of several, such as `fuse/pkg/resend` or `fuse/pkg/cloudflare`. `functions`, such as
+  `["emails/send"]`, keeps only some of them.
+- The model never sees the credential or an input that decides where it is sent, such as `host`, also when the node
+  leaves it out. Bind any other input, such as `from`, to take the choice away from the model.
+- Packages: `email`, `resend`, `whatsapp`, `telegram`, `gdrive`, `aws`, `gcp`, `azure`, `cloudflare`, `sftp`, `sql`, `elevenlabs`,
+  `higgsfield` and `ocr`. An agent never gets the functions for API keys and webhooks, nor `ssh/exec`.
+- Files that these functions save go to `agent-files/<workflow id>/`.
+- A [workflow the agent writes](#agents-that-write-workflows) can use the same tools as steps.
+
+## Ask before acting
+
+With `confirm` a person agrees to every call that sends, writes, deletes or spends something outside the engine:
+
+```json
+{ "source": "schema", "mapTo": "confirm", "value": true }
+```
+
+The agent stops, and `GET /v1/workflows/{workflowID}/awakeables` shows the question:
+
+```json
+{
+  "awakeableId": "0b0f3c1e-7f55-4f0a-9d8c-2f9a7c1d6e11",
+  "confirm": {
+    "tool": "office_send",
+    "function": "fuse/pkg/email/send:office",
+    "arguments": { "to": ["ana@example.com"], "subject": "Your invoice", "text": "..." }
+  }
+}
+```
+
+Answer at `POST /v1/awakeables/{awakeableID}/resolve` with `{"data": {"approved": true}}`, or with `false` and a `note` that
+the agent reads. Only `true` runs the call. After 24 hours without an answer it does not run.
+
+- Reading needs no answer. Requests with GET or HEAD count as reading. Imported functions, functions of workers and
+  tools of MCP servers are asked about unless they say that they can be repeated.
+- Questions come one at a time.
+- Before it runs a workflow it wrote, the agent asks once, and `steps` lists the ones that act. A workflow that a person
+  turned on runs without a question.
+- Whoever may call the API can answer. Show the arguments to the person as text, since a model wrote them.
+
+Without `confirm` the agent acts by itself. Texts it reads, such as an e-mail or a page, may try to make it do so.
+The reasons are in [ADR-0116](adr/0116-accounts-and-questions-of-an-agent.md).
 
 ## Slow tools
 

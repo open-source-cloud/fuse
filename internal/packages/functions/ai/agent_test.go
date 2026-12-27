@@ -22,11 +22,20 @@ type fakeToolRegistry struct {
 	boundNames  map[string][]string
 	invoke      func(string, *workflow.ExecutionInfo) (workflow.FunctionResult, error)
 	invoked     []string
+	accounts    map[string][]AccountTool // group -> its functions
 }
 
 func (f *fakeToolRegistry) ListTools() []ToolDescriptor { return f.descriptors }
 
 func (f *fakeToolRegistry) WorkflowSteps() []ToolDescriptor { return f.steps }
+
+func (f *fakeToolRegistry) AccountTools(group string, bound []string) ([]AccountTool, error) {
+	tools, ok := f.accounts[group]
+	if !ok {
+		return nil, fmt.Errorf("%s has no functions for %v", group, bound)
+	}
+	return tools, nil
+}
 
 func (f *fakeToolRegistry) BoundTool(id string, bound []string) (ToolDescriptor, error) {
 	d, ok := f.bindable[id]

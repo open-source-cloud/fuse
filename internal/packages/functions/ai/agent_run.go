@@ -154,6 +154,11 @@ func (r *agentRun) call(ctx context.Context, t *agentTool, callID string, args m
 		if _, cutOff := r.unknown[record.Fingerprint]; cutOff {
 			return toolOutcome{err: repeatRefused}
 		}
+		if t.asks != nil {
+			if out, ok := r.agreed(ctx, t, record, args); !ok {
+				return out
+			}
+		}
 		if t.slow != nil {
 			return r.request(ctx, t, record, args)
 		}

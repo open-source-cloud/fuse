@@ -201,6 +201,9 @@ type Awakeable struct {
 	// Key and Filter are the ones of the system/wait node, empty when it has none.
 	Key    string `json:"key,omitempty"`
 	Filter string `json:"filter,omitempty"`
+	// Confirm is what an agent asks a person about before it does it: tool, function and arguments. Answer with
+	// approved, true or false, and optionally a note.
+	Confirm map[string]any `json:"confirm,omitempty"`
 }
 
 // AwakeableList is the result of ListAwakeables.

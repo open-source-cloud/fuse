@@ -1078,7 +1078,7 @@ first. The list is empty when it waits on nothing. An unknown workflow answers `
 }
 ```
 
-`deadlineAt` is left out when the wait has no timeout, and `key` and `filter` are there when the wait has them. The awakeable keeps its ID and its deadline
+`deadlineAt` is left out when the wait has no timeout, and `key` and `filter` are there when the wait has them. `confirm` is there when an agent [asks before it acts](AI-AGENTS.md#ask-before-acting). The awakeable keeps its ID and its deadline
 when the engine restarts.
 
 **`POST /v1/awakeables/{awakeableID}/resolve`** continues the workflow. The node outputs `data`.

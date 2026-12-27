@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -46,19 +45,24 @@ func searchableTools(descriptors []ToolDescriptor, allowed map[string]struct{}) 
 	})
 }
 
-// addToolSearch offers functions that the model has to find first.
-func (e *agentExecutor) addToolSearch(descriptors []ToolDescriptor) {
-	if len(descriptors) == 0 {
-		return
-	}
+// hideFunctions offers functions that the model has to find first.
+func (e *agentExecutor) hideFunctions(descriptors []ToolDescriptor) {
 	for _, d := range descriptors {
 		e.addFunctionTool(d).hidden = true
+	}
+}
+
+// addToolSearch offers tool_find when there is something to find.
+func (e *agentExecutor) addToolSearch() {
+	groups := e.toolGroups()
+	if groups == "" {
+		return
 	}
 	e.offered = append(e.offered, &agentTool{
 		name: toolFind, id: toolFind, repeatable: true, trace: e.trace, saved: e.saved,
 		description: "Find tools for what you want to do. You have many more tools than the ones you see, and you can call the ones this finds from your next turn on. " +
 			"Look here before you say that you cannot do something. Search again with other words if nothing fits. " +
-			"The groups, with how many tools each one has: " + toolGroups(descriptors) + ".",
+			"The groups, with how many tools each one has: " + groups + ".",
 		parameters: toolSchema(map[string]any{
 			"query": map[string]any{"type": "string", "description": "A few English words about the task, or the name of a group, such as: read pdf"},
 		}, []string{"query"}),
@@ -73,11 +77,13 @@ func (e *agentExecutor) addToolSearch(descriptors []ToolDescriptor) {
 	})
 }
 
-// toolGroups lists the packages of the functions, such as "fuse/pkg/pdf (6)".
-func toolGroups(descriptors []ToolDescriptor) string {
+// toolGroups lists the packages and accounts of the hidden tools, such as "fuse/pkg/pdf (6)".
+func (e *agentExecutor) toolGroups() string {
 	count := map[string]int{}
-	for _, d := range descriptors {
-		count[path.Dir(d.FunctionID)]++
+	for _, t := range e.offered {
+		if t.hidden {
+			count[t.groupOf()]++
+		}
 	}
 	groups := make([]string, 0, len(count))
 	for _, group := range slices.Sorted(maps.Keys(count)) {
@@ -118,7 +124,7 @@ func (e *agentExecutor) findTools(words []string) map[string]any {
 // fits counts how well a tool fits the words: the ones of its name first, then the ones of what it takes
 // and returns.
 func (t *agentTool) fits(words []string) int {
-	name := searchWords(t.function.FunctionID)
+	name := searchWords(t.function.FunctionID + " " + t.name)
 	about := searchWords(t.description)
 	inputs, _ := t.parameters["properties"].(map[string]any)
 	for _, fields := range []map[string]any{inputs, t.function.Outputs} {
