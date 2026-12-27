@@ -59,6 +59,9 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// securityTLS encrypts from the first byte, unlike starttls.
+const securityTLS = "tls"
+
 // sendSMTP delivers over SMTP. security is starttls (default, port 587), tls (implicit, the default on port 465)
 // or none (local relays only).
 func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, m *outgoing) (sendResult, error) {
@@ -70,12 +73,12 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 	port := input.GetInt("port")
 	if port == 0 {
 		port = 587
-		if security == "tls" {
+		if security == securityTLS {
 			port = 465
 		}
 	}
 	if security == "" && port == 465 {
-		security = "tls"
+		security = securityTLS
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
@@ -85,7 +88,7 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 	switch security {
 	case "", "starttls":
 		c, err = smtp.DialStartTLS(addr, tlsConfig)
-	case "tls":
+	case securityTLS:
 		c, err = smtp.DialTLS(addr, tlsConfig)
 	case "none":
 		if input.GetStr("username") != "" && !isLoopback(host) {
