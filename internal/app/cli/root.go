@@ -58,6 +58,7 @@ func newRoot() *cobra.Command {
 	rootCmd.AddCommand(newUICommand())
 	rootCmd.AddCommand(newMCPCommand())
 	rootCmd.AddCommand(newServerCommand())
+	rootCmd.AddCommand(newMediaWorkerCommand())
 	rootCmd.AddCommand(newMigrateCommand())
 	rootCmd.AddCommand(newSeedCommand())
 	rootCmd.AddCommand(newSecretsCommand())

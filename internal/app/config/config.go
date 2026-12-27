@@ -160,6 +160,14 @@ type (
 		BrowserToken string `env:"MEDIA_BROWSER_TOKEN"`
 		// BrowserTabs is how many tabs draw one video.
 		BrowserTabs int `env:"MEDIA_BROWSER_TABS" envDefault:"2"`
+		// BrowserPath is a Chromium of this machine, started for each video when BrowserURL is empty.
+		BrowserPath string `env:"MEDIA_BROWSER_PATH"`
+		// BrowserSandbox is off only where a container does not let Chromium make its sandbox.
+		BrowserSandbox bool `env:"MEDIA_BROWSER_SANDBOX" envDefault:"true"`
+		// WorkerURL is the address of a "fuse media-worker", which then does all the work (ADR-0114).
+		WorkerURL string `env:"MEDIA_WORKER_URL"`
+		// WorkerToken is the same in the engine and in the worker, which does not start without it.
+		WorkerToken string `env:"MEDIA_WORKER_TOKEN"`
 	}
 
 	// EmailConfig configures the built-in SMTP receiver that feeds e-mail

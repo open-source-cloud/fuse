@@ -60,7 +60,7 @@ func newGoogleFonts(client *http.Client) *googleFonts {
 // nothing else outside of their files.
 func fromGoogleFonts(address string) bool {
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.User != nil {
+	if err != nil || u.Scheme != schemeHTTPS || u.User != nil {
 		return false
 	}
 	switch u.Host {

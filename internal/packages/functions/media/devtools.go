@@ -15,6 +15,8 @@ import (
 	"github.com/coder/websocket"
 )
 
+const schemeHTTPS = "https"
+
 const (
 	dialTimeout = 30 * time.Second
 	// maxMessage is the largest answer of the browser, which is one frame in base64.
@@ -25,7 +27,7 @@ const (
 
 var (
 	// ErrNoBrowser is returned when a node needs a browser and none is set
-	ErrNoBrowser = errors.New("animate needs a browser: set MEDIA_BROWSER_URL, see docs/packages/media.md")
+	ErrNoBrowser = errors.New("animate needs a browser: set MEDIA_BROWSER_URL or MEDIA_BROWSER_PATH, see docs/packages/media.md")
 	// ErrBrowserURL is returned for a browser address that is not a ws, wss, http or https URL
 	ErrBrowserURL = errors.New("MEDIA_BROWSER_URL must be a ws, wss, http or https address")
 	// ErrBrowserGone is returned when the connection with the browser ends before the work
@@ -82,7 +84,7 @@ func dialBrowser(ctx context.Context, address, token string) (*devtools, error) 
 	switch u.Scheme {
 	case "ws", "http":
 		u.Scheme = "ws"
-	case "wss", "https":
+	case "wss", schemeHTTPS:
 		u.Scheme = "wss"
 	default:
 		return nil, ErrBrowserURL

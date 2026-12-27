@@ -68,17 +68,50 @@ type Options struct {
 	BrowserToken string
 	// BrowserTabs is how many tabs draw one video.
 	BrowserTabs int
+	// BrowserPath is a Chromium on this machine, started for each video. BrowserURL comes first.
+	BrowserPath string
+	// BrowserNoSandbox starts it without its sandbox, for containers that do not allow one.
+	BrowserNoSandbox bool
+	// WorkerURL is a worker that does the work of every function instead of this machine.
+	WorkerURL string
+	// WorkerToken is sent to WorkerURL as a bearer token.
+	WorkerToken string
 	// HTTPClient gets fonts from Google Fonts. The default is http.DefaultClient.
 	HTTPClient *http.Client
 }
 
 type mediaPkg struct {
 	Options
-	slots chan struct{}
+	slots  chan struct{}
+	remote *remoteWorker // nil when this machine does the work
+}
+
+type mediaFunc func(context.Context, *job, *workflow.FunctionInput) (map[string]any, error)
+
+// functions is what each function does, for the package and for a worker.
+var functions = map[string]mediaFunc{
+	InfoFunctionID:    info,
+	RenderFunctionID:  render,
+	AudioFunctionID:   audio,
+	FrameFunctionID:   frame,
+	ImageFunctionID:   makeImage,
+	AnimateFunctionID: animate,
 }
 
 // New creates the media package.
 func New(opts Options) *workflow.Package {
+	m := newMediaPkg(opts)
+	return workflow.NewPackage(PackageID,
+		workflow.NewFunction(InfoFunctionID, infoMetadata(), m.async(InfoFunctionID)),
+		workflow.NewFunction(RenderFunctionID, renderMetadata(), m.async(RenderFunctionID)),
+		workflow.NewFunction(AudioFunctionID, audioMetadata(), m.async(AudioFunctionID)),
+		workflow.NewFunction(FrameFunctionID, frameMetadata(), m.async(FrameFunctionID)),
+		workflow.NewFunction(ImageFunctionID, imageMetadata(), m.async(ImageFunctionID)),
+		workflow.NewFunction(AnimateFunctionID, animateMetadata(), m.async(AnimateFunctionID)),
+	).Resumable()
+}
+
+func newMediaPkg(opts Options) *mediaPkg {
 	setDefault(&opts.FFmpegPath, DefaultFFmpegPath)
 	setDefault(&opts.FFprobePath, DefaultFFprobePath)
 	setDefault(&opts.Timeout, DefaultTimeout)
@@ -92,14 +125,10 @@ func New(opts Options) *workflow.Package {
 		opts.HTTPClient = http.DefaultClient
 	}
 	m := &mediaPkg{Options: opts, slots: make(chan struct{}, opts.MaxConcurrent)}
-	return workflow.NewPackage(PackageID,
-		workflow.NewFunction(InfoFunctionID, infoMetadata(), m.async(info)),
-		workflow.NewFunction(RenderFunctionID, renderMetadata(), m.async(render)),
-		workflow.NewFunction(AudioFunctionID, audioMetadata(), m.async(audio)),
-		workflow.NewFunction(FrameFunctionID, frameMetadata(), m.async(frame)),
-		workflow.NewFunction(ImageFunctionID, imageMetadata(), m.async(makeImage)),
-		workflow.NewFunction(AnimateFunctionID, animateMetadata(), m.async(animate)),
-	).Resumable()
+	if opts.WorkerURL != "" {
+		m.remote = newRemoteWorker(opts.WorkerURL, opts.WorkerToken)
+	}
+	return m
 }
 
 // setDefault replaces an empty or negative setting.
@@ -110,14 +139,18 @@ func setDefault[T string | int | time.Duration](v *T, def T) {
 	}
 }
 
-type mediaFunc func(context.Context, *job, *workflow.FunctionInput) (map[string]any, error)
-
-// async runs fn outside the workflow's worker, since a video takes minutes, and delivers the
-// result through Finish.
-func (m *mediaPkg) async(fn mediaFunc) workflow.Function {
+// async runs a function outside the workflow's worker, since a video takes minutes, and delivers
+// the result through Finish.
+func (m *mediaPkg) async(function string) workflow.Function {
+	run := func(execInfo *workflow.ExecutionInfo) (map[string]any, error) {
+		if m.remote != nil {
+			return m.remote.work(execInfo.Context(), function, execInfo)
+		}
+		return m.work(execInfo.Context(), execInfo.Input, functions[function])
+	}
 	return func(execInfo *workflow.ExecutionInfo) (workflow.FunctionResult, error) {
 		transport.Go(execInfo, func() {
-			out, err := m.work(execInfo.Context(), execInfo.Input, fn)
+			out, err := run(execInfo)
 			if err != nil {
 				execInfo.Finish(workflow.NewFunctionOutput(workflow.FunctionError, map[string]any{"error": err.Error()}))
 				return

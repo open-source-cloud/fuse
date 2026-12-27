@@ -6,3 +6,6 @@ package media
 func limitProcess(int, int64, int64) {}
 
 func fileTooLarge(error) bool { return false }
+
+// HideFromPrograms does nothing: only Linux has a switch for it.
+func HideFromPrograms() {}
