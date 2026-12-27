@@ -130,6 +130,7 @@ copying [`template.md`](template.md).
 | 0112 | [Agents write workflows](0112-agents-write-workflows.md) | Proposed | 2026-12-26 |
 | 0113 | [Workflows that follow others, and a start step](0113-workflows-that-follow-others.md) | Accepted | 2026-12-26 |
 | 0114 | [Media work on another machine](0114-media-work-on-another-machine.md) | Accepted | 2026-12-26 |
+| 0115 | [Agents find their tools](0115-agents-find-their-tools.md) | Proposed | 2026-12-27 |
 
 ### Proposed backlog (not yet implemented)
 

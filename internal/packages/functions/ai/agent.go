@@ -68,6 +68,7 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "maxIterations", Type: "int", Required: false, Default: defaultMaxIterations, Description: "Maximum reasoning iterations over the whole run, restarts included (clamped to [1, 100])"},
 				{Name: "timeout", Type: "string", Required: false, Default: defaultAgentTimeout.String(), Description: "Working time the whole run may take, restarts included, as a duration such as 90s, 30m or 12h (max 720h)"},
 				{Name: "allowedTools", Type: "array", Required: false, Description: "Optional allowlist of full function ids the agent may use as tools; empty means all eligible built-in tools; functions of imported (rest) packages, of fuse/pkg/data and slow tools such as system/sleep are offered only when listed here; credential references are not resolved in tool arguments the model writes"},
+				{Name: "toolSearch", Type: "bool", Required: false, Description: "Optional. The model gets one tool that finds the others, and reads a function only after it found it. For agents with many tools: with allowedTools it finds those, and without a list every function that can be a tool, also the imported and the slow ones. The tools of toolBindings, mcpServers, agents and workflows are always shown (ADR-0115)"},
 				{Name: "maxContextTokens", Type: "int", Required: false, Description: "Optional token budget for the running transcript (approximate); 0/absent disables trimming (ADR-0028)"},
 				{Name: "conversation", Type: "string", Required: false, Description: "Optional id of the conversation this message belongs to, usually mapped from the trigger. The agent then remembers the earlier messages with the same id in this workflow and environment, within maxContextTokens (32000 when absent). Empty means no memory"},
 				{Name: "memory", Type: "string", Required: false, Description: "Optional id of the person or thing the agent remembers across conversations, such as a customer id, usually mapped from the trigger. Questions and answers are kept, the ones that fit the message are given to the model, and it can search for more. Whoever chooses the id can read the memory through the agent, so take it from a source you trust (ADR-0074)"},
@@ -149,6 +150,7 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			trace:            trace,
 		}
 		allowed, modelName := allowedToolSet(input), input.GetStr("model")
+		search, _ := input.Get("toolSearch").(bool)
 		conversationID, memoryID := input.GetStr("conversation"), input.GetStr("memory")
 		if writes != nil {
 			executor.workflows = &workflowWriter{
@@ -180,7 +182,11 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 					return nil, err
 				}
 				executor.addMemoryTool()
-				executor.addFunctionTools(tools.ListTools(), allowed)
+				if search {
+					executor.addToolSearch(searchableTools(tools.ListTools(), allowed))
+				} else {
+					executor.addFunctionTools(tools.ListTools(), allowed)
+				}
 
 				ctx, cancel := context.WithTimeout(execInfo.Context(), timeout-run.worked)
 				defer cancel()
@@ -338,7 +344,7 @@ func (e *agentExecutor) reason(ctx context.Context, task string) (*genai.Content
 		Model:                 agentModel{e.model, e.chat},
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: e.temp},
 		Tools:                 offered,
-		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{e.beginTurn, e.setSystemPrompt, e.applyContextPolicy},
+		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{e.beginTurn, e.setSystemPrompt, e.hideTools, e.applyContextPolicy},
 		OnToolErrorCallbacks:  []llmagent.OnToolErrorCallback{e.onToolError},
 	})
 	if err != nil {
