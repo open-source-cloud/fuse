@@ -1,6 +1,6 @@
 # 0114. Media work on another machine
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Deciders: Gustavo Bertoi
 
