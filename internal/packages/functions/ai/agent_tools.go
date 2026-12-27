@@ -38,9 +38,11 @@ type agentTool struct {
 	slow *slowCall
 	// function is set for a Fuse function, and not for the tools of an MCP server or of the agent itself.
 	function *ToolDescriptor
-	call     func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
-	trace    *agentTrace
-	saved    *agentRun
+	// hidden is true for a tool that the model reads only after it found it.
+	hidden bool
+	call   func(ctx context.Context, stepKey string, args map[string]any) toolOutcome
+	trace  *agentTrace
+	saved  *agentRun
 }
 
 // Name returns the name the model calls the tool by.

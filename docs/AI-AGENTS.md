@@ -35,6 +35,27 @@ Tools are functions of the engine, functions with some inputs fixed by the node
 Both cover the whole run, including what happened before a restart. The node's own execution timeout,
 if it has one, applies too.
 
+## Many tools
+
+Every tool an agent has is part of each request to the model. With more than a few dozen that costs money on every
+turn, models choose worse, and some providers refuse more than 128. With `toolSearch` the agent looks for its tools:
+
+```json
+{ "source": "schema", "mapTo": "toolSearch", "value": true }
+```
+
+The model then sees one tool, `tool_find`, with the names of the groups. It searches with a few words, and the
+functions it found are offered from its next turn on, until the end of the run.
+
+- With `allowedTools`, it finds the functions of the list.
+- Without a list it finds **every function that can be a tool**, also the ones of imported packages, `fuse/pkg/data`
+  and the slow ones. Only `system/wait` has to be named. Do this only when whoever talks to the agent may use
+  all of them.
+- The tools of `toolBindings`, `mcpServers`, `agents` and `workflows` are always offered. Functions that take a
+  credential still need a binding.
+
+The reasons are in [ADR-0115](adr/0115-agents-find-their-tools.md).
+
 ## Slow tools
 
 An agent can use tools that take minutes, or weeks. It stops, the engine runs the call, and the agent
