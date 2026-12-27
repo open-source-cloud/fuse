@@ -4,6 +4,8 @@ package store
 import (
 	"fmt"
 	"maps"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/stretchr/objx"
@@ -91,11 +93,15 @@ func (k *KV) GetStr(key string) string {
 	return val.Str()
 }
 
-// GetInt returns the value of a key as an int
+// GetInt returns the value of a key as an int. A text with a number counts, because values from credentials are text
 func (k *KV) GetInt(key string) int {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	val := k.data.Get(key)
+	if text, isText := val.Data().(string); isText {
+		n, _ := strconv.Atoi(strings.TrimSpace(text))
+		return n
+	}
 	return val.Int()
 }
 

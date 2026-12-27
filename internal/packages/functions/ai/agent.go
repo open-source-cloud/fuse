@@ -75,6 +75,8 @@ func AgentFunctionMetadata() workflow.FunctionMetadata {
 				{Name: "contextStrategy", Type: "string", Validations: []string{"in=drop-oldest,summarize"}, Required: false, Description: "When over maxContextTokens: 'drop-oldest' (default) or 'summarize' (an extra LLM call summarizes dropped turns)"},
 				{Name: "mcpServers", Type: "array", Required: false, Description: "Optional MCP servers whose tools the agent may use: a list of {name, credential, tools, timeout}. credential is the id of a credential with url and token fields (the model never sees them); tools is an optional allowlist of tool names (empty offers all, up to 64); timeout is in seconds (default 30, max 300). Tools are offered as mcp__<name>__<tool>"},
 				{Name: "toolBindings", Type: "array", Required: false, Description: "Optional functions offered as tools with some inputs fixed by the node: a list of {function, bind, name, description}. bind maps input names to values, usually credential references such as {{credential:reporting.dsn}}; bound inputs are hidden from the model and filled in by the engine. Lets an agent use functions that take a credential, such as fuse/pkg/sql/query with dsn bound. name and description are what the model reads, so one function, such as system/subworkflow, can be offered several times. Offered even when allowedTools does not list them"},
+				{Name: "accounts", Type: "array", Required: false, Description: "Optional accounts whose functions the agent may use: a list of {name, package, bind, functions, description}. package is one such as fuse/pkg/email or a group such as fuse/pkg/resend, and bind maps its inputs to values, usually credential references such as {{credential:mail.password}}. The model sees neither these inputs nor any other that decides where the credential is sent. functions, such as [\"emails/send\"], keeps only some. Tools are offered as <name>_<function>, and with toolSearch the model has to find them (ADR-0116)"},
+				{Name: "confirm", Type: "bool", Required: false, Description: "Optional. The agent asks a person before every call that sends, writes, deletes or spends something outside the engine, also in a workflow it wrote. It stops until the answer, up to 24h. GET /v1/workflows/{id}/awakeables shows the question, and POST /v1/awakeables/{id}/resolve answers it with {\"data\": {\"approved\": true}} (ADR-0116)"},
 				{Name: "agents", Type: "array", Required: false, Description: "Optional other agents this one may ask: a list of {schemaId, name, description}. Each is a workflow that takes message and contextId from its trigger and hands them to its own ai/agent node. name and description are what the model reads. The two agents share a conversation as long as this one's (ADR-0073)"},
 				{Name: "workflows", Type: "map", Required: false, Description: "Optional. Lets the agent write workflows of its own, run them, read their runs and correct them: an object {timeout, maxRuns, turnOn}, which may be empty. timeout is the longest a run of such a workflow may take (default 10m, max 720h), maxRuns how many it may start in one run of the agent (default 20, max 200). Such a workflow can use only what the agent has as a tool, through allowedTools and toolBindings, and functions that choose, repeat, wait or compute. It starts by itself only with turnOn, an object {approval, minInterval, webhookToken}: the agent asks for a schedule or a webhook and the people in approval.approvers decide. approval takes the inputs of fuse/pkg/approval/request, such as approvers, language and emailFrom, minInterval is the shortest time between two starts of a schedule (default 1h), and webhookToken is a reference to the token callers of a webhook send, instead of an API key (ADR-0112)"},
 				{Name: "outputSchema", Type: "array", Required: false, Description: "Optional list of {name,type,required,description} fields, which may be nested (docs/AI-DATA.md); when set the final output is a validated object matching this schema (ADR-0030)"},
@@ -116,6 +118,10 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 		if err != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
 		}
+		accounts, err := parseAccounts(input)
+		if err != nil {
+			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
+		}
 		peers, err := parsePeerAgents(input)
 		if err != nil {
 			return workflow.NewFunctionResultError(fmt.Errorf("ai/agent: %w", err))
@@ -144,13 +150,15 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 			outputSchema:     parseOutputSchema(input),
 			mcpServers:       mcpServers,
 			bindings:         bindings,
+			accounts:         accounts,
 			peers:            peers,
 			mcp:              opts.MCP,
 			refs:             opts.Refs,
 			trace:            trace,
 		}
 		allowed, modelName := allowedToolSet(input), input.GetStr("model")
-		search, _ := input.Get("toolSearch").(bool)
+		executor.search, _ = input.Get("toolSearch").(bool)
+		executor.confirm, _ = input.Get("confirm").(bool)
 		conversationID, memoryID := input.GetStr("conversation"), input.GetStr("memory")
 		if writes != nil {
 			executor.workflows = &workflowWriter{
@@ -182,8 +190,8 @@ func makeAgentFunction(providers llm.Registry, tools ToolRegistry, usage UsageRe
 					return nil, err
 				}
 				executor.addMemoryTool()
-				if search {
-					executor.addToolSearch(searchableTools(tools.ListTools(), allowed))
+				if executor.search {
+					executor.hideFunctions(searchableTools(tools.ListTools(), allowed))
 				} else {
 					executor.addFunctionTools(tools.ListTools(), allowed)
 				}
@@ -254,6 +262,9 @@ type agentExecutor struct {
 	mcp          MCPClient
 	refs         RefResolver
 	bindings     []toolBinding
+	accounts     []agentAccount
+	search       bool                 // the model finds its tools
+	confirm      bool                 // a person is asked before a call that acts
 	peers        []peerAgent          // other agents this one may ask
 	bound        map[string]boundTool // tool name -> bound inputs
 	trace        *agentTrace
@@ -275,6 +286,12 @@ func (e *agentExecutor) run(ctx context.Context, task string) (any, error) {
 	if err := e.loadBoundTools(ctx); err != nil {
 		return nil, err
 	}
+	if err := e.loadAccounts(ctx); err != nil {
+		return nil, err
+	}
+	if e.search {
+		e.addToolSearch()
+	}
 	if err := e.addWorkflowTools(ctx); err != nil {
 		return nil, err
 	}
@@ -284,6 +301,7 @@ func (e *agentExecutor) run(ctx context.Context, task string) (any, error) {
 	if err := e.addPeerAgents(); err != nil {
 		return nil, err
 	}
+	e.askFirst()
 	answer, err := e.reason(ctx, task)
 	if err != nil {
 		return nil, err

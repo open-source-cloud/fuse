@@ -73,6 +73,10 @@ func (s *KvTestSuit) TestTypedGetters() {
 	kv.Set("int", 42)
 	s.Equal(42, kv.GetInt("int"))
 	s.Equal(0, kv.GetInt("nonexistent"))
+	kv.Set("text", "465")
+	s.Equal(465, kv.GetInt("text"))
+	kv.Set("words", "not a number")
+	s.Equal(0, kv.GetInt("words"))
 
 	// Bool getter
 	kv.Set("bool", true)

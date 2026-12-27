@@ -95,7 +95,7 @@ func sendMetadata() workflow.FunctionMetadata {
 		p("headers", "map", "Extra headers, e.g. In-Reply-To", nil),
 		p("host", "string", "smtp: server host", nil),
 		p("port", "int", "smtp: port (587 with starttls, 465 with tls)", nil),
-		p("security", "string", "smtp: starttls (default), tls or none", "starttls").OneOf("starttls", "tls", "none"),
+		p("security", "string", "smtp: starttls, tls or none. By default tls on port 465 and starttls on any other", nil).OneOf("starttls", securityTLS, "none"),
 		p("username", "string", "smtp: user. Map it from a credential", nil),
 		p("password", "string", "smtp: password. Map it from a credential", nil),
 		p("apiKey", "string", "resend: API key. Map it from a credential", nil),

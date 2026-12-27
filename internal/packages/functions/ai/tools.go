@@ -34,6 +34,32 @@ type ToolRegistry interface {
 	// does not offer them as tools: the ones that choose, repeat, wait or compute, and have no effect
 	// outside (ADR-0112).
 	WorkflowSteps() []ToolDescriptor
+	// AccountTools returns the functions of a package, or of a group of packages, that a node offers with the
+	// inputs of an account bound (ADR-0116).
+	AccountTools(group string, bound []string) ([]AccountTool, error)
+}
+
+// Effect says whether a call changes something outside the engine.
+type Effect int
+
+const (
+	// EffectNone is a call that reads, computes or saves a file of the engine.
+	EffectNone Effect = iota
+	// EffectActs is a call that sends, writes, deletes or spends, or one nobody knows better about.
+	EffectActs
+	// EffectByMethod is an HTTP request, which only reads when its method is GET or HEAD.
+	EffectByMethod
+)
+
+// AccountTool is a function that an account of the node gives the agent.
+type AccountTool struct {
+	ToolDescriptor
+	// Name is the function inside the group, such as send or emails/send.
+	Name string
+	// Binds are the inputs of the function that the account fills in.
+	Binds []string
+	// SavesTo is the input that names the file the function saves, or empty.
+	SavesTo string
 }
 
 // ToolDescriptor describes one function exposed to the model as a tool.
@@ -61,6 +87,8 @@ type ToolDescriptor struct {
 	Branches []WorkflowBranch
 	// OpenInputs is true for a function that also takes inputs it does not declare.
 	OpenInputs bool
+	// Effect is what an agent with confirm asks a person about (ADR-0116).
+	Effect Effect
 }
 
 // WorkflowBranch is a condition an edge can have after a function that chooses.

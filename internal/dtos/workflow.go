@@ -166,6 +166,9 @@ type AwakeableDTO struct {
 	Key string `json:"key,omitempty" example:"order:123"`
 	// Filter is the expression that an answer has to pass, when the wait has one
 	Filter string `json:"filter,omitempty" example:"data.status == \"paid\""`
+	// Confirm is what an agent asks a person about before it does it. Answer with approved true or false in
+	// data, and optionally a note that the agent reads
+	Confirm map[string]any `json:"confirm,omitempty" swaggertype:"object"`
 }
 
 // AwakeableListResponse lists the pending awakeables of a workflow, oldest first

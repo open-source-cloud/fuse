@@ -9,6 +9,7 @@ import (
 
 	"ergo.services/ergo/gen"
 	"github.com/gorilla/mux"
+	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/dtos"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	internalworkflow "github.com/open-source-cloud/fuse/internal/workflow"
@@ -45,6 +46,7 @@ func newListAwakeablesHandler(t *testing.T, state internalworkflow.State) (*List
 		workflowRepo:  repositories.NewMemoryWorkflowRepository(),
 		awakeableRepo: repositories.NewMemoryAwakeableRepository(),
 		journalRepo:   repositories.NewMemoryJournalRepository(),
+		agents:        agents.NewMemoryStore(),
 	}
 	handler.Process = awakeablesProcess{}
 	require.NoError(t, handler.workflowRepo.Save(wf))
@@ -110,4 +112,31 @@ func TestListAwakeablesHandler_HandleGet_UnknownWorkflow(t *testing.T) {
 	code, _ := listAwakeables(t, h, "missing")
 
 	assert.Equal(t, http.StatusNotFound, code)
+}
+
+func TestListAwakeablesHandler_HandleGet_ShowsWhatAnAgentAsks(t *testing.T) {
+	// Arrange
+	h, wfID := newListAwakeablesHandler(t, internalworkflow.StateSleeping)
+	now, execID := time.Now(), workflow.NewExecID(1)
+	run := agents.RunKey{WorkflowID: wfID, ExecID: workflow.NewExecID(1)}
+	_, err := h.agents.StartRun(t.Context(), run, now)
+	require.NoError(t, err)
+	require.NoError(t, h.agents.StartWait(t.Context(), agents.Wait{
+		Call:   agents.ToolCall{Run: run, Turn: 1, CallID: "1", Status: agents.CallRunning, StartedAt: now},
+		ExecID: execID, FunctionID: "system/wait", State: agents.WaitRequested,
+		Input: []byte(`{"confirm":{"tool":"mail_send","arguments":{"to":"ana@example.com"}}}`), Bound: []byte(`{}`),
+	}))
+	require.NoError(t, h.awakeableRepo.Save(&internalworkflow.Awakeable{
+		ID: "ask", WorkflowID: wfID, ExecID: execID, CreatedAt: now, Status: internalworkflow.AwakeablePending,
+	}))
+
+	// Act
+	code, body := listAwakeables(t, h, wfID.String())
+
+	// Assert
+	require.Equal(t, http.StatusOK, code)
+	var response dtos.AwakeableListResponse
+	require.NoError(t, json.Unmarshal([]byte(body), &response))
+	require.Len(t, response.Items, 1)
+	assert.Equal(t, map[string]any{"tool": "mail_send", "arguments": map[string]any{"to": "ana@example.com"}}, response.Items[0].Confirm)
 }

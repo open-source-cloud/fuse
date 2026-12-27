@@ -133,5 +133,6 @@ func (s slowTool) describe(functionID string, fn *LoadedFunction, bound map[stri
 		OptIn:       true,
 		Slow:        true,
 		Restartable: s.restartable,
+		Effect:      effectOf(functionID, fn),
 	}, fn)
 }
