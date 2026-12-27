@@ -59,7 +59,7 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// sendSMTP delivers over SMTP. security is starttls (default, port 587), tls (implicit, port 465)
+// sendSMTP delivers over SMTP. security is starttls (default, port 587), tls (implicit, the default on port 465)
 // or none (local relays only).
 func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, m *outgoing) (sendResult, error) {
 	host := input.GetStr("host")
@@ -73,6 +73,9 @@ func (e *emailPkg) sendSMTP(ctx context.Context, input *workflow.FunctionInput, 
 		if security == "tls" {
 			port = 465
 		}
+	}
+	if security == "" && port == 465 {
+		security = "tls"
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
