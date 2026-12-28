@@ -1,17 +1,17 @@
 # FUSE roadmap
 
-Last updated: December 2026.
+Last updated: 28 December 2026, at v0.42.0.
 
 FUSE is the open-source (Apache-2.0) engine: graph execution, durable journal, AI nodes and
 the HTTP API. It is meant to be operated through its API, by people, by other systems and by
 AI agents. Hosted products are built separately and drive the engine through that same public
 API; they are not part of this repository.
 
-The previous roadmap has shipped. The next step is running FUSE in production and
-fixing what that shows. New packages are the ones that real processes need first.
+Most of what phases 1, 2 and 4 list has shipped. What is left before 1.0 is time in real use, a
+written compatibility policy, and guides and templates that let someone new run FUSE alone.
 
-The phases below are in order. Each one ends with an exit criterion instead of a date, and
-the next one starts when it is met. To help, see
+Each phase ends with an exit criterion instead of a date. A checked item has shipped. It does not mean
+that the phase is over: that takes the exit criterion. Version 1.0 needs the first three. To help, see
 [#111](https://github.com/open-source-cloud/fuse/issues/111).
 
 ## Phase 1: reliable
@@ -28,6 +28,8 @@ the next one starts when it is met. To help, see
 - [x] Delete finished executions after a configurable retention period ([ADR-0056](adr/0056-execution-retention.md)).
 - [x] Delete stored payloads that no execution points at ([ADR-0019](adr/0019-object-store-payload-externalization.md)).
 - [x] Measure and publish how many workflows one and two replicas can run ([Capacity](CAPACITY.md)).
+- [x] Say what holds when a server or the database fails, and test it by breaking them on purpose
+      ([Guarantees](GUARANTEES.md)).
 
 Exit criterion: 14 days on staging without a stuck execution.
 
@@ -66,8 +68,10 @@ Exit criterion: 30 days in production without a lost execution.
 Until then every version is beta. [Versions](VERSIONS.md) says what that means and how a version is made.
 
 - [ ] A written compatibility policy for the `/v1` API and the workflow schema.
-- [ ] Guides and ready-made workflow templates, based on what ran in phase 2.
-- [ ] A changelog for each release.
+- [ ] Guides and ready-made workflow templates, based on what ran in phase 2. The
+      [five team processes](../examples/teams/README.md) are a start, with made-up data.
+- [x] A changelog for each release: [release notes](releases/README.md) since v0.35.0.
+- [x] A [JavaScript SDK](https://github.com/open-source-cloud/fuse-sdk-js), with a package for NestJS.
 - [ ] More issues that a new contributor can pick up.
 
 Exit criterion: someone outside the project runs FUSE using only the documentation.
@@ -88,13 +92,28 @@ Built on the sessions, memory and sub-agents of adk-go.
       ([ADR-0026](adr/0026-agent-as-orchestrator-mode.md)).
 - [x] Agents that remember a person across conversations
       ([ADR-0074](adr/0074-memory-across-conversations.md)).
+- [x] Agents that write, run and correct their own workflows
+      ([ADR-0112](adr/0112-agents-write-workflows.md)).
+- [x] Agents that look for the tools they need
+      ([ADR-0115](adr/0115-agents-find-their-tools.md)).
+- [x] Agents that use accounts, and ask a person before they change something
+      ([ADR-0116](adr/0116-accounts-and-questions-of-an-agent.md)).
+
+This phase has no exit criterion yet. What comes next depends on how people use these agents.
+
+## Also planned
+
+Version 1.0 does not wait for this.
+
+- [ ] SDKs for PHP and Python, after the JavaScript one
+      ([ADR-0110](adr/0110-workflow-builders-in-the-sdks.md)).
 
 ## Not planned for now
 
 - **Visual editor, accounts and billing.** These belong to products built on top of the engine.
-- **Packages beyond the phase 2 list.** We add one when a real workflow needs it.
+- **A package for every service.** We add one when a real workflow needs it.
   Contributions are welcome.
-- **gRPC.** The HTTP API and the Go SDK cover current needs
+- **gRPC.** The HTTP API and the SDKs cover current needs
   ([ADR-0038](adr/0038-go-sdk-over-the-http-api.md)).
 
 ## Shipped in 2026
@@ -115,3 +134,15 @@ Built on the sessions, memory and sub-agents of adk-go.
 - Agent2Agent (A2A): workflows call outside agents, and can be published as agents
   ([ADR-0063](adr/0063-agent2agent-protocol.md)).
 - Queue, e-mail and webhook triggers, and workflows that start when another one ends.
+- Data models, tables made from them, and a way to query those tables over HTTP and GraphQL
+  ([Data tables](DATA-TABLES.md)).
+- Files with millions of rows, [statistics](packages/stats.md) and
+  [functions that answer business questions](packages/analysis.md).
+- [Replay](REPLAY.md) of past executions, schedules that pause and catch up, and limits of simultaneous
+  runs across replicas.
+- Workflows [as APIs](WORKFLOW-APIS.md), [published from Git](WORKFLOWS-IN-GIT.md), and
+  [waiting for an answer](WAITING-FOR-ANSWERS.md) from a customer.
+- A [command line](CLI.md) for daily use, with programs for macOS and Linux.
+- [Test sets](AI-TESTS.md) for AI steps.
+- Packages for Cloudflare, Resend, ElevenLabs, Higgsfield, and
+  [video, audio and images](packages/media.md), which can run on another machine.
