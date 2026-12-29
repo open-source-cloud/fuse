@@ -211,12 +211,12 @@ func TestClient_Endpoints(t *testing.T) {
 			call: func(c *fuse.Client) error {
 				_, err := c.ListWorkflows(context.Background(), fuse.ListWorkflowsOptions{
 					SchemaID:              "orders",
-					ListExecutionsOptions: fuse.ListExecutionsOptions{Page: 2, Status: fuse.StateError, From: from},
+					ListExecutionsOptions: fuse.ListExecutionsOptions{Page: 2, Status: fuse.StateError, From: from, ParentID: "wf-1"},
 				})
 				return err
 			},
 			method: http.MethodGet, path: "/v1/workflows",
-			query: "from=2026-12-01T00%3A00%3A00Z&page=2&schemaId=orders&status=error",
+			query: "from=2026-12-01T00%3A00%3A00Z&page=2&parentId=wf-1&schemaId=orders&status=error",
 		},
 		{
 			name: "AISpend",

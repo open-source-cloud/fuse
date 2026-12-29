@@ -42,6 +42,7 @@ const (
 type ExecutionListFilter struct {
 	WorkflowID string    // optional: only this execution
 	SchemaID   string    // optional: empty lists the executions of every schema
+	ParentID   string    // optional: only executions that this one started
 	Status     string    // optional filter by state
 	From       time.Time // optional: created_at >= from
 	To         time.Time // optional: created_at <= to

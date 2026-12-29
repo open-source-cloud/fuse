@@ -106,6 +106,7 @@ type (
 		To          string            `json:"to,omitempty" jsonschema:"only runs created at or before this RFC 3339 time"`
 		Environment string            `json:"environment,omitempty" jsonschema:"only runs of this environment"`
 		Error       string            `json:"error,omitempty" jsonschema:"only failed runs whose error has this text"`
+		ParentID    string            `json:"parentId,omitempty" jsonschema:"only runs that this workflow instance started, as sub-workflows or by asking another agent"`
 		Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"only runs with all of these values, by name; the runMetadata of the schema says which names its runs have"`
 		Page        int               `json:"page,omitempty" jsonschema:"the page, from 1; lastPage in the answer tells how many there are"`
 		Size        int               `json:"size,omitempty" jsonschema:"runs per page, 20 when left out"`
@@ -230,7 +231,7 @@ func (in aiSpendInput) query() string {
 func (in listWorkflowsInput) query() string {
 	q := url.Values{}
 	for key, value := range map[string]string{"schemaId": in.SchemaID, "status": in.Status, "from": in.From, "to": in.To,
-		"environment": in.Environment, "error": in.Error} {
+		"environment": in.Environment, "error": in.Error, "parentId": in.ParentID} {
 		if value != "" {
 			q.Set(key, value)
 		}

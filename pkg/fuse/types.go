@@ -247,6 +247,8 @@ type ListExecutionsOptions struct {
 	Environment string
 	// Error lists only failed executions whose error has this text.
 	Error string
+	// ParentID lists only the executions that this one started, as sub-workflows or by asking another agent.
+	ParentID string
 	// Metadata lists only the executions with all of these values of Schema.RunMetadata, by name.
 	Metadata map[string]string
 }
