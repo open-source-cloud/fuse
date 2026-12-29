@@ -46,6 +46,7 @@ func NewListWorkflowsHandlerFactory(workflowRepo repositories.WorkflowRepository
 // @Param to query string false "Filter by created_at <= (RFC3339 format)"
 // @Param environment query string false "Only executions of this environment"
 // @Param error query string false "Only failed executions whose error has this text"
+// @Param parentId query string false "Only executions that this workflow ID started, as sub-workflows or by asking another agent"
 // @Param meta.NAME query string false "Only executions with this value of runMetadata, for example meta.client=acme. More than one must all match"
 // @Param page query int false "Page number (default: 1)"
 // @Param size query int false "Page size (default: 20, max: 100)"
