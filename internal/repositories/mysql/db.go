@@ -185,6 +185,8 @@ func RunMigrations(dsn string) error {
 	if err != nil {
 		return fmt.Errorf("mysql: create migration target: %w", err)
 	}
+	// It holds a connection of its own, which closing the pool does not close.
+	defer func() { _ = target.Close() }()
 
 	m, err := migrate.NewWithInstance("iofs", source, "mysql", target)
 	if err != nil {

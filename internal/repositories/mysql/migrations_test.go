@@ -3,6 +3,7 @@ package mysql_test
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,4 +39,22 @@ func TestRunMigrations_LeavesADatabaseOfANewerVersionAsItIs(t *testing.T) {
 
 	set(version+1, true)
 	assert.ErrorContains(t, mysql.RunMigrations(dsn), "did not finish")
+}
+
+func TestRunMigrations_LeavesNoConnectionOpen(t *testing.T) {
+	db := openTestDB(t)
+	connected := func() int {
+		var name string
+		var count int
+		require.NoError(t, db.QueryRow("SHOW GLOBAL STATUS LIKE 'Threads_connected'").Scan(&name, &count))
+		return count
+	}
+	before := connected()
+
+	for range 10 {
+		require.NoError(t, mysql.RunMigrations(os.Getenv("FUSE_TEST_MYSQL_DSN")))
+	}
+
+	// The server takes a moment to forget a closed connection.
+	require.Eventually(t, func() bool { return connected() <= before+2 }, 5*time.Second, 50*time.Millisecond)
 }
