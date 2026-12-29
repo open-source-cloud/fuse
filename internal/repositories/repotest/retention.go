@@ -53,6 +53,14 @@ var executionTables = []string{
 type brokenStore struct {
 	objectstore.ObjectStore
 	broken atomic.Bool
+	full   atomic.Bool
+}
+
+func (s *brokenStore) Put(ctx context.Context, key string, data []byte) error {
+	if s.full.Load() {
+		return errors.New("bucket not reachable")
+	}
+	return s.ObjectStore.Put(ctx, key, data)
 }
 
 func (s *brokenStore) DeletePrefix(ctx context.Context, prefix string) error {
@@ -86,6 +94,13 @@ func Retention(t *testing.T, open func(t *testing.T, store objectstore.ObjectSto
 		"find pages by row":                        (*retentionSuite).pages,
 		"a node that stops does not reset the age": (*retentionSuite).releaseKeepsAge,
 		"payloads with a row are known":            (*retentionSuite).knownPayloads,
+		"an archived journal can still be read":    (*retentionSuite).archivedJournal,
+		"only old ended executions are archived":   (*retentionSuite).archivesOnlyOldEnded,
+		"a retry goes on after its archive":        (*retentionSuite).retryAfterArchive,
+		"a failed archive keeps the entries":       (*retentionSuite).failedArchive,
+		"an archive is deleted with its execution": (*retentionSuite).deletesArchive,
+		"a reader finds a journal being archived":  (*retentionSuite).readsWhileArchiving,
+		"replicas do not archive the same one":     (*retentionSuite).concurrentArchives,
 	} {
 		t.Run(name, func(t *testing.T) {
 			objects := &brokenStore{ObjectStore: objectstore.NewMemoryObjectStore()}

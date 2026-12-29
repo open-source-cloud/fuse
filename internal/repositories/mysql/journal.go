@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -127,20 +128,12 @@ type payloadLoader func(context.Context, objectstore.ObjectStore, []workflow.Jou
 func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) ([]workflow.JournalEntry, error) {
 	ctx := context.Background()
 
-	entries, payloads, err := r.loadRows(ctx, workflowID)
+	entries, payloads, err := loadJournal(ctx, r.db, r.store, workflowID)
 	if err != nil {
 		return nil, err
 	}
 	if len(entries) == 0 {
 		return []workflow.JournalEntry{}, nil
-	}
-
-	parents, err := r.loadParentThreads(ctx, workflowID)
-	if err != nil {
-		return nil, err
-	}
-	for i := range entries {
-		entries[i].ParentThreads = parents[entries[i].Sequence]
 	}
 
 	if err := loadPayloads(ctx, r.store, entries, payloads); err != nil {
@@ -149,8 +142,52 @@ func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) 
 	return entries, nil
 }
 
-func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
-	rows, err := r.db.QueryContext(ctx, `
+// loadJournal reads the archived entries and the ones in rows. The rows come first: what is archived in
+// between is then in both, and never in neither.
+func loadJournal(ctx context.Context, db queryer, store objectstore.ObjectStore, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	entries, payloads, err := loadJournalRows(ctx, db, workflowID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(entries) > 0 {
+		parents, err := loadParentThreads(ctx, db, workflowID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range entries {
+			entries[i].ParentThreads = parents[entries[i].Sequence]
+		}
+	}
+	archived, archivedPayloads, err := loadArchived(ctx, db, store, workflowID, entries)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(archived, entries...), append(archivedPayloads, payloads...), nil
+}
+
+// loadArchived returns the archived entries that come before the ones in rows.
+func loadArchived(ctx context.Context, db queryer, store objectstore.ObjectStore, workflowID string, rows []workflow.JournalEntry) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	if !repositories.MayBeArchived(rows) {
+		return nil, nil, nil
+	}
+	var last uint64
+	err := db.QueryRowContext(ctx, `SELECT last_sequence FROM journal_archives WHERE workflow_id = ?`, workflowID).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("mysql/journal: find archive: %w", err)
+	}
+	entries, payloads, err := repositories.LoadJournalArchive(ctx, store, workflowID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("mysql/journal: %w", err)
+	}
+	n := repositories.ArchivedBefore(entries, rows)
+	return entries[:n:n], payloads[:n:n], nil
+}
+
+func loadJournalRows(ctx context.Context, db queryer, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	rows, err := db.QueryContext(ctx, `
 		SELECT sequence, entry_type, thread_id, function_node_id, exec_id,
 		       state, input_ref, result_ref, data_ref,
 		       input_payload, result_payload, data_payload, created_at
@@ -202,8 +239,8 @@ func (r *JournalRepository) loadRows(ctx context.Context, workflowID string) ([]
 }
 
 // loadParentThreads returns the parent threads of every entry in a workflow, keyed by sequence.
-func (r *JournalRepository) loadParentThreads(ctx context.Context, workflowID string) (map[uint64][]uint16, error) {
-	rows, err := r.db.QueryContext(ctx, `
+func loadParentThreads(ctx context.Context, db queryer, workflowID string) (map[uint64][]uint16, error) {
+	rows, err := db.QueryContext(ctx, `
 		SELECT sequence, parent_thread_id
 		FROM journal_entry_parent_threads
 		WHERE workflow_id = ?
@@ -230,14 +267,16 @@ func (r *JournalRepository) loadParentThreads(ctx context.Context, workflowID st
 func (r *JournalRepository) LastSequence(workflowID string) (uint64, error) {
 	ctx := context.Background()
 
-	var seq sql.Null[uint64]
+	var seq uint64
 	err := r.db.QueryRowContext(ctx,
-		`SELECT MAX(sequence) FROM journal_entries WHERE workflow_id = ?`, workflowID,
+		`SELECT GREATEST(
+			COALESCE((SELECT MAX(sequence) FROM journal_entries WHERE workflow_id = ?), 0),
+			COALESCE((SELECT last_sequence FROM journal_archives WHERE workflow_id = ?), 0))`, workflowID, workflowID,
 	).Scan(&seq)
 	if err != nil {
 		return 0, fmt.Errorf("mysql/journal: last sequence: %w", err)
 	}
-	return seq.V, nil
+	return seq, nil
 }
 
 // FindFailed returns all step:failed journal entries for the given workflow.
@@ -271,7 +310,14 @@ func (r *JournalRepository) FindFailed(workflowID string) ([]workflow.JournalEnt
 		}
 		entries = append(entries, e)
 	}
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql/journal: find failed: %w", err)
+	}
+	archived, _, err := loadArchived(ctx, r.db, r.store, workflowID, entries)
+	if err != nil {
+		return nil, err
+	}
+	return append(repositories.FailedEntries(archived), entries...), nil
 }
 
 // putJSON marshals v to JSON and stores it in the object store, returning the key.

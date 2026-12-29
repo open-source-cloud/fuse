@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-source-cloud/fuse/internal/repositories"
 	"github.com/open-source-cloud/fuse/internal/workflow"
@@ -121,7 +123,62 @@ type payloadLoader func(context.Context, objectstore.ObjectStore, []workflow.Jou
 func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) ([]workflow.JournalEntry, error) {
 	ctx := context.Background()
 
-	rows, err := r.pool.Query(ctx, `
+	entries, payloads, err := loadJournal(ctx, r.pool, r.store, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return []workflow.JournalEntry{}, nil
+	}
+	if err := loadPayloads(ctx, r.store, entries, payloads); err != nil {
+		return nil, fmt.Errorf("postgres/journal: fetch payloads: %w", err)
+	}
+	return entries, nil
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// loadJournal reads the archived entries and the ones in rows. The rows come first: what is archived in
+// between is then in both, and never in neither.
+func loadJournal(ctx context.Context, db querier, store objectstore.ObjectStore, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	entries, payloads, err := loadJournalRows(ctx, db, workflowID)
+	if err != nil {
+		return nil, nil, err
+	}
+	archived, archivedPayloads, err := loadArchived(ctx, db, store, workflowID, entries)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(archived, entries...), append(archivedPayloads, payloads...), nil
+}
+
+// loadArchived returns the archived entries that come before the ones in rows.
+func loadArchived(ctx context.Context, db querier, store objectstore.ObjectStore, workflowID string, rows []workflow.JournalEntry) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	if !repositories.MayBeArchived(rows) {
+		return nil, nil, nil
+	}
+	var last int64
+	err := db.QueryRow(ctx, `SELECT last_sequence FROM journal_archives WHERE workflow_id = $1`, workflowID).Scan(&last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("postgres/journal: find archive: %w", err)
+	}
+	entries, payloads, err := repositories.LoadJournalArchive(ctx, store, workflowID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("postgres/journal: %w", err)
+	}
+	n := repositories.ArchivedBefore(entries, rows)
+	return entries[:n:n], payloads[:n:n], nil
+}
+
+func loadJournalRows(ctx context.Context, db querier, workflowID string) ([]workflow.JournalEntry, []repositories.JournalPayloads, error) {
+	rows, err := db.Query(ctx, `
 		SELECT sequence, entry_type, thread_id, function_node_id, exec_id,
 		       state, parent_threads, input_ref, result_ref, data_ref,
 		       input_payload, result_payload, data_payload, created_at
@@ -130,11 +187,11 @@ func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) 
 		ORDER BY sequence
 	`, workflowID)
 	if err != nil {
-		return nil, fmt.Errorf("postgres/journal: load all: %w", err)
+		return nil, nil, fmt.Errorf("postgres/journal: load all: %w", err)
 	}
 	defer rows.Close()
 
-	entries := []workflow.JournalEntry{}
+	var entries []workflow.JournalEntry
 	var payloads []repositories.JournalPayloads
 	for rows.Next() {
 		var entry workflow.JournalEntry
@@ -150,7 +207,7 @@ func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) 
 			&stored.Input.Row, &stored.Result.Row, &stored.Data.Row, &entry.Timestamp,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("postgres/journal: scan row: %w", err)
+			return nil, nil, fmt.Errorf("postgres/journal: scan row: %w", err)
 		}
 
 		entry.Type = workflow.JournalEntryType(entryType)
@@ -169,30 +226,25 @@ func (r *JournalRepository) load(workflowID string, loadPayloads payloadLoader) 
 		payloads = append(payloads, stored)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("postgres/journal: rows error: %w", err)
+		return nil, nil, fmt.Errorf("postgres/journal: rows error: %w", err)
 	}
-
-	if err := loadPayloads(ctx, r.store, entries, payloads); err != nil {
-		return nil, fmt.Errorf("postgres/journal: fetch payloads: %w", err)
-	}
-	return entries, nil
+	return entries, payloads, nil
 }
 
 // LastSequence returns the highest sequence number for a workflow.
 func (r *JournalRepository) LastSequence(workflowID string) (uint64, error) {
 	ctx := context.Background()
 
-	var seq *int64
+	var seq int64
 	err := r.pool.QueryRow(ctx,
-		`SELECT MAX(sequence) FROM journal_entries WHERE workflow_id = $1`, workflowID,
+		`SELECT GREATEST(
+			(SELECT MAX(sequence) FROM journal_entries WHERE workflow_id = $1),
+			(SELECT last_sequence FROM journal_archives WHERE workflow_id = $1), 0)`, workflowID,
 	).Scan(&seq)
 	if err != nil {
 		return 0, fmt.Errorf("postgres/journal: last sequence: %w", err)
 	}
-	if seq == nil {
-		return 0, nil
-	}
-	return safeInt64ToUint64(*seq), nil
+	return safeInt64ToUint64(seq), nil
 }
 
 // FindFailed returns all step:failed journal entries for the given workflow.
@@ -228,7 +280,14 @@ func (r *JournalRepository) FindFailed(workflowID string) ([]workflow.JournalEnt
 		}
 		entries = append(entries, e)
 	}
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres/journal: find failed: %w", err)
+	}
+	archived, _, err := loadArchived(ctx, r.pool, r.store, workflowID, entries)
+	if err != nil {
+		return nil, err
+	}
+	return append(repositories.FailedEntries(archived), entries...), nil
 }
 
 // nullIfEmpty returns nil for empty strings, for nullable VARCHAR columns.

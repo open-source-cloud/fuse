@@ -253,5 +253,6 @@ func isRetryable(err error) bool {
 
 // queryer is satisfied by *sql.DB and *sql.Tx.
 type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
