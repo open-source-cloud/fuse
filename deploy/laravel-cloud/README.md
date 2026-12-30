@@ -57,6 +57,7 @@ The [media package](../../docs/packages/media.md) needs FFmpeg, and Chromium for
 | `HA_ENABLED` | `true` | Workflow claims, heartbeats and failover through Postgres ([ADR-0018](../../docs/adr/0018-high-availability-and-clustering.md)) |
 | `IDLE_AFTER` | `5m` (the default) | A single replica without work stops querying the database, so a serverless database can sleep ([ADR-0051](../../docs/adr/0051-idle-engine-stops-polling-the-database.md)) |
 | `EXECUTION_RETENTION` | for example `720h` | Deletes ended executions, with their history and payloads, after that time. Without it they are kept forever ([ADR-0056](../../docs/adr/0056-execution-retention.md)) |
+| `EXECUTION_ARCHIVE_AFTER` | for example `168h` | Moves the history of ended executions from the database to the bucket after that time, where it can still be read ([ADR-0117](../../docs/adr/0117-journal-archive.md)) |
 | `CONVERSATION_RETENTION` | for example `2160h` | Deletes conversations with agents that nobody used for that long. Without it they are kept forever ([ADR-0072](../../docs/adr/0072-chat-with-agents.md)) |
 | `AGENT_MEMORY_RETENTION` | for example `8760h` | Deletes what agents remember about a person when it is that old. Without it they remember forever ([ADR-0074](../../docs/adr/0074-memory-across-conversations.md)) |
 | `CLUSTER_ENABLED` | `false` | Replicas cannot reach each other over TCP on Laravel Cloud, so the ergo mesh is off |

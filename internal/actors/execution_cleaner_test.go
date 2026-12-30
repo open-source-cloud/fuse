@@ -20,6 +20,8 @@ type fakeRetentionRepo struct {
 	broken        map[string]bool
 	finds         int
 	deleted       []string
+	unarchived    []repositories.ExpiredExecution
+	archived      []string
 }
 
 func (r *fakeRetentionRepo) FindExpired(_ time.Duration, afterRowID int64, limit int) ([]repositories.ExpiredExecution, error) {
@@ -31,6 +33,18 @@ func (r *fakeRetentionRepo) FindExpired(_ time.Duration, afterRowID int64, limit
 		}
 	}
 	return page, nil
+}
+
+func (r *fakeRetentionRepo) FindUnarchived(_ time.Duration, afterRowID int64, _ int) ([]repositories.ExpiredExecution, error) {
+	if afterRowID > 0 {
+		return nil, nil
+	}
+	return r.unarchived, nil
+}
+
+func (r *fakeRetentionRepo) Archive(id string, _ time.Duration) (bool, error) {
+	r.archived = append(r.archived, id)
+	return true, nil
 }
 
 func (r *fakeRetentionRepo) DeleteReplayBatches(time.Duration) (int, error) {
@@ -84,12 +98,31 @@ func TestExecutionCleaner_WorksThroughTheBacklogPastFailures(t *testing.T) {
 	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupBatchMsg{}))
 
 	assert.Len(t, repo.deleted, total-1)
-	assert.Equal(t, 1, actor.failed)
 	assert.Equal(t, 1, repo.batchCleanups, "once per cleanup, not per batch of executions")
+	assert.Equal(t, cleanupBatchMsg{}, process.scheduled, "archiving comes after deleting")
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupBatchMsg{}))
 	assert.Equal(t, cleanupTickMsg{}, process.scheduled)
 
 	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
 	assert.Equal(t, 2, repo.finds, "the next cleanup waits for the interval")
+}
+
+func TestExecutionCleaner_ArchivesWhatItKeeps(t *testing.T) {
+	repo := &fakeRetentionRepo{
+		expired:    []repositories.ExpiredExecution{{RowID: 9, WorkflowID: "old"}},
+		unarchived: []repositories.ExpiredExecution{{RowID: 3, WorkflowID: "recent"}},
+	}
+	actor, process := newCleaner(repo, config.IdleConfig{})
+
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupBatchMsg{}))
+	assert.Empty(t, repo.archived, "nothing is archived unless asked")
+
+	actor.config.ArchiveAfter, actor.lastRun = time.Hour, time.Time{}
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupTickMsg{}))
+	require.NoError(t, actor.HandleMessage(gen.PID{}, cleanupBatchMsg{}))
+	assert.Equal(t, []string{"recent"}, repo.archived, "from the first execution on")
+	assert.Equal(t, cleanupTickMsg{}, process.scheduled)
 }
 
 func TestExecutionCleaner_DoesNotWakeTheDatabase(t *testing.T) {
@@ -160,6 +193,8 @@ func TestNewExecutionCleanerFactory_OffWithoutPeriodOrDatabase(t *testing.T) {
 
 	assert.Nil(t, NewExecutionCleanerFactory(&config.Config{}, &fakeRetentionRepo{}, nil, nil).Factory)
 	assert.Nil(t, NewExecutionCleanerFactory(on, nil, nil, nil).Factory)
+	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
+	on.Retention = config.RetentionConfig{ArchiveAfter: 24 * time.Hour, CleanupInterval: time.Hour}
 	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)
 	on.Retention = config.RetentionConfig{Conversations: 24 * time.Hour, CleanupInterval: time.Hour}
 	assert.NotNil(t, NewExecutionCleanerFactory(on, &fakeRetentionRepo{}, nil, nil).Factory)

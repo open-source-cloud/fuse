@@ -132,6 +132,7 @@ copying [`template.md`](template.md).
 | 0114 | [Media work on another machine](0114-media-work-on-another-machine.md) | Accepted | 2026-12-26 |
 | 0115 | [Agents find their tools](0115-agents-find-their-tools.md) | Proposed | 2026-12-27 |
 | 0116 | [Accounts of an agent, and a question before it acts](0116-accounts-and-questions-of-an-agent.md) | Proposed | 2026-12-27 |
+| 0117 | [The journal of an old execution moves to the object store](0117-journal-archive.md) | Accepted | 2026-12-29 |
 
 ### Proposed backlog (not yet implemented)
 

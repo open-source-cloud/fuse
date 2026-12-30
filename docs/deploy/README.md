@@ -34,6 +34,7 @@ The tutorials use the same settings everywhere:
 | `API_AUTH_ADMIN_KEY` | Creates the first key. Remove it afterwards |
 | `SECRETS_DRIVER=postgres`, `SECRETS_ENCRYPTION_KEY` | Keeps the secrets of your workflows encrypted in the database. Keep a copy of this key: without it they cannot be read |
 | `EXECUTION_RETENTION=720h` | Deletes ended executions after 30 days |
+| `EXECUTION_ARCHIVE_AFTER=168h` | Moves the history of ended executions from the database to the bucket after 7 days. It can still be read ([ADR-0117](../adr/0117-journal-archive.md)) |
 | `DB_MAX_OPEN_CONNS=8` | Small databases accept few connections. See [more than one replica](#more-than-one-replica) |
 | `METRICS_ENDPOINT_ENABLED=false` | `/metrics` needs no key, so it is off on a public address |
 | `PUBLIC_URL` | Used in the links of [approvals](../packages/approval.md) and to register webhooks |

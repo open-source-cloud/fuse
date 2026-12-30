@@ -172,6 +172,7 @@ func TestConfigValidate_Retention(t *testing.T) {
 	tests := []struct {
 		name     string
 		period   time.Duration
+		archive  time.Duration
 		chats    time.Duration
 		memories time.Duration
 		interval time.Duration
@@ -186,12 +187,17 @@ func TestConfigValidate_Retention(t *testing.T) {
 		{name: "conversations without an interval", chats: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 		{name: "only memories", memories: 720 * time.Hour, interval: time.Hour},
 		{name: "memories too short", memories: time.Minute, interval: time.Hour, wantErr: "AGENT_MEMORY_RETENTION"},
+		{name: "archived for most of the time", period: 1440 * time.Hour, archive: 168 * time.Hour, interval: time.Hour},
+		{name: "archived forever", archive: 168 * time.Hour, interval: time.Hour},
+		{name: "archived too soon", archive: time.Minute, interval: time.Hour, wantErr: "EXECUTION_ARCHIVE_AFTER"},
+		{name: "deleted before it is archived", period: 168 * time.Hour, archive: 168 * time.Hour, interval: time.Hour, wantErr: "shorter than EXECUTION_RETENTION"},
+		{name: "archived without an interval", archive: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 		{name: "no interval", period: time.Hour, wantErr: "EXECUTION_CLEANUP_INTERVAL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.Config{
-				Retention: config.RetentionConfig{Period: tt.period, Conversations: tt.chats, Memories: tt.memories, CleanupInterval: tt.interval},
+				Retention: config.RetentionConfig{Period: tt.period, ArchiveAfter: tt.archive, Conversations: tt.chats, Memories: tt.memories, CleanupInterval: tt.interval},
 				Replay:    config.ReplayConfig{Concurrency: 5}, WorkerTasks: workerTasks,
 			}
 

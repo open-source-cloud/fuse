@@ -27,18 +27,18 @@ const (
 type ExecutionCleanerFactory ActorFactory[*ExecutionCleaner]
 
 // NewExecutionCleanerFactory creates the factory. It is empty, and the actor is not started, when
-// executions, conversations and memories are kept forever or there is no database (store is nil).
+// executions, conversations and memories are kept forever as they are or there is no database (store is nil).
 func NewExecutionCleanerFactory(
 	cfg *config.Config,
 	store repositories.RetentionRepository,
 	agents repositories.AgentRepository,
 	tracker *activity.Tracker,
 ) *ExecutionCleanerFactory {
-	if cfg.Retention.Period <= 0 && cfg.Retention.Conversations <= 0 && cfg.Retention.Memories <= 0 {
+	if cfg.Retention.Period <= 0 && cfg.Retention.ArchiveAfter <= 0 && cfg.Retention.Conversations <= 0 && cfg.Retention.Memories <= 0 {
 		return &ExecutionCleanerFactory{}
 	}
 	if store == nil {
-		log.Warn().Msg("EXECUTION_RETENTION, CONVERSATION_RETENTION and AGENT_MEMORY_RETENTION are ignored: they need DB_DRIVER postgres or mysql")
+		log.Warn().Msg("EXECUTION_RETENTION, EXECUTION_ARCHIVE_AFTER, CONVERSATION_RETENTION and AGENT_MEMORY_RETENTION are ignored: they need DB_DRIVER postgres or mysql")
 		return &ExecutionCleanerFactory{}
 	}
 	return &ExecutionCleanerFactory{
@@ -51,13 +51,14 @@ func NewExecutionCleanerFactory(
 // cleanupTickMsg checks whether a cleanup is due.
 type cleanupTickMsg struct{}
 
-// cleanupBatchMsg deletes the next batch of the cleanup in progress.
+// cleanupBatchMsg works on the next batch of the cleanup in progress.
 type cleanupBatchMsg struct{}
 
-// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056),
+// ExecutionCleaner deletes executions that ended longer than EXECUTION_RETENTION ago (ADR-0056), archives
+// the journal of the ones that ended longer than EXECUTION_ARCHIVE_AFTER ago (ADR-0117), and deletes
 // conversations nobody used for CONVERSATION_RETENTION (ADR-0072) and memories of agents older than
 // AGENT_MEMORY_RETENTION (ADR-0074).
-// It runs on every replica: a row lock makes sure only one of them deletes an execution.
+// It runs on every replica: a row lock makes sure only one of them deletes or archives an execution.
 type ExecutionCleaner struct {
 	act.Actor
 
@@ -70,13 +71,15 @@ type ExecutionCleaner struct {
 	// afterRowID is where the next batch starts, so an execution that cannot be deleted does not
 	// hold back the ones after it
 	afterRowID int64
-	deleted    int
-	failed     int
+	// archiving is set while the cleanup in progress archives, after it deleted what expired
+	archiving bool
+	done      int
+	failed    int
 }
 
 // Init schedules the first check.
 func (a *ExecutionCleaner) Init(_ ...any) error {
-	a.Log().Info("starting execution cleaner (executions: %s, conversations: %s, memories: %s, every: %s)", a.config.Period, a.config.Conversations, a.config.Memories, a.config.CleanupInterval)
+	a.Log().Info("starting execution cleaner (executions: %s, archived after: %s, conversations: %s, memories: %s, every: %s)", a.config.Period, a.config.ArchiveAfter, a.config.Conversations, a.config.Memories, a.config.CleanupInterval)
 	if _, err := a.SendAfter(a.PID(), cleanupTickMsg{}, cleanupTick); err != nil {
 		return fmt.Errorf("failed to schedule cleanup: %w", err)
 	}
@@ -89,7 +92,7 @@ func (a *ExecutionCleaner) HandleMessage(_ gen.PID, message any) error {
 	case cleanupTickMsg:
 		if a.due() {
 			a.lastRun = time.Now()
-			a.afterRowID, a.deleted, a.failed = 0, 0, 0
+			a.startStep(false)
 			a.cleanReplayBatches()
 			a.cleanConversations()
 			a.cleanMemories()
@@ -111,16 +114,31 @@ func (a *ExecutionCleaner) due() bool {
 	return time.Since(a.lastRun) >= a.config.CleanupInterval && a.tracker.DatabaseAwake(2*cleanupTick)
 }
 
-// next deletes one batch and schedules what comes after it.
+// startStep begins to delete or to archive, from the first execution on.
+func (a *ExecutionCleaner) startStep(archiving bool) {
+	a.archiving, a.afterRowID, a.done, a.failed = archiving, 0, 0, 0
+}
+
+// next works on one batch and schedules what comes after it.
 func (a *ExecutionCleaner) next() {
-	if a.cleanBatch() {
+	if a.batch() {
 		a.schedule(cleanupBatchMsg{}, cleanupBatchPause)
 		return
 	}
-	if a.deleted > 0 || a.failed > 0 {
-		a.Log().Info("deleted %d execution(s) that ended more than %s ago, %d failed", a.deleted, a.config.Period, a.failed)
+	if !a.archiving {
+		a.report("deleted", a.config.Period)
+		a.startStep(true)
+		a.schedule(cleanupBatchMsg{}, cleanupBatchPause)
+		return
 	}
+	a.report("archived the journal of", a.config.ArchiveAfter)
 	a.schedule(cleanupTickMsg{}, cleanupTick)
+}
+
+func (a *ExecutionCleaner) report(what string, age time.Duration) {
+	if a.done > 0 || a.failed > 0 {
+		a.Log().Info("%s %d execution(s) that ended more than %s ago, %d failed", what, a.done, age, a.failed)
+	}
 }
 
 func (a *ExecutionCleaner) cleanReplayBatches() {
@@ -166,28 +184,32 @@ func (a *ExecutionCleaner) cleanMemories() {
 	}
 }
 
-// cleanBatch reports whether there may be more to delete.
-func (a *ExecutionCleaner) cleanBatch() bool {
-	if a.config.Period <= 0 {
+// batch deletes or archives the next executions. It reports whether there may be more.
+func (a *ExecutionCleaner) batch() bool {
+	name, age, find, handle := "delete", a.config.Period, a.store.FindExpired, a.store.Delete
+	if a.archiving {
+		name, age, find, handle = "archive", a.config.ArchiveAfter, a.store.FindUnarchived, a.store.Archive
+	}
+	if age <= 0 {
 		return false
 	}
-	expired, err := a.store.FindExpired(a.config.Period, a.afterRowID, cleanupBatchSize)
+	found, err := find(age, a.afterRowID, cleanupBatchSize)
 	if err != nil {
-		a.Log().Error("failed to find expired executions: %s", err)
+		a.Log().Error("failed to find executions to %s: %s", name, err)
 		return false
 	}
-	for _, e := range expired {
+	for _, e := range found {
 		a.afterRowID = e.RowID
-		deleted, err := a.store.Delete(e.WorkflowID, a.config.Period)
+		done, err := handle(e.WorkflowID, age)
 		switch {
 		case err != nil:
 			a.failed++
-			a.Log().Error("failed to delete expired execution %s: %s", e.WorkflowID, err)
-		case deleted:
-			a.deleted++
+			a.Log().Error("failed to %s execution %s: %s", name, e.WorkflowID, err)
+		case done:
+			a.done++
 		}
 	}
-	return len(expired) == cleanupBatchSize
+	return len(found) == cleanupBatchSize
 }
 
 func (a *ExecutionCleaner) schedule(message any, after time.Duration) {
