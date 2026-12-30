@@ -20,7 +20,7 @@ var invoiceFields = []any{
 func TestExtract_DeliversTypedFields(t *testing.T) {
 	prov := &fakeModel{replies: respond(`{"vendor":"Acme","total":1250.5,"dueDate":null}`)}
 
-	async, out := runDataFn(t, makeExtractFunction, prov, map[string]any{
+	async, out := runDataFn(t, extractFn, prov, map[string]any{
 		"input":        "Invoice from Acme. Total due: 1,250.50 USD.",
 		"fields":       invoiceFields,
 		"instructions": "Totals are in USD.",
@@ -45,7 +45,7 @@ func TestExtract_DeliversTypedFields(t *testing.T) {
 func TestExtract_RepairsMissingRequiredField(t *testing.T) {
 	prov := &fakeModel{replies: respond(`{"vendor":"Acme"}`, `{"vendor":"Acme","total":10}`)}
 
-	_, out := runDataFn(t, makeExtractFunction, prov, map[string]any{"input": "Acme, 10 USD", "fields": invoiceFields})
+	_, out := runDataFn(t, extractFn, prov, map[string]any{"input": "Acme, 10 USD", "fields": invoiceFields})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Len(t, prov.requests, 2)
@@ -54,7 +54,7 @@ func TestExtract_RepairsMissingRequiredField(t *testing.T) {
 func TestExtract_FailsAfterRepairAttempts(t *testing.T) {
 	prov := &fakeModel{replies: respond(`{"vendor":"Acme"}`, `{"vendor":"Acme"}`)}
 
-	_, out := runDataFn(t, makeExtractFunction, prov, map[string]any{"input": "Acme", "fields": invoiceFields})
+	_, out := runDataFn(t, extractFn, prov, map[string]any{"input": "Acme", "fields": invoiceFields})
 
 	require.Equal(t, workflow.FunctionError, out.Status)
 	assert.Contains(t, out.Data["error"], `missing required field "total"`)
@@ -73,7 +73,7 @@ func TestExtract_InvalidInputIsASyncError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			prov := &fakeModel{}
 
-			async, out := runDataFn(t, makeExtractFunction, prov, tt.input)
+			async, out := runDataFn(t, extractFn, prov, tt.input)
 
 			assert.False(t, async)
 			assert.Equal(t, workflow.FunctionError, out.Status)
@@ -93,7 +93,7 @@ func TestExtract_UsesTheProviderOfTheExecutionEnvironment(t *testing.T) {
 			return other, nil
 		},
 	}, "openai")
-	_, out := runFunction(t, makeExtractFunction(reg, NopUsageRecorder{}), "customer-a", map[string]any{"input": "A, 1 USD", "fields": invoiceFields})
+	_, out := runFunction(t, extractFn(reg, NopUsageRecorder{}), "customer-a", map[string]any{"input": "A, 1 USD", "fields": invoiceFields})
 
 	assert.Equal(t, workflow.FunctionSuccess, out.Status)
 	assert.Len(t, customerA.requests, 1, "the customer's provider (and key) is used")
@@ -123,7 +123,7 @@ var ordersSchema = map[string]any{
 func TestExtract_JSONSchemaDeliversNestedOutput(t *testing.T) {
 	m := &fakeModel{replies: respond(`{"orders":[{"id":7,"status":"PAID","note":null}]}`)}
 
-	_, out := runDataFn(t, makeExtractFunction, m, map[string]any{"input": "Order 7 is paid", "schema": ordersSchema})
+	_, out := runDataFn(t, extractFn, m, map[string]any{"input": "Order 7 is paid", "schema": ordersSchema})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
 	orders := out.Data["output"].(map[string]any)["orders"].([]any)
@@ -137,7 +137,7 @@ func TestExtract_JSONSchemaRepairsAnInvalidNestedValue(t *testing.T) {
 		`{"orders":[{"id":7,"status":"PAID"}]}`,
 	)}
 
-	_, out := runDataFn(t, makeExtractFunction, m, map[string]any{"input": "Order 7 is settled", "schema": ordersSchema})
+	_, out := runDataFn(t, extractFn, m, map[string]any{"input": "Order 7 is settled", "schema": ordersSchema})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, "%v", out.Data)
 	require.Len(t, m.requests, 2)
@@ -161,7 +161,7 @@ func TestExtract_InvalidJSONSchemaIsASyncError(t *testing.T) {
 			m := &fakeModel{}
 			tt.input["input"] = "text"
 
-			async, out := runDataFn(t, makeExtractFunction, m, tt.input)
+			async, out := runDataFn(t, extractFn, m, tt.input)
 
 			assert.False(t, async)
 			assert.Equal(t, workflow.FunctionError, out.Status)

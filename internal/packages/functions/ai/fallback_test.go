@@ -68,7 +68,7 @@ func TestExtract_FallsBackToTheNextModel(t *testing.T) {
 			first, second := &fakeModel{replies: tt.first}, &fakeModel{replies: tt.second}
 			registry := llm.NewStaticRegistry(map[string]llm.Provider{"one": first, "two": second}, "one")
 
-			_, out := runFunction(t, makeExtractFunction(registry, NopUsageRecorder{}), "", map[string]any{
+			_, out := runFunction(t, extractFn(registry, NopUsageRecorder{}), "", map[string]any{
 				"input": "Acme, 10 USD", "fields": invoiceFields,
 				"fallbackModels": []any{map[string]any{"provider": "two", "model": "big"}},
 			})
