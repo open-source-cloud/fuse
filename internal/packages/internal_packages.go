@@ -131,6 +131,8 @@ func NewInternalWithOptions(
 		r.UseWorkerTasks(opts.WorkerTasks)
 	}
 	opts.OCR.Files, opts.OCR.Engine, opts.Media.Files = store, engine, store
+	agent := agentOptions(opts)
+	agent.Files = store
 	return &DefaultInternalPackages{
 		providers:   providers,
 		tools:       NewAgentToolRegistry(registry),
@@ -142,7 +144,7 @@ func NewInternalWithOptions(
 		cloud:       opts.Cloud,
 		ssh:         opts.SSH,
 		credentials: opts.Credentials,
-		agent:       agentOptions(opts),
+		agent:       agent,
 		approvals:   opts.Approvals,
 		dataModels:  opts.DataModels,
 		a2a:         opts.A2A,

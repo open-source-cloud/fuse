@@ -5,6 +5,7 @@ package ai
 import (
 	"github.com/open-source-cloud/fuse/internal/agents"
 	"github.com/open-source-cloud/fuse/internal/llm"
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 	"github.com/open-source-cloud/fuse/pkg/workflow"
 )
 
@@ -24,6 +25,8 @@ type Options struct {
 	Live *agents.Live
 	// Workflows keeps the workflows that agents write (ADR-0112).
 	Workflows WorkflowStore
+	// Files has the images that ai/extract reads.
+	Files *files.Store
 }
 
 // New creates a new ai Package. The LLM provider registry is closed over by the
@@ -41,7 +44,7 @@ func New(providers llm.Registry, tools ToolRegistry, usage UsageRecorder, opts O
 		PackageID,
 		workflow.NewFunction(ChatFunctionID, ChatFunctionMetadata(), makeChatFunction(providers, usage)),
 		workflow.NewFunction(AgentFunctionID, AgentFunctionMetadata(), makeAgentFunction(providers, tools, usage, opts)),
-		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage)),
+		workflow.NewFunction(ExtractFunctionID, ExtractFunctionMetadata(), makeExtractFunction(providers, usage, opts.Files)),
 		workflow.NewFunction(TransformFunctionID, TransformFunctionMetadata(), makeTransformFunction(providers, usage)),
 		workflow.NewFunction(ClassifyFunctionID, ClassifyFunctionMetadata(), makeClassifyFunction(providers, usage)),
 		workflow.NewFunction(DecideFunctionID, DecideFunctionMetadata(), makeDecideFunction(providers, usage)),

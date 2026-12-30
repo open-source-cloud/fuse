@@ -133,7 +133,7 @@ func TestValidateFields_EnumTakesTheConfiguredSpelling(t *testing.T) {
 func TestExtract_NestedFieldsAndNulls(t *testing.T) {
 	m := &fakeModel{replies: respond(`{"currency":"BRL","issued":null,"lines":[{"sku":"A1","price":"10.50","note":null}]}`)}
 
-	_, out := runDataFn(t, makeExtractFunction, m, map[string]any{"input": "one A1 for 10,50", "fields": orderFields()})
+	_, out := runDataFn(t, extractFn, m, map[string]any{"input": "one A1 for 10,50", "fields": orderFields()})
 
 	require.Equal(t, workflow.FunctionSuccess, out.Status, out.Data)
 	assert.Equal(t, map[string]any{"currency": "BRL", "lines": []any{map[string]any{"sku": "A1", "price": "10.50"}}}, out.Data["output"])
