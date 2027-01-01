@@ -42,6 +42,9 @@ func Runs(t *testing.T, workflows repositories.WorkflowRepository, traces reposi
 	acmeFailed := create("production", "acme", long)
 	other := create("production", "o'neil 100%", "timeout")
 	unnamed := create("production", "", "")
+	require.NoError(t, workflows.SaveSubWorkflowRef(&workflow.SubWorkflowRef{
+		ParentWorkflowID: pkgwf.ID(acme), ParentExecID: "exec-1", ChildWorkflowID: pkgwf.ID(other), ChildSchemaID: "listed",
+	}))
 
 	tests := map[string]struct {
 		filter repositories.ExecutionListFilter
@@ -49,6 +52,8 @@ func Runs(t *testing.T, workflows repositories.WorkflowRepository, traces reposi
 	}{
 		"all":                    {want: []string{unnamed, other, acmeFailed, acme}},
 		"one execution":          {filter: repositories.ExecutionListFilter{WorkflowID: other}, want: []string{other}},
+		"started by another":     {filter: repositories.ExecutionListFilter{ParentID: acme}, want: []string{other}},
+		"started nothing":        {filter: repositories.ExecutionListFilter{ParentID: other}},
 		"environment":            {filter: repositories.ExecutionListFilter{Environment: "staging"}, want: []string{acme}},
 		"one value":              {filter: repositories.ExecutionListFilter{Metadata: map[string]string{"client": "acme"}}, want: []string{acmeFailed, acme}},
 		"two values":             {filter: repositories.ExecutionListFilter{Metadata: map[string]string{"client": "o'neil 100%", "product": "billing"}}, want: []string{other}},

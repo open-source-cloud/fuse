@@ -423,6 +423,7 @@ Lists the runs of every schema, newest first. All parameters are optional:
 | `from`, `to` | Only runs created in this period (RFC 3339) |
 | `environment` | Only runs of this environment |
 | `error` | Only failed runs whose error has this text, in upper or lower case |
+| `parentId` | Only runs that this run started, as sub-workflows or by [asking another agent](AI-AGENTS.md#agents-that-ask-other-agents) |
 | `meta.NAME` | Only runs with this value of `runMetadata`, see below. With more than one, all must match |
 | `page`, `size` | Page from 1, and runs per page (20, at most 100) |
 

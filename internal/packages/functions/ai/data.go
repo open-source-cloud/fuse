@@ -74,6 +74,12 @@ func runDataFunction(execInfo *workflow.ExecutionInfo, providers llm.Registry, u
 		return workflow.NewFunctionResultError(fmt.Errorf("ai/%s: %w", call.Function, err))
 	}
 	transport.Go(execInfo, func() {
+		contents, err := withImages(execInfo.Context(), call.Files, call.Contents, call.Images)
+		if err != nil {
+			execInfo.Finish(failedOutput(call.Function, err, llm.Usage{}))
+			return
+		}
+		call.Contents = contents
 		answer, err := askModels(execInfo, providers, usage, choices, call)
 		if err != nil {
 			execInfo.Finish(failedOutput(call.Function, err, answer.usage))

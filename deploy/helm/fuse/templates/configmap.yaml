@@ -51,6 +51,7 @@ data:
   IDLE_CHECK_INTERVAL: {{ .Values.idle.checkInterval | quote }}
   OBJECT_STORE_ORPHAN_AGE: {{ .Values.objectStore.orphanAge | quote }}
   EXECUTION_RETENTION: {{ .Values.executions.retention | quote }}
+  EXECUTION_ARCHIVE_AFTER: {{ .Values.executions.archiveAfter | quote }}
   EXECUTION_CLEANUP_INTERVAL: {{ .Values.executions.cleanupInterval | quote }}
   REPLAY_CONCURRENCY: {{ .Values.executions.replayConcurrency | quote }}
   {{- if eq .Values.mode "cluster" }}

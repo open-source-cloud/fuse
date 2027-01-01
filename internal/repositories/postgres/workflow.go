@@ -418,6 +418,9 @@ func executionConditions(filter repositories.ExecutionListFilter) (where string,
 	if filter.SchemaID != "" {
 		add("w.schema_id = $%d", filter.SchemaID)
 	}
+	if filter.ParentID != "" {
+		add("w.workflow_id IN (SELECT s.child_workflow_id FROM sub_workflow_refs s WHERE s.parent_workflow_id = $%d)", filter.ParentID)
+	}
 	if filter.Status != "" {
 		add("w.state = $%d::workflow_state", filter.Status)
 	}

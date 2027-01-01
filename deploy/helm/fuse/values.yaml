@@ -121,7 +121,9 @@ idle:
 executions:
   # -- Delete ended executions, with their history and payloads, after this long (0 = keep them; at least 1h, 720h is 30 days)
   retention: "0"
-  # -- How often expired executions are looked for
+  # -- Move the history of ended executions to the object store after this long (0 = never; at least 1h and less than retention)
+  archiveAfter: "0"
+  # -- How often executions to archive or delete are looked for
   cleanupInterval: 1h
   # -- How many replays of one batch run at a time, on all pods together
   replayConcurrency: 5

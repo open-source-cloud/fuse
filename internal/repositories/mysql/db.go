@@ -185,6 +185,8 @@ func RunMigrations(dsn string) error {
 	if err != nil {
 		return fmt.Errorf("mysql: create migration target: %w", err)
 	}
+	// It holds a connection of its own, which closing the pool does not close.
+	defer func() { _ = target.Close() }()
 
 	m, err := migrate.NewWithInstance("iofs", source, "mysql", target)
 	if err != nil {
@@ -253,5 +255,6 @@ func isRetryable(err error) bool {
 
 // queryer is satisfied by *sql.DB and *sql.Tx.
 type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }

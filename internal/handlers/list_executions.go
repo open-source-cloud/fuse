@@ -55,6 +55,7 @@ func NewListExecutionsHandlerFactory(workflowRepo repositories.WorkflowRepositor
 // @Param to query string false "Filter by created_at <= (RFC3339 format)"
 // @Param environment query string false "Only executions of this environment"
 // @Param error query string false "Only failed executions whose error has this text"
+// @Param parentId query string false "Only executions that this workflow ID started, as sub-workflows or by asking another agent"
 // @Param meta.NAME query string false "Only executions with this value of runMetadata, for example meta.client=acme. More than one must all match"
 // @Success 200 {object} object "Paginated list with items, total, page, size, lastPage"
 // @Failure 400 {object} dtos.BadRequestError
@@ -77,6 +78,7 @@ func sendExecutions(h *Handler, w http.ResponseWriter, r *http.Request, repo rep
 
 	filter := repositories.ExecutionListFilter{
 		SchemaID:    schemaID,
+		ParentID:    q.Get("parentId"),
 		Status:      q.Get("status"),
 		Environment: q.Get("environment"),
 		Error:       q.Get("error"),

@@ -271,6 +271,8 @@ An agent can ask agents of other workflows, as a person asks a colleague:
 - An agent cannot ask one that is waiting for its answer. It is told to answer with what it knows, or with its
   question. Together with the limit of 8 levels, this ends every chain.
 - Cancelling a workflow cancels the agents it asked.
+- An agent that is asked and has `confirm` [asks a person](#ask-before-acting) in its own run.
+  `GET /v1/workflows?parentId={workflowID}` lists the runs that an agent started, with their state.
 
 To let an agent choose the next step of a process, offer each step as a workflow with `system/subworkflow` in
 `toolBindings`. To ask an agent outside this engine, see [a2a](packages/a2a.md). The reasons are in

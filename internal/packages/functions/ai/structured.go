@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
+
+	"github.com/open-source-cloud/fuse/internal/packages/files"
 )
 
 // respondToolName is the synthetic tool the model is forced to call to deliver structured output.
@@ -25,7 +27,10 @@ type structuredCall struct {
 	// System is the system prompt.
 	System   string
 	Contents []*genai.Content
-	Schema   []field
+	// Images are keys of Files that go before the text of the last turn.
+	Images []string
+	Files  *files.Store
+	Schema []field
 	// JSONSchema describes the output instead of Schema when the workflow gives a JSON Schema.
 	JSONSchema *outputJSONSchema
 	// Check runs after the schema check. An error from it is treated like a schema error: the

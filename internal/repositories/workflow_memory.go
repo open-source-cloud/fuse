@@ -145,6 +145,9 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 		if filter.WorkflowID != "" && id != filter.WorkflowID {
 			continue
 		}
+		if !m.startedBy(id, filter.ParentID) {
+			continue
+		}
 		if filter.SchemaID != "" && wf.Graph().ID() != filter.SchemaID {
 			continue
 		}
@@ -211,6 +214,15 @@ func (m *MemoryWorkflowRepository) FindExecutions(filter ExecutionListFilter) (*
 		Size:     size,
 		LastPage: lastPage,
 	}, nil
+}
+
+// startedBy says whether parentID started the workflow. Without a parent every workflow passes.
+func (m *MemoryWorkflowRepository) startedBy(id, parentID string) bool {
+	if parentID == "" {
+		return true
+	}
+	ref, exists := m.subWorkflowRefs[id]
+	return exists && ref.ParentWorkflowID.String() == parentID
 }
 
 // matches applies the filters by environment, error and metadata.

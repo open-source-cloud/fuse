@@ -6,7 +6,7 @@ The `fuse/pkg/ai` package has four nodes for data work. The first three are buil
 
 | Node | What it does |
 | --- | --- |
-| `ai/extract` | Pulls typed fields out of free text (emails, documents, chat messages). |
+| `ai/extract` | Pulls typed fields out of free text (emails, documents, chat messages) and images. |
 | `ai/transform` | Maps a record (object, list or text) to a target schema: rename, convert, normalize. |
 | `ai/classify` | Picks one of your labels for a text, with a confidence. |
 | `ai/decide` | Answers yes/no, choice and score questions with probabilities. |
@@ -26,6 +26,7 @@ more with the reason; if that also fails, the node fails with the error and the 
 | Input | Node | Notes |
 | --- | --- | --- |
 | `input` | both | Text for `ai/extract`; any record for `ai/transform` (objects are sent as JSON). |
+| `images` | `ai/extract` | Object store keys of images to read, instead of `input` or with it. See [Images](#images). |
 | `fields` | `ai/extract` | List of `{name, type, description, required}`. |
 | `schema` | `ai/extract` | A JSON Schema object, instead of `fields`. |
 | `outputSchema` | `ai/transform` | Same shape as `fields`. |
@@ -64,6 +65,22 @@ works inside the document (`#/$defs/...`); remote references are refused. Give e
 because some providers reject a list without it.
 
 The `outputSchema` of `ai/chat` and `ai/agent` takes the same shape.
+
+### Images
+
+`images` takes up to 10 object store keys, with 20 MB together: PNG, JPEG, WebP or GIF. The model sees the
+images before the text of `input`, which may be empty. Choose a model that reads images: one that does not
+fails with the message of its provider.
+
+```json
+{
+  "images": ["uploads/receipt.jpg"],
+  "fields": [
+    { "name": "store", "required": true },
+    { "name": "total", "format": "decimal", "required": true }
+  ]
+}
+```
 
 ### Fallback models
 

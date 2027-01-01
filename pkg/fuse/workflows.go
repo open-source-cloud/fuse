@@ -294,6 +294,7 @@ func executionsQuery(opts ListExecutionsOptions) url.Values {
 	setTime(q, "to", opts.To)
 	setString(q, "environment", opts.Environment)
 	setString(q, "error", opts.Error)
+	setString(q, "parentId", opts.ParentID)
 	for name, value := range opts.Metadata {
 		q.Set("meta."+name, value)
 	}

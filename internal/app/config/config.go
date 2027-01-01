@@ -519,7 +519,10 @@ type (
 	RetentionConfig struct {
 		// Period is how long a finished, failed or cancelled execution is kept (0 = forever).
 		Period time.Duration `env:"EXECUTION_RETENTION" envDefault:"0"`
-		// CleanupInterval is how often expired executions are looked for.
+		// ArchiveAfter is how long the journal of an ended execution stays in the database before it moves to
+		// the object store, where it can still be read (0 = until the execution is deleted, ADR-0117).
+		ArchiveAfter time.Duration `env:"EXECUTION_ARCHIVE_AFTER" envDefault:"0"`
+		// CleanupInterval is how often executions to archive or delete are looked for.
 		CleanupInterval time.Duration `env:"EXECUTION_CLEANUP_INTERVAL" envDefault:"1h"`
 		// Conversations is how long a conversation with an agent is kept after its last message
 		// (0 = forever). It is separate because a conversation outlives its executions (ADR-0072).
@@ -628,11 +631,17 @@ const MinOrphanAge = 24 * time.Hour
 const MinExecutionRetention = time.Hour
 
 func (r RetentionConfig) validate() error {
-	if r.Period == 0 && r.Conversations == 0 && r.Memories == 0 {
+	if r.Period == 0 && r.ArchiveAfter == 0 && r.Conversations == 0 && r.Memories == 0 {
 		return nil
 	}
 	if r.Period != 0 && r.Period < MinExecutionRetention {
 		return fmt.Errorf("EXECUTION_RETENTION must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.ArchiveAfter != 0 && r.ArchiveAfter < MinExecutionRetention {
+		return fmt.Errorf("EXECUTION_ARCHIVE_AFTER must be 0 or at least %s", MinExecutionRetention)
+	}
+	if r.Period != 0 && r.ArchiveAfter >= r.Period {
+		return errors.New("EXECUTION_ARCHIVE_AFTER must be shorter than EXECUTION_RETENTION")
 	}
 	if r.Conversations != 0 && r.Conversations < MinExecutionRetention {
 		return fmt.Errorf("CONVERSATION_RETENTION must be 0 or at least %s", MinExecutionRetention)
